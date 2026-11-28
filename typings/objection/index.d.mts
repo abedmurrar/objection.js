@@ -86,6 +86,7 @@ export import CallbackVoid = objection.CallbackVoid;
 export import Identity = objection.Identity;
 export import AnyQueryBuilder = objection.AnyQueryBuilder;
 export import AnyModelConstructor = objection.AnyModelConstructor;
+export import AbstractModelConstructor = objection.AbstractModelConstructor;
 export import ModifierFunction = objection.ModifierFunction;
 export import Modifier = objection.Modifier;
 export import OrderByDirection = objection.OrderByDirection;

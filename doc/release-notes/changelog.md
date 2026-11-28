@@ -4,6 +4,22 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Bug fixes
+
+- `returning()` with knex's options, like `returning('*', { includeTriggerModifications: true })`, took the options for a column, and selected `"true" as "includeTriggerModifications"`. The options are passed to knex now [#2309](https://github.com/Vincit/objection.js/issues/2309).
+
+### TypeScript
+
+The types didn't allow code that works:
+
+- `bigint` values in `where()`, `whereIn()` and the other where methods, as the `pg` and `mysql2` drivers return big numbers.
+- `tableRef()`, `tableName()` and `emptyInstance()` of the query builder, which are now documented too. The typings drift check had them on its list of internal members, so it didn't notice that the types were missing.
+- `with(alias, columns, query)`, `returning()` with a readonly array or knex's options, the object form of `join()`, like `join('pets', { 'pets.ownerId': 'persons.id' })`, and the `skipBinding` option of `limit()` and `offset()`.
+- The `fetchStrategy` option of `upsertGraph()`, which is now documented too.
+- `new QueryBuilder(modelClass)`.
+- `static idColumn = null`, for a model without a primary key, and readonly arrays like `static idColumn = ['a', 'b'] as const` and `jsonAttributes`. Code that reads `Model.idColumn` gets `string | readonly string[] | null` now, so it may need a check for `null`.
+- The static methods of an abstract base model class, like `this.query()` in its own static methods. See [Abstract base model classes](/fork/typescript.md#abstract-base-model-classes).
+
 ## 4.8.2 (2026-11-18)
 
 ### Bug fixes
