@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.8.3 (2026-11-28)
+
 ### Bug fixes
 
 - `returning()` with knex's options, like `returning('*', { includeTriggerModifications: true })`, took the options for a column, and selected `"true" as "includeTriggerModifications"`. The options are passed to knex now [#2309](https://github.com/Vincit/objection.js/issues/2309).
