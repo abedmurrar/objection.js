@@ -402,6 +402,26 @@ describe('QueryBuilder', () => {
     });
   });
 
+  describe('returning() with options (#2309)', () => {
+    it('should pass the options to knex instead of selecting them', () => {
+      expect(
+        TestModel.query()
+          .insert({ a: 1 })
+          .returning('*', { includeTriggerModifications: true })
+          .toKnexQuery()
+          .toString(),
+      ).to.equal('insert into "Model" ("a") values (1) returning *');
+
+      expect(
+        TestModel.query()
+          .patch({ a: 1 })
+          .returning(['id', 'a'], { includeTriggerModifications: true })
+          .toKnexQuery()
+          .toString(),
+      ).to.equal('update "Model" set "a" = 1 returning "id", "a"');
+    });
+  });
+
   describe('operations that an onBuild() hook removes', () => {
     // From ditojs/objection caa05dc5 (#2269).
     it('should build the operations after the removed ones', () => {
