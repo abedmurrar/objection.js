@@ -40,4 +40,5 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.8.2   | A required property given as a query property, like `raw()`, passes validation. | [d69f783d](https://github.com/ditojs/objection/commit/d69f783d) |
 | 4.8.2   | `orderBy()` with refs in an array. | [7057a8eb](https://github.com/ditojs/objection/commit/7057a8eb) |
 | 4.8.2   | `Model.ref()` in the `join` of a relation mapping. | [3f44194a](https://github.com/ditojs/objection/commit/3f44194a) |
+| Unreleased | `snakeCaseMappers({ noDoubleUnderscores: true })`: no underscore right after an existing one, so `underscoreBeforeDigits` turns `address_line_2` into itself instead of `address_line__2`. Off by default in 4.x. | [3fded6bf](https://github.com/ditojs/objection/commit/3fded6bf), [35adc13a](https://github.com/ditojs/objection/commit/35adc13a) |
 | Unreleased | `RelationExpression.toString()` keeps the modifiers and the alias before the recursion marker. | [3653b358](https://github.com/ditojs/objection/commit/3653b358) |

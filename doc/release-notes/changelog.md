@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### What's new
+
+- `snakeCaseMappers({ noDoubleUnderscores: true })` and `knexSnakeCaseMappers({ noDoubleUnderscores: true })` never put an underscore right after an existing one. With `underscoreBeforeDigits`, `address_line_2` became `address_line__2`, and `foo_Bar` became `foo__bar` in any case. Off by default, as turning it on renames those columns. See [Underscores before digits](/recipes/snake-case-to-camel-case-conversion.md#underscores-before-digits). Ported from [ditojs/objection](/fork/dito.md) [#2805](https://github.com/Vincit/objection.js/issues/2805).
+
 ### Bug fixes
 
 - `RelationExpression.toString()` put the recursion marker before the modifiers and the alias, so `a(f1).^` came out as `a.^(f1)`, which drops the modifier when it's parsed again, and `a as b.^` as `a.^ as b`. They come before it now. Ported from [ditojs/objection](/fork/dito.md) [#2812](https://github.com/Vincit/objection.js/issues/2812).

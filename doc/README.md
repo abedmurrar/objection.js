@@ -65,6 +65,7 @@ What you get:
 - **Easy [transactions](/guide/transactions.html)**
 - **[Strict TypeScript types](/fork/typescript)**
 - **[Tracing](/recipes/tracing.html) of every query through Node's `diagnostics_channel`**
+- **[snake_case columns with camelCase properties](/recipes/snake-case-to-camel-case-conversion.html)**, with options for JSON keys and digits
 - **Optional [JSON schema](/guide/validation.html) validation**
 - **A way to [store complex documents](/guide/documents.html) as single rows**, with their JSON keys kept as written under [snakeCaseMappers](/recipes/snake-case-to-camel-case-conversion.html#json-keys-in-field-expressions)
 
