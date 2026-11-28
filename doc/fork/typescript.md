@@ -653,6 +653,20 @@ They also skip `QueryBuilderType` and the `~` keys.
 
 Join callbacks get objection's `JoinBuilder` instead of knex's `JoinClause`, so `ref()`, `Model.ref()` and expressions can be used for every column. See [Joins and model classes](./joins.md).
 
+## Abstract base model classes
+
+The static methods of a model class, like `query()`, `relatedQuery()`, `fromJson()` and `fetchGraph()`, also work on an abstract base class and in its static methods:
+
+```ts
+abstract class BaseModel extends Model {
+  createdAt?: string;
+
+  static latest() {
+    return this.query().orderBy('createdAt', 'desc').first();
+  }
+}
+```
+
 ## Model classes as mixin bases
 
 Model classes can be the base class of mixins, and plugins written as mixins keep the model's types and its queries:

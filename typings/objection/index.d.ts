@@ -1119,11 +1119,13 @@ declare namespace Objection {
   type PrimitiveValue =
     | string
     | number
+    | bigint
     | boolean
     | Date
     | Buffer
     | string[]
     | number[]
+    | bigint[]
     | boolean[]
     | Date[]
     | Buffer[]
@@ -1157,6 +1159,8 @@ declare namespace Objection {
    */
   type AnyQueryBuilder<M extends Model = any> = QueryBuilder<M, any, any>;
   type AnyModelConstructor = ModelConstructor<Model>;
+  // A model class, also an abstract one, as the `this` of static methods.
+  type AbstractModelConstructor = abstract new (...args: any[]) => Model;
   type ModifierFunction<QB extends AnyQueryBuilder> = (qb: QB, ...args: any[]) => void;
   type Modifier<QB extends AnyQueryBuilder = AnyQueryBuilder> =
     | ModifierFunction<QB>
@@ -1456,7 +1460,7 @@ declare namespace Objection {
   // time a model class is compared with another one.
   interface StaticFetchGraphMethod {
     <
-      MC extends Constructor<Model>,
+      MC extends AbstractModelConstructor,
       T extends PartialModelObject<Extract<ModelInstance<MC>, Model>>,
       const E extends RelationExpression<Extract<ModelInstance<MC>, Model>>,
     >(
@@ -1466,7 +1470,7 @@ declare namespace Objection {
       options?: FetchGraphOptions,
     ): StaticFetchGraphQueryBuilder<MC, T, E, 'one'>;
     <
-      MC extends Constructor<Model>,
+      MC extends AbstractModelConstructor,
       T extends PartialModelObject<Extract<ModelInstance<MC>, Model>>,
       const E extends RelationExpression<Extract<ModelInstance<MC>, Model>>,
     >(
@@ -2165,6 +2169,8 @@ declare namespace Objection {
 
   interface WithMethod<QB extends AnyQueryBuilder> {
     (alias: string, expr: CallbackVoid<QB> | AnyQueryBuilder | Raw): QB;
+    // The names of the columns of the common table expression.
+    (alias: string, columns: readonly string[], expr: CallbackVoid<QB> | AnyQueryBuilder | Raw): QB;
   }
 
   interface JoinRelatedOptions {
@@ -2184,6 +2190,8 @@ declare namespace Objection {
     (table: TableRef<QB>, leftCol: ColumnRef, rightCol: ColumnRef): QB;
     (table: TableRef<QB>, cb: CallbackVoid<JoinBuilder>): QB;
     (table: TableRef<QB>, raw: Raw): QB;
+    // Columns of the joined table and the columns they equal: `{ 'pets.ownerId': 'persons.id' }`.
+    (table: TableRef<QB>, columns: { [column: string]: ColumnRef }): QB;
     (raw: Raw): QB;
   }
 
@@ -2437,7 +2445,8 @@ declare namespace Objection {
   interface ReturningMethod {
     <QB extends AnyQueryBuilder>(
       this: QB,
-      column: string | Raw | (string | Raw)[],
+      column: string | Raw | readonly (string | Raw)[],
+      options?: { includeTriggerModifications?: boolean },
     ): [ResultType<QB>] extends [number] ? ArrayQueryBuilder<QB> : QB;
   }
 
@@ -2578,6 +2587,13 @@ declare namespace Objection {
     noRelate?: boolean | string[];
     noUnrelate?: boolean | string[];
     allowRefs?: boolean;
+    /**
+     * Which existing rows the graph fetches before it's compared with them:
+     * `'OnlyNeeded'` (the default) fetches the columns that the graph has,
+     * `'OnlyIdentifiers'` only the ids and the relation columns, and
+     * `'Everything'` all the columns.
+     */
+    fetchStrategy?: 'OnlyNeeded' | 'OnlyIdentifiers' | 'Everything';
   }
 
   interface UpsertGraphMethod<M extends Model> {
@@ -2808,6 +2824,8 @@ declare namespace Objection {
      * Parses a relation expression into its object notation.
      */
     static parseRelationExpression(expr: RelationExpression<any>): object;
+
+    constructor(modelClass: ModelClass<M> | AbstractModelConstructor);
 
     /**
      * Type-only members used to compute the type of the query builder after
@@ -3190,7 +3208,8 @@ declare namespace Objection {
     throwIfNotFound(arg?: any): IsSingleResult<R> extends true ? this['~one'] : this;
 
     returning(
-      column: string | Raw | (string | Raw)[],
+      column: string | Raw | readonly (string | Raw)[],
+      options?: { includeTriggerModifications?: boolean },
     ): IsAnyType<R> extends true ? any : [R] extends [number] ? this['~many'] : this;
     forUpdate: IdentityMethod<this>;
     forShare: IdentityMethod<this>;
@@ -3206,6 +3225,19 @@ declare namespace Objection {
     modelClass: ModelClassMethod<M>;
     tableNameFor: TableRefForMethod;
     tableRefFor: TableRefForMethod;
+    /**
+     * The name of the model's table, or of the table set with `tableName(name)`.
+     */
+    tableName(): string;
+    tableName(newTableName: string): this;
+    /**
+     * The name that the query uses for the model's table: its alias, if it has one.
+     */
+    tableRef(): string;
+    /**
+     * A new query builder of the same class and model class, without operations.
+     */
+    emptyInstance(): this;
     reject: OneArgMethod<any, this>;
     resolve: OneArgMethod<any, this>;
     transacting: OneArgMethod<TransactionOrKnex, this>;
@@ -3236,8 +3268,8 @@ declare namespace Objection {
     cursorPage(limit: number, after?: string | null): this['~cursorPage'];
     range(): this['~page'];
     range(start: number, end: number): this['~page'];
-    offset(offset: number): this;
-    limit(limit: number): this;
+    offset(offset: number, options?: boolean | Readonly<{ skipBinding?: boolean }>): this;
+    limit(limit: number, options?: string | Readonly<{ skipBinding?: boolean }>): this;
     resultSize(): Promise<number>;
 
     runBefore: RunBeforeMethod<this>;
@@ -3818,12 +3850,12 @@ declare namespace Objection {
     QueryBuilder: typeof QueryBuilder;
 
     tableName: string;
-    idColumn: string | string[];
+    idColumn: string | readonly string[] | null;
     jsonSchema: JSONSchema;
     relationMappings: RelationMappings | RelationMappingsThunk;
     modelPaths: string[];
-    jsonAttributes: string[];
-    virtualAttributes: string[];
+    jsonAttributes: readonly string[];
+    virtualAttributes: readonly string[];
     uidProp: string;
     uidRefProp: string;
     dbRefProp: string;
@@ -3939,12 +3971,13 @@ declare namespace Objection {
     static QueryBuilder: typeof QueryBuilder;
 
     static tableName: string;
-    static idColumn: string | string[];
+    // `null` for a model without a primary key.
+    static idColumn: string | readonly string[] | null;
     static jsonSchema: JSONSchema;
     static relationMappings: RelationMappings | RelationMappingsThunk;
     static modelPaths: string[];
-    static jsonAttributes: string[];
-    static virtualAttributes: string[];
+    static jsonAttributes: readonly string[];
+    static virtualAttributes: readonly string[];
     static uidProp: string;
     static uidRefProp: string;
     static dbRefProp: string;
@@ -3997,12 +4030,12 @@ declare namespace Objection {
 
     static defaultGraphOptions?: GraphOptions;
 
-    static query<MC extends Constructor<Model>>(
+    static query<MC extends AbstractModelConstructor>(
       this: MC,
       trxOrKnex?: TransactionOrKnex,
     ): ModelClassQueryBuilder<MC, Extract<ModelInstance<MC>, Model>>;
 
-    static relatedQuery<MC extends Constructor<Model>, K extends RelationNamesOf<MC>>(
+    static relatedQuery<MC extends AbstractModelConstructor, K extends RelationNamesOf<MC>>(
       this: MC,
       relationName: K,
       trxOrKnex?: TransactionOrKnex,
@@ -4021,13 +4054,13 @@ declare namespace Objection {
       trxOrKnex?: TransactionOrKnex,
     ): RowQueryBuilder<QueryBuilderType<RM>, RM>;
 
-    static fromJson<MC extends Constructor<Model>>(
+    static fromJson<MC extends AbstractModelConstructor>(
       this: MC,
       json: object,
       opt?: ModelOptions,
     ): ModelInstance<MC>;
     static fromJson<M extends Model>(this: Constructor<M>, json: object, opt?: ModelOptions): M;
-    static fromDatabaseJson<MC extends Constructor<Model>>(
+    static fromDatabaseJson<MC extends AbstractModelConstructor>(
       this: MC,
       json: object,
     ): ModelInstance<MC>;

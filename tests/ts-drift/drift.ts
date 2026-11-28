@@ -41,6 +41,10 @@ type NotFunctions<A, B> = {
 function none<_T extends never>() {}
 
 // Undocumented members of the implementation, which the typings leave out.
+// Only members that apps don't call belong here: a method that apps call needs
+// a declaration in typings/objection/index.d.ts and a section in the docs. Before
+// 4.8.3, tableRef(), tableName() and emptyInstance() were listed here, so their
+// missing types weren't noticed.
 
 type InternalModelMembers =
   | '$hasId'
@@ -107,7 +111,6 @@ type InternalQueryBuilderMembers =
   | 'copyFrom'
   | 'createOperationsSummary'
   | 'deleteOperationFactory'
-  | 'emptyInstance'
   | 'everyOperation'
   | 'executeOnBuild'
   | 'executeOnBuildKnex'
@@ -144,8 +147,6 @@ type InternalQueryBuilderMembers =
   | 'subqueryOf'
   | 'summarizeOperation'
   | 'summarizeOperations'
-  | 'tableName'
-  | 'tableRef'
   | 'toFindQuery'
   | 'toSql'
   | 'traverse'
