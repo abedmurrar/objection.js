@@ -1213,6 +1213,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#returning)
 
 MySQL has no `returning()`. knex ignores it there with a warning.
 
+knex's options come after the columns, like `returning('*', { includeTriggerModifications: true })` for MSSQL. The columns can be a readonly array.
+
 ##### Return value
 
 | Type                                | Description                        |
