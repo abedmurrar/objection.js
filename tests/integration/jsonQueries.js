@@ -1740,7 +1740,14 @@ module.exports = (session) => {
         });
       });
 
-      itPostgres('works with standard_conforming_strings = off', async () => {
+      itPostgres('works with standard_conforming_strings = off', async function () {
+        // PostgreSQL 19 removed the setting: its strings are always standard.
+        const { rows } = await session.knex.raw('show server_version_num');
+
+        if (Number(rows[0].server_version_num) >= 190000) {
+          this.skip();
+        }
+
         await session.knex.transaction(async (trx) => {
           await trx.raw('SET LOCAL standard_conforming_strings = off');
 
