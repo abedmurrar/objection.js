@@ -191,6 +191,57 @@ value for example in case an alias has been given.
 | ------ | -------------------------------------------------------------- |
 | string | The name that should be used to refer to a table in the query. |
 
+## tableName()
+
+```js
+const tableName = queryBuilder.tableName();
+queryBuilder = queryBuilder.tableName('persons_archive');
+```
+
+Without an argument, returns the name of the model's table in the query: the one that [table](/api/query-builder/find-methods.html#table) or `tableName(name)` set, or the model's [tableName](/api/model/static-properties.html#static-tablename). With a name, the query uses that table for the model and returns the query builder. It's `tableNameFor(this.modelClass())`.
+
+##### Return value
+
+| Type                                          | Description                                                      |
+| --------------------------------------------- | ---------------------------------------------------------------- |
+| string&nbsp;&#124;&nbsp;[QueryBuilder](/api/query-builder/) | The table name, or `this` query builder when a name is given. |
+
+## tableRef()
+
+```js
+const tableRef = queryBuilder.tableRef();
+```
+
+Returns the name that the query uses for the model's table: its alias, if [alias](/api/query-builder/other-methods.html#alias) gave it one, else its table name. It's `tableRefFor(this.modelClass())`. Use it to qualify columns in custom query builders and modifiers:
+
+```js
+class PersonQueryBuilder extends QueryBuilder {
+  adults() {
+    return this.where(`${this.tableRef()}.age`, '>=', 18);
+  }
+}
+```
+
+##### Return value
+
+| Type   | Description                                       |
+| ------ | ------------------------------------------------- |
+| string | The alias or the name of the model's table.       |
+
+## emptyInstance()
+
+```js
+const builder = queryBuilder.emptyInstance();
+```
+
+Returns a new query builder of the same class and model class, without operations or a context. Unlike [clone](/api/query-builder/other-methods.html#clone), it only keeps what makes a relation query one: the relation's operation factories and the owner it's for.
+
+##### Return value
+
+| Type                                | Description                |
+| ----------------------------------- | -------------------------- |
+| [QueryBuilder](/api/query-builder/) | A new, empty query builder. |
+
 ## reject()
 
 ```js
