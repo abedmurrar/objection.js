@@ -122,6 +122,21 @@ class Person extends Model {
 await Person.query().where('first_name', 'Jennifer');
 ```
 
+## Underscores before digits
+
+With `underscoreBeforeDigits: true`, a digit gets an underscore before it, so `addressLine2` becomes `address_line_2`. A property that already has the underscore got a second one: `address_line_2` became `address_line__2`. With `noDoubleUnderscores: true`, no underscore goes right after an existing one:
+
+```js
+class Person extends Model {
+  static get columnNameMappers() {
+    // addressLine2 and address_line_2 are both the column address_line_2.
+    return snakeCaseMappers({ underscoreBeforeDigits: true, noDoubleUnderscores: true });
+  }
+}
+```
+
+The option is off by default, since turning it on renames the columns that had the double underscore. `knexSnakeCaseMappers()` takes it too.
+
 ## JSON keys in field expressions
 
 A [field expression](/api/types/#type-fieldexpression) used as a property name, like `patch({ 'jsonData:someKey': 1 })`, is converted as a whole by `snakeCaseMappers`, so the patch writes the key `some_key` while `ref('json_data:someKey')` reads `someKey`. With `preserveJsonKeys: true` only the column part is converted, and the JSON keys stay as written:

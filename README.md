@@ -106,6 +106,6 @@ Like objection.js, this is less a classic ORM than **a relational query builder*
 
 This project is built on objection.js by Sami Koskimäki and its many contributors, maintained at Vincit. Its design, its API, most of its code and much of the documentation come from there. Thank you.
 
-Many fixes, and options like `snakeCaseMappers({ preserveJsonKeys: true })`, are ported from [ditojs/objection](https://github.com/ditojs/objection) by Jürg Lehni and its contributors, with credit in each commit. [Ported from ditojs/objection](https://abedmurrar.github.io/objection.js/fork/dito) lists them.
+Many fixes, and options like `snakeCaseMappers({ preserveJsonKeys: true })` and `noDoubleUnderscores`, are ported from [ditojs/objection](https://github.com/ditojs/objection) by Jürg Lehni and its contributors, with credit in each commit. [Ported from ditojs/objection](https://abedmurrar.github.io/objection.js/fork/dito) lists them.
 
 Released under the MIT license, like objection.js.

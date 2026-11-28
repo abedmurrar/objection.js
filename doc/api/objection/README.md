@@ -715,6 +715,7 @@ Function for adding snake_case to camelCase conversion to objection models. Bett
 | upperCase                         | boolean | `false` | Set to `true` if your columns are UPPER_SNAKE_CASED.                                                                                                    |
 | underscoreBeforeDigits            | boolean | `false` | When `true`, will place an underscore before digits (`foo1Bar2` becomes `foo_1_bar_2`). When `false`, `foo1Bar2` becomes `foo1_bar2`.                   |
 | underscoreBetweenUppercaseLetters | boolean | `false` | When `true`, will place underscores between consecutive uppercase letters (`fooBAR` becomes `foo_b_a_r`). When `false`, `fooBAR` will become `foo_bar`. |
+| noDoubleUnderscores               | boolean | `false` | When `true`, never places an underscore right after an existing one: `foo_1` stays `foo_1` instead of becoming `foo__1` with `underscoreBeforeDigits`, and `foo_Bar` becomes `foo_bar`. Off by default, as turning it on renames such columns. |
 | preserveJsonKeys                  | boolean | `false` | When `true`, only the column part of a [field expression](/api/types/#type-fieldexpression) used as a property name, like in `patch({ 'jsonColumn:someKey': value })`, is converted, and the JSON path is kept as written: `json_column:someKey`. When `false`, the JSON keys are converted too (`json_column:some_key`), so the patch writes a key that `ref('json_column:someKey')` doesn't read. Keys of the objects stored in JSON columns are never converted. Will be `true` by default in 5.0. |
 
 ##### Examples
@@ -783,6 +784,7 @@ Function for adding a snake_case to camelCase conversion to `knex`. Better docum
 | upperCase                         | boolean | `false` | Set to `true` if your columns are UPPER_SNAKE_CASED.                                                                                                    |
 | underscoreBeforeDigits            | boolean | `false` | When `true`, will place an underscore before digits (`foo1Bar2` becomes `foo_1_bar_2`). When `false`, `foo1Bar2` becomes `foo1_bar2`.                   |
 | underscoreBetweenUppercaseLetters | boolean | `false` | When `true`, will place underscores between consecutive uppercase letters (`fooBAR` becomes `foo_b_a_r`). When `false`, `fooBAR` will become `foo_bar`. |
+| noDoubleUnderscores               | boolean | `false` | When `true`, never places an underscore right after an existing one: `foo_1` stays `foo_1` instead of becoming `foo__1` with `underscoreBeforeDigits`, and `foo_Bar` becomes `foo_bar`. Off by default, as turning it on renames such columns. |
 
 ##### Examples
 
