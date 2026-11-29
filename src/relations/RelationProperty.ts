@@ -50,6 +50,7 @@ class RelationProperty {
   declare _propGetters: PropGetter[];
   declare _propSetters: PropSetter[];
   declare _patchers: Patcher[];
+  declare _topLevelJsonKeys: boolean[];
 
   // references must be a reference string like `Table.column:maybe.some.json[1].path`.
   // or an array of such references (composite key).
@@ -68,6 +69,15 @@ class RelationProperty {
     this._propGetters = paths.map((it) => createGetter(it.path));
     this._propSetters = paths.map((it) => createSetter(it.path));
     this._patchers = refs.map((it, i) => createPatcher(it, paths[i].path));
+    this._topLevelJsonKeys = refs.map(
+      (it, i) => !it.isPlainColumnRef && paths[i].path.length === 2,
+    );
+  }
+
+  // Whether the index:th property is a key at the top level of a json column,
+  // like `data:ownerId`.
+  isTopLevelJsonKey(index: number): boolean {
+    return this._topLevelJsonKeys[index];
   }
 
   static get ModelNotFoundError(): typeof ModelNotFoundError {

@@ -1153,6 +1153,32 @@ For simple things `upsertGraph` calls are easy to understand and remain readable
 It's also really easy to create a server that doesn't work well with multiple users by overusing `upsertGraph`. That's because you can easily get into a situation where you override other user's changes if you always upsert large graphs at a time. Always try to update the minimum amount of rows and columns and you'll save yourself a lot of trouble in the long run.
 :::
 
+#### The order of the writes
+
+[upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) decides what to do with each model before the first write, and writes in this order:
+
+1. Relate the rows that move to existing owners of a `HasManyRelation` or `HasOneRelation`, by patching their foreign keys.
+2. Delete or unrelate the removed rows that reference their owners: the rows of `HasManyRelation`s and `HasOneRelation`s, and the join rows of many-to-many relations.
+3. Insert the new rows, and the join rows of many-to-many inserts and relates.
+4. Patch or update the changed rows, relate the remaining rows, and point the owners of `BelongsToOneRelation`s to their new related rows or to `null`.
+5. Delete the removed rows of `BelongsToOneRelation`s.
+6. Upsert the relations of related models, in nested `upsertGraph` calls.
+
+So a `BelongsToOneRelation` row that the graph replaces or removes is deleted after its owner stops referencing it, which works with every foreign key: `ON DELETE CASCADE` doesn't delete the owner too. With `noInsert` or `noRelate`, a replacement that the graph skips doesn't replace the current row either, and the row is kept. Removing the row sets the owner's foreign key to `null` first, like [unrelate](/api/query-builder/mutate-methods.html#unrelate): if the owner's [jsonSchema](/api/model/static-properties.html#static-jsonschema) doesn't allow `null`, the validation fails and nothing is deleted, and a `NOT NULL` column makes the patch fail.
+
+A row that the graph leaves out in one place but relates or patches in another, like a pet that moves from one person to another, is moved there, not deleted. Rows that move to another parent are moved before their old parent is deleted, so they survive `ON DELETE CASCADE` and foreign keys without `ON DELETE` action. New and changed rows can take the unique keys of the rows they replace, and a relate into a `HasOneRelation` waits for the removal of the current related model, so it can take its unique foreign key too.
+
+A row related from another owner can't take the unique key of a row that the graph removes in its new place, as the relate runs before the delete. With `unique(ownerId, name)` on the pets, relating person 2's pet `'Fluffy'` to person 1 while dropping person 1's own `'Fluffy'` fails with a `UniqueViolationError`. Delete the conflicting row with a separate query first:
+
+```js
+await Person.transaction(async (trx) => {
+  await Pet.query(trx).delete().where({ ownerId: 1, name: 'Fluffy' });
+  await Person.query(trx).upsertGraph({ id: 1, pets: [{ id: 1 }, { id: 2 }] }, { relate: true });
+});
+```
+
+A relation whose key is in a json column, like `join: { from: 'persons.id', to: 'pets.data:ownerId' }`, is related and unrelated by writing that key only, so the other values of the column are kept. The key is written as a [field expression](/api/types/#type-fieldexpression) when the graph gives the column nothing else; if the graph or a `$beforeUpdate()` hook gives the column other values, the column is written whole.
+
 ##### Examples
 
 For the following examples, assume this is the content of the database:
