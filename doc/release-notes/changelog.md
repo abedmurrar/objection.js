@@ -6,6 +6,9 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Bug fixes
 
+- `patchAndFetchById()`, `updateAndFetchById()`, `patchAndFetch()` and `updateAndFetch()` with an empty patch returned `undefined`. They return the unchanged model now, if a row matches the query. Ported from [ditojs/objection](/fork/dito.md).
+- `asFindQuery()` in static hooks, and the fetch of an empty patch, ran the `onBuild` hooks of the query's context a second time, so a join that a hook adds was there twice. Ported from [ditojs/objection](/fork/dito.md).
+- A `patch()` or `update()` with a join that an `onBuild` hook of the context adds failed on SQLite and PostgreSQL since 4.8.2: the subquery that filters the rows of writes with joins by their ids had the join twice.
 - `distinct()` without columns, like `Person.query().select('name').distinct()`, was dropped without an error, so the rows weren't distinct. It makes the selected rows distinct now, as in knex. Ported from [ditojs/objection](/fork/dito.md).
 - `withGraphJoined()` and `withGraphFetched()` mixed up related models whose keys were different but looked the same as strings, and returned them under the wrong parents or merged them. Ported from [ditojs/objection](/fork/dito.md):
   - Binary ids, like `BINARY(16)` uuids on MySQL, were turned into strings of their bytes in `withGraphJoined()`, which merged different ids.

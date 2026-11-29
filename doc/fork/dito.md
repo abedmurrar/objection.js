@@ -44,3 +44,4 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.9.0   | `RelationExpression.toString()` keeps the modifiers and the alias before the recursion marker. | [3653b358](https://github.com/ditojs/objection/commit/3653b358) |
 | 4.9.2   | `withGraphJoined()` and `withGraphFetched()` tell binary ids, dates and composite keys with commas apart. | [db8a7551](https://github.com/ditojs/objection/commit/db8a7551), [6b312cb7](https://github.com/ditojs/objection/commit/6b312cb7) |
 | 4.9.2   | `distinct()` without columns makes the selected rows distinct. | [f3fd6e28](https://github.com/ditojs/objection/commit/f3fd6e28) |
+| 4.9.2   | `patchAndFetch()` and `updateAndFetch()` with an empty patch return the unchanged model, and `asFindQuery()` runs the `onBuild` hooks of the context once. | [652da3f0](https://github.com/ditojs/objection/commit/652da3f0) |

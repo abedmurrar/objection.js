@@ -513,6 +513,42 @@ module.exports = (session) => {
             expectPartEql(rows[2], { id: 3, model1Prop1: 'hello 3' });
           });
       });
+
+      // From ditojs/objection 652da3f0.
+      it('should fetch the unchanged model with an empty patch', async () => {
+        const fetchedModel = await Model1.query().patchAndFetchById(2, {});
+        expectPartEql(fetchedModel, { id: 2, model1Prop1: 'hello 2' });
+      });
+
+      it('should run onBuild hooks of the context once with an empty patch', async () => {
+        const fetchedModel = await Model1.query()
+          .context({
+            onBuild: (query) => query.leftJoin('Model1 as parent', 'parent.id', 'Model1.model1Id'),
+          })
+          .patchAndFetchById(2, {});
+
+        expectPartEql(fetchedModel, { id: 2, model1Prop1: 'hello 2' });
+      });
+
+      it('should fetch nothing with an empty patch if no row matches', async () => {
+        expect(await Model1.query().patchAndFetchById(4, {})).to.equal(undefined);
+        expect(await Model1.query().patchAndFetchById(2, {}).where('id', -1)).to.equal(undefined);
+      });
+
+      // A context join of a patch made the subquery of its ids join twice on
+      // SQLite and PostgreSQL, since 4.8.2.
+      it('should patch with a join added by an onBuild hook of the context', async () => {
+        const numUpdated = await Model1.query()
+          .context({
+            onBuild: (query) => query.leftJoin('Model1 as parent', 'parent.id', 'Model1.model1Id'),
+          })
+          .patch({ model1Prop1: 'patched' })
+          .where('Model1.id', 2);
+
+        expect(Number(numUpdated)).to.equal(1);
+        const rows = await session.knex('Model1').orderBy('id');
+        expect(rows.map((it) => it.model1Prop1)).to.eql(['hello 1', 'patched', 'hello 3']);
+      });
     });
 
     describe('.$query().patch()', () => {
@@ -756,6 +792,15 @@ module.exports = (session) => {
             expectPartEql(rows[0], { id: 1, model1Prop1: 'hello 1', model1Prop2: 10 });
             expectPartEql(rows[1], { id: 2, model1Prop1: 'hello 2', model1Prop2: null });
           });
+      });
+
+      // From ditojs/objection 652da3f0.
+      it('should fetch the unchanged model with an empty patch', async () => {
+        const model = ModelOne.fromJson({ id: 1 });
+        const updated = await model.$query().patchAndFetch({});
+
+        expectPartEql(updated, { id: 1, model1Prop1: 'hello 1', model1Prop2: null });
+        expectPartEql(model, { id: 1, model1Prop1: 'hello 1', model1Prop2: null });
       });
     });
 

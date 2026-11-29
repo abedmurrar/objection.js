@@ -1992,8 +1992,16 @@ function moveEagerOperationToEnd(builder: QueryBuilder): void {
 }
 
 function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
-  callOnBuildFuncs(builder, builder.context().onBuild);
-  callOnBuildFuncs(builder, builder.internalContext().onBuild);
+  const onBuild = builder.context().onBuild;
+  const internalOnBuild = builder.internalContext().onBuild;
+
+  if (hasOnBuildFuncs(onBuild) || hasOnBuildFuncs(internalOnBuild)) {
+    // Remembers the operations that the hooks add, for `toFindQuery()`.
+    const operations = new Set(builder._operations);
+    callOnBuildFuncs(builder, onBuild);
+    callOnBuildFuncs(builder, internalOnBuild);
+    builder._contextOperations = new Set(builder._operations.filter((op) => !operations.has(op)));
+  }
 
   builder.executeOnBuild();
 
@@ -2004,6 +2012,10 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
   }
 
   return builder;
+}
+
+function hasOnBuildFuncs(func: unknown): boolean {
+  return isFunction(func) || (Array.isArray(func) && func.length !== 0);
 }
 
 // `func` is a function or an array of functions and arrays.

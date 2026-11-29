@@ -70,27 +70,36 @@ class UpdateAndFetchOperation extends DelegateOperation {
   }
 
   async onAfter2(builder: QueryBuilder, numUpdated: unknown): Promise<unknown> {
-    if (numUpdated == 0) {
+    const hasNothingToUpdate = this.delegate.hasNothingToUpdate;
+
+    if (numUpdated == 0 && !hasNothingToUpdate) {
       // If nothing was updated, we should fetch nothing.
       await super.onAfter2(builder, numUpdated);
       return undefined;
     }
 
-    // The model has the values of the patch too, merged with the fetched row.
+    // An empty patch writes nothing, so the row is fetched if it matches the
+    // filters of the query, and it's returned unchanged (dito #518). It
+    // returned `undefined`. The find query leaves out the value that the
+    // query was resolved with, the 0 of the empty patch, and its `runAfter()`.
+    // Otherwise the model has the values of the patch too, merged with the
+    // fetched row.
     const selects = this.selects;
-    const fetched = await builder
-      .emptyInstance()
-      .childQueryOf(builder)
-      .modify((builder) => {
-        if (selects) {
-          builder.copyFrom(selects, builder.constructor.SelectSelector);
-        }
+    const fetchQuery: QueryBuilder = hasNothingToUpdate
+      ? builder.toFindQuery().clear('runAfter').clearResolve().clearWithGraphFetched().first()
+      : builder
+          .emptyInstance()
+          .childQueryOf(builder)
+          .modify((builder) => {
+            if (selects) {
+              builder.copyFrom(selects, builder.constructor.SelectSelector);
+            }
 
-        if (!this.skipIdWhere) {
-          builder.findById(this.id);
-        }
-      })
-      .castTo(builder.resultModelClass());
+            if (!this.skipIdWhere) {
+              builder.findById(this.id);
+            }
+          });
+    const fetched = await fetchQuery.castTo(builder.resultModelClass());
 
     if (fetched) {
       this.model.$set(fetched);
