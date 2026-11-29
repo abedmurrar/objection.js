@@ -6,6 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Bug fixes
 
+- `distinct()` without columns, like `Person.query().select('name').distinct()`, was dropped without an error, so the rows weren't distinct. It makes the selected rows distinct now, as in knex. Ported from [ditojs/objection](/fork/dito.md).
 - `withGraphJoined()` and `withGraphFetched()` mixed up related models whose keys were different but looked the same as strings, and returned them under the wrong parents or merged them. Ported from [ditojs/objection](/fork/dito.md):
   - Binary ids, like `BINARY(16)` uuids on MySQL, were turned into strings of their bytes in `withGraphJoined()`, which merged different ids.
   - Dates were keyed by their strings, which are in seconds, so dates within one second were one key, and dates that a driver returns as numbers didn't match [#223](https://github.com/Vincit/objection.js/issues/223).

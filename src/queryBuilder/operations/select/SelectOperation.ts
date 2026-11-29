@@ -33,8 +33,13 @@ class SelectOperation extends ObjectionToKnexConvertingOperation {
     const selections: unknown[] = flatten(args);
 
     // Don't add an empty selection. Empty list is accepted for `count`, `countDistinct`
-    // etc. because knex apparently supports it.
-    if (selections.length === 0 && !COUNT_REGEX.test(this.name as string)) {
+    // etc. because knex apparently supports it, and for `distinct`, see
+    // `isDistinctRows`.
+    if (
+      selections.length === 0 &&
+      !COUNT_REGEX.test(this.name as string) &&
+      this.name !== 'distinct'
+    ) {
       return false;
     }
 
@@ -55,6 +60,12 @@ class SelectOperation extends ObjectionToKnexConvertingOperation {
     }
 
     return ret;
+  }
+
+  // `distinct()` without columns makes the selected rows distinct, as in knex,
+  // and selects no columns itself. Objection dropped it (dito #557).
+  get isDistinctRows(): boolean {
+    return this.name === 'distinct' && this.selections.length === 0;
   }
 
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
