@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.9.4 (2026-11-29)
+
 ### Bug fixes
 
 - On MySQL, a `patch()`, `update()` or `delete()` with a subquery that joins the written table with `joinRaw()`, like `.whereIn('id', Owner.query().joinRaw('join items as i2 on ...').select('i2.id'))`, failed with "You can't specify target table ... for update in FROM clause". The raw SQL's first word was read as the joined table, so the subquery wasn't wrapped like the ones of `join()` and `joinRelated()`. It is now. MariaDB wasn't affected.
