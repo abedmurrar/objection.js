@@ -84,7 +84,14 @@ class StaticHookArguments {
 
   get asFindQuery(): () => QueryBuilder {
     return () => {
-      return this[BUILDER_SYMBOL].toFindQuery().clearWithGraphFetched().runAfter(asArray);
+      // The value the query was resolved with, e.g. by `cancelQuery()` or the
+      // 0 of a patch of only join table extras, isn't the result of the find
+      // query either (dito a7f584ad).
+      return this[BUILDER_SYMBOL]
+        .toFindQuery()
+        .clearResolve()
+        .clearWithGraphFetched()
+        .runAfter(asArray);
     };
   }
 
