@@ -25,9 +25,10 @@ const FEWER_ARGS_ON_OLD_MARIADB = new Set(['aesEncrypt', 'aesDecrypt']);
 
 module.exports = (session) => {
   describe('MySQL fn helpers', () => {
-    const mariaDb = isMariaDb(session.knex);
-    const mariaDbVersion = getMariaDbVersion(session.knex);
-    const oldMariaDb = mariaDb && mariaDbVersion && mariaDbVersion[0] < 11;
+    // Read once the session has connected: a mysql2 client without a
+    // `version` in its config learns from the server that it's MariaDB.
+    let mariaDb;
+    let oldMariaDb;
 
     class Event extends Model {
       static get tableName() {
@@ -39,6 +40,9 @@ module.exports = (session) => {
 
     before(async () => {
       BoundEvent = Event.bindKnex(session.knex);
+      mariaDb = isMariaDb(session.knex);
+      const mariaDbVersion = getMariaDbVersion(session.knex);
+      oldMariaDb = mariaDb && mariaDbVersion && mariaDbVersion[0] < 11;
 
       await session.knex.schema.dropTableIfExists('MysqlFunctionsEvent');
       await session.knex.schema.createTable('MysqlFunctionsEvent', (table) => {

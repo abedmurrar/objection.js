@@ -13,6 +13,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - Hooks assigned to the operation of a custom operation factory, like an `onBuild` that adds a `where` clause, were lost when the query was cloned to run, so the delete or update left out what they added. Clones keep them now.
 - `deleteById(undefined)` with `toKnexQuery()` threw "undefined was passed to findById". It throws "undefined was passed to deleteById" now, as when the query is executed.
 
+## 4.9.5 (2026-11-29)
+
+### Bug fixes
+
+- With the `mysql2` driver on a MariaDB server and no `version` in the knex config, objection generated MySQL's `CAST(? AS JSON)`, which MariaDB rejects with a syntax error, in patches of JSON fields like `patch({ 'data:a': 1 })`, the `whereJson*` methods, `castJson()` and `val()` of objects and arrays. objection learns from the server that it's MariaDB now, before the first query of the knex, without a query of its own: it uses the version that knex asks for when it opens its first connection. Only when the first query runs in a transaction, or with mysql2's own connection pool, is it a `select version()`, once. A `version` in the knex config is used as before. See [MariaDB](/fork/mysql.md#connecting). Tested with a new `mariadb10-mysql2` test session, which runs the integration tests with the `mysql2` driver on MariaDB 10.6 when `DATABASES` names it.
+
 ### Internal
 
 - New random graph tests for `upsertGraph(..., { update: true })` with hooks that set columns and a json schema: the same nodes are written as with patches, the changed ones are validated as updates (required properties, schema defaults for the values the graph leaves out), and the unchanged ones get no update hook (`tests/integration/misc/graphFuzz.js`).

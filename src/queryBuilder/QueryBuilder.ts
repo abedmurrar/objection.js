@@ -7,6 +7,7 @@ import { createModifier } from '../utils/createModifier';
 import { ValidationErrorType } from '../model/ValidationError';
 import { isObject, isFunction, asArray } from '../utils/objectUtils';
 import { isPromise } from '../utils/promiseUtils/isPromise';
+import { isMySqlServerUnknown, learnMySqlServer } from '../utils/knexUtils';
 import { RelationExpression, DuplicateRelationError } from './RelationExpression';
 import { hasUndefinedId } from '../utils/assert';
 
@@ -1879,6 +1880,18 @@ function checkForUsage(builder: QueryBuilder): void {
 }
 
 function doExecute(builder: QueryBuilder): unknown {
+  // The SQL is built before knex connects. A mysql or mysql2 client finds out
+  // here, before its first query, whether the server is MariaDB.
+  const knex = builder.unsafeKnex();
+
+  if (knex !== null && isMySqlServerUnknown(knex)) {
+    return learnMySqlServer(knex).then(() => buildAndExecute(builder));
+  }
+
+  return buildAndExecute(builder);
+}
+
+function buildAndExecute(builder: QueryBuilder): unknown {
   builder = callOnBuildHooks(builder);
   const hooks = builder.operationsSummary().hooks;
   const queryExecutorOperation =

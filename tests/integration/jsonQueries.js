@@ -1601,14 +1601,24 @@ module.exports = (session) => {
         expectIdsEqual(await BoundModel.query().whereJsonHasAny('jsonObject', ['tags']), [1, 2, 3]);
       });
 
-      const mariaDbVersion = getMariaDbVersion(session.knex);
-      const hasJsonOverlaps =
-        !mariaDbVersion ||
-        mariaDbVersion[0] > 10 ||
-        (mariaDbVersion[0] === 10 && mariaDbVersion[1] >= 9);
+      // Read in the tests, once the session has connected: a mysql2 client
+      // without a `version` in its config learns from the server that it's
+      // MariaDB.
+      function hasJsonOverlaps() {
+        const mariaDbVersion = getMariaDbVersion(session.knex);
+        return (
+          !mariaDbVersion ||
+          mariaDbVersion[0] > 10 ||
+          (mariaDbVersion[0] === 10 && mariaDbVersion[1] >= 9)
+        );
+      }
 
-      if (session.isMySql() && !hasJsonOverlaps) {
-        it('whereJsonOverlaps should throw on MariaDB before 10.9', async () => {
+      if (session.isMySql()) {
+        it('whereJsonOverlaps should throw on MariaDB before 10.9', async function () {
+          if (hasJsonOverlaps()) {
+            this.skip();
+          }
+
           const err = await BoundModel.query()
             .whereJsonOverlaps('jsonArray', ['a'])
             .catch((err) => err);
@@ -1617,8 +1627,12 @@ module.exports = (session) => {
             'whereJsonOverlaps needs MariaDB 10.9 or newer, which has JSON_OVERLAPS().',
           );
         });
-      } else if (session.isMySql()) {
-        it('whereJsonOverlaps', async () => {
+
+        it('whereJsonOverlaps', async function () {
+          if (!hasJsonOverlaps()) {
+            this.skip();
+          }
+
           expectIdsEqual(
             await BoundModel.query().whereJsonOverlaps('jsonObject:tags', ['b', 'c']),
             [1, 2],
@@ -1631,7 +1645,11 @@ module.exports = (session) => {
           );
         });
 
-        it('whereJsonNotOverlaps should find NULL and missing fields', async () => {
+        it('whereJsonNotOverlaps should find NULL and missing fields', async function () {
+          if (!hasJsonOverlaps()) {
+            this.skip();
+          }
+
           expectIdsEqual(
             await BoundModel.query().whereJsonNotOverlaps('jsonObject:tags', ['a']),
             [2, 4],

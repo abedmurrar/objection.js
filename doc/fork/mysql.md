@@ -375,10 +375,20 @@ The MySQL features work on MariaDB too. They are tested on MariaDB 10.6 and 11.4
 
 ### Connecting
 
-objection recognizes MariaDB in two ways:
+objection recognizes MariaDB in three ways:
 
 - knex's `mariadb` client, which needs knex 3.3 and the `mariadb` driver. This is the recommended way.
-- With the `mysql2` driver, a `version` that contains `MariaDB` in the knex config. Without it, objection treats the server as MySQL and generates SQL that MariaDB rejects in places.
+- With the `mysql2` driver, a `version` that contains `MariaDB` in the knex config, like `version: '10.6.0-MariaDB'`. A `version` in the config is used as it is: `version: '8.0.0'` makes objection treat the server as MySQL, also when it's MariaDB.
+- With the `mysql2` driver and no `version` in the config, from the server. knex asks the server for its version when it opens its first connection, and objection builds the SQL of a query before knex runs it. So before the first query of a knex, objection takes a connection from the pool and gives it back, which makes knex open it and ask. The query then uses the same connection, so this runs no query of its own. Older releases treated such a server as MySQL, and `CAST(? AS JSON)` in patches of JSON fields, the `whereJson*` methods and `castJson()` failed with `You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'JSON)'`.
+
+What objection learns from the server is kept for each knex instance, and its transactions use it too. Some cases work differently:
+
+- If the first query of a knex runs in a transaction, objection asks the server with `select version()` once, in the transaction. knex opened the transaction's connection before objection saw it, and the transaction doesn't have what knex learned.
+- With [mysql2's own connection pool](#mysql2-s-own-connection-pool), knex doesn't ask the server, so objection asks with `select version()` once.
+- Queries that are only built, like `toKnexQuery().toSQL()`, before the first query of the knex runs are built for MySQL. So is SQL built with a knex that has no `connection`, which can't run queries, and the SQL of libraries that mock knex.
+- If `select version()` fails, the query is built for MySQL, and the next query asks again.
+
+Set the `version` in the config to build the right SQL before the first query, or to skip the question.
 
 ```js
 const knex = Knex({
@@ -421,6 +431,6 @@ These throw an error that says so, instead of sending SQL that MariaDB rejects:
 - `fn.regexpLike()`, `fn.memberOf()`, `fn.anyValue()`, `fn.grouping()`, `fn.uuidToBin()`, `fn.binToUuid()`, `fn.isUuid()`, `fn.icuVersion()`, `fn.rolesGraphml()`, `fn.statementDigest()`, `fn.statementDigestText()`, `fn.formatBytes()`, `fn.psCurrentThreadId()`, `fn.psThreadId()`, `fn.gtidSubset()`, `fn.gtidSubtract()`, `fn.waitForExecutedGtidSet()`, `fn.sourcePosWait()`, `fn.jsonSchemaValidationReport()`, `fn.jsonStorageFree()` and `fn.jsonStorageSize()`, which MariaDB doesn't have.
 - More than 2 arguments to `fn.regexpInstr()` and `fn.regexpSubstr()`, and more than 3 to `fn.regexpReplace()`.
 - The `returning` option of `fn.jsonValue()`.
-- `whereJsonOverlaps()` and `whereJsonNotOverlaps()` when the `version` in the knex config is older than 10.9, which added `JSON_OVERLAPS()`.
+- `whereJsonOverlaps()` and `whereJsonNotOverlaps()` when the `version` in the knex config, or the version of the server with the `mysql2` driver and no `version`, is older than 10.9, which added `JSON_OVERLAPS()`.
 
 `fn.jsonOverlaps()`, `fn.jsonSchemaValid()`, `fn.randomBytes()`, `fn.formatPicoTime()` and the extra arguments of `fn.aesEncrypt()` and `fn.aesDecrypt()` work on MariaDB 11.4, but not on 10.6. Ranking window functions like `fn.rank()` need an `orderBy` in `over()` on MariaDB.
