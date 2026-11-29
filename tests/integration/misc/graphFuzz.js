@@ -7,154 +7,57 @@ const { Model } = require('../../../');
 // reference, a has-many relation with a nullable composite foreign key and a
 // many-to-many relation with an extra column.
 //
+// The same graphs also run through two variants of the models, each on tables
+// of its own:
+//
+// - Hooks that set columns: `$beforeInsert()` and `$beforeUpdate()` of the
+//   owners normalize the name, default the status and stamp the times, and the
+//   static `beforeInsert()` and `beforeUpdate()` of the pets default the kind
+//   and stamp the time. The values that the graph gives are kept, and a node
+//   of upsertGraph() is only patched, and its hooks only called, when the graph
+//   gives it values that differ from the database (#2233, #2605).
+// - A custom query builder that leaves the hidden rows out of every find query
+//   and overrides `findById()`. The rows it hides are left as they are.
+//
 // GRAPH_FUZZ_RUNS sets the number of graphs per property (50 by default, 20 on
 // SQLite, whose writes are slower), and GRAPH_FUZZ_SEED the seed. A failure prints the seed and the smallest graph
 // that fails, which reruns with the same seed reproduce.
 const SEED = Number(process.env.GRAPH_FUZZ_SEED || 4242);
 const TAG_IDS = [1, 2, 3, 4, 5];
 
+// The times that the hooks stamp: `clock.now` is set before each write.
+const INSERT_STAMP = 100;
+const UPSERT_STAMP = 200;
+
 module.exports = (session) => {
+  const knex = session.knex;
+  const RUNS = Number(process.env.GRAPH_FUZZ_RUNS || (session.isSqlite() ? 20 : 50));
+
   describe('random graphs', function () {
-    const knex = session.knex;
-    const RUNS = Number(process.env.GRAPH_FUZZ_RUNS || (session.isSqlite() ? 20 : 50));
     // A graph takes up to about 100 ms on MySQL.
     this.timeout(Math.max(60000, RUNS * 500));
+    const t = tableNames('gf');
     let Owner;
 
     before(async () => {
-      await dropTables(knex);
-
-      await knex.schema
-        .createTable('gfOwner', (table) => {
-          table.integer('tenant');
-          table.integer('id');
-          table.string('name');
-          table.integer('mentorTenant').nullable();
-          table.integer('mentorId').nullable();
-          table.primary(['tenant', 'id']);
-        })
-        .createTable('gfTag', (table) => {
-          table.integer('id').primary();
-          table.string('name');
-        })
-        .createTable('gfPet', (table) => {
-          table.increments('id').primary();
-          table.string('name');
-          table.integer('ownerTenant').nullable();
-          table.integer('ownerId').nullable();
-          table.foreign(['ownerTenant', 'ownerId']).references(['tenant', 'id']).inTable('gfOwner');
-        })
-        .createTable('gfOwnerTag', (table) => {
-          table.integer('ownerTenant');
-          table.integer('ownerId');
-          table.integer('tagId').references('gfTag.id');
-          table.integer('note').nullable();
-          table.primary(['ownerTenant', 'ownerId', 'tagId']);
-          table.foreign(['ownerTenant', 'ownerId']).references(['tenant', 'id']).inTable('gfOwner');
-        });
-
-      class Tag extends Model {
-        static tableName = 'gfTag';
-      }
-
-      class Pet extends Model {
-        static tableName = 'gfPet';
-      }
-
-      Owner = class Owner extends Model {
-        static tableName = 'gfOwner';
-        static idColumn = ['tenant', 'id'];
-
-        static get relationMappings() {
-          return {
-            mentor: {
-              relation: Model.BelongsToOneRelation,
-              modelClass: Owner,
-              join: {
-                from: ['gfOwner.mentorTenant', 'gfOwner.mentorId'],
-                to: ['gfOwner.tenant', 'gfOwner.id'],
-              },
-            },
-            pets: {
-              relation: Model.HasManyRelation,
-              modelClass: Pet,
-              join: {
-                from: ['gfOwner.tenant', 'gfOwner.id'],
-                to: ['gfPet.ownerTenant', 'gfPet.ownerId'],
-              },
-            },
-            tags: {
-              relation: Model.ManyToManyRelation,
-              modelClass: Tag,
-              join: {
-                from: ['gfOwner.tenant', 'gfOwner.id'],
-                through: {
-                  from: ['gfOwnerTag.ownerTenant', 'gfOwnerTag.ownerId'],
-                  to: 'gfOwnerTag.tagId',
-                  extra: ['note'],
-                },
-                to: 'gfTag.id',
-              },
-            },
-          };
-        }
-      };
+      await dropTables(knex, t);
+      await createTables(knex, t);
+      ({ Owner } = defineModels(t));
     });
 
-    after(() => dropTables(knex));
-
-    async function reset() {
-      await knex('gfOwnerTag').delete();
-      await knex('gfPet').delete();
-      await knex('gfOwner').update({ mentorTenant: null, mentorId: null });
-      await knex('gfOwner').delete();
-      await knex('gfTag').delete();
-      await knex('gfTag').insert(TAG_IDS.map((id) => ({ id, name: `tag ${id}` })));
-    }
-
-    // Every owner in the database, with its relations, in a form that compares
-    // with the expected one.
-    async function fetchState() {
-      const owners = await Owner.query(knex)
-        .withGraphFetched('[pets, tags]')
-        .orderBy(['tenant', 'id']);
-
-      return owners.map((owner) => ({
-        tenant: owner.tenant,
-        id: owner.id,
-        name: owner.name,
-        mentor: owner.mentorId === null ? null : [owner.mentorTenant, owner.mentorId],
-        pets: owner.pets.map((pet) => pet.name).sort(),
-        tags: owner.tags.map((tag) => ({ id: tag.id, note: tag.note })).sort((a, b) => a.id - b.id),
-      }));
-    }
-
-    async function checkIntegrity() {
-      chai.expect(await knex('gfTag').orderBy('id').pluck('id')).to.eql(TAG_IDS);
-      // Every join row and pet belongs to an owner.
-      const orphanJoins = await knex('gfOwnerTag')
-        .leftJoin('gfOwner', function () {
-          this.on('gfOwner.tenant', 'gfOwnerTag.ownerTenant').andOn(
-            'gfOwner.id',
-            'gfOwnerTag.ownerId',
-          );
-        })
-        .whereNull('gfOwner.id');
-      chai.expect(orphanJoins).to.eql([]);
-      chai.expect(await knex('gfPet').whereNull('ownerId')).to.eql([]);
-    }
+    after(() => dropTables(knex, t));
 
     it('insertGraph() writes the graph it was given', () =>
       fc.assert(
         fc.asyncProperty(ownersArbitrary(), async (owners) => {
-          await reset();
+          await reset(knex, t);
           await Owner.query(knex).insertGraph(toGraph(owners), {
             allowRefs: true,
             relate: ['tags'],
           });
 
-          chai.expect(await fetchState()).to.eql(expectedState(owners));
-          await checkIntegrity();
+          chai.expect(await fetchState(knex, Owner)).to.eql(expectedState(owners));
+          await checkIntegrity(knex, t);
         }),
         { numRuns: RUNS, seed: SEED },
       ));
@@ -166,14 +69,14 @@ module.exports = (session) => {
             fc.tuple(fc.constant(owners), editsArbitrary(owners)),
           ),
           async ([owners, edits]) => {
-            await reset();
+            await reset(knex, t);
             await Owner.query(knex).insertGraph(toGraph(owners), {
               allowRefs: true,
               relate: ['tags'],
             });
-            const before = await fetchState();
+            const before = await fetchState(knex, Owner);
 
-            const pets = await knex('gfPet').select('id', 'name', 'ownerTenant', 'ownerId');
+            const pets = await knex(t.pet).select('id', 'name', 'ownerTenant', 'ownerId');
             const graph = edits.map((edit) => toUpsert(edit, owners, pets));
 
             await Owner.query(knex).upsertGraph(graph, {
@@ -186,21 +89,9 @@ module.exports = (session) => {
               return edit ? applyEdit(owner, edit) : owner;
             });
 
-            chai.expect(await fetchState()).to.eql(expected);
-            await checkIntegrity();
-
-            // The pets that were dropped are deleted, the others are kept.
-            const keptPetIds = new Set(graph.flatMap((it) => it.pets.map((pet) => pet.id)));
-            const editedOwners = new Set(edits.map((edit) => edit.index));
-
-            for (const pet of pets) {
-              const ownerIndex = owners.findIndex(
-                (it) => it.tenant === pet.ownerTenant && it.id === pet.ownerId,
-              );
-              const exists = (await knex('gfPet').where('id', pet.id)).length === 1;
-              const shouldExist = !editedOwners.has(ownerIndex) || keptPetIds.has(pet.id);
-              chai.expect(exists, `pet ${pet.id} (${pet.name})`).to.equal(shouldExist);
-            }
+            chai.expect(await fetchState(knex, Owner)).to.eql(expected);
+            await checkIntegrity(knex, t);
+            await checkPetsKept(knex, t, owners, edits, pets, graph);
           },
         ),
         { numRuns: RUNS, seed: SEED },
@@ -213,7 +104,7 @@ module.exports = (session) => {
           fc.constantFrom(1, 2),
           fc.boolean(),
           async (name, tenant, referFromFirst) => {
-            await reset();
+            await reset(knex, t);
             await Owner.query(knex).insert([
               { tenant, id: 1, name: 'root 1' },
               { tenant, id: 2, name: 'root 2' },
@@ -233,18 +124,396 @@ module.exports = (session) => {
 
             await Owner.query(knex).upsertGraph(graph, { relate: true, allowRefs: true });
 
-            const pets = await knex('gfPet').orderBy('ownerId').select('name', 'ownerId');
+            const pets = await knex(t.pet).orderBy('ownerId').select('name', 'ownerId');
             chai.expect(pets).to.eql([
               { name, ownerId: 3 },
               { name: `copy of ${name}`, ownerId: 4 },
             ]);
 
-            const roots = await knex('gfOwner')
-              .whereIn('id', [1, 2])
-              .orderBy('id')
-              .pluck('mentorId');
+            const roots = await knex(t.owner).whereIn('id', [1, 2]).orderBy('id').pluck('mentorId');
             chai.expect(roots).to.eql(referFromFirst ? [4, 3] : [3, 4]);
-            await checkIntegrity();
+            await checkIntegrity(knex, t);
+          },
+        ),
+        { numRuns: RUNS, seed: SEED },
+      ));
+  });
+
+  describe('random graphs with hooks that set columns', function () {
+    this.timeout(Math.max(60000, RUNS * 500));
+    const t = tableNames('gh');
+    const clock = { now: null };
+    // What each hook was called for: the owners' `tenant:id` keys and the pets'
+    // names.
+    const calls = { ownerInserts: [], ownerUpdates: [], petInserts: [], petUpdates: [] };
+    let Owner;
+
+    class HookOwner extends Model {
+      $beforeInsert(context) {
+        super.$beforeInsert(context);
+        calls.ownerInserts.push(ownerKey(this));
+        this.name = normalizeName(this.name);
+        if (this.status === undefined) {
+          this.status = 'new';
+        }
+        this.createdAt = clock.now;
+      }
+
+      async $beforeUpdate(opt, context) {
+        await super.$beforeUpdate(opt, context);
+        calls.ownerUpdates.push(ownerKey(this));
+        if (this.name !== undefined) {
+          this.name = normalizeName(this.name);
+        }
+        if (this.updatedAt === undefined) {
+          this.updatedAt = clock.now;
+        }
+      }
+    }
+
+    class HookPet extends Model {
+      static beforeInsert({ inputItems }) {
+        for (const pet of inputItems) {
+          calls.petInserts.push(pet.name);
+          if (pet.kind === undefined) {
+            pet.kind = 'dog';
+          }
+        }
+      }
+
+      static beforeUpdate({ inputItems }) {
+        for (const pet of inputItems) {
+          calls.petUpdates.push(pet.name);
+          pet.updatedAt = clock.now;
+        }
+      }
+    }
+
+    const stateOptions = {
+      ownerFields: ['status', 'createdAt', 'updatedAt'],
+      petFields: ['kind', 'updatedAt'],
+    };
+
+    before(async () => {
+      await dropTables(knex, t);
+      await createTables(knex, t, {
+        owner: (table) => {
+          table.string('status');
+          table.integer('createdAt').nullable();
+          table.integer('updatedAt').nullable();
+        },
+        pet: (table) => {
+          table.string('kind');
+          table.integer('updatedAt').nullable();
+        },
+      });
+      ({ Owner } = defineModels(t, { OwnerBase: HookOwner, PetBase: HookPet }));
+    });
+
+    after(() => dropTables(knex, t));
+
+    async function resetAll() {
+      await reset(knex, t);
+      clearCalls();
+    }
+
+    function clearCalls() {
+      for (const list of Object.values(calls)) {
+        list.length = 0;
+      }
+    }
+
+    async function insertGraph(owners, extras) {
+      clock.now = INSERT_STAMP;
+      await Owner.query(knex).insertGraph(toHookGraph(owners, extras), {
+        allowRefs: true,
+        relate: ['tags'],
+      });
+    }
+
+    it('insertGraph() writes the columns that the hooks set and keeps the given ones', () =>
+      fc.assert(
+        fc.asyncProperty(hookOwnersArbitrary(), async ([owners, extras]) => {
+          await resetAll();
+          await insertGraph(owners, extras);
+
+          chai
+            .expect(await fetchState(knex, Owner, stateOptions))
+            .to.eql(expectedHookState(owners, extras));
+
+          // Each insert hook ran once for each model, and no update hook ran.
+          chai.expect(sorted(calls.ownerInserts)).to.eql(sorted(owners.map(ownerKey)));
+          chai.expect(sorted(calls.petInserts)).to.eql(sorted(owners.flatMap((it) => it.pets)));
+          chai.expect(calls.ownerUpdates).to.eql([]);
+          chai.expect(calls.petUpdates).to.eql([]);
+          await checkIntegrity(knex, t);
+        }),
+        { numRuns: RUNS, seed: SEED },
+      ));
+
+    it('upsertGraph() patches through the hooks exactly the nodes that change', () =>
+      fc.assert(
+        fc.asyncProperty(
+          hookOwnersArbitrary().chain(([owners, extras]) =>
+            fc.tuple(
+              fc.constant(owners),
+              fc.constant(extras),
+              hookEditsArbitrary(owners),
+              fc.option(newOwnerArbitrary(owners), { nil: null }),
+            ),
+          ),
+          async ([owners, extras, edits, newOwner]) => {
+            await resetAll();
+            await insertGraph(owners, extras);
+            const before = await fetchState(knex, Owner, stateOptions);
+
+            const pets = await knex(t.pet).select('id', 'name', 'ownerTenant', 'ownerId');
+            const graph = edits.map((edit) => toHookUpsert(edit, owners, pets));
+            if (newOwner) {
+              graph.push(toNewOwner(newOwner));
+            }
+
+            clearCalls();
+            clock.now = UPSERT_STAMP;
+            await Owner.query(knex).upsertGraph(graph, {
+              relate: ['tags', 'mentor'],
+              // The current mentor is unrelated, not deleted.
+              unrelate: ['tags', 'mentor'],
+              insertMissing: true,
+            });
+
+            const expected = before.map((owner) => {
+              const edit = edits.find((it) => it.index === indexOf(owners, owner));
+              return edit ? applyHookEdit(owner, edit) : owner;
+            });
+            if (newOwner) {
+              expected.push(expectedNewOwner(newOwner));
+              expected.sort(byKey);
+            }
+
+            chai.expect(await fetchState(knex, Owner, stateOptions)).to.eql(expected);
+
+            // The update hooks ran once for each node that changes, and not for
+            // the others, and the insert hooks once for each new model.
+            const changedOwners = edits.filter((edit) =>
+              ownerChanges(
+                before.find((it) => indexOf(owners, it) === edit.index),
+                edit,
+              ),
+            );
+            chai
+              .expect(sorted(calls.ownerUpdates))
+              .to.eql(sorted(changedOwners.map((edit) => ownerKey(owners[edit.index]))));
+            chai
+              .expect(sorted(calls.petUpdates))
+              .to.eql(
+                sorted(
+                  edits.flatMap((edit) =>
+                    edit.renamePets ? edit.keepPets.map((name) => petName(edit, name)) : [],
+                  ),
+                ),
+              );
+            chai.expect(calls.ownerInserts).to.eql(newOwner ? [ownerKey(newOwner)] : []);
+            chai
+              .expect(sorted(calls.petInserts))
+              .to.eql(
+                sorted([
+                  ...edits.flatMap((edit) => hookNewPets(edit).map((pet) => pet.name)),
+                  ...(newOwner ? newOwner.pets : []),
+                ]),
+              );
+
+            await checkIntegrity(knex, t);
+            await checkPetsKept(knex, t, owners, edits, pets, graph);
+          },
+        ),
+        { numRuns: RUNS, seed: SEED },
+      ));
+  });
+
+  describe('random graphs through a custom query builder', function () {
+    this.timeout(Math.max(60000, RUNS * 500));
+    const t = tableNames('gq');
+    const HIDDEN_TAG_ID = 6;
+    // The ids that `findById()` was called with, by model.
+    const findByIdCalls = [];
+    let Owner;
+    // Models without the custom builder, which see every row, for the checks.
+    let Plain;
+
+    class FuzzQueryBuilder extends Model.QueryBuilder {
+      constructor(...args) {
+        super(...args);
+        this.includeHidden = false;
+      }
+
+      withHidden() {
+        this.includeHidden = true;
+        return this;
+      }
+
+      visible() {
+        return this.whereNull(`${this.tableRefFor(this.modelClass())}.hiddenAt`);
+      }
+
+      // Also takes the key of an owner as a `tenant-id` string.
+      findById(id) {
+        const key = typeof id === 'string' ? id.split('-').map(Number) : id;
+        findByIdCalls.push({ model: this.modelClass().name, id: key });
+        return super.findById(key);
+      }
+    }
+
+    class FuzzModel extends Model {
+      static QueryBuilder = FuzzQueryBuilder;
+
+      // Every find query of these models leaves out the hidden rows.
+      static query(...args) {
+        return super.query(...args).onBuild((builder) => {
+          if (builder.isFind() && !builder.includeHidden) {
+            builder.visible();
+          }
+        });
+      }
+    }
+
+    const tagIds = [...TAG_IDS, HIDDEN_TAG_ID];
+    const visibleOnly = { visibleOnly: true };
+
+    before(async () => {
+      await dropTables(knex, t);
+      const hiddenAt = (table) => table.string('hiddenAt').nullable();
+      await createTables(knex, t, { owner: hiddenAt, pet: hiddenAt, tag: hiddenAt });
+      ({ Owner } = defineModels(t, {
+        OwnerBase: FuzzModel,
+        PetBase: FuzzModel,
+        TagBase: FuzzModel,
+      }));
+      Plain = defineModels(t);
+    });
+
+    after(() => dropTables(knex, t));
+
+    // A hidden tag and a hidden owner, which the graphs don't refer to.
+    async function resetAll() {
+      await reset(knex, t);
+      await knex(t.tag).insert({ id: HIDDEN_TAG_ID, name: 'hidden tag', hiddenAt: 'hidden' });
+      await knex(t.owner).insert({ tenant: 1, id: 99, name: 'hidden owner', hiddenAt: 'hidden' });
+      findByIdCalls.length = 0;
+    }
+
+    // The hidden rows and the join rows of the hidden tag.
+    async function hiddenRows() {
+      return {
+        owners: await knex(t.owner).whereNotNull('hiddenAt').orderBy(['tenant', 'id']),
+        pets: await knex(t.pet).whereNotNull('hiddenAt').orderBy('id'),
+        tags: await knex(t.tag).whereNotNull('hiddenAt').orderBy('id'),
+        joins: await knex(t.ownerTag)
+          .where('tagId', HIDDEN_TAG_ID)
+          .orderBy(['ownerTenant', 'ownerId']),
+      };
+    }
+
+    function checkFindByIdCalls() {
+      for (const { model, id } of findByIdCalls) {
+        const valid =
+          model === 'Owner'
+            ? Array.isArray(id) && id.length === 2 && id.every(Number.isInteger)
+            : Number.isInteger(id);
+        chai.expect(valid, `findById() of ${model} with ${JSON.stringify(id)}`).to.equal(true);
+      }
+    }
+
+    it('insertGraph() writes the graph through the custom builder', () =>
+      fc.assert(
+        fc.asyncProperty(ownersArbitrary(), async (owners) => {
+          await resetAll();
+          const hidden = await hiddenRows();
+
+          await Owner.query(knex).insertGraph(toGraph(owners), {
+            allowRefs: true,
+            relate: ['tags'],
+          });
+
+          chai
+            .expect(await fetchState(knex, Plain.Owner, visibleOnly))
+            .to.eql(expectedState(owners));
+          chai.expect(await hiddenRows()).to.eql(hidden);
+          checkFindByIdCalls();
+          await checkIntegrity(knex, t, tagIds);
+        }),
+        { numRuns: RUNS, seed: SEED },
+      ));
+
+    it('upsertGraph() through the custom builder leaves the hidden rows alone', () =>
+      fc.assert(
+        fc.asyncProperty(
+          ownersArbitrary().chain((owners) =>
+            fc.tuple(
+              fc.constant(owners),
+              editsArbitrary(owners),
+              // Which owners get a hidden pet, and a join row to the hidden tag.
+              fc.array(fc.tuple(fc.boolean(), fc.boolean()), {
+                minLength: owners.length,
+                maxLength: owners.length,
+              }),
+            ),
+          ),
+          async ([owners, edits, decoys]) => {
+            await resetAll();
+            await Owner.query(knex).insertGraph(toGraph(owners), {
+              allowRefs: true,
+              relate: ['tags'],
+            });
+            const before = await fetchState(knex, Plain.Owner, visibleOnly);
+            const pets = await knex(t.pet)
+              .whereNull('hiddenAt')
+              .select('id', 'name', 'ownerTenant', 'ownerId');
+
+            for (const [index, [hiddenPet, hiddenTag]] of decoys.entries()) {
+              const { tenant, id } = owners[index];
+              if (hiddenPet) {
+                await knex(t.pet).insert({
+                  name: `hidden-${index}`,
+                  ownerTenant: tenant,
+                  ownerId: id,
+                  hiddenAt: 'hidden',
+                });
+              }
+              if (hiddenTag) {
+                await knex(t.ownerTag).insert({
+                  ownerTenant: tenant,
+                  ownerId: id,
+                  tagId: HIDDEN_TAG_ID,
+                  note: index,
+                });
+              }
+            }
+            const hidden = await hiddenRows();
+
+            const graph = edits.map((edit) => toUpsert(edit, owners, pets));
+            await Owner.query(knex).upsertGraph(graph, {
+              relate: ['tags'],
+              unrelate: ['tags'],
+            });
+
+            const expected = before.map((owner) => {
+              const edit = edits.find((it) => it.index === indexOf(owners, owner));
+              return edit ? applyEdit(owner, edit) : owner;
+            });
+
+            chai.expect(await fetchState(knex, Plain.Owner, visibleOnly)).to.eql(expected);
+            chai.expect(await hiddenRows()).to.eql(hidden);
+            // The flag of `withHidden()` is kept when the query runs as a clone.
+            chai
+              .expect(await Owner.query(knex).withHidden().resultSize())
+              .to.equal(owners.length + 1);
+            checkFindByIdCalls();
+            const [first] = expected;
+            const found = await Owner.query(knex).findById(`${first.tenant}-${first.id}`);
+            chai.expect(found.name).to.equal(first.name);
+            await checkIntegrity(knex, t, tagIds);
+            await checkPetsKept(knex, t, owners, edits, pets, graph);
           },
         ),
         { numRuns: RUNS, seed: SEED },
@@ -252,12 +521,187 @@ module.exports = (session) => {
   });
 };
 
-function dropTables(knex) {
+function tableNames(prefix) {
+  return {
+    owner: `${prefix}Owner`,
+    tag: `${prefix}Tag`,
+    pet: `${prefix}Pet`,
+    ownerTag: `${prefix}OwnerTag`,
+  };
+}
+
+// `columns` adds the columns of a variant to the owners, pets and tags.
+function createTables(knex, t, columns = {}) {
+  const add = (name, table) => columns[name] && columns[name](table);
+
   return knex.schema
-    .dropTableIfExists('gfOwnerTag')
-    .dropTableIfExists('gfPet')
-    .dropTableIfExists('gfTag')
-    .dropTableIfExists('gfOwner');
+    .createTable(t.owner, (table) => {
+      table.integer('tenant');
+      table.integer('id');
+      table.string('name');
+      table.integer('mentorTenant').nullable();
+      table.integer('mentorId').nullable();
+      table.primary(['tenant', 'id']);
+      add('owner', table);
+    })
+    .createTable(t.tag, (table) => {
+      table.integer('id').primary();
+      table.string('name');
+      add('tag', table);
+    })
+    .createTable(t.pet, (table) => {
+      table.increments('id').primary();
+      table.string('name');
+      table.integer('ownerTenant').nullable();
+      table.integer('ownerId').nullable();
+      table.foreign(['ownerTenant', 'ownerId']).references(['tenant', 'id']).inTable(t.owner);
+      add('pet', table);
+    })
+    .createTable(t.ownerTag, (table) => {
+      table.integer('ownerTenant');
+      table.integer('ownerId');
+      table.integer('tagId').references(`${t.tag}.id`);
+      table.integer('note').nullable();
+      table.primary(['ownerTenant', 'ownerId', 'tagId']);
+      table.foreign(['ownerTenant', 'ownerId']).references(['tenant', 'id']).inTable(t.owner);
+    });
+}
+
+function dropTables(knex, t) {
+  return knex.schema
+    .dropTableIfExists(t.ownerTag)
+    .dropTableIfExists(t.pet)
+    .dropTableIfExists(t.tag)
+    .dropTableIfExists(t.owner);
+}
+
+// The models of the tables `t`, extending the classes of a variant.
+function defineModels(t, { OwnerBase = Model, PetBase = Model, TagBase = Model } = {}) {
+  class Tag extends TagBase {
+    static tableName = t.tag;
+  }
+
+  class Pet extends PetBase {
+    static tableName = t.pet;
+  }
+
+  class Owner extends OwnerBase {
+    static tableName = t.owner;
+    static idColumn = ['tenant', 'id'];
+
+    static get relationMappings() {
+      return {
+        mentor: {
+          relation: Model.BelongsToOneRelation,
+          modelClass: Owner,
+          join: {
+            from: [`${t.owner}.mentorTenant`, `${t.owner}.mentorId`],
+            to: [`${t.owner}.tenant`, `${t.owner}.id`],
+          },
+        },
+        pets: {
+          relation: Model.HasManyRelation,
+          modelClass: Pet,
+          join: {
+            from: [`${t.owner}.tenant`, `${t.owner}.id`],
+            to: [`${t.pet}.ownerTenant`, `${t.pet}.ownerId`],
+          },
+        },
+        tags: {
+          relation: Model.ManyToManyRelation,
+          modelClass: Tag,
+          join: {
+            from: [`${t.owner}.tenant`, `${t.owner}.id`],
+            through: {
+              from: [`${t.ownerTag}.ownerTenant`, `${t.ownerTag}.ownerId`],
+              to: `${t.ownerTag}.tagId`,
+              extra: ['note'],
+            },
+            to: `${t.tag}.id`,
+          },
+        },
+      };
+    }
+  }
+
+  return { Owner, Pet, Tag };
+}
+
+async function reset(knex, t) {
+  await knex(t.ownerTag).delete();
+  await knex(t.pet).delete();
+  await knex(t.owner).update({ mentorTenant: null, mentorId: null });
+  await knex(t.owner).delete();
+  await knex(t.tag).delete();
+  await knex(t.tag).insert(TAG_IDS.map((id) => ({ id, name: `tag ${id}` })));
+}
+
+// Every owner in the database, with its relations, in a form that compares
+// with the expected one. `ownerFields` and `petFields` add the columns of a
+// variant, and `visibleOnly` leaves out the rows that a variant hides.
+async function fetchState(
+  knex,
+  Owner,
+  { ownerFields = [], petFields = [], visibleOnly = false } = {},
+) {
+  const query = Owner.query(knex).orderBy(['tenant', 'id']);
+
+  if (visibleOnly) {
+    query
+      .whereNull('hiddenAt')
+      .withGraphFetched('[pets(visible), tags(visible)]')
+      .modifiers({
+        visible: (qb) => qb.whereNull(`${qb.tableRefFor(qb.modelClass())}.hiddenAt`),
+      });
+  } else {
+    query.withGraphFetched('[pets, tags]');
+  }
+
+  const owners = await query;
+  const pick = (model, fields) => Object.fromEntries(fields.map((it) => [it, model[it]]));
+
+  return owners.map((owner) => ({
+    tenant: owner.tenant,
+    id: owner.id,
+    name: owner.name,
+    ...pick(owner, ownerFields),
+    mentor: owner.mentorId === null ? null : [owner.mentorTenant, owner.mentorId],
+    pets:
+      petFields.length === 0
+        ? owner.pets.map((pet) => pet.name).sort()
+        : owner.pets.map((pet) => ({ name: pet.name, ...pick(pet, petFields) })).sort(byName),
+    tags: owner.tags.map((tag) => ({ id: tag.id, note: tag.note })).sort((a, b) => a.id - b.id),
+  }));
+}
+
+async function checkIntegrity(knex, t, tagIds = TAG_IDS) {
+  chai.expect(await knex(t.tag).orderBy('id').pluck('id')).to.eql(tagIds);
+  // Every join row and pet belongs to an owner.
+  const orphanJoins = await knex(t.ownerTag)
+    .leftJoin(t.owner, function () {
+      this.on(`${t.owner}.tenant`, `${t.ownerTag}.ownerTenant`).andOn(
+        `${t.owner}.id`,
+        `${t.ownerTag}.ownerId`,
+      );
+    })
+    .whereNull(`${t.owner}.id`);
+  chai.expect(orphanJoins).to.eql([]);
+  chai.expect(await knex(t.pet).whereNull('ownerId')).to.eql([]);
+}
+
+// The pets that the upsert dropped are deleted, the others are kept.
+async function checkPetsKept(knex, t, owners, edits, pets, graph) {
+  const keptPetIds = new Set(graph.flatMap((it) => it.pets.map((pet) => pet.id)));
+  const editedOwners = new Set(edits.map((edit) => edit.index));
+
+  for (const pet of pets) {
+    const ownerIndex = owners.findIndex(
+      (it) => it.tenant === pet.ownerTenant && it.id === pet.ownerId,
+    );
+    const exists = (await knex(t.pet).where('id', pet.id)).length === 1;
+    const shouldExist = !editedOwners.has(ownerIndex) || keptPetIds.has(pet.id);
+    chai.expect(exists, `pet ${pet.id} (${pet.name})`).to.equal(shouldExist);
+  }
 }
 
 // 1 to 4 owners. Owner `i` has the id `i + 1`, so the composite keys are
@@ -305,17 +749,21 @@ function editsArbitrary(owners) {
             keepPets: fc.subarray(owners[index].pets),
             renamePets: fc.boolean(),
             newPets: fc.array(fc.stringMatching(/^[a-z]{1,6}$/), { maxLength: 2 }),
-            tags: fc.uniqueArray(
-              fc.record({
-                id: fc.constantFrom(...TAG_IDS),
-                note: fc.option(fc.integer({ min: 0, max: 99 }), { nil: null }),
-              }),
-              { selector: (tag) => tag.id, maxLength: 3 },
-            ),
+            tags: tagsArbitrary(),
           }),
         ),
       ),
     );
+}
+
+function tagsArbitrary() {
+  return fc.uniqueArray(
+    fc.record({
+      id: fc.constantFrom(...TAG_IDS),
+      note: fc.option(fc.integer({ min: 0, max: 99 }), { nil: null }),
+    }),
+    { selector: (tag) => tag.id, maxLength: 3 },
+  );
 }
 
 function toGraph(owners) {
@@ -340,7 +788,7 @@ function expectedState(owners) {
       pets: [...owner.pets].sort(),
       tags: [...owner.tags].sort((a, b) => a.id - b.id),
     }))
-    .sort((a, b) => a.tenant - b.tenant || a.id - b.id);
+    .sort(byKey);
 }
 
 function indexOf(owners, owner) {
@@ -356,24 +804,26 @@ function newPetNames(edit) {
 }
 
 function toUpsert(edit, owners, pets) {
+  return {
+    tenant: owners[edit.index].tenant,
+    id: owners[edit.index].id,
+    name: edit.name,
+    pets: [...keptPets(edit, owners, pets), ...newPetNames(edit).map((name) => ({ name }))],
+    tags: edit.tags.map((tag) => ({ id: tag.id, note: tag.note })),
+  };
+}
+
+// The pets of the edited owner that the edit keeps, by id.
+function keptPets(edit, owners, pets) {
   const owner = owners[edit.index];
   const ownerPets = pets.filter(
     (pet) => pet.ownerTenant === owner.tenant && pet.ownerId === owner.id,
   );
 
-  return {
-    tenant: owner.tenant,
-    id: owner.id,
-    name: edit.name,
-    pets: [
-      ...edit.keepPets.map((name) => ({
-        id: ownerPets.find((pet) => pet.name === name).id,
-        name: petName(edit, name),
-      })),
-      ...newPetNames(edit).map((name) => ({ name })),
-    ],
-    tags: edit.tags.map((tag) => ({ id: tag.id, note: tag.note })),
-  };
+  return edit.keepPets.map((name) => ({
+    id: ownerPets.find((pet) => pet.name === name).id,
+    name: petName(edit, name),
+  }));
 }
 
 function applyEdit(owner, edit) {
@@ -383,4 +833,250 @@ function applyEdit(owner, edit) {
     pets: [...edit.keepPets.map((name) => petName(edit, name)), ...newPetNames(edit)].sort(),
     tags: [...edit.tags].sort((a, b) => a.id - b.id),
   };
+}
+
+// The hooks variant.
+
+function normalizeName(name) {
+  return name.trim().toLowerCase();
+}
+
+function ownerKey(owner) {
+  return `${owner.tenant}:${owner.id}`;
+}
+
+// A name that normalizes to `name`.
+function messyNameArbitrary(name) {
+  return fc.constantFrom(name, name.toUpperCase(), ` ${name} `);
+}
+
+function rawNameArbitrary() {
+  return fc.stringMatching(/^ ?[a-zA-Z]{1,6} ?$/);
+}
+
+function statusArbitrary() {
+  return fc.option(fc.constantFrom('new', 'active', 'gone'), { nil: undefined, freq: 2 });
+}
+
+function kindArbitrary() {
+  return fc.option(fc.constantFrom('cat', 'dog'), { nil: undefined, freq: 2 });
+}
+
+// The owners of `ownersArbitrary()`, and for each of them the name that the
+// graph gives, which the hook normalizes to the owner's name, the status, if
+// the graph gives one, and the kinds of the pets, where the graph gives them.
+function hookOwnersArbitrary() {
+  return ownersArbitrary().chain((owners) =>
+    fc.tuple(
+      fc.constant(owners),
+      fc.tuple(
+        ...owners.map((owner) =>
+          fc.record({
+            rawName: messyNameArbitrary(owner.name),
+            status: statusArbitrary(),
+            petKinds: fc.tuple(...owner.pets.map(() => kindArbitrary())),
+          }),
+        ),
+      ),
+    ),
+  );
+}
+
+function toHookGraph(owners, extras) {
+  return toGraph(owners).map((node, index) => {
+    const extra = extras[index];
+
+    return {
+      ...node,
+      name: extra.rawName,
+      ...given({ status: extra.status }),
+      pets: node.pets.map((pet, i) => ({ ...pet, ...given({ kind: extra.petKinds[i] }) })),
+    };
+  });
+}
+
+function expectedHookState(owners, extras) {
+  const state = expectedState(owners);
+
+  return state.map((owner) => {
+    const index = indexOf(owners, owner);
+    const extra = extras[index];
+
+    return {
+      ...owner,
+      status: extra.status ?? 'new',
+      createdAt: INSERT_STAMP,
+      updatedAt: null,
+      pets: owners[index].pets
+        .map((name, i) => ({ name, kind: extra.petKinds[i] ?? 'dog', updatedAt: null }))
+        .sort(byName),
+    };
+  });
+}
+
+// Edits like `editsArbitrary()`, where the graph may leave out the name, or
+// give the current one, in the same or another case, and may give a status,
+// an `updatedAt`, the kinds of the new pets, and a mentor to relate, as the
+// `[tenant, id]` key of an owner that isn't edited.
+function hookEditsArbitrary(owners) {
+  return fc
+    .uniqueArray(fc.nat({ max: owners.length - 1 }), { minLength: 1, maxLength: owners.length })
+    .chain((indexes) =>
+      fc.tuple(
+        ...indexes.map((index) => {
+          const { name } = owners[index];
+          const mentors = owners
+            .filter((_, i) => !indexes.includes(i))
+            .map((owner) => [owner.tenant, owner.id]);
+
+          return fc.record({
+            index: fc.constant(index),
+            name: fc.oneof(
+              fc.constant(undefined),
+              fc.constant(name),
+              fc.constant(name.toUpperCase()),
+              rawNameArbitrary(),
+            ),
+            status: statusArbitrary(),
+            updatedAt: fc.option(fc.integer({ min: 1, max: 9 }), { nil: undefined, freq: 2 }),
+            keepPets: fc.subarray(owners[index].pets),
+            renamePets: fc.boolean(),
+            newPets: fc.array(
+              fc.record({ name: fc.stringMatching(/^[a-z]{1,6}$/), kind: kindArbitrary() }),
+              { maxLength: 2 },
+            ),
+            tags: tagsArbitrary(),
+            mentor:
+              mentors.length === 0
+                ? fc.constant(undefined)
+                : fc.option(fc.constantFrom(...mentors), { nil: undefined, freq: 2 }),
+          });
+        }),
+      ),
+    );
+}
+
+// A new owner for upsertGraph() to insert, after the existing ones.
+function newOwnerArbitrary(owners) {
+  return fc.record({
+    tenant: fc.constantFrom(1, 2),
+    id: fc.constant(owners.length + 1),
+    rawName: rawNameArbitrary(),
+    status: statusArbitrary(),
+    pets: fc
+      .array(fc.stringMatching(/^[a-z]{1,6}$/), { maxLength: 2 })
+      .map((names) => names.map((name, i) => `${name}-added-${i}`)),
+  });
+}
+
+function hookNewPets(edit) {
+  return edit.newPets.map((pet, i) => ({
+    name: `${pet.name}-new-${edit.index}-${i}`,
+    ...given({ kind: pet.kind }),
+  }));
+}
+
+// The owner's own values that the edit gives.
+function givenOwnerValues(edit) {
+  return given({ name: edit.name, status: edit.status, updatedAt: edit.updatedAt });
+}
+
+// Whether upsertGraph() patches the owner: some value that the graph gives
+// differs from the database, as compared before the hooks run (#2605), or the
+// owner relates another mentor.
+function ownerChanges(owner, edit) {
+  return (
+    Object.entries(givenOwnerValues(edit)).some(([key, value]) => value != owner[key]) ||
+    (edit.mentor !== undefined && !sameKey(owner.mentor, edit.mentor))
+  );
+}
+
+function sameKey(a, b) {
+  return a !== null && a[0] === b[0] && a[1] === b[1];
+}
+
+function toHookUpsert(edit, owners, pets) {
+  return {
+    tenant: owners[edit.index].tenant,
+    id: owners[edit.index].id,
+    ...givenOwnerValues(edit),
+    ...(edit.mentor === undefined
+      ? {}
+      : { mentor: { tenant: edit.mentor[0], id: edit.mentor[1] } }),
+    pets: [...keptPets(edit, owners, pets), ...hookNewPets(edit)],
+    tags: edit.tags.map((tag) => ({ id: tag.id, note: tag.note })),
+  };
+}
+
+function applyHookEdit(owner, edit) {
+  // A patched owner gets the values of the graph, which the hook normalizes,
+  // and the hook stamps `updatedAt` unless the graph gives it (#2233).
+  const patched = ownerChanges(owner, edit)
+    ? {
+        name: normalizeName(edit.name ?? owner.name),
+        status: edit.status ?? owner.status,
+        updatedAt: edit.updatedAt ?? UPSERT_STAMP,
+      }
+    : {};
+
+  // A renamed pet is patched, and stamped by the static hook.
+  const kept = edit.keepPets.map((name) => {
+    const pet = owner.pets.find((it) => it.name === name);
+    return edit.renamePets ? { ...pet, name: petName(edit, name), updatedAt: UPSERT_STAMP } : pet;
+  });
+  const added = hookNewPets(edit).map((pet) => ({
+    name: pet.name,
+    kind: pet.kind ?? 'dog',
+    updatedAt: null,
+  }));
+
+  return {
+    ...owner,
+    ...patched,
+    mentor: edit.mentor ?? owner.mentor,
+    pets: [...kept, ...added].sort(byName),
+    tags: [...edit.tags].sort((a, b) => a.id - b.id),
+  };
+}
+
+function toNewOwner(newOwner) {
+  return {
+    tenant: newOwner.tenant,
+    id: newOwner.id,
+    name: newOwner.rawName,
+    ...given({ status: newOwner.status }),
+    pets: newOwner.pets.map((name) => ({ name })),
+  };
+}
+
+function expectedNewOwner(newOwner) {
+  return {
+    tenant: newOwner.tenant,
+    id: newOwner.id,
+    name: normalizeName(newOwner.rawName),
+    status: newOwner.status ?? 'new',
+    createdAt: UPSERT_STAMP,
+    updatedAt: null,
+    mentor: null,
+    pets: newOwner.pets.map((name) => ({ name, kind: 'dog', updatedAt: null })).sort(byName),
+    tags: [],
+  };
+}
+
+// The properties of `values` that aren't undefined: the graphs leave out the
+// values that they don't give.
+function given(values) {
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
+}
+
+function sorted(values) {
+  return [...values].sort();
+}
+
+function byKey(a, b) {
+  return a.tenant - b.tenant || a.id - b.id;
+}
+
+function byName(a, b) {
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 }
