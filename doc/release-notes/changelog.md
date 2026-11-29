@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.9.2 (2026-11-29)
+
 ### Bug fixes
 
 - Query properties of model instances, like `raw()`, `val()` or a subquery given with `$setJson()` or `fromJson()`, were written again by every later write, and by `$clone()`, also after the property was given a value by an assignment, `$set()` or a fetch, which was lost. A key holds a value or a query property now: a value given for it, also by a hook or by a relation's foreign key, replaces the query property, and the query properties of earlier `$setJson()` calls are kept. The schema defaults aren't set on the model for keys given as query properties either. Ported from [ditojs/objection](/fork/dito.md).
