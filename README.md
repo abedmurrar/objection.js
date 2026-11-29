@@ -68,13 +68,13 @@ await Person.query().insertGraph({
 
 ## Requirements
 
-| Dependency | Version                                                |
-| ---------- | ------------------------------------------------------ |
-| Node.js    | 22 or newer (22, 24 and 26 are tested)                 |
-| knex       | 3.3 or newer                                           |
-| MySQL      | 8.0.17 or newer (tested on 8.4 with `mysql2`)          |
-| MariaDB    | 10.6 or newer (tested on 10.6 and 11.4 with `mariadb`) |
-| SQLite     | 3.35 or newer for batch inserts                        |
+| Dependency | Version                                                                           |
+| ---------- | --------------------------------------------------------------------------------- |
+| Node.js    | 22 or newer (22, 24 and 26 are tested)                                            |
+| knex       | 3.3 or newer                                                                      |
+| MySQL      | 8.0.17 or newer (tested on 8.4 with `mysql2`)                                     |
+| MariaDB    | 10.6 or newer (tested on 10.6 and 11.4 with `mariadb`, and on 10.6 with `mysql2`) |
+| SQLite     | 3.35 or newer for batch inserts                                                   |
 
 Postgres is tested on the current release.
 
