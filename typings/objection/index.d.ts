@@ -3721,6 +3721,12 @@ declare namespace Objection {
     upperCase?: boolean;
     underscoreBeforeDigits?: boolean;
     underscoreBetweenUppercaseLetters?: boolean;
+    /**
+     * Never put an underscore right after an existing one, so `foo_1` stays
+     * `foo_1` instead of becoming `foo__1` with `underscoreBeforeDigits`.
+     * `false` by default.
+     */
+    noDoubleUnderscores?: boolean;
   }
 
   export interface SnakeCaseMappersOptions extends KnexSnakeCaseMappersOptions {

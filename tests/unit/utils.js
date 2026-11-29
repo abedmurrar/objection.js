@@ -6,6 +6,7 @@ const {
   camelCase,
   snakeCaseKeys,
   camelCaseKeys,
+  snakeCaseMappers,
 } = require('../../lib/utils/identifierMapping');
 
 const { compose, mixin } = require('../../lib/utils/mixin');
@@ -171,6 +172,19 @@ describe('utils', () => {
         'foo_bar.spam_baz.trolo_lolo',
       );
 
+      // #2805, from ditojs/objection 3fded6bf and 35adc13a.
+      testNoDoubleUnderscores('foo_1', 'foo_1');
+      testNoDoubleUnderscores('address_line_2', 'address_line_2');
+      testNoDoubleUnderscores('foo_Bar', 'foo_bar');
+      testNoDoubleUnderscores('foo1Bar', 'foo_1_bar');
+      testNoDoubleUnderscores('line2', 'line_2');
+      testNoDoubleUnderscores('fooBar', 'foo_bar');
+
+      it('should double the underscores without noDoubleUnderscores, as before', () => {
+        expect(snakeCase('foo_1', { underscoreBeforeDigits: true })).to.equal('foo__1');
+        expect(snakeCase('foo_Bar')).to.equal('foo__bar');
+      });
+
       function test(camel, snake, backToCamel) {
         backToCamel = backToCamel || camel;
 
@@ -190,6 +204,15 @@ describe('utils', () => {
         it(`${camel} --> ${snake} --> ${backToCamel}`, () => {
           expect(snakeCase(camel, opt)).to.equal(snake);
           expect(camelCase(snakeCase(camel, opt), opt)).to.equal(backToCamel);
+        });
+      }
+
+      function testNoDoubleUnderscores(input, snake) {
+        const opt = { underscoreBeforeDigits: true, noDoubleUnderscores: true };
+
+        it(`${input} --> ${snake} with noDoubleUnderscores`, () => {
+          expect(snakeCase(input, opt)).to.equal(snake);
+          expect(snakeCaseMappers(opt).format({ [input]: 1 })).to.eql({ [snake]: 1 });
         });
       }
 

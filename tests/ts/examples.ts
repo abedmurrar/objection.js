@@ -1302,5 +1302,15 @@ const preservingMappers: objection.ColumnNameMappers = objection.snakeCaseMapper
   upperCase: false,
 });
 const knexMappers: objection.KnexMappers = objection.knexSnakeCaseMappers({ upperCase: false });
+// Both take noDoubleUnderscores (#2805).
+const noDoubleMappers: objection.ColumnNameMappers = objection.snakeCaseMappers({
+  underscoreBeforeDigits: true,
+  noDoubleUnderscores: true,
+});
+const knexNoDoubleMappers: objection.KnexMappers = objection.knexSnakeCaseMappers({
+  noDoubleUnderscores: true,
+});
 void preservingMappers;
 void knexMappers;
+void noDoubleMappers;
+void knexNoDoubleMappers;
