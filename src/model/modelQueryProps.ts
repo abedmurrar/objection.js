@@ -17,9 +17,14 @@ interface KnexRawConvertable {
 // that they can be later merged back to its database json. A key holds either
 // a value or a query property, so the keys given in `json` replace the ones
 // that the model holds as the other kind (dito #202).
-function splitQueryProps(model: Model, json: ModelJson): ModelJson {
+// `oldQueryProps` are the ones that `model` holds, see `getQueryProps()`.
+// Returns `json` itself if it has none.
+function splitQueryProps(
+  model: Model,
+  json: ModelJson,
+  oldQueryProps: ModelJson | undefined = getQueryProps(model),
+): ModelJson {
   const keys = Object.keys(json);
-  const oldQueryProps = model[QUERY_PROPS_PROPERTY] as ModelJson | undefined;
 
   if (!json.$isObjectionModel && hasQueryProps(json, keys)) {
     const queryProps: ModelJson = Object.assign({}, oldQueryProps);
@@ -48,6 +53,11 @@ function splitQueryProps(model: Model, json: ModelJson): ModelJson {
   }
 
   return json;
+}
+
+// The query properties that `model` holds, or `undefined`.
+function getQueryProps(model: Model): ModelJson | undefined {
+  return model[QUERY_PROPS_PROPERTY] as ModelJson | undefined;
 }
 
 // Omits the values that parsing and validation add to `json` for the keys that
@@ -233,6 +243,7 @@ function getQueryPropKeys(model: Model): string[] | null {
 }
 
 export {
+  getQueryProps,
   splitQueryProps,
   omitQueryProps,
   removeOverriddenQueryProps,
