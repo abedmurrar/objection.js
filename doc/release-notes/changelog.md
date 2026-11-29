@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Performance
+
+- Each operation of a query worked out which hooks it has by comparing its methods with those of the base class, once per operation and again for each clone of the query that runs. It's worked out once per operation class now, and clones keep it. A `deleteById()` computed it 9 times per query, which was a large part of its time. Operations of custom operation factories, which can have hooks assigned to their instances, still work it out for themselves.
+
 ### Bug fixes
 
 - A many-to-many `patch()` or `update()` with join table extras wrote the wrong rows when its filters read a column that it changes. The related rows were updated first, so a filter on a related column, like `.patch({ name: 'B', role: 'lead' }).where('movies.name', 'A')`, no longer matched when the join rows were updated, and their extras weren't changed. Such patches select the ids of the matching related rows first now, update their join rows while the filters still match, and then update the related rows by their ids, in batches of up to 30000 values per statement (2000 on SQL Server). They run one more query, and the statements aren't atomic, so use a transaction if that matters. See [extra properties](/recipes/extra-properties.md#how-patches-with-extra-properties-run). Ported from [ditojs/objection](/fork/dito.md) [#161](https://github.com/ditojs/objection/issues/161), with larger batches than dito's 500 values.

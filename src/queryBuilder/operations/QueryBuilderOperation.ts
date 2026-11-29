@@ -72,6 +72,7 @@ class QueryBuilderOperation {
   declare childOperations: QueryBuilderOperation[];
   declare whereScope: unknown;
   declare _hookMask: number;
+  declare _hooksPerInstance: boolean;
   declare _kindMask: number;
 
   constructor(name: string | null = null, opt: OperationOptions = {}) {
@@ -80,6 +81,10 @@ class QueryBuilderOperation {
 
     // The hooks this operation has, see `hookMask()`.
     this._hookMask = -1;
+
+    // Whether hooks can be assigned to this instance, which is the case for
+    // the operations of custom operation factories, see `hookMask()`.
+    this._hooksPerInstance = false;
 
     // The kinds of operation this is, cached by the query builder. A clone
     // has the same class, so it keeps them.
@@ -114,7 +119,7 @@ class QueryBuilderOperation {
     let mask = this._hookMask;
 
     if (mask === -1) {
-      mask = computeHookMask(this);
+      mask = this._hooksPerInstance ? computeHookMask(this) : classHookMask(this);
       this._hookMask = mask;
     }
 
@@ -325,6 +330,12 @@ class QueryBuilderOperation {
       ) => this
     )(this.name, this.opt);
 
+    // A clone has the same class, so it has the same hooks, unless they can be
+    // assigned to the instance, e.g. by a custom `clone()`.
+    clone._hooksPerInstance = this._hooksPerInstance;
+    if (!this._hooksPerInstance) {
+      clone._hookMask = this._hookMask;
+    }
     clone._kindMask = this._kindMask;
     clone.adderHookName = this.adderHookName;
     clone.parentOperation = this.parentOperation;
@@ -412,17 +423,36 @@ Object.defineProperties(QueryBuilderOperation, {
 const PHASE_HOOK_NAMES = Object.keys(HookBits) as PhaseHookName[];
 const BASE = QueryBuilderOperation.prototype;
 
-// The hooks are compared with the base class directly, unless the operation's
-// class decides itself whether it has a hook, like `DelegateOperation`.
-function computeHookMask(op: QueryBuilderOperation): number {
-  if (
+// The hook masks of the operation classes, computed once per class, and
+// `PER_INSTANCE` for the classes that decide themselves whether they have a
+// hook, like `DelegateOperation`, whose hooks are those of its delegate. A new
+// operation is created for each call of a query method, and comparing the
+// methods of each one with the base class was a large part of the time of a
+// small query. Weak, as mixins create classes at runtime.
+const classHookMasks = new WeakMap<Function, number>();
+const PER_INSTANCE = -2;
+
+function classHookMask(op: QueryBuilderOperation): number {
+  const operationClass = op.constructor;
+  let mask = classHookMasks.get(operationClass);
+
+  if (mask === undefined) {
+    mask = decidesOwnHooks(op) ? PER_INSTANCE : computeHookMask(op);
+    classHookMasks.set(operationClass, mask);
+  }
+
+  return mask === PER_INSTANCE ? computeHookMask(op) : mask;
+}
+
+// `DelegateOperation` overrides these, and it's the only class that decides
+// whether it has a hook.
+function decidesOwnHooks(op: QueryBuilderOperation): boolean {
+  return (
     op.hasOnBefore1 !== BASE.hasOnBefore1 ||
     op.hasOnBefore2 !== BASE.hasOnBefore2 ||
     op.hasOnBefore3 !== BASE.hasOnBefore3 ||
     op.hasOnBuild !== BASE.hasOnBuild ||
     op.hasOnBuildKnex !== BASE.hasOnBuildKnex ||
-    op.hasOnAfterBuild !== BASE.hasOnAfterBuild ||
-    op.hasQueryBatches !== BASE.hasQueryBatches ||
     op.hasOnRawResult !== BASE.hasOnRawResult ||
     op.hasQueryExecutor !== BASE.hasQueryExecutor ||
     op.hasOnAfter1 !== BASE.hasOnAfter1 ||
@@ -430,7 +460,13 @@ function computeHookMask(op: QueryBuilderOperation): number {
     op.hasOnAfter3 !== BASE.hasOnAfter3 ||
     op.hasOnError !== BASE.hasOnError ||
     op.hasHook !== BASE.hasHook
-  ) {
+  );
+}
+
+// The hooks are compared with the base class directly, unless the operation's
+// class decides itself whether it has a hook, like `DelegateOperation`.
+function computeHookMask(op: QueryBuilderOperation): number {
+  if (decidesOwnHooks(op)) {
     let mask = 0;
 
     for (const hookName of PHASE_HOOK_NAMES) {
