@@ -4,6 +4,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Internal
+
+- New random graph tests for `upsertGraph(..., { update: true })` with hooks that set columns and a json schema: the same nodes are written as with patches, the changed ones are validated as updates (required properties, schema defaults for the values the graph leaves out), and the unchanged ones get no update hook (`tests/integration/misc/graphFuzz.js`).
+- New MySQL and MariaDB tests for inserts of a composite id whose `id` the database generates, in batches and in graph inserts, where those rows are inserted one at a time (`tests/integration/misc/mysqlPaths.js`). Three of them are skipped: on MySQL and MariaDB the inserted models don't get the generated id, so the children of a graph insert are written with a `NULL` foreign key. Postgres sets the ids.
+
 ## 4.9.4 (2026-11-29)
 
 ### Bug fixes

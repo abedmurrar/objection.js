@@ -3,8 +3,9 @@ const { Model, ValidationError, raw, ref, val } = require('../../../');
 const { getMariaDbVersion } = require('../../../lib/utils/knexUtils');
 
 // The MySQL and MariaDB only code paths that no other test runs: casts, JSON
-// field expressions, upserts that set the id, batch insert ids and the
-// subqueries that MySQL can't run against the table they modify.
+// field expressions, upserts that set the id, batch insert ids, inserts of
+// composite ids that the database generates and the subqueries that MySQL
+// can't run against the table they modify.
 module.exports = (session) => {
   if (!session.isMySql()) {
     return;
@@ -79,11 +80,45 @@ module.exports = (session) => {
       }
     }
 
+    // A composite id whose `id` the database generates: InnoDB needs the
+    // `AUTO_INCREMENT` column first in an index, so the primary key is
+    // (id, tenant).
+    class TenantOwner extends Model {
+      static get tableName() {
+        return 'mysql_paths_tenant_owners';
+      }
+
+      static get idColumn() {
+        return ['tenant', 'id'];
+      }
+
+      static get relationMappings() {
+        return {
+          pets: {
+            relation: Model.HasManyRelation,
+            modelClass: TenantPet,
+            join: {
+              from: ['mysql_paths_tenant_owners.tenant', 'mysql_paths_tenant_owners.id'],
+              to: ['mysql_paths_tenant_pets.ownerTenant', 'mysql_paths_tenant_pets.ownerId'],
+            },
+          },
+        };
+      }
+    }
+
+    class TenantPet extends Model {
+      static get tableName() {
+        return 'mysql_paths_tenant_pets';
+      }
+    }
+
     const tables = [
       'mysql_paths_owner_tags',
       'mysql_paths_items',
       'mysql_paths_tags',
       'mysql_paths_owners',
+      'mysql_paths_tenant_pets',
+      'mysql_paths_tenant_owners',
     ];
 
     before(async () => {
@@ -118,6 +153,17 @@ module.exports = (session) => {
         table.integer('tagId');
         table.string('note');
         table.primary(['ownerId', 'tagId']);
+      });
+
+      await knex.raw(
+        'create table mysql_paths_tenant_owners (id int unsigned not null auto_increment, tenant int not null, name varchar(255), primary key (id, tenant))',
+      );
+
+      await knex.schema.createTable('mysql_paths_tenant_pets', (table) => {
+        table.increments('id').primary();
+        table.string('name');
+        table.integer('ownerTenant');
+        table.integer('ownerId').unsigned();
       });
     });
 
@@ -394,6 +440,151 @@ module.exports = (session) => {
           }
         });
       }
+    });
+
+    describe('composite ids that the database generates', () => {
+      // The insert statements of the tenant tables that `run()` sends.
+      async function inserts(run) {
+        const sqls = [];
+        const onQuery = (query) => {
+          if (/^insert into `mysql_paths_tenant_/.test(query.sql)) {
+            sqls.push(query.sql);
+          }
+        };
+
+        knex.on('query', onQuery);
+        try {
+          return { result: await run(), sqls };
+        } finally {
+          knex.removeListener('query', onQuery);
+        }
+      }
+
+      const ownerRows = () =>
+        knex('mysql_paths_tenant_owners').select('id', 'tenant', 'name').orderBy('id');
+
+      const petRows = () =>
+        knex('mysql_paths_tenant_pets').select('name', 'ownerTenant', 'ownerId').orderBy('name');
+
+      it('a batch insert without ids should write every row in one insert', async () => {
+        const { sqls } = await inserts(() =>
+          TenantOwner.query(knex).insert([
+            { tenant: 1, name: 'a' },
+            { tenant: 2, name: 'b' },
+          ]),
+        );
+
+        expect(sqls).to.have.length(1);
+        const rows = await ownerRows();
+        expect(rows.map((it) => [it.tenant, it.name])).to.eql([
+          [1, 'a'],
+          [2, 'b'],
+        ]);
+        expect(rows[1].id).to.equal(rows[0].id + 1);
+      });
+
+      // BUG: the models don't get the `id` that MySQL generated. The docs of
+      // insert() say the result has "the input properties plus the
+      // identifier", and that MySQL batch inserts compute the ids of the other
+      // rows from the first one. `prepareMySqlBatchInsert()` returns early for
+      // a composite id, so `setMySqlBatchInsertIds()` sets nothing. On
+      // Postgres both models get their ids.
+      it.skip('a batch insert without ids should return the ids of the rows', async () => {
+        const owners = await TenantOwner.query(knex).insert([
+          { tenant: 1, name: 'a' },
+          { tenant: 2, name: 'b' },
+        ]);
+
+        const rows = await ownerRows();
+        expect(owners.map((it) => it.$id())).to.eql(rows.map((it) => [it.tenant, it.id]));
+      });
+
+      // BUG: the same for one row. `InsertOperation.onAfter1()` only sets the
+      // insert id when `$id()` is falsy, and for a composite id it's an array
+      // like `[1, undefined]`.
+      it.skip('an insert of one row without an id should return the id of the row', async () => {
+        const owner = await TenantOwner.query(knex).insert({ tenant: 1, name: 'a' });
+
+        const [row] = await ownerRows();
+        expect(owner.$id()).to.eql([1, row.id]);
+      });
+
+      it('a graph insert without ids should insert the owners one at a time', async () => {
+        const { sqls } = await inserts(() =>
+          TenantOwner.query(knex).insertGraph([
+            { tenant: 1, name: 'g1', pets: [{ name: 'p1' }] },
+            { tenant: 2, name: 'g2', pets: [{ name: 'p2' }, { name: 'p3' }] },
+          ]),
+        );
+
+        // One insert for each owner, and one for all the pets.
+        expect(sqls.filter((it) => it.includes('tenant_owners'))).to.have.length(2);
+        expect(sqls.filter((it) => it.includes('tenant_pets'))).to.have.length(1);
+
+        const rows = await ownerRows();
+        expect(rows.map((it) => [it.tenant, it.name])).to.eql([
+          [1, 'g1'],
+          [2, 'g2'],
+        ]);
+        expect((await petRows()).map((it) => [it.name, it.ownerTenant])).to.eql([
+          ['p1', 1],
+          ['p2', 2],
+          ['p3', 2],
+        ]);
+      });
+
+      // BUG: the owners don't get the `id` that MySQL generated, so the pets are
+      // written with `ownerId` NULL and don't belong to their owners. The
+      // insertGraph() docs relate the children to the inserted parents, and
+      // composite keys are "fully supported". The inserts one at a time return
+      // each id (`GraphInsertAction`'s `splitBatch()`), but
+      // `InsertOperation.onAfter1()` doesn't set it, as above. On Postgres the
+      // pets get the ids of their owners.
+      it.skip('a graph insert without ids should relate the pets to their owners', async () => {
+        const graph = await TenantOwner.query(knex).insertGraph([
+          { tenant: 1, name: 'g1', pets: [{ name: 'p1' }] },
+          { tenant: 2, name: 'g2', pets: [{ name: 'p2' }] },
+        ]);
+
+        const rows = await ownerRows();
+        expect(graph.map((it) => it.$id())).to.eql(rows.map((it) => [it.tenant, it.id]));
+        expect(await petRows()).to.eql([
+          { name: 'p1', ownerTenant: 1, ownerId: rows[0].id },
+          { name: 'p2', ownerTenant: 2, ownerId: rows[1].id },
+        ]);
+      });
+
+      it('a graph insert of ids that $beforeInsert() sets should insert them together', async () => {
+        let nextId = 100;
+
+        class HookOwner extends TenantOwner {
+          $beforeInsert(context) {
+            super.$beforeInsert(context);
+            this.id = nextId++;
+          }
+        }
+
+        const { result: graph, sqls } = await inserts(() =>
+          HookOwner.query(knex).insertGraph([
+            { tenant: 1, name: 'g1', pets: [{ name: 'p1' }] },
+            { tenant: 2, name: 'g2', pets: [{ name: 'p2' }] },
+          ]),
+        );
+
+        expect(sqls.filter((it) => it.includes('tenant_owners'))).to.have.length(1);
+        expect(graph.map((it) => it.$id())).to.eql([
+          [1, 100],
+          [2, 101],
+        ]);
+        expect(await ownerRows()).to.eql([
+          { id: 100, tenant: 1, name: 'g1' },
+          { id: 101, tenant: 2, name: 'g2' },
+        ]);
+        expect(await petRows()).to.eql([
+          { name: 'p1', ownerTenant: 1, ownerId: 100 },
+          { name: 'p2', ownerTenant: 2, ownerId: 101 },
+        ]);
+      });
     });
 
     describe('writes with a subquery that reads the written table', () => {
