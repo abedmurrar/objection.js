@@ -4,6 +4,15 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Bug fixes
+
+Graph writes that lost data, ported from [ditojs/objection](/fork/dito.md). See [The order of the writes](/guide/query-examples.md#the-order-of-the-writes):
+
+- `upsertGraph()` deleted the current row of a `BelongsToOneRelation` that the graph replaces or removes before it patched the owner, which still referenced the row. With `ON DELETE CASCADE` that deleted the owner too, also when the owner's patch to `null` would have failed, and other foreign keys made the delete fail. The row is deleted after the owner points to the new row or to `null` now.
+- `noInsert` and `noRelate` didn't keep the current `BelongsToOneRelation` row: the skipped replacement still re-pointed the owner or cleared its key, and the row was deleted. They keep it now.
+- `upsertGraph()` deleted a row that the graph leaves out in one place, also when the same graph relates or patches it in another place, like a pet that moves to another person, or below a related model. And a row that moved out of a deleted branch was lost with `ON DELETE CASCADE`. Such rows are moved now, before the deletes.
+- `upsertGraph()` relating or unrelating a row through a key in a json column, like `to: 'pets.data:ownerId'`, wrote the whole column, which lost its other values. It writes the key only now, when the graph gives the column nothing else.
+
 ## 4.8.3 (2026-11-28)
 
 ### Bug fixes
