@@ -14,6 +14,8 @@ import type {
   QueryBuilder,
   RawBinding,
 } from './types';
+import { removeOverriddenValues } from '../../model/modelQueryProps';
+import { ValidationErrorType } from '../../model/ValidationError';
 
 class UpdateOperation extends QueryBuilderOperation {
   // `null` until `onAdd()`, which runs before all the other hooks. The hooks
@@ -45,8 +47,10 @@ class UpdateOperation extends QueryBuilderOperation {
   onBefore2(builder: QueryBuilder, result: unknown): unknown {
     const maybePromise = this.model.$beforeUpdate(this.modelOptions, builder.context());
     const beforeHooks = after(maybePromise, () => callStaticBeforeHook(builder, 'beforeUpdate'));
+    // The query properties are written over the values that the hooks set.
+    const removed = after(beforeHooks, () => removeOverriddenValues(this.model));
 
-    return afterReturn(beforeHooks, result);
+    return afterReturn(removed, result);
   }
 
   onBefore3(builder: QueryBuilder): void {
@@ -135,6 +139,22 @@ function removeFieldExpressions(model: Model): void {
   }
 }
 
+function createJsonColumnError(builder: QueryBuilder, key: string, column: string): Error {
+  const modelClass = builder.modelClass();
+  const property = modelClass.columnNameToPropertyName(column);
+
+  const item = {
+    message: `can't be combined with a value for the json column '${property}'`,
+    keyword: null,
+    params: { property },
+  };
+
+  return modelClass.createValidationError({
+    type: ValidationErrorType.ModelValidation,
+    data: { [modelClass.columnNameToPropertyName(key)]: [item] },
+  });
+}
+
 function convertFieldExpressionsToRaw(
   builder: QueryBuilder,
   json: Record<string, unknown>,
@@ -153,6 +173,14 @@ function convertFieldExpressionsToRaw(
       // on mysql. A NULL column is treated as an empty object (or array).
 
       const parsed: { column: string; parsedExpr: { access: readonly JsonAccess[] } } = ref(key);
+
+      // Next to a value for the whole json column, the field expression was
+      // lost or applied to that value, depending on the order of the keys
+      // (dito #206). It's reported with the property names.
+      if (Object.hasOwn(json, parsed.column)) {
+        throw createJsonColumnError(builder, key, parsed.column);
+      }
+
       const access = parsed.parsedExpr.access;
       const isSqlValue = isKnexQueryBuilder(val) || isKnexRaw(val);
       // When the column is set by an earlier key, that expression is used instead.

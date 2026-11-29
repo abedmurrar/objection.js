@@ -1,6 +1,7 @@
 import { clone } from './modelClone';
 import type { Model, ModelClass, ModelJson, ModelOptions } from './Model';
 import type { ValidatorArgs } from './Validator';
+import { omitQueryProps } from './modelQueryProps';
 
 function validate(
   model: Model,
@@ -44,7 +45,7 @@ function validate(
 
   if (validatingModelInstance) {
     // If we cloned `json`, we need to copy the possible default values.
-    return (inputJson as Model).$set(json);
+    return (inputJson as Model).$set(omitQueryProps(inputJson as Model, json));
   } else {
     return json;
   }

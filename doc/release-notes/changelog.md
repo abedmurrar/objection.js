@@ -6,6 +6,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Bug fixes
 
+- Query properties of model instances, like `raw()`, `val()` or a subquery given with `$setJson()` or `fromJson()`, were written again by every later write, and by `$clone()`, also after the property was given a value by an assignment, `$set()` or a fetch, which was lost. A key holds a value or a query property now: a value given for it, also by a hook or by a relation's foreign key, replaces the query property, and the query properties of earlier `$setJson()` calls are kept. The schema defaults aren't set on the model for keys given as query properties either. Ported from [ditojs/objection](/fork/dito.md).
+- A `patch()` or `update()` that gives a json column together with a field expression into it, like `patch({ data: { a: 2 }, 'data:b': 1 })`, lost the field expression or applied it to the given value, depending on the order of the keys. It throws a `ValidationError` now. Ported from [ditojs/objection](/fork/dito.md).
 - `patchAndFetchById()`, `updateAndFetchById()`, `patchAndFetch()` and `updateAndFetch()` with an empty patch returned `undefined`. They return the unchanged model now, if a row matches the query. Ported from [ditojs/objection](/fork/dito.md).
 - `asFindQuery()` in static hooks, and the fetch of an empty patch, ran the `onBuild` hooks of the query's context a second time, so a join that a hook adds was there twice. Ported from [ditojs/objection](/fork/dito.md).
 - A `patch()` or `update()` with a join that an `onBuild` hook of the context adds failed on SQLite and PostgreSQL since 4.8.2: the subquery that filters the rows of writes with joins by their ids had the join twice.

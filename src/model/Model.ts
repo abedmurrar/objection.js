@@ -53,6 +53,7 @@ import type {
   FetchTableMetadataOptions,
   TableMetadataOptions,
 } from './modelTableMetadata';
+import { removeOverriddenQueryProps } from './modelQueryProps';
 
 // The JSON (or database row) a model is created from or converted into. Its
 // properties are the user's columns and relations, which hold anything.
@@ -765,6 +766,7 @@ class Model {
     }
 
     if (model instanceof modelClass) {
+      removeOverriddenQueryProps(model);
       return parseRelationsIntoModelInstances(model, model, options);
     } else {
       return modelClass.fromJson(model as ModelJson, options);

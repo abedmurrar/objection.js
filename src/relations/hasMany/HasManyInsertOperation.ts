@@ -1,6 +1,7 @@
 import { RelationInsertOperation } from '../RelationInsertOperation';
 import type { RelationQueryBuilder } from '../Relation';
 import { assertOwnerModelsHaveProps, assertSingleOwner } from '../RelationOwner';
+import { removeOverriddenQueryProps } from '../../model/modelQueryProps';
 
 class HasManyInsertOperation extends RelationInsertOperation {
   onAdd(builder: RelationQueryBuilder, args: unknown[]): boolean {
@@ -15,6 +16,9 @@ class HasManyInsertOperation extends RelationInsertOperation {
       for (let j = 0, lp = relatedProp.size; j < lp; ++j) {
         relatedProp.setProp(model, j, ownerValues[0][j]);
       }
+
+      // The foreign keys set here beat query properties given for them.
+      removeOverriddenQueryProps(model);
     }
 
     return retVal;
