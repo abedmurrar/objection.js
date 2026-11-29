@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.9.6 (2026-11-29)
+
 ### Performance
 
 - `deleteById()` checked its id in a `runBefore()` operation. That was the fifth class of operation in the query, which made V8's call sites for the operations megamorphic. It checks the id when it's called now, and throws the error when the query is executed or built, before any hook, like the errors of `for()`. `deleteById()` runs about 21% fewer instructions in the benchmarks (`bench/count.js`), 151.5k against 119.8k per query.
