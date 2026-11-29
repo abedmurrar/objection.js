@@ -22,6 +22,31 @@ const FetchStrategy = {
   OnlyNeeded: 'OnlyNeeded',
 };
 
+// The options that are `true` for every relation, or the paths of the relations.
+const PATH_OPTIONS = [
+  RELATE,
+  UNRELATE,
+  INSERT_MISSING,
+  UPDATE,
+  NO_INSERT,
+  NO_UPDATE,
+  NO_DELETE,
+  NO_RELATE,
+  NO_UNRELATE,
+];
+
+function assertOptionValues(options: GraphOptionsInput): void {
+  for (const optionName of PATH_OPTIONS) {
+    const option = options[optionName];
+
+    if (option !== undefined && typeof option !== 'boolean' && !Array.isArray(option)) {
+      throw new Error(
+        `expected ${optionName} option value "${option}" to be an instance of boolean or array of strings`,
+      );
+    }
+  }
+}
+
 class GraphOptions {
   declare options: GraphOptionsInput;
   // Only `insertGraph()` sets it: it never fetches, updates or removes existing rows.
@@ -34,6 +59,9 @@ class GraphOptions {
     } else {
       this.options = options;
       this.insertOnly = insertOnly;
+      // The planned actions don't read every option for every node, so their
+      // values are checked here.
+      assertOptionValues(options);
     }
   }
 
