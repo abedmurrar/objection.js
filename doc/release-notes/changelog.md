@@ -6,7 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Performance
 
-- Each operation of a query worked out which hooks it has by comparing its methods with those of the base class, once per operation and again for each clone of the query that runs. It's worked out once per operation class now, and clones keep it. A `deleteById()` computed it 9 times per query, which was a large part of its time. Operations of custom operation factories, which can have hooks assigned to their instances, still work it out for themselves.
+- Each operation worked out which hooks it has again for every clone, and a query is cloned when it runs. Clones keep it now, except the operations of custom operation factories, which can have hooks assigned to their instances. `deleteById()` runs about 7.6% fewer instructions in the benchmarks.
 
 ### Bug fixes
 
