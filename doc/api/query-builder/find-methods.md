@@ -403,6 +403,8 @@ Takes a table name or a model class, like [from](/api/query-builder/find-methods
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#distinct)
 
+
+Without columns, `distinct()` makes the selected rows distinct, like `Person.query().select('name').distinct()`, which is `select distinct "name" from "persons"`. A query that selects nothing else selects all the columns of its table, as `select distinct "persons".* from "persons"`.
 ##### Return value
 
 | Type                                | Description                        |

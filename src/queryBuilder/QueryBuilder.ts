@@ -486,7 +486,8 @@ class QueryBuilder extends QueryBuilderBase {
       summary.lastFromOperation = op;
     }
 
-    if ((kind & KIND_SELECT) !== 0) {
+    // `distinct()` without columns selects no columns.
+    if ((kind & KIND_SELECT) !== 0 && !(op as SelectOperation).isDistinctRows) {
       summary.hasSelectOperation = true;
     }
 
@@ -519,6 +520,11 @@ class QueryBuilder extends QueryBuilderBase {
       // TypeScript narrows `op` to `never` when its constructor is compared with
       // a subclass, hence `as unknown` and the casts in the branches.
       if ((op.constructor as unknown) === SelectOperation) {
+        if ((op as SelectOperation).isDistinctRows) {
+          // `distinct()` without columns selects no columns.
+          return true;
+        }
+
         // SelectOperations with zero selections are the ones that only have
         // raw items or other non-trivial selections.
         return (
@@ -762,7 +768,10 @@ class QueryBuilder extends QueryBuilderBase {
 
     this.forEachOperation(true, (op): boolean | void => {
       // See `isSelectAll()` for the casts.
-      if ((op.constructor as unknown) === SelectOperation) {
+      if (
+        (op.constructor as unknown) === SelectOperation &&
+        !(op as SelectOperation).isDistinctRows
+      ) {
         selectionInstance = (op as SelectOperation).findSelection(this, selection);
         noSelectStatements = false;
 
