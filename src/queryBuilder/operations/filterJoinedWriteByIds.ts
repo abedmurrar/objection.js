@@ -28,11 +28,20 @@ function filterJoinedWriteByIds(builder: QueryBuilder): void {
   }
 
   const idProp = modelClass.getIdRelationProperty();
+  // The subquery is built with the context of the query, so its `onBuild`
+  // hooks add their joins and where clauses to it again: the ones they added
+  // here aren't copied, which put them in the subquery twice.
+  const contextOperations = builder._contextOperations;
+  const notFromContext = (selector: RegExp) =>
+    contextOperations === null
+      ? selector
+      : (op: { name: string | null }) =>
+          selector.test(op.name as string) && !contextOperations.has(op as never);
   const subquery = modelClass
     .query()
     .childQueryOf(builder)
-    .copyFrom(builder, builderClass.JoinSelector)
-    .copyFrom(builder, builderClass.WhereSelector);
+    .copyFrom(builder, notFromContext(builderClass.JoinSelector))
+    .copyFrom(builder, notFromContext(builderClass.WhereSelector));
 
   subquery.select(idProp.refs(subquery));
 
