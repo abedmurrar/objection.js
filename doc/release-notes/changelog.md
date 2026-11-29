@@ -8,6 +8,21 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - With the `mysql2` driver on a MariaDB server and no `version` in the knex config, objection generated MySQL's `CAST(? AS JSON)`, which MariaDB rejects with a syntax error, in patches of JSON fields like `patch({ 'data:a': 1 })`, the `whereJson*` methods, `castJson()` and `val()` of objects and arrays. objection learns from the server that it's MariaDB now, before the first query of the knex, without a query of its own: it uses the version that knex asks for when it opens its first connection. Only when the first query runs in a transaction, or with mysql2's own connection pool, is it a `select version()`, once. A `version` in the knex config is used as before. See [MariaDB](/fork/mysql.md#connecting). Tested with a new `mariadb10-mysql2` test session, which runs the integration tests with the `mysql2` driver on MariaDB 10.6 when `DATABASES` names it.
 
+### Internal
+
+- New random graph tests for `upsertGraph(..., { update: true })` with hooks that set columns and a json schema: the same nodes are written as with patches, the changed ones are validated as updates (required properties, schema defaults for the values the graph leaves out), and the unchanged ones get no update hook (`tests/integration/misc/graphFuzz.js`).
+- New MySQL and MariaDB tests for inserts of a composite id whose `id` the database generates, in batches and in graph inserts, where those rows are inserted one at a time (`tests/integration/misc/mysqlPaths.js`). Three of them are skipped: on MySQL and MariaDB the inserted models don't get the generated id, so the children of a graph insert are written with a `NULL` foreign key. Postgres sets the ids.
+
+## 4.9.4 (2026-11-29)
+
+### Bug fixes
+
+- On MySQL, a `patch()`, `update()` or `delete()` with a subquery that joins the written table with `joinRaw()`, like `.whereIn('id', Owner.query().joinRaw('join items as i2 on ...').select('i2.id'))`, failed with "You can't specify target table ... for update in FROM clause". The raw SQL's first word was read as the joined table, so the subquery wasn't wrapped like the ones of `join()` and `joinRelated()`. It is now. MariaDB wasn't affected.
+
+### Internal
+
+- New integration tests for the MySQL and MariaDB code paths that no test ran: the casts of `ref()` and `val()` to each MySQL type, `castJson()`, `castBool()` of JSON fields, `whereJsonHasAny()` and `whereJsonHasAll()` without keys, patches of array indexes into a NULL json column, a `merge()` that sets the id, batch insert ids returned as BigInts by the mariadb driver, and the wrapping of update and delete subqueries that join the written table through a subquery, a model class, `raw()` or nested `joinRelated()` (`tests/integration/misc/mysqlPaths.js`).
+
 ## 4.9.3 (2026-11-29)
 
 ### Performance

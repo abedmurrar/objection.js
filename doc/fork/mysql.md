@@ -422,6 +422,8 @@ MariaDB has no JSON data type: its JSON columns are text. objection generates di
 
 Comparisons of JSON objects compare the text. Objects with the same keys in a different order aren't equal on MariaDB, unlike on MySQL.
 
+`castText()` of a JSON field ignores case in comparisons on MariaDB 10.6, as its `JSON_UNQUOTE()` returns `utf8mb3_general_ci`. On MariaDB 11.4 and MySQL it returns `utf8mb4_bin`, which is case-sensitive like `->>`. To compare case-sensitively on 10.6, compare in raw SQL with a binary collation, like `COLLATE utf8mb3_bin`.
+
 ### What doesn't work
 
 These throw an error that says so, instead of sending SQL that MariaDB rejects:
