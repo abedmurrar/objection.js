@@ -38,8 +38,8 @@ class GraphPatchAction extends GraphAction {
   }
 
   _runForNode(builder: QueryBuilder, node: GraphNode): Promise<unknown> | null {
-    const shouldPatch = this.graphOptions.shouldPatch(node, this.graphData);
-    const shouldUpdate = this.graphOptions.shouldUpdate(node, this.graphData);
+    const shouldPatch = this.graphOptions.shouldPatch(node);
+    const shouldUpdate = this.graphOptions.shouldUpdate(node);
 
     // BelongsToOneRelation inserts and relates change the parent object's
     // properties. That's why we handle them here.
@@ -52,7 +52,7 @@ class GraphPatchAction extends GraphAction {
     // HasManyRelation and HasOneRelation relates write the related object's
     // foreign keys, also with `noUpdate`.
     const changedPropsBecauseOfRelate =
-      this.graphOptions.shouldRelate(node, this.graphData) &&
+      this.graphData.actions.get(node) === 'relate' &&
       node.parentEdge!.relation.isObjectionHasManyRelation
         ? node.parentEdge!.relation.relatedProp.props
         : [];
@@ -157,7 +157,7 @@ class GraphPatchAction extends GraphAction {
         edge.relation.isObjectionBelongsToOneRelation &&
         edge.relation.relatedProp.hasProps(edge.relatedNode.obj) &&
         // Ignored models don't replace the current one (#261).
-        !this.graphOptions.shouldIgnore(edge.relatedNode, this.graphData)
+        this.graphData.actions.get(edge.relatedNode) !== 'ignore'
       ) {
         const { relation } = edge;
 
@@ -189,7 +189,7 @@ class GraphPatchAction extends GraphAction {
         edge.isOwnerNode(currentNode) &&
         edge.relation.isObjectionBelongsToOneRelation &&
         node.obj[edge.relation.name] === null &&
-        this.graphOptions.shouldDeleteOrUnrelate(edge.relatedNode, this.graphData)
+        this.graphData.actions.get(edge.relatedNode) !== 'keep'
       ) {
         const { relation } = edge;
 

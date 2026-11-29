@@ -47,7 +47,8 @@ class JoinRowGraphInsertAction extends GraphAction {
   _createBatch(joinTableModelClass: ModelClass, nodes: GraphNode[]): JoinRow[] {
     return nodes
       .filter((node) => {
-        return this.graphOptions.shouldRelate(node, this.graphData) || node.userData.inserted;
+        const action = this.graphData.actions.get(node);
+        return action === 'insert' || action === 'relate';
       })
       .map((node) => ({
         node,

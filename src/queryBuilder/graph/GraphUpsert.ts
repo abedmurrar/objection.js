@@ -4,7 +4,8 @@ import { createNotModelError } from '../../model/graph/ModelGraphBuilder';
 import { GraphFetcher } from '../graph/GraphFetcher';
 import { GraphInsert } from './insert/GraphInsert';
 import { GraphPatch } from './patch/GraphPatch';
-import { GraphDelete, GraphDereferencedBelongsToOneDelete } from './delete/GraphDelete';
+import { GraphDelete } from './delete/GraphDelete';
+import { GraphRelate } from './patch/GraphRelate';
 import { GraphRecursiveUpsert } from './recursiveUpsert/GraphRecursiveUpsert';
 import { GraphOptions } from './GraphOptions';
 import { ValidationErrorType } from '../../model/ValidationError';
@@ -58,6 +59,7 @@ class GraphUpsert {
     // The checks look at the whole graph, so they run before it's pruned.
     checkForErrors(graphData, builder);
     pruneGraphs(graphData);
+    graphData.planActions();
 
     await executeOperations(graphData, builder);
 
@@ -353,22 +355,25 @@ function checkForHasManyRelateErrors(graphData: GraphData): void {
   }
 }
 
-// Deletes, then inserts, then patches, then deletes the BelongsToOneRelation
-// rows that the patches stopped referencing, then upserts recursively, one
-// action at a time. The actions of every operation are created before the first one
-// runs, so an error in creating them, e.g. for a cycle, writes nothing.
+// Relates the rows that move to existing owners, deletes the rows that aren't
+// rows of BelongsToOneRelations, inserts, patches, deletes the rows of
+// BelongsToOneRelations that the patches stopped referencing, then upserts
+// recursively, one action at a time (#212, #214). The actions of every
+// operation are created before the first one runs, so an error in creating
+// them, e.g. for a cycle, writes nothing.
 async function executeOperations(graphData: GraphData, builder: QueryBuilder): Promise<void> {
   const operations = graphData.graphOptions.isInsertOnly()
-    ? [GraphInsert]
+    ? [new GraphInsert(graphData)]
     : [
-        GraphDelete,
-        GraphInsert,
-        GraphPatch,
-        GraphDereferencedBelongsToOneDelete,
-        GraphRecursiveUpsert,
+        new GraphRelate(graphData),
+        new GraphDelete(graphData, { belongsToOne: false }),
+        new GraphInsert(graphData),
+        new GraphPatch(graphData),
+        new GraphDelete(graphData, { belongsToOne: true }),
+        new GraphRecursiveUpsert(graphData),
       ];
 
-  const operationActions = operations.map((Operation) => new Operation(graphData).createActions());
+  const operationActions = operations.map((operation) => operation.createActions());
 
   for (const actions of operationActions) {
     for (const action of actions) {

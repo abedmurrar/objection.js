@@ -232,9 +232,7 @@ class GraphInsertAction extends GraphAction {
   _insert(parentBuilder: QueryBuilder, nodes: GraphNode[]): Promise<unknown> | void {
     const [{ modelClass }] = nodes;
 
-    nodes = nodes.filter((node) => {
-      return this.graphOptions.shouldInsert(node, this.graphData);
-    });
+    nodes = nodes.filter((node) => this.graphData.actions.get(node) === 'insert');
 
     for (const node of nodes) {
       delete node.obj[modelClass.uidProp];

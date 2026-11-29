@@ -1,13 +1,19 @@
 import { GraphOperation } from '../GraphOperation';
 import { GraphDeleteAction } from './GraphDeleteAction';
-import type { GraphData, GraphNode } from '../GraphData';
+import type { GraphData } from '../GraphData';
 
+// The rows of BelongsToOneRelations are referenced by their owners, and are
+// deleted after `GraphPatch` points the owners to new rows or to null, like
+// `unrelate()`: deleting them first deleted the owners too with
+// `ON DELETE CASCADE`, and failed with other foreign keys (#212). All other
+// rows reference their owners, and are deleted before the inserts, which may
+// need their unique keys.
 class GraphDelete extends GraphOperation {
-  // The owner of a BelongsToOneRelation row references it until `GraphPatch`
-  // points the owner to a new row or to null. These rows are deleted
-  // afterwards by `GraphDereferencedBelongsToOneDelete`, all others before.
-  get deletesDereferencedRows(): boolean {
-    return false;
+  declare belongsToOne: boolean;
+
+  constructor(graphData: GraphData, { belongsToOne }: { belongsToOne: boolean }) {
+    super(graphData);
+    this.belongsToOne = belongsToOne;
   }
 
   createActions(): GraphDeleteAction[] {
@@ -15,38 +21,14 @@ class GraphDelete extends GraphOperation {
       new GraphDeleteAction(this.graphData, {
         nodes: this.currentGraph.nodes.filter(
           (currentNode) =>
-            this.graphOptions.shouldDeleteOrUnrelate(currentNode, this.graphData) &&
-            isDereferencedBelongsToOneNode(currentNode, this.graphData) ===
-              this.deletesDereferencedRows,
+            this.graphData.actions.get(currentNode) !== 'keep' &&
+            !!currentNode.parentEdge?.relation.isObjectionBelongsToOneRelation ===
+              this.belongsToOne,
         ),
-        areReferenced: !this.deletesDereferencedRows,
+        areReferenced: !this.belongsToOne,
       }),
     ];
   }
 }
 
-// Deletes the BelongsToOneRelation rows that the graph replaces or removes
-// below owners in the graph, after `GraphPatch` has pointed the owners to the
-// new rows or to null. Deleting them first deleted the owners too with
-// `ON DELETE CASCADE`, and failed with other foreign keys (#212).
-class GraphDereferencedBelongsToOneDelete extends GraphDelete {
-  get deletesDereferencedRows(): boolean {
-    return true;
-  }
-}
-
-// The graph replaces or removes the BelongsToOneRelation rows that it deletes
-// below owners in the graph, and `GraphPatch` points the owners to the new rows
-// or to null first, like `unrelate()`.
-function isDereferencedBelongsToOneNode(currentNode: GraphNode, graphData: GraphData): boolean {
-  const relation = currentNode.parentEdge?.relation;
-  const parentNode = currentNode.parentNode;
-
-  return (
-    !!relation?.isObjectionBelongsToOneRelation &&
-    !!parentNode &&
-    !!graphData.graph.nodeForNode(parentNode)
-  );
-}
-
-export { GraphDelete, GraphDereferencedBelongsToOneDelete };
+export { GraphDelete };
