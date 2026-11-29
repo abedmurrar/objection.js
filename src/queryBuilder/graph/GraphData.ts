@@ -106,15 +106,21 @@ class GraphData {
     const { graph, currentGraph, graphOptions } = this;
 
     for (const node of graph.nodes) {
-      // `shouldPatchOrUpdateIgnoreDisable()` is `shouldRelate()` or having a
-      // current node, and the node isn't related here.
-      node.action = graphOptions.shouldInsert(node, this)
-        ? 'insert'
-        : graphOptions.shouldRelate(node, this)
-          ? 'relate'
-          : currentGraph.nodeForNode(node)
-            ? 'patch'
-            : 'ignore';
+      const currentNode = currentGraph.nodeForNode(node);
+
+      if (currentNode !== null && !node.isReference && !node.isDbReference) {
+        // A node with a current node isn't inserted or related, but patched:
+        // `shouldPatchOrUpdateIgnoreDisable()` is having one.
+        node.action = 'patch';
+      } else {
+        node.action = graphOptions.shouldInsert(node, this)
+          ? 'insert'
+          : graphOptions.shouldRelate(node, this)
+            ? 'relate'
+            : currentNode !== null
+              ? 'patch'
+              : 'ignore';
+      }
     }
 
     for (const currentNode of currentGraph.nodes) {
@@ -133,9 +139,11 @@ class GraphData {
   keptNodeForRow(currentNode: GraphNode): GraphNode | null {
     if (this._keptNodesByRowKey === null) {
       const keptNodes = new Map<string, GraphNode>();
-      const nodes = new Set(this.graph.nodes);
 
-      // Nested upserts write the pruned branches below related nodes.
+      // It's called while the nodes of the current graph are planned, after
+      // those of the graph: the nodes of the graph have their actions, and the
+      // pruned ones don't. Nested upserts write the pruned branches below
+      // related nodes.
       const isUpsertedBelowRelatedNode = (node: GraphNode): boolean => {
         const parentNode = node.parentNode;
 
@@ -143,16 +151,18 @@ class GraphData {
           return false;
         }
 
-        return nodes.has(parentNode)
-          ? this.graphOptions.shouldRelate(parentNode, this)
+        return parentNode.action !== null
+          ? parentNode.action === 'relate'
           : isUpsertedBelowRelatedNode(parentNode);
       };
 
       for (const node of this.nodesBeforePruning) {
+        const action = node.action;
+
         if (
-          node.obj.$hasId() &&
-          (nodes.has(node)
-            ? this.graphOptions.shouldPatchOrUpdateIgnoreDisable(node, this)
+          node.hasId &&
+          (action !== null
+            ? action === 'relate' || action === 'patch'
             : isUpsertedBelowRelatedNode(node))
         ) {
           keptNodes.set(getRowKey(node), node);
