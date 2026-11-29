@@ -146,6 +146,9 @@ class QueryBuilder extends QueryBuilderBase {
   declare _relateOperationFactory: OperationFactory;
   declare _unrelateOperationFactory: OperationFactory;
   declare _deleteOperationFactory: OperationFactory;
+  // Whether a factory was set with the public `*OperationFactory()` methods,
+  // see `markCustomFactoryOperation()`.
+  declare _customOperationFactories: boolean;
 
   static init(self: QueryBuilder, modelClass: ModelClass): void {
     super.init(self, modelClass, takeSkipNextContext());
@@ -162,6 +165,7 @@ class QueryBuilder extends QueryBuilderBase {
     self._forError = null;
 
     self._findOperationFactory = findOperationFactory;
+    self._customOperationFactories = false;
     self._insertOperationFactory = insertOperationFactory;
     self._updateOperationFactory = updateOperationFactory;
     self._patchOperationFactory = patchOperationFactory;
@@ -255,43 +259,43 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   findOperationFactory(factory: OperationFactory): this {
-    customOperationFactories.add(factory);
+    this._customOperationFactories = true;
     this._findOperationFactory = factory;
     return this;
   }
 
   insertOperationFactory(factory: OperationFactory): this {
-    customOperationFactories.add(factory);
+    this._customOperationFactories = true;
     this._insertOperationFactory = factory;
     return this;
   }
 
   updateOperationFactory(factory: OperationFactory): this {
-    customOperationFactories.add(factory);
+    this._customOperationFactories = true;
     this._updateOperationFactory = factory;
     return this;
   }
 
   patchOperationFactory(factory: OperationFactory): this {
-    customOperationFactories.add(factory);
+    this._customOperationFactories = true;
     this._patchOperationFactory = factory;
     return this;
   }
 
   deleteOperationFactory(factory: OperationFactory): this {
-    customOperationFactories.add(factory);
+    this._customOperationFactories = true;
     this._deleteOperationFactory = factory;
     return this;
   }
 
   relateOperationFactory(factory: OperationFactory): this {
-    customOperationFactories.add(factory);
+    this._customOperationFactories = true;
     this._relateOperationFactory = factory;
     return this;
   }
 
   unrelateOperationFactory(factory: OperationFactory): this {
-    customOperationFactories.add(factory);
+    this._customOperationFactories = true;
     this._unrelateOperationFactory = factory;
     return this;
   }
@@ -594,6 +598,7 @@ class QueryBuilder extends QueryBuilderBase {
     builder._relateOperationFactory = this._relateOperationFactory;
     builder._unrelateOperationFactory = this._unrelateOperationFactory;
     builder._deleteOperationFactory = this._deleteOperationFactory;
+    builder._customOperationFactories = this._customOperationFactories;
     builder._relatedQueryFor = this._relatedQueryFor;
     builder._isRelatedQuery = this._isRelatedQuery;
     builder._forError = this._forError;
@@ -913,6 +918,7 @@ class QueryBuilder extends QueryBuilderBase {
     return writeOperation(this, () => {
       const insertOperation = this._insertOperationFactory(this);
       markCustomFactoryOperation(
+        this,
         insertOperation,
         this._insertOperationFactory,
         insertOperationFactory,
@@ -926,6 +932,7 @@ class QueryBuilder extends QueryBuilderBase {
     return writeOperation(this, () => {
       const insertOperation = this._insertOperationFactory(this);
       markCustomFactoryOperation(
+        this,
         insertOperation,
         this._insertOperationFactory,
         insertOperationFactory,
@@ -943,6 +950,7 @@ class QueryBuilder extends QueryBuilderBase {
     return writeOperation(this, () => {
       const insertOperation = this._insertOperationFactory(this);
       markCustomFactoryOperation(
+        this,
         insertOperation,
         this._insertOperationFactory,
         insertOperationFactory,
@@ -961,6 +969,7 @@ class QueryBuilder extends QueryBuilderBase {
     return writeOperation(this, () => {
       const insertOperation = this._insertOperationFactory(this);
       markCustomFactoryOperation(
+        this,
         insertOperation,
         this._insertOperationFactory,
         insertOperationFactory,
@@ -983,6 +992,7 @@ class QueryBuilder extends QueryBuilderBase {
     return writeOperation(this, () => {
       const updateOperation = this._updateOperationFactory(this);
       markCustomFactoryOperation(
+        this,
         updateOperation,
         this._updateOperationFactory,
         updateOperationFactory,
@@ -996,6 +1006,7 @@ class QueryBuilder extends QueryBuilderBase {
     return writeOperation(this, () => {
       const updateOperation = this._updateOperationFactory(this);
       markCustomFactoryOperation(
+        this,
         updateOperation,
         this._updateOperationFactory,
         updateOperationFactory,
@@ -1025,6 +1036,7 @@ class QueryBuilder extends QueryBuilderBase {
     return writeOperation(this, () => {
       const updateOperation = this._updateOperationFactory(this);
       markCustomFactoryOperation(
+        this,
         updateOperation,
         this._updateOperationFactory,
         updateOperationFactory,
@@ -1066,6 +1078,7 @@ class QueryBuilder extends QueryBuilderBase {
     return writeOperation(this, () => {
       const patchOperation = this._patchOperationFactory(this);
       markCustomFactoryOperation(
+        this,
         patchOperation,
         this._patchOperationFactory,
         patchOperationFactory,
@@ -1079,6 +1092,7 @@ class QueryBuilder extends QueryBuilderBase {
     return writeOperation(this, () => {
       const patchOperation = this._patchOperationFactory(this);
       markCustomFactoryOperation(
+        this,
         patchOperation,
         this._patchOperationFactory,
         patchOperationFactory,
@@ -1108,6 +1122,7 @@ class QueryBuilder extends QueryBuilderBase {
     return writeOperation(this, () => {
       const patchOperation = this._patchOperationFactory(this);
       markCustomFactoryOperation(
+        this,
         patchOperation,
         this._patchOperationFactory,
         patchOperationFactory,
@@ -1131,6 +1146,7 @@ class QueryBuilder extends QueryBuilderBase {
 
       const deleteOperation = this._deleteOperationFactory(this);
       markCustomFactoryOperation(
+        this,
         deleteOperation,
         this._deleteOperationFactory,
         deleteOperationFactory,
@@ -1147,6 +1163,7 @@ class QueryBuilder extends QueryBuilderBase {
     return writeOperation(this, () => {
       const relateOperation = this._relateOperationFactory(this);
       markCustomFactoryOperation(
+        this,
         relateOperation,
         this._relateOperationFactory,
         relateOperationFactory,
@@ -1166,6 +1183,7 @@ class QueryBuilder extends QueryBuilderBase {
 
       const unrelateOperation = this._unrelateOperationFactory(this);
       markCustomFactoryOperation(
+        this,
         unrelateOperation,
         this._unrelateOperationFactory,
         unrelateOperationFactory,
@@ -2124,19 +2142,22 @@ function addImplicitOperations(builder: QueryBuilder): QueryBuilder {
   return builder;
 }
 
-// The factories set with the public `*OperationFactory()` methods. Their
-// operations can have hooks assigned to their instances, see
+// The operations of factories set with the public `*OperationFactory()`
+// methods can have hooks assigned to their instances, see
 // `QueryBuilderOperation.hookMask()`. objection's own factories, the defaults
-// and the ones of relations and instance queries, are assigned directly, so
-// their operations keep the hooks of their class, which clones copy.
-const customOperationFactories = new WeakSet<OperationFactory>();
-
+// and the ones of relations and instance queries, clear the flag after setting
+// them, so their operations keep the hooks of their class, which clones copy.
+// A flag of the builder, not a set of the factories: looking up the fresh
+// closures of each relation query in a WeakSet cost about 1% of a relation
+// query, and assigning the factories from Model.ts instead of calling the
+// methods cost about 1.5%.
 function markCustomFactoryOperation(
+  builder: QueryBuilder,
   operation: Operation,
   factory: OperationFactory,
   defaultFactory: OperationFactory,
 ): void {
-  if (factory !== defaultFactory && customOperationFactories.has(factory)) {
+  if (builder._customOperationFactories && factory !== defaultFactory) {
     operation.hooksPerInstance();
   }
 }
@@ -2144,7 +2165,12 @@ function markCustomFactoryOperation(
 function addFindOperation(builder: QueryBuilder): void {
   if (!builder.operationsSummary().hasFindOperation) {
     const operation = builder._findOperationFactory(builder);
-    markCustomFactoryOperation(operation, builder._findOperationFactory, findOperationFactory);
+    markCustomFactoryOperation(
+      builder,
+      operation,
+      builder._findOperationFactory,
+      findOperationFactory,
+    );
     builder.addOperationToFront(operation, []);
   }
 }
