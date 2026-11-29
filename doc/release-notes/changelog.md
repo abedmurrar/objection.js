@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.9.3 (2026-11-29)
+
 ### Performance
 
 - Each operation worked out which hooks it has again for every clone, and a query is cloned when it runs. Clones keep it now, except the operations of custom operation factories, which can have hooks assigned to their instances. `deleteById()` runs about 7.6% fewer instructions in the benchmarks.
