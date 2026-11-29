@@ -254,36 +254,43 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   findOperationFactory(factory: OperationFactory): this {
+    customOperationFactories.add(factory);
     this._findOperationFactory = factory;
     return this;
   }
 
   insertOperationFactory(factory: OperationFactory): this {
+    customOperationFactories.add(factory);
     this._insertOperationFactory = factory;
     return this;
   }
 
   updateOperationFactory(factory: OperationFactory): this {
+    customOperationFactories.add(factory);
     this._updateOperationFactory = factory;
     return this;
   }
 
   patchOperationFactory(factory: OperationFactory): this {
+    customOperationFactories.add(factory);
     this._patchOperationFactory = factory;
     return this;
   }
 
   deleteOperationFactory(factory: OperationFactory): this {
+    customOperationFactories.add(factory);
     this._deleteOperationFactory = factory;
     return this;
   }
 
   relateOperationFactory(factory: OperationFactory): this {
+    customOperationFactories.add(factory);
     this._relateOperationFactory = factory;
     return this;
   }
 
   unrelateOperationFactory(factory: OperationFactory): this {
+    customOperationFactories.add(factory);
     this._unrelateOperationFactory = factory;
     return this;
   }
@@ -2104,15 +2111,19 @@ function addImplicitOperations(builder: QueryBuilder): QueryBuilder {
   return builder;
 }
 
-// The operations of factories other than the defaults, like the ones of
-// relations or a custom factory, can have hooks assigned to their instances,
-// see `QueryBuilderOperation.hookMask()`.
+// The factories set with the public `*OperationFactory()` methods. Their
+// operations can have hooks assigned to their instances, see
+// `QueryBuilderOperation.hookMask()`. objection's own factories, the defaults
+// and the ones of relations and instance queries, are assigned directly, so
+// their operations keep the hooks of their class, which clones copy.
+const customOperationFactories = new WeakSet<OperationFactory>();
+
 function markCustomFactoryOperation(
   operation: Operation,
   factory: OperationFactory,
   defaultFactory: OperationFactory,
 ): void {
-  if (factory !== defaultFactory) {
+  if (factory !== defaultFactory && customOperationFactories.has(factory)) {
     operation.hooksPerInstance();
   }
 }
