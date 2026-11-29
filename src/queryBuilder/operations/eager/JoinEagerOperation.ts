@@ -4,11 +4,8 @@ import { JoinedStaticHookArguments, hasStaticHook } from '../../StaticHookArgume
 import { asArray } from '../../../utils/objectUtils';
 import type { Model, OperationOptions, QueryBuilder } from '../types';
 
-// `RelationJoiner` is still JavaScript, exported as a value only.
-type RelationJoinerInstance = InstanceType<typeof RelationJoiner>;
-
 class JoinEagerOperation extends EagerOperation {
-  declare joiner: RelationJoinerInstance | null;
+  declare joiner: RelationJoiner | null;
   // The root models that the joined rows were parsed into.
   declare models: unknown;
 
@@ -29,17 +26,20 @@ class JoinEagerOperation extends EagerOperation {
   }
 
   onBefore3(builder: QueryBuilder): unknown {
+    return this.configureJoiner(builder).fetchColumnInfo(builder);
+  }
+
+  // Also configures the joiner, because a query can be built without being
+  // executed, e.g. by `toKnexQuery()`.
+  onBuild(builder: QueryBuilder): void {
+    this.configureJoiner(builder).build(builder);
+  }
+
+  configureJoiner(builder: QueryBuilder) {
     return this.joiner!.setExpression(this.buildFinalExpression())
       .setModifiers(this.buildFinalModifiers(builder))
       .setOptions(this.graphOptions)
-      .fetchColumnInfo(builder);
-  }
-
-  onBuild(builder: QueryBuilder): void {
-    this.joiner!.setExpression(this.buildFinalExpression())
-      .setModifiers(this.buildFinalModifiers(builder))
-      .setOptions(this.graphOptions)
-      .build(builder);
+      .setJoinOperations(this.joinOperations);
   }
 
   onRawResult(builder: QueryBuilder, rows: unknown): unknown {

@@ -5,12 +5,23 @@ interface KnexClientLike {
   dialect?: string;
   driverName?: string;
   config?: { version?: unknown };
+  // Set by knex's mysql clients when they connect for the first time, from the
+  // server's `select version()`, or from the `version` of the knex config.
+  isMariaDB?: boolean;
+  version?: unknown;
+  // Whether this is the client of a knex transaction.
+  transacting?: boolean;
+  pool?: unknown;
+  checkVersion?: unknown;
+  acquireConnection?: () => Promise<unknown>;
+  releaseConnection?: (connection: unknown) => unknown;
 }
 
 // The parts of a knex instance that are read here. Anything can be passed in,
 // and the functions check what they read.
 interface KnexLike {
   client?: KnexClientLike;
+  raw?: (sql: string) => PromiseLike<unknown>;
 }
 
 // The parts of knex builders and raws that are read here.
@@ -48,11 +59,17 @@ function isMySql(knex: unknown): boolean {
   return dialect === 'mysql' || dialect === 'mysql2';
 }
 
-// knex reports MariaDB as the `mysql` dialect. It's recognized from knex's
-// `mariadb` client, or from a `version` like '11.4.0-MariaDB' in the knex config
-// when the mysql2 driver is used. knex finds out about MariaDB itself only
-// after connecting, which would build the first queries differently than the
-// later ones, so that isn't used.
+// knex reports MariaDB as the `mysql` dialect, with the mysql and mysql2
+// drivers too. MariaDB is recognized from knex's `mariadb` client, from a
+// `version` like '11.4.0-MariaDB' in the knex config, or else from the server,
+// which knex asks for its version when it connects for the first time. A
+// `version` in the config is used as it is, like knex does.
+//
+// The SQL of a query is built before knex connects. So `execute()` makes sure
+// the server is known before it builds the first query of a mysql or mysql2
+// client, see `learnMySqlServer()`. Queries that are only built, by
+// `toKnexQuery()` or `toKnexQuery().toString()`, before the first one runs
+// are built for MySQL.
 function isMariaDb(knex: unknown): boolean {
   if (!isMySql(knex)) {
     return false;
@@ -60,22 +77,182 @@ function isMariaDb(knex: unknown): boolean {
 
   // isMySql() returned true, so the client exists.
   const client = (knex as KnexLike).client!;
-  return client.driverName === 'mariadb' || /mariadb/i.test(configVersion(client));
+
+  if (client.driverName === 'mariadb') {
+    return true;
+  }
+
+  const version = configVersion(client);
+
+  if (version !== '') {
+    return /mariadb/i.test(version);
+  }
+
+  return client.isMariaDB === true || servers.get(client.config!)?.mariaDb === true;
 }
 
-// The MariaDB version as [major, minor], when it's known from the knex config.
+// The MariaDB version as [major, minor], from the knex config, or else from the
+// server once it's known.
 function getMariaDbVersion(knex: unknown): [number, number] | null {
   if (!isMariaDb(knex)) {
     return null;
   }
 
-  const match = /^(\d+)\.(\d+)/.exec(configVersion((knex as KnexLike).client!));
+  const client = (knex as KnexLike).client!;
+  let version = configVersion(client);
+
+  if (version === '' && client.driverName !== 'mariadb') {
+    version = serverVersion(client);
+  }
+
+  const match = /^(\d+)\.(\d+)/.exec(version);
   return match ? [Number(match[1]), Number(match[2])] : null;
 }
 
 function configVersion(client: KnexClientLike): string {
   const version = client.config && client.config.version;
   return typeof version === 'string' ? version : '';
+}
+
+interface MySqlServer {
+  mariaDb: boolean;
+  version: string;
+}
+
+// The servers of the mysql and mysql2 clients, for each knex configuration.
+// knex copies the configuration to the clients of its transactions, but not
+// what it learned from the server.
+const servers = new WeakMap<object, MySqlServer>();
+
+// The pending `learnMySqlServer()` calls, so that the queries that start before
+// the first one finishes wait for it.
+const learning = new WeakMap<object, Promise<void>>();
+
+function serverVersion(client: KnexClientLike): string {
+  const server = servers.get(client.config!);
+
+  if (server !== undefined) {
+    return server.version;
+  }
+
+  return client.isMariaDB === true && typeof client.version === 'string' ? client.version : '';
+}
+
+// Whether `knex` is a mysql or mysql2 client that has no `version` in its config
+// and hasn't connected yet, so it isn't known if the server is MariaDB. This is
+// checked before every query, so the next queries of the same knex only compare
+// it with the last one.
+function isMySqlServerUnknown(knex: KnexLike): boolean {
+  if (knex === lastKnown) {
+    return false;
+  }
+
+  const unknown = checkMySqlServerUnknown(knex);
+
+  if (!unknown) {
+    lastKnown = knex;
+  }
+
+  return unknown;
+}
+
+// The knex of the last query, if its server needed no question. Most queries
+// use the same knex as the one before, and the answer for it doesn't change, so
+// they skip `knex.client`, a getter. In `bench/count.js`, the property reads of
+// `checkMySqlServerUnknown()` cost about 2% of the instructions of a mocked
+// `delete().where()`. With this, the check costs 0.3% to 1.2% of the small
+// mocked queries.
+let lastKnown: KnexLike | null = null;
+
+function checkMySqlServerUnknown(knex: KnexLike): boolean {
+  const client = knex.client;
+
+  if (!client || (client.dialect !== 'mysql' && client.dialect !== 'mysql2')) {
+    return false;
+  }
+
+  const config = client.config;
+
+  if (
+    !config ||
+    client.driverName === 'mariadb' ||
+    servers.has(config) ||
+    configVersion(client) !== ''
+  ) {
+    return false;
+  }
+
+  if (typeof client.isMariaDB === 'boolean') {
+    // knex has connected. Its transactions read it from here.
+    servers.set(config, { mariaDb: client.isMariaDB, version: serverVersion(client) });
+    return false;
+  }
+
+  // A knex without a `connection` has no pool. It can only build SQL, or
+  // its queries are mocked.
+  return client.transacting === true || (client.pool !== undefined && client.pool !== null);
+}
+
+// Finds out whether the server of `knex` is MariaDB, once for each knex config.
+// Called by `execute()` when `isMySqlServerUnknown()` returns true.
+//
+// - Outside a transaction, a connection is taken from the pool and given back.
+//   When the pool has to open it, knex asks the server for its version, which
+//   it does for its first connection anyway, and the query then uses the same
+//   connection. So this runs no query of its own.
+// - In a transaction, whose connection knex opened before objection saw the
+//   transaction, and when knex didn't ask the server (a pool of the driver
+//   given to knex), this runs `select version()` once, in the transaction.
+//
+// Errors of the pool reject, like the query would. If `select version()` fails,
+// the query is built for MySQL, and the next query asks again.
+function learnMySqlServer(knex: unknown): Promise<void> {
+  const config = (knex as KnexLike).client!.config!;
+  let promise = learning.get(config);
+
+  if (promise === undefined) {
+    promise = askMySqlServer(knex as KnexLike).finally(() => learning.delete(config));
+    learning.set(config, promise);
+  }
+
+  return promise;
+}
+
+async function askMySqlServer(knex: KnexLike): Promise<void> {
+  const client = knex.client!;
+  const config = client.config!;
+
+  if (!client.transacting && client.acquireConnection && client.releaseConnection) {
+    const connection = await client.acquireConnection();
+    await client.releaseConnection(connection);
+  }
+
+  if (typeof client.isMariaDB === 'boolean') {
+    servers.set(config, { mariaDb: client.isMariaDB, version: serverVersion(client) });
+    return;
+  }
+
+  // Only knex's own mysql clients, which ask the server the same way. Clients
+  // that mock knex's get no query that they don't expect.
+  if (typeof client.checkVersion !== 'function' || typeof knex.raw !== 'function') {
+    servers.set(config, { mariaDb: false, version: '' });
+    return;
+  }
+
+  let version: unknown;
+
+  try {
+    // mysql and mysql2 resolve raw queries with [rows, fields].
+    const result = (await knex.raw('select version() as version')) as
+      | [Array<{ version?: unknown }>]
+      | undefined;
+    version = result?.[0]?.[0]?.version;
+  } catch {
+    return;
+  }
+
+  const versionString = typeof version === 'string' ? version : '';
+  servers.set(config, { mariaDb: /mariadb/i.test(versionString), version: versionString });
 }
 
 function isSqlite(knex: unknown): boolean {
@@ -114,6 +291,8 @@ export {
   isMySql,
   isMariaDb,
   getMariaDbVersion,
+  isMySqlServerUnknown,
+  learnMySqlServer,
   isSqlite,
   isMsSql,
   isOracle,

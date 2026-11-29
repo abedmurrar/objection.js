@@ -25,6 +25,20 @@ This affected `ref('col:key')`, `patch({ 'col:key': value })`, `update()`, `onCo
 
 The fork also requires ajv 8.20, which fixes the advisories of ajv and fast-uri.
 
+## An undefined id is an error with `skipUndefined()` too
+
+With `skipUndefined()`, the `...ById` methods left out their id condition when the id was `undefined`, which is their only condition:
+
+```js
+// Before: `delete from "persons"`, which deleted every row.
+await Person.query().skipUndefined().deleteById(req.params.id);
+
+// Before: `update "persons" set "name" = ?`, which changed every row.
+await Person.query().skipUndefined().patchAndFetchById(undefined, { name: 'x' });
+```
+
+`findById()`, `deleteById()`, `patchAndFetchById()` and `updateAndFetchById()` now throw "undefined was passed to ..." for an undefined id, or an undefined part of a composite id, with or without `skipUndefined()`. `skipUndefined()` still leaves out the other `where` methods' conditions.
+
 ## `orWhere` no longer escapes the conditions objection adds
 
 Objection adds where clauses of its own: relation owner conditions, relation `filter`/`modify`, id conditions. Before, these were flattened into the same list as your own clauses. Since `and` binds tighter than `or`, an `orWhere` could match the rows of other owners ([#2191](https://github.com/Vincit/objection.js/issues/2191), [#1909](https://github.com/Vincit/objection.js/issues/1909)):
@@ -132,9 +146,9 @@ A `static init(self, ...args)` method of a `QueryBuilder`, `Validator` or `AjvVa
 
 package.json has an `exports` map, so `require('@abedmurrar/objection')` and `import ... from '@abedmurrar/objection'` are the only entry points. Imports of files inside the package, like `@abedmurrar/objection/lib/utils/...`, which were never documented, now throw `ERR_PACKAGE_PATH_NOT_EXPORTED`. Everything public is exported from the entry.
 
-## Node.js 24 or newer is required
+## Node.js 22 or newer is required
 
-The fork supports the Node.js versions that are still maintained: 24 and 26, the two current LTS lines. Node.js 20 reached its end of life in April 2026 and 22 is close to it.
+The fork supports the Node.js versions that are still maintained: 22, 24 and 26, and the tests run on all three. Node.js 20 reached its end of life in April 2026. 22 is maintained until April 2027; support for it may be dropped in a minor release after that. Releases 4.0.0 to 4.3.1 required Node.js 24, but ran on 22 as well.
 
 ## MySQL 8.0.17 or newer is required
 
@@ -162,8 +176,30 @@ class BaseModel extends Model {
 }
 ```
 
+## Updates and deletes with joins only change the rows the joins match
+
+knex leaves the joins out of updates on every database but MySQL. In objection.js 3.1.5 a patch with joins changed the rows that its where clauses matched without the joined tables on SQLite and postgres, and every row of the table when it had no where clause on a joined table:
+
+```js
+// Meant to deactivate the people that have pets. On SQLite and postgres this
+// ran `update persons set active = false`, which deactivated everyone.
+await Person.query().patch({ active: false }).joinRelated('pets');
+```
+
+Updates with joins on those databases, and deletes with joins on SQLite, where they didn't compile, now filter their rows by their ids in a subquery that has the joins and the where clauses. A model without an [idColumn](/api/model/static-properties.html#static-idcolumn) throws instead. On MySQL and MariaDB, which compile the joins, the columns that an update sets are qualified with its table, so a column of the same name in a joined table, like `name`, isn't ambiguous anymore.
+
+## `select()` applies to the fetch of `patchAndFetch()` and friends
+
+`patchAndFetchById()`, `patchAndFetch()`, `updateAndFetchById()` and `updateAndFetch()` fetched every column, whatever the query selected. The fetch selects what the query selects now, so `patchAndFetchById(1, { age: 31 }).select('id', 'name')` returns `{ id, name, age }`: the selected columns and the values of the patch. Leave out the `select()` to get every column.
+
 ## Bug fixes
 
 - `andWhereJsonNotSupersetOf()` no longer recurses forever.
 - `whereIn()`, `whereNotIn()` and `onIn()` with a raw column that has bindings, like `whereIn(fn.lower(ref('name')), names)`, got the wrong bindings: knex compiled the values before the column. See [Joins and model classes](./joins.md#raw-columns-in-wherein).
 - Subqueries in join callbacks threw `parentQuery.isUpdate is not a function` on MySQL. See [Joins and model classes](./joins.md#subqueries-in-join-callbacks).
+- A required property given as a query property, like `insert({ name: raw('...') })` or `val()`, failed validation.
+- `orderBy()` with refs in an array, like `orderBy([ref('name'), ref('age')])`, ordered by `undefined`.
+- `Model.ref()` in the `join` of a relation mapping threw "join.from must have format TableName.columnName".
+- An insert of a model with `idColumn = null` set the insert id as a property named `"null"` on MySQL, MariaDB and SQLite.
+- MySQL: a patch value that is a subquery of the updated table failed with "You can't specify target table ... for update in FROM clause".
+- `withGraphJoined()` modifiers that select an aggregate with an alias, like `count('* as n')`, failed, and raw selections that end with an alias and aliased subqueries were left out of the result.

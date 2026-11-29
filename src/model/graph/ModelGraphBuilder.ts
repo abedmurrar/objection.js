@@ -241,29 +241,32 @@ function visitStringsInObject(
   }
 }
 
+// `propRefRegex` is a shared global regex, so its `lastIndex` is reset
+// before and after the search, also when a callback throws. Otherwise the
+// next string is searched from where this one stopped, which skips its
+// references. Every string of every graph is searched, so this doesn't use
+// `matchAll()`: it copies the regex and creates an iterator for each string.
 function forEachMatch(regex: RegExp, str: string, cb: (match: RegExpExecArray) => void): void {
-  let matchResult = regex.exec(str);
+  regex.lastIndex = 0;
 
-  while (matchResult) {
-    cb(matchResult);
-    matchResult = regex.exec(str);
+  try {
+    let match = regex.exec(str);
+
+    while (match !== null) {
+      cb(match);
+      match = regex.exec(str);
+    }
+  } finally {
+    regex.lastIndex = 0;
   }
 }
 
 function createReferenceNotFoundError(ref: unknown): Error {
-  return new Error(
-    [
-      `could not resolve reference ${ref} in a graph.`,
-      `If you are sure the #id exist in the same graph,`,
-      `this may be due to a limitation that a subgraph under a related item`,
-      `cannot reference an item in a subgraph under another related item.`,
-      `If you run into this limitation, please open an issue in objection github.`,
-    ].join(' '),
-  );
+  return new Error(`could not resolve reference ${ref} in a graph: no model in it has that #id.`);
 }
 
-function createNotModelError(modelClass: ModelClass, value: unknown): never {
-  throw modelClass.createValidationError({
+function createNotModelError(modelClass: ModelClass, value: unknown): Error {
+  return modelClass.createValidationError({
     type: ValidationErrorType.InvalidGraph,
     message: `expected value "${value}" to be an instance of ${modelClass.name}`,
   });

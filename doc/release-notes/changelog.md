@@ -4,6 +4,379 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.9.6 (2026-11-29)
+
+### Performance
+
+- `deleteById()` checked its id in a `runBefore()` operation. That was the fifth class of operation in the query, which made V8's call sites for the operations megamorphic. It checks the id when it's called now, and throws the error when the query is executed or built, before any hook, like the errors of `for()`. `deleteById()` runs about 21% fewer instructions in the benchmarks (`bench/count.js`), 151.5k against 119.8k per query.
+
+### Bug fixes
+
+- Hooks assigned to the operation of a custom operation factory, like an `onBuild` that adds a `where` clause, were lost when the query was cloned to run, so the delete or update left out what they added. Clones keep them now.
+- `deleteById(undefined)` with `toKnexQuery()` threw "undefined was passed to findById". It throws "undefined was passed to deleteById" now, as when the query is executed.
+
+## 4.9.5 (2026-11-29)
+
+### Bug fixes
+
+- With the `mysql2` driver on a MariaDB server and no `version` in the knex config, objection generated MySQL's `CAST(? AS JSON)`, which MariaDB rejects with a syntax error, in patches of JSON fields like `patch({ 'data:a': 1 })`, the `whereJson*` methods, `castJson()` and `val()` of objects and arrays. objection learns from the server that it's MariaDB now, before the first query of the knex, without a query of its own: it uses the version that knex asks for when it opens its first connection. Only when the first query runs in a transaction, or with mysql2's own connection pool, is it a `select version()`, once. A `version` in the knex config is used as before. See [MariaDB](/fork/mysql.md#connecting). Tested with a new `mariadb10-mysql2` test session, which runs the integration tests with the `mysql2` driver on MariaDB 10.6 when `DATABASES` names it.
+
+### Internal
+
+- New random graph tests for `upsertGraph(..., { update: true })` with hooks that set columns and a json schema: the same nodes are written as with patches, the changed ones are validated as updates (required properties, schema defaults for the values the graph leaves out), and the unchanged ones get no update hook (`tests/integration/misc/graphFuzz.js`).
+- New MySQL and MariaDB tests for inserts of a composite id whose `id` the database generates, in batches and in graph inserts, where those rows are inserted one at a time (`tests/integration/misc/mysqlPaths.js`). Three of them are skipped: on MySQL and MariaDB the inserted models don't get the generated id, so the children of a graph insert are written with a `NULL` foreign key. Postgres sets the ids.
+
+## 4.9.4 (2026-11-29)
+
+### Bug fixes
+
+- On MySQL, a `patch()`, `update()` or `delete()` with a subquery that joins the written table with `joinRaw()`, like `.whereIn('id', Owner.query().joinRaw('join items as i2 on ...').select('i2.id'))`, failed with "You can't specify target table ... for update in FROM clause". The raw SQL's first word was read as the joined table, so the subquery wasn't wrapped like the ones of `join()` and `joinRelated()`. It is now. MariaDB wasn't affected.
+
+### Internal
+
+- New integration tests for the MySQL and MariaDB code paths that no test ran: the casts of `ref()` and `val()` to each MySQL type, `castJson()`, `castBool()` of JSON fields, `whereJsonHasAny()` and `whereJsonHasAll()` without keys, patches of array indexes into a NULL json column, a `merge()` that sets the id, batch insert ids returned as BigInts by the mariadb driver, and the wrapping of update and delete subqueries that join the written table through a subquery, a model class, `raw()` or nested `joinRelated()` (`tests/integration/misc/mysqlPaths.js`).
+
+## 4.9.3 (2026-11-29)
+
+### Performance
+
+- Each operation worked out which hooks it has again for every clone, and a query is cloned when it runs. Clones keep it now, except the operations of custom operation factories, which can have hooks assigned to their instances. `deleteById()` runs 9.4% fewer instructions in CI's count of the benchmarks (`bench/count.js`).
+
+### Bug fixes
+
+- A many-to-many `patch()` or `update()` with join table extras wrote the wrong rows when its filters read a column that it changes. The related rows were updated first, so a filter on a related column, like `.patch({ name: 'B', role: 'lead' }).where('movies.name', 'A')`, no longer matched when the join rows were updated, and their extras weren't changed. Such patches select the ids of the matching related rows first now, update their join rows while the filters still match, and then update the related rows by their ids, in batches of up to 30000 values per statement (2000 on SQL Server). They run one more query, and the statements aren't atomic, so use a transaction if that matters. See [extra properties](/recipes/extra-properties.md#how-patches-with-extra-properties-run). Ported from [ditojs/objection](/fork/dito.md) [#161](https://github.com/ditojs/objection/issues/161), with larger batches than dito's 500 values.
+- On MySQL, `limit()`, `offset()` and `orderBy()` of such patches limited the related rows of each statement. They pick the related rows now, also by columns of the join table, and only the join rows of those rows are updated. Ported from [ditojs/objection](/fork/dito.md).
+- A many-to-many patch of only join table extras returned `0`, although it updated join rows. It returns the number of join rows it updated now.
+- `asFindQuery()` in static hooks:
+  - In the `after` hooks of a many-to-many patch with join table extras, it found the rows that match the filters after the patch, not the patched rows. It finds them by their ids now. Ported from [ditojs/objection](/fork/dito.md).
+  - It returned the value the query was resolved with, like the result of `cancelQuery()` or the `0` of a patch of only join table extras, instead of fetching the rows. Ported from [ditojs/objection](/fork/dito.md).
+  - For `patchAndFetchById()` and `updateAndFetchById()` of a many-to-many relation, it lost the filters that the patch moves into a subquery, and found the row by its id among all rows. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.9.2 (2026-11-29)
+
+### Bug fixes
+
+- Query properties of model instances, like `raw()`, `val()` or a subquery given with `$setJson()` or `fromJson()`, were written again by every later write, and by `$clone()`, also after the property was given a value by an assignment, `$set()` or a fetch, which was lost. A key holds a value or a query property now: a value given for it, also by a hook or by a relation's foreign key, replaces the query property, and the query properties of earlier `$setJson()` calls are kept. The schema defaults aren't set on the model for keys given as query properties either. Ported from [ditojs/objection](/fork/dito.md).
+- A `patch()` or `update()` that gives a json column together with a field expression into it, like `patch({ data: { a: 2 }, 'data:b': 1 })`, lost the field expression or applied it to the given value, depending on the order of the keys. It throws a `ValidationError` now. Ported from [ditojs/objection](/fork/dito.md).
+- `patchAndFetchById()`, `updateAndFetchById()`, `patchAndFetch()` and `updateAndFetch()` with an empty patch returned `undefined`. They return the unchanged model now, if a row matches the query. Ported from [ditojs/objection](/fork/dito.md).
+- `asFindQuery()` in static hooks, and the fetch of an empty patch, ran the `onBuild` hooks of the query's context a second time, so a join that a hook adds was there twice. Ported from [ditojs/objection](/fork/dito.md).
+- A `patch()` or `update()` with a join that an `onBuild` hook of the context adds failed on SQLite and PostgreSQL since 4.8.2: the subquery that filters the rows of writes with joins by their ids had the join twice.
+- `distinct()` without columns, like `Person.query().select('name').distinct()`, was dropped without an error, so the rows weren't distinct. It makes the selected rows distinct now, as in knex. Ported from [ditojs/objection](/fork/dito.md).
+- `withGraphJoined()` and `withGraphFetched()` mixed up related models whose keys were different but looked the same as strings, and returned them under the wrong parents or merged them. Ported from [ditojs/objection](/fork/dito.md):
+  - Binary ids, like `BINARY(16)` uuids on MySQL, were turned into strings of their bytes in `withGraphJoined()`, which merged different ids.
+  - Dates were keyed by their strings, which are in seconds, so dates within one second were one key, and dates that a driver returns as numbers didn't match [#223](https://github.com/Vincit/objection.js/issues/223).
+  - Composite keys with commas in strings, like `['a,b', 'c']` and `['a', 'b,c']`, were one key.
+
+  Keys of plain numbers and strings are built as before.
+
+## 4.9.1 (2026-11-29)
+
+### Bug fixes
+
+Graph writes that lost data, ported from [ditojs/objection](/fork/dito.md). See [The order of the writes](/guide/query-examples.md#the-order-of-the-writes):
+
+- `upsertGraph()` deleted the current row of a `BelongsToOneRelation` that the graph replaces or removes before it patched the owner, which still referenced the row. With `ON DELETE CASCADE` that deleted the owner too, also when the owner's patch to `null` would have failed, and other foreign keys made the delete fail. The row is deleted after the owner points to the new row or to `null` now.
+- `noInsert` and `noRelate` didn't keep the current `BelongsToOneRelation` row: the skipped replacement still re-pointed the owner or cleared its key, and the row was deleted. They keep it now.
+- `upsertGraph()` deleted a row that the graph leaves out in one place, also when the same graph relates or patches it in another place, like a pet that moves to another person, or below a related model. And a row that moved out of a deleted branch was lost with `ON DELETE CASCADE`. Such rows are moved now, before the deletes.
+- `upsertGraph()` relating or unrelating a row through a key in a json column, like `to: 'pets.data:ownerId'`, wrote the whole column, which lost its other values. It writes the key only now, when the graph gives the column nothing else.
+
+## 4.9.0 (2026-11-29)
+
+### What's new
+
+- `snakeCaseMappers({ noDoubleUnderscores: true })` and `knexSnakeCaseMappers({ noDoubleUnderscores: true })` never put an underscore right after an existing one. With `underscoreBeforeDigits`, `address_line_2` became `address_line__2`, and `foo_Bar` became `foo__bar` in any case. Off by default, as turning it on renames those columns. See [Underscores before digits](/recipes/snake-case-to-camel-case-conversion.md#underscores-before-digits). Ported from [ditojs/objection](/fork/dito.md) [#2805](https://github.com/Vincit/objection.js/issues/2805).
+
+### Bug fixes
+
+- `RelationExpression.toString()` put the recursion marker before the modifiers and the alias, so `a(f1).^` came out as `a.^(f1)`, which drops the modifier when it's parsed again, and `a as b.^` as `a.^ as b`. They come before it now. Ported from [ditojs/objection](/fork/dito.md) [#2812](https://github.com/Vincit/objection.js/issues/2812).
+
+## 4.8.3 (2026-11-28)
+
+### Bug fixes
+
+- `returning()` with knex's options, like `returning('*', { includeTriggerModifications: true })`, took the options for a column, and selected `"true" as "includeTriggerModifications"`. The options are passed to knex now [#2309](https://github.com/Vincit/objection.js/issues/2309).
+
+### TypeScript
+
+The types didn't allow code that works:
+
+- `bigint` values in `where()`, `whereIn()` and the other where methods, as the `pg` and `mysql2` drivers return big numbers.
+- `tableRef()`, `tableName()` and `emptyInstance()` of the query builder, which are now documented too. The typings drift check had them on its list of internal members, so it didn't notice that the types were missing.
+- `with(alias, columns, query)`, `returning()` with a readonly array or knex's options, the object form of `join()`, like `join('pets', { 'pets.ownerId': 'persons.id' })`, and the `skipBinding` option of `limit()` and `offset()`.
+- The `fetchStrategy` option of `upsertGraph()`, which is now documented too.
+- `new QueryBuilder(modelClass)`.
+- `static idColumn = null`, for a model without a primary key, and readonly arrays like `static idColumn = ['a', 'b'] as const` and `jsonAttributes`. Code that reads `Model.idColumn` gets `string | readonly string[] | null` now, so it may need a check for `null`.
+- The static methods of an abstract base model class, like `this.query()` in its own static methods. See [Abstract base model classes](/fork/typescript.md#abstract-base-model-classes).
+
+## 4.8.2 (2026-11-18)
+
+### Bug fixes
+
+- A `patch()` or `update()` with joins, like `patch({ age: 99 }).joinRelated('pets')`, changed rows that the joins don't match on SQLite and PostgreSQL, and every row of the table when the query had no where clause on a joined table: knex leaves the joins out of updates on every database but MySQL. A `delete()` with joins failed on SQLite with a syntax error. Such writes filter their rows by their ids in a subquery that has the joins and the where clauses now. A model without an `idColumn` throws instead. See [Updates and deletes with joins only change the rows the joins match](/fork/breaking-changes.md#updates-and-deletes-with-joins-only-change-the-rows-the-joins-match).
+- MySQL: a `patch()` or `update()` with joins failed with "Column 'name' in field list is ambiguous" when a joined table has a column of the same name as one that the update sets, like `name` or `updatedAt`. The columns are qualified with the updated table now.
+- MySQL: a `patch()` or `update()` whose value is a subquery of the updated table, like `patch({ age: Person.query().max('age') })`, failed with "You can't specify target table ... for update in FROM clause". It's wrapped now, like such subqueries in where clauses already were.
+- An insert of a model with `idColumn = null` on MySQL, MariaDB or SQLite set the insert id that the database returns as a property named `"null"`. Models without an id column get no id now [#2305](https://github.com/Vincit/objection.js/issues/2305).
+- `Model.ref()` in the `join` of a relation mapping, like `join: { from: Person.ref('id'), to: Pet.ref('ownerId') }`, threw "join.from must have format TableName.columnName", though the typings allow it. A ref without a table uses its model's table now. Ported from [ditojs/objection](/fork/dito.md) [#1873](https://github.com/Vincit/objection.js/issues/1873).
+- `orderBy()` with an array of refs, like `orderBy([ref('name'), ref('age')])`, or with refs in `{ column }` objects, ordered by `undefined`: knex only reads plain column names and `{ column, order }` objects from the array. The refs are put in such objects now. Ported from [ditojs/objection](/fork/dito.md) [#2252](https://github.com/Vincit/objection.js/issues/2252).
+- `select()` didn't apply to the fetch of `patchAndFetchById()`, `updateAndFetchById()` and the other `*AndFetch` methods, which returned every column. The fetch selects what the query selects now. The model still has the values of the patch too. See [`select()` applies to the fetch](/fork/breaking-changes.md#select-applies-to-the-fetch-of-patchandfetch-and-friends) [#1938](https://github.com/Vincit/objection.js/issues/1938).
+- A property that the schema requires failed validation when it was given as a query property, like `insert({ name: raw('...') })` or `val()`: query properties are taken out of the data before it's validated. They count as present now. Ported from [ditojs/objection](/fork/dito.md) [#2199](https://github.com/Vincit/objection.js/issues/2199).
+- Selections of `withGraphJoined()` modifiers that weren't recognized were missing from the result or broke the query:
+  - An aggregate with an alias, like `count('* as n')`, counted as selecting all columns, so the main query selected columns that the joined subquery didn't have, and failed. Aggregates select their aliases from the joined subqueries now [#2219](https://github.com/Vincit/objection.js/issues/2219).
+  - Raw SQL that ends with an alias, like `raw('RIGHT(token, 4) AS last4')`, and subqueries with `as()` were left out of the result. They're selected now, next to the other columns [#2365](https://github.com/Vincit/objection.js/issues/2365).
+
+  The docs of `withGraphJoined()` list what a modifier can select, and that a `groupBy` needs to include the id. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.8.1 (2026-11-18)
+
+### Bug fixes
+
+- An `onBuild()` hook that removed operations, like one calling `clearSelect()` or `clearWhere()`, made the query skip building the operation after them. When that was the operation of `findById()`, its `where` was lost, so `query().select('id').onBuild((qb) => qb.clearSelect()).findById(2).patch({ ... })` updated every row of the table, and a `delete()` deleted every row. The walk over the operations continues at the right one now. Ported from [ditojs/objection](/fork/dito.md), with a different implementation [#2269](https://github.com/Vincit/objection.js/issues/2269).
+
+## 4.8.0 (2026-11-18)
+
+### What's new
+
+- `snakeCaseMappers({ preserveJsonKeys: true })` only converts the column part of a field expression used as a property name, and keeps its JSON path as written: `patch({ 'jsonData:someKey': 1 })` writes `someKey` into `json_data`, the key that `ref('json_data:someKey')` reads. Without the option the JSON keys are converted too, as before, so the patch wrote `some_key`. The default stays `false` in 4.x, since changing it moves where existing apps write, and will be `true` in 5.0. `knexSnakeCaseMappers()` takes its options as the new `KnexSnakeCaseMappersOptions` type, without this one. See [JSON keys in field expressions](/recipes/snake-case-to-camel-case-conversion.md#json-keys-in-field-expressions). Ported from [ditojs/objection](/fork/dito.md), which added it after [#2625](https://github.com/Vincit/objection.js/pull/2625) by @cesumilo [#1089](https://github.com/Vincit/objection.js/issues/1089).
+
+### Bug fixes
+
+- `insertGraph()` and `upsertGraph()` silently ignored `onConflict()`, `ignore()` and `merge()`: the graph's inserts are separate queries that they don't reach, so a duplicate failed with a unique violation. They throw a clear error now, before any query runs [#2156](https://github.com/Vincit/objection.js/issues/2156).
+- `resultSize()` and the `total` of `page()` with `withGraphJoined()` counted the joined rows, one per related row, instead of the root models. They count the distinct root models now [#2329](https://github.com/Vincit/objection.js/issues/2329). The count query also leaves out the orders that a relation's `modify` adds, which made the database sort for nothing [#2747](https://github.com/Vincit/objection.js/issues/2747). Ported from [ditojs/objection](/fork/dito.md).
+- `withGraphJoined()` followed by `withGraphFetched()` switched the whole query to fetching, so a `where()` on a joined relation failed with an unknown column. The opposite order joined every relation. A query that uses both methods now joins all its relations, whichever comes first [#2269](https://github.com/Vincit/objection.js/issues/2269). Mixing the two algorithms in one query, as ditojs/objection does, may come later.
+- The `joinOperation` option of `withGraphJoined()` applied to every joined relation of the query, the one of the last call winning. So `withGraphJoined('pets', { joinOperation: 'innerJoin' }).withGraphJoined('movies')` left-joined the pets too, and returned people without pets. Each call's `joinOperation` applies to the relations of that call now. Ported from [ditojs/objection](/fork/dito.md) [#2125](https://github.com/Vincit/objection.js/issues/2125).
+- A field expression couldn't refer to an empty JSON key: `data:[""]` and `data:['']` referred to a key named `""` or `''`, so reads returned `null` and a patch added that key instead of changing the empty one. They refer to the empty key now, on PostgreSQL, MySQL and MariaDB. Quotes that aren't followed by the closing bracket are still part of the key. Ported from [ditojs/objection](/fork/dito.md), which took it from [#2680](https://github.com/Vincit/objection.js/pull/2680) by @kapouer.
+
+
+## 4.7.3 (2026-11-18)
+
+### Bug fixes
+
+Found by new tests of a custom query builder through every query that objection creates.
+
+- Custom query builders:
+  - A field that a subclass of `QueryBuilder` set, like the flag of a `withDeleted()` method, was lost when the query ran, since a query runs as a clone, and `clone()` only copied objection's own fields. The fields of a subclass are now copied to its clones too, as they are: a clone shares the objects and arrays of the original.
+  - The alias of a static `relatedQuery()` used as a subquery is set when its find operation is added instead of when it's built. This entry first said that the subquery's `onBuild()` hooks saw the table name instead of the alias, which wasn't the case: the error came from a custom method called on the query before it was built. Such a call still sees the table name, since whether the query is a subquery, and gets the alias, depends on `for()`, which can still be called.
+  - `upsertGraph()` threw "upsertGraph query should contain no other query builder calls" when an `onBuild()` hook, like one that leaves out soft-deleted rows, added a where clause to every query of a model. The calls are checked before the hooks run now.
+
+## 4.7.2 (2026-11-18)
+
+### Bug fixes
+
+Found by new tests of combinations that no test covered: composite keys that share a column, a multi-tenant schema of every relation type, joins in relation writes, hooks, timestamps with microseconds, and the fork's newer features.
+
+- `cursorPage()`:
+  - A timestamp with microseconds, like the default precision of PostgreSQL timestamps or a MySQL `datetime(6)`, made the pages repeat without end. The drivers return timestamps as `Date`s, which have milliseconds, so the rows of the same millisecond compared greater than the cursor. The query now selects the sort columns once more as text, the cursor of a date keeps that text, and the next page compares with it at the column's precision. The text columns aren't part of the models.
+  - A sort column of a joined table, like `joinRelated('owner').orderBy('owner.name')`, was read from the model's own property of that name, and the pages repeated without end. It throws now, before the query: the values of the sort columns are read from the models.
+- `stream()` yielded nothing when a static `beforeFind()` hook cancelled the query with `cancelQuery(value)`. It yields the models of `value` with their `$afterFind()` hooks now, as awaiting the query gives them.
+- Relation writes with `joinRelated()` lost the join. `joinRelated()` and its variants are operations named `joinRelation`, `leftJoinRelation`, and so on, which the selector of the joins didn't match. The errors were "no such column" or "missing FROM-clause entry":
+  - a many-to-many `unrelate()` filtered by a `joinRelated()` table failed on every database;
+  - a many-to-many `patch()` or `delete()` failed on SQLite and PostgreSQL;
+  - a has-many `relate()` or `unrelate()` failed on SQLite and PostgreSQL.
+
+  On the databases other than MySQL, whose updates can't have joins, a has-many `relate()` or `unrelate()` with joins now filters the rows by their ids in a subquery.
+- MySQL:
+  - A `patch()` or `delete()` with a subquery that joins the same table under an alias, like `join('persons as p')`, `join({ p: 'persons' })` or `joinRelated()`, failed with "You can't specify target table ... for update in FROM clause". These subqueries are wrapped now, like those that join the table by its name.
+  - A many-to-many `unrelate()` or `patch()` of the join rows failed with "Operand should contain 4 column(s)" when both keys share a column, like a tenant id of both the owner and the related rows, and the filter read another table.
+  - A graph insert where `$beforeInsert()` set the id of some of the rows threw "batch insert on MySQL can't return ids when only some rows have an id". The rows of a table are split into one insert with ids and one without, and the split now runs after the `$beforeInsert()` hooks. Each hook still runs once.
+- SQLite: `whereInComposite()` with a subquery threw "sqlite doesn't support multi-column where in clauses", so `relatedQuery().for()` through a composite key that isn't the id failed. SQLite compares row values to a subquery since 3.15, and it's compiled like on the other databases now.
+- Tracing: the fetch query of `insertAndFetch().withGraphFetched()`, and other child queries of a query with a graph, were reported with `eager: true`. Only the queries that load the relations are now.
+- `unrelate()` of a has-many or belongs-to-one relation set every column of the key to null, also a column that is part of the id of the updated rows, like a `tenantId` that both the key and the id start with. That failed on a `NOT NULL` column, and in MySQL's non-strict mode changed the column to `0`, moving the row to another tenant. Only the columns of the key that aren't part of the id are set to null now. When the whole key is part of the id, `unrelate()` throws, since only deleting the rows can remove the relation.
+- When the `$beforeInsert()` or `$afterFind()` hook of one model rejected and the hook of a later model threw, the query rejected with the second error, and the first was an unhandled rejection, which ends the process by default. It's handled now.
+
+## 4.7.1 (2026-11-18)
+
+### Bug fixes
+
+Reported from an app that used the fork, where the id of an upsert was used for a related insert.
+
+- MySQL: `insert().onConflict().merge()` gave the model the id of the existing row only when the merge changed the row. When it didn't, MySQL reports the id `0`, and the model got no id (objection 3.1.5 gave it the id `0`). So the same call returned an id or not depending on the values. The update now ends with `` `id` = LAST_INSERT_ID(`id`) ``, which doesn't change the row and makes MySQL report its id, so the model always gets the id of the inserted or the existing row. It's added for an insert of one model without an id into a table with an `AUTO_INCREMENT` id column. objection reads whether the column is `AUTO_INCREMENT` once per table, in the schema of `withSchema()` if the query has one: `LAST_INSERT_ID()` would overwrite other kinds of ids. Multi-row upserts and `ignore()` still give no id for the existing rows. Checked on MySQL 8.4 and MariaDB 10.6. See [The id of a MySQL upsert](/fork/knex.html#the-id-of-a-mysql-upsert).
+- `$relatedQuery().insert()` and `relate()` on an owner model without the key of the relation threw `TypeError: Cannot read properties of null (reading '0')` for HasMany relations, and failed with a TypeError for ManyToMany relations after the related row was inserted. They now throw an error that names the relation and the missing property, like `Conversation.relationMappings.users: can't insert related rows: the owner model has no value for Conversation.id`, before any query runs. BelongsToOne inserts and relates, which patch the owner by its id, updated no rows for such an owner. They throw the same error now.
+
+### Docs
+
+- The comparison with other ORMs in [Performance](/fork/performance.html#compared-with-other-orms) is rerun on 4.7.0, with the same versions of the other contenders as the run of 4.2.5. The fork found a row by id 8% faster than in that run, deleted one 7% faster, and ran the nested insert 8% faster; it's still the fastest of the ORMs at finding rows and eager loading, and drizzle-orm, typeorm and sequelize still delete a row by id faster. The numbers for mysql2's own pool are updated too.
+
+## 4.7.0 (2026-11-17)
+
+### What's new
+
+- Every query is published on the tracing channel `objection:query` of Node's built-in `diagnostics_channel`, so tracing and monitoring tools like OpenTelemetry can see each query with its model class, table, operation (`find`, `insert`, `patch`, ...), relation, whether it's eager loading, and its SQL. The SQL has placeholders: the values and the returned rows are never in the message. `stream()` and the count query of `page()` are published too. Without a subscriber a query only checks `hasSubscribers`; with one, a `findById()` on MySQL took 122 to 127 µs instead of 119 to 121 µs, for compiling the SQL of the message. The message has the type `QueryTraceContext`. See [Tracing](/recipes/tracing.html).
+
+## 4.6.0 (2026-11-17)
+
+### What's new
+
+- `cursorPage(limit, after)` pages by the values of the sort columns instead of an offset: `const { results, next } = await Person.query().orderBy('lastName').cursorPage(20, after)`. It runs one query and no count, and a page deep in the result is as fast as the first one: on 100,000 rows with an index on the sort columns, the page at row 50,000 took 0.6 to 1 ms, where `page()` took 31 to 69 ms on MySQL 8.4, MariaDB 10.6 and 11.4. The order is the query's `orderBy()` columns followed by the id columns, so no row is skipped or repeated between pages, also with composite ids. The condition is written so that MySQL and MariaDB use an index range for it, where a row value comparison scanned the table. The cursor's values are always bound, and a cursor that `cursorPage()` didn't make for the query's sort columns is rejected with a `ValidationError` of the new type `InvalidCursor`, status code 400, before the query runs. See [Paging](/recipes/paging.html#cursor-pagination).
+
+## 4.5.0 (2026-11-17)
+
+### What's new
+
+- `stream()` runs a query and yields the found models one at a time, as the database sends the rows: `for await (const person of Person.query().stream()) { ... }`. Memory stays flat however many rows the query finds: with 200,000 rows on MySQL 8.4 it used at most 10 MB of heap and 14 MB of RSS, where awaiting the query used 48 MB and 79 MB, and it took 1.5 times as long (226 ms against 146 ms, the median of 5 runs). The rows that have arrived are turned into models together; a model per row took 2.3 times as long as awaiting the query. The query runs through `execute()` and its hooks, so awaiting a query does the same work as before. Models get their `$afterFind()` hooks, and breaking out of the loop releases the connection. Queries that need the whole result throw: writes, `first()`, `page()`, `range()`, `runAfter()`, `withGraphFetched()`, `withGraphJoined()` and a static `afterFind()` hook. On PostgreSQL it needs the `pg-query-stream` package. See the [streaming recipe](/recipes/streaming.html).
+
+### Internal
+
+- `npm run test:typings` compares the public types in `typings/` with the implementation in `src/` (`tests/ts-drift/drift.ts`): every exported value, `Model` member and static, and `QueryBuilder` method that one of them has, the other must have too, and be a function in both where the typings say so. Members of the implementation that aren't public are listed there. It found the missing `modifierNotFound()` typing, fixed in 4.4.11. The typings stay hand-written: `src/` is typed loosely on purpose, and generating the public types from it would mean typing the whole implementation with the generics of the public API.
+
+## 4.4.11 (2026-11-17)
+
+### Fixes
+
+- TypeScript: the static `modifierNotFound(builder, modifier)` hook of models is declared. It's documented and called for unknown modifiers, but overriding it with `static override` was an error, and `super.modifierNotFound()` didn't exist in the types. Found by comparing the typings with the implementation.
+
+## 4.4.10 (2026-11-17)
+
+### Fixes
+
+- TypeScript: `interface Person extends RelationsOf<typeof Person> {}` works when a relation leads back to the model, like a `mom` relation to `Person` itself, or `Person.pets` to an `Animal` whose `owner` is a `Person`. It reported `Type of property 'mom' circularly references itself in mapped type`, or with `defineRelations()` `Type 'Person' recursively references itself as a base type`. The relation types checked that `modelClass` is a `Model` by comparing every member, which include the relations being inferred. They now check one member, and `defineRelations()` takes any class: the mappings are still checked against `RelationMappings` where they're assigned to `relationMappings`, so a class that isn't a model is still an error.
+
+## 4.4.9 (2026-11-17)
+
+### Internal
+
+- `upsertGraph()` and `insertGraph()` run their steps as plain `await`s instead of a chain of curried `.then()` callbacks. The order is the same: fetch the current graph, check which rows exist, check for errors, prune, create every action, then delete, insert, patch and upsert recursively.
+
+## 4.4.8 (2026-11-17)
+
+### Fixes
+
+- `$relatedQuery()` of a one-to-one relation threw "Cannot read properties of undefined (reading 'length')" when a context `runAfter()` returned `undefined`. It now returns what `runAfter()` returned. Inherited from objection.js.
+
+### Internal
+
+- `omitImplicitJoinProps()` of relation queries returns nothing; its return value was never used.
+
+## 4.4.7 (2026-11-17)
+
+### Fixes
+
+- Postgres: in a transaction, eager loading and graph writes send their queries one at a time. They sent up to 4 at a time to the transaction's one connection, where node-postgres queues them: pg 8 prints "Calling client.query() when the client is already executing a query is deprecated", and pg 9 will reject them. This applies even when the model sets a higher `concurrency`, and to cockroachdb and redshift. With pg's pipeline mode (`connection: { ..., pipeline: true }`, pg 8.23 or later), the queries still run 4 at a time. The transaction graph operations measured take 5.7-6.0 ms instead of 4.8-5.4 ms, or 3.8-4.4 ms with pipeline mode, see [Graph operations in a Postgres transaction](/fork/performance.html#graph-operations-in-a-postgres-transaction). Inherited from objection.js.
+
+## 4.4.6 (2026-11-12)
+
+### Fixes
+
+- `fn.now()` works on SQLite. It was always `CURRENT_TIMESTAMP(6)`, or `CURRENT_TIMESTAMP(precision)`, which SQLite rejects with a syntax error. On SQLite it's now `CURRENT_TIMESTAMP`, like knex's `knex.fn.now()`: SQLite has no precision, so the time is to the second. Inherited from objection.js.
+
+### Docs
+
+- The objection module API page has examples for `transaction()` and `transaction.start()`, `ref()` and `Model.ref()`, `val()`, `fn()`, `RelationExpression`, `has()` and `clear()`, `mixin()` and `compose()` with two real plugins, the `format()` and `parse()` of `snakeCaseMappers()`, `AjvValidator`, `ValidationError`, `NotFoundError` and the database errors, with a table of which error properties each database sets. Every example was run on SQLite, MySQL 8.4, MariaDB 11.4 and postgres.
+
+## 4.4.5 (2026-11-11)
+
+### Fixes
+
+- With `skipUndefined()`, an undefined id made `deleteById()` delete every row of the table, and `patchAndFetchById()` and `updateAndFetchById()` update every row: the methods left out their only condition, the id. `findById()` returned an arbitrary row. An undefined id now throws "undefined was passed to ..." with or without `skipUndefined()`, as it already did without it. Inherited from objection.js (3.1.5 does the same).
+
+## 4.4.4 (2026-11-11)
+
+### Fixes
+
+- A modifier or relation listed twice in a relation expression, like `withGraphFetched('pets(onlyDogs, onlyDogs)')` or `'[pets, pets]'`, is applied once. It was applied twice: the modifier's `where` clause was repeated, and the relation was loaded with two identical queries, unless the expression was merged with one of 10 or more modifiers or relations. In that case it was applied once: `union()`, which merges them, kept the duplicates of its first array only when both arrays were shorter than 10 items. It now always returns the unique values of both, like lodash's `union()`, and string expressions go through the same normalization as object ones. Inherited from objection.js.
+
+### Docs
+
+- The validation guide explains that `insertGraph()` and `upsertGraph()` validate each model without its relation properties, while `insert()` and `patch()` validate with them. This changes in 5.0.
+- The custom query builder recipe uses a `static get QueryBuilder()` getter, and links to the TypeScript notes on builders in their own files, `WithGraphQueryBuilder` and `select()`.
+
+## 4.4.3 (2026-11-11)
+
+### Fixes
+
+- On MySQL and MariaDB, an `upsertGraph()` without a transaction could deadlock with itself when it unrelated the many-to-many rows of several parents, for example a tag removed from two posts. It ran one unrelate per parent, 4 at a time, and each locked a range of the join table's key. On MariaDB 10.6, 109 of 300 such calls failed with `ER_LOCK_DEADLOCK`, with no other query running. The unrelates of a relation are now one query for all parents, which deletes the join rows by their (owner, related) pairs: 0 of 300, and faster, since it's one round trip (one tag unrelated from each of 20 owners, median of 30 calls in three runs: 31.7–35.2 → 5.8–5.9 ms on MySQL 8.4, 11.1–11.8 → 3.5–3.6 ms on MariaDB 10.6). An unrelate of one parent's rows keeps its query. Where one query wouldn't be the same as the queries it replaces (relations with a `modify` filter, join models with static `beforeDelete` or `afterDelete` hooks), the queries of a relation run one at a time instead, like its many-to-many deletes. Found by the new random graph tests.
+
+## 4.4.2 (2026-11-11)
+
+### Fixes
+
+- In `upsertGraph()` with `relate: true`, a related model that has relations of its own is upserted with them by a separate `upsertGraph()` call, after the rest of the graph. A `#ref` or `#ref{}` from the graph of one such model to a model in another one's graph threw `could not resolve reference`, because the calls ran at the same time and couldn't see each other's models. The calls now run in the order of their references, and the reference gets the written model, with its id. Calls without references between them still run at the same time. A cycle of references throws `the object graph contains cyclic references` before anything is written.
+- A `#ref` from the rest of the graph to a model inside such a graph threw `TypeError: Cannot read properties of null (reading 'obj')`, after the deletes, inserts and patches before it had run. It can't work, since the rest of the graph is written first, so it now throws a `ValidationError` that says so, before anything is written.
+- The `could not resolve reference` error no longer mentions that limitation, which is gone.
+
+## 4.4.1 (2026-11-11)
+
+### Internal
+
+- Removed the type stand-ins left from the move to TypeScript. The operations, the joins and the relation properties use the classes' own types (`GraphUpsert`, `RelationJoiner`, `RelationExpression`, `ReferenceBuilder`, `Model` and `QueryBuilder`) instead of `InstanceType<typeof X>` aliases and interfaces that copied parts of them, and the joins share the `Modifiers` type of the operations. Comments that described removed code are fixed. The compiled JavaScript is the same apart from comments.
+
+## 4.4.0 (2026-11-11)
+
+### What's new
+
+- Node.js 22 is supported again. Nothing in the library needed Node.js 24: the whole test suite passes on Node.js 22, and only one test used `Promise.try()`, which Node.js 22 doesn't have. `engines` now says `>=22`, the tests run on 22, 24 and 26, and `@types/node` stays at 22 so the compiler rejects newer APIs. Node.js 22 is maintained until April 2027; see [Node.js 22 or newer is required](/fork/breaking-changes.md#node-js-22-or-newer-is-required).
+
+## 4.3.1 (2026-11-10)
+
+### Fixes
+
+- In a custom query builder method, the methods of the query builder that `withGraphFetched<RM, E>()` and `withGraphJoined<RM, E>()` return couldn't be called: `this.withGraphFetched<MessageModel, 'user'>('user').modifyGraph<UserModel>('user', ...)` failed with TS2349 and TS7006. `WithGraphQueryBuilder` was a conditional type, which has no members while `this` is generic. It's now always a rebound query builder, with the conditions in its type arguments, like the builders that `first()` and `findById()` return there. The types of `withGraphFetched()` calls without type arguments are unchanged. Reported from chat-api.
+
+## 4.3.0 (2026-11-10)
+
+### What's new
+
+- Custom query builder methods can load relations without casts. Inside a builder method `this` is generic, so the types can't know which model the builder belongs to, and `this.withGraphFetched('user')` didn't compile (TS2345, then TS2349 and TS7006 on a following `modifyGraph()`). `withGraphFetched()`, `withGraphJoined()` and `allowGraph()` now take the model as a type argument, like `modifyGraph<RM>()`: `this.withGraphFetched<MessageModel>('user')` returns the query builder as it was. Given the expression as a second type argument, `this.withGraphFetched<MessageModel, 'user'>('user')` checks the expression against the model and returns a `WithGraphQueryBuilder<this, 'user'>`, so a method can say which relations it loads, and `(await Message.query().withUser())[0].user` is typed. `WithGraphQueryBuilder` is now exported explicitly and documented. Calls without type arguments are checked as before, with the same error messages. Reported from chat-api.
+- A `runAfter()` callback that returns its input, or a promise of it, keeps the type of the query builder, so a builder method typed `this` can return `this.runAfter(...)`. Callbacks that return something else change the result type as before.
+
+### Docs
+
+- The TypeScript guide shows builder methods that load relations, a `runAfter()` that keeps `this`, and `static get QueryBuilder()` for a builder in its own file: with `static QueryBuilder = MessageQueryBuilder`, the builder is `undefined` when its file, which imports the model, is loaded first. It also says that `select()` doesn't narrow the row type in builder methods.
+
+## 4.2.13 (2026-11-10)
+
+### Security
+
+- Binding a model class to a knex instance, which `bindKnex()`, `bindTransaction()` and every transaction do, created the bound subclass with `new Function` and put the class's `name` into its code. A model class whose `name` came from data, for example one class per tenant named after it, could run code from that name, and a name that isn't an identifier, like `'Weird Model'`, threw a `SyntaxError`. The subclass is now named through a computed property, without any code built from the name. This came from objection.js.
+
+### Performance
+
+- Binding a model class to a knex instance takes 13.9% fewer instructions (mock benchmark of `bindKnex()` with a validated insert): it no longer compiles a new function for each bound class.
+
+### Internal
+
+- Removed duplicated code from the model and the utilities: `transaction.start()` is `knex.transaction()`, `transaction()` uses the `isModelClass()` of `resolveModel`, `bindKnex()` uses its cache directly, `jsonEquals()` lost a comparison parameter that was always strict equality, and the walk for schema defaults is one function. `objectUtils.flatten()` and `groupBy()` stay: on the small arrays objection passes, they are faster than `Array.prototype.flat()` (several times) and `Map.groupBy()`.
+
+## 4.2.12 (2026-11-10)
+
+### Internal
+
+- Removed duplicated code from the relations, about 170 lines: the many-to-many update, delete and unrelate classes for SQLite, MySQL and the other databases are built in one place instead of eight one-line files, `skipRelationFilter` is read in one place instead of three, the check that inserts and relates have one owner is shared, and the relation mapping helpers and the default join options are defined once. Behaviour, SQL, error messages and the public API are the same.
+
+## 4.2.11 (2026-11-10)
+
+### Performance
+
+- Inserts and updates no longer wait for promises when no hook returns one, as deletes since 4.2.7: their `onBefore2` and `onAfter2` were `async` functions, so every insert and update waited on promises that had nothing to do. The static hooks of finds, inserts, updates and deletes are called through one helper, which only returns a promise when the hook does. The instance hooks (`$beforeUpdate()`, `$afterInsert()`, ...) and the static hooks still run in the same order, async hooks are still waited for, and a throwing hook still rejects the query before it runs. Instruction counts of the mock benchmarks: an insert of 1 row −5% to −18%, `bindKnex()` with a validated insert −5.3%, `upsertGraph()` of 20 persons −1.8%, `findById()` on SQLite −2.5%. On MySQL, a single insert's time is mostly its commit, so the difference doesn't show there.
+
+### Internal
+
+- Removed duplicated code from the query builder, about 210 lines: one base class for the five operations that hold a callback (`runBefore()`, `runAfter()`, `onBuild()`, `onBuildKnex()`, `onError()`), one `fetchGraph()` for `insertGraphAndFetch()` and `upsertGraphAndFetch()`, one-line `*JoinRelated()` methods, one definition of the where selector, and fewer helper functions in the static hook arguments. Behaviour, SQL and the public API are the same.
+
+## 4.2.10 (2026-11-09)
+
+### Internal
+
+- Removed code that couldn't run or that nothing read, about 170 lines: base query builder methods that `QueryBuilder` replaces, unused relation and graph helpers, the "not implemented" placeholders of the many-to-many operations, the `$$relationArray` of bound model classes, `utils/classUtils.ts` and `promiseUtils.try`. Binding a model class to a knex instance, which every transaction does, takes 6.5% fewer instructions. Behaviour, SQL and the public API are the same.
+
+## 4.2.9 (2026-11-09)
+
+### Performance
+
+- `insertGraph()` and `upsertGraph()` are as fast as in 4.2.7 again. The fix for skipped `#ref{}` references in 4.2.8 searched every string of every graph with `matchAll()`, which copies the regex and creates an iterator for each string: in the mock benchmarks, `insertGraph()` of 50 persons with pets took 7% to 8% more instructions and 15% to 28% more time, and `upsertGraph()` 3% to 5% more instructions. The search uses `exec()` again, and resets the shared regex before and after it, also when a reference can't be resolved, so the 4.2.8 fix still holds.
+
+## 4.2.8 (2026-11-09)
+
+### Fixes
+
+- After an `insertGraph()` or `upsertGraph()` failed on a `#ref{}` it couldn't resolve, the next graph could keep one of its `#ref{}` references as literal text instead of replacing it. The references are searched with the shared global regex `Model.propRefRegex`, and the failed search left it in the middle of a string, so the next search started there. Each string is now searched with `matchAll()`, which uses a copy of the regex.
+- A `DelegateOperation` subclass that defines its own `toFindOperation()` reported having none when its delegate had none, because `hasToFindOperation()` compared the wrong method. No operation of objection's own was affected.
+
+## 4.2.7 (2026-11-09)
+
+### Performance
+
+- Deletes no longer wait for promises when the model has no static `beforeDelete()` or `afterDelete()` hook: these two hooks of every delete were `async` functions, so each delete waited on two promises that had nothing to do. A query with only one where operation, like `deleteById()` or `findById()`, also no longer looks for where clauses to group, since it takes two to have two scopes. Instruction counts of the mock benchmarks: `deleteById()` −16.2%, a delete with a where −12.0%; no other scenario changed by more than run-to-run variation. On a real MySQL 8.4, `deleteById()` of a missing row took 206.0 µs instead of 216.4 µs (median of 5 alternating rounds). The SQL is the same, and hooks that exist still run, with their errors rejecting the query as before.
+
 ## 4.2.6 (2026-11-09)
 
 ### Performance
@@ -85,7 +458,7 @@ Ported from [ditojs/objection](https://github.com/ditojs/objection): fixes by J�
 - MySQL:
   - `patch()` and `delete()` with a subquery of the same table inside a where group (`where(qb => qb.whereIn('id', subquery))`) or a join clause failed with `ER_UPDATE_TABLE_USED`.
   - `delete().orderBy().limit()` warns: knex leaves the order out of MySQL deletes and keeps the limit, so the query deletes any of the matching rows. It will throw in 5.0. See [Deletes with a limit](/fork/knex.md#deletes-with-a-limit).
-  - `insert().onConflict().ignore()` gave ignored models the id `0`. They now keep no id.
+  - `insert().onConflict().ignore()` gave ignored models the id `0`. They now keep no id. This also applied to `merge()` when it didn't change the existing row, until 4.7.1.
 - `insert().onConflict().ignore()` on PostgreSQL and SQLite merged the returned rows into the models by position, so models got the values of other rows when some were ignored. The rows are matched by the conflict columns now. `insertAndFetch()` only fetches the models that have an id.
 - Graph inserts and upserts:
   - With `relate`, HasMany and HasOne children whose composite id contains the foreign key were treated as relates and dropped.

@@ -403,6 +403,8 @@ Takes a table name or a model class, like [from](/api/query-builder/find-methods
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#distinct)
 
+
+Without columns, `distinct()` makes the selected rows distinct, like `Person.query().select('name').distinct()`, which is `select distinct "name" from "persons"`. A query that selects nothing else selects all the columns of its table, as `select distinct "persons".* from "persons"`.
 ##### Return value
 
 | Type                                | Description                        |
@@ -833,6 +835,12 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#groupbyraw)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#orderby)
 
+The array form takes [ref](/api/objection/#ref) and [raw](/api/objection/#raw) too, alone or as the `column` of an object:
+
+```js
+await Person.query().orderBy([ref('lastName'), { column: ref('age'), order: 'desc' }]);
+```
+
 ##### Return value
 
 | Type                                | Description                        |
@@ -1206,6 +1214,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#avg)
 See [knex documentation](https://knexjs.org/guide/query-builder.html#returning)
 
 MySQL has no `returning()`. knex ignores it there with a warning.
+
+knex's options come after the columns, like `returning('*', { includeTriggerModifications: true })` for MSSQL. The columns can be a readonly array.
 
 ##### Return value
 

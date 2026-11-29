@@ -9,7 +9,7 @@ queryBuilder = queryBuilder.insert(modelsOrObjects);
 Creates an insert query.
 
 The inserted objects are validated against the model's [jsonSchema](/api/model/static-properties.html#static-jsonschema). If validation fails
-the Promise is rejected with a [ValidationError](/api/types/#class-validationerror).
+the Promise is rejected with a [ValidationError](/api/types/#class-validationerror). Values given as [raw](/api/objection/#raw), [val](/api/objection/#val), subqueries and other query properties aren't validated, but they do count as present for the `required` properties of the schema.
 
 NOTE: The return value of the insert query _only_ contains the properties given to the insert
 method plus the identifier. This is because we don't make an additional fetch query after
@@ -123,6 +123,8 @@ queryBuilder = queryBuilder.insertGraph(graph, options);
 
 See the [section about graph inserts](/guide/query-examples.html#graph-inserts).
 
+
+`insertGraph()` and [upsertGraph()](#upsertgraph) can't be combined with [onConflict()](#onconflict), [ignore()](#ignore) or [merge()](#merge), and throw if they are: the inserts of the graph are separate queries that these don't reach. Use `insert().onConflict()` for upserts of single rows.
 ##### Arguments
 
 | Argument | Type                                                                                                           | Description       |
@@ -221,6 +223,18 @@ await Person.query().patch({
 
 Field expression keys work on postgres and MySQL, and throw on other databases. Only the given field changes, the rest of the JSON column is kept. If the column is `NULL`, the patch creates the object, or an array if the path starts with an index. See [JSON field expressions](/fork/mysql.md#json-field-expressions) and [Breaking changes](/fork/breaking-changes.md#patching-a-field-of-a-null-json-column-creates-the-object).
 
+A patch can have joins, which limit it to the rows that they match:
+
+```js
+// Deactivates the people that have a dog.
+await Person.query()
+  .patch({ active: false })
+  .joinRelated('pets')
+  .where('pets.species', 'dog');
+```
+
+MySQL and MariaDB compile the joins into the update, with the columns that it sets qualified by the table. On the other databases, whose updates can't have joins, the rows are filtered by their ids in a subquery that has the joins and the where clauses, so the model needs an [idColumn](/api/model/static-properties.html#static-idcolumn).
+
 ## patchAndFetchById()
 
 ```js
@@ -228,6 +242,8 @@ queryBuilder = queryBuilder.patchAndFetchById(id, modelOrObject);
 ```
 
 Just like [patch](/api/query-builder/mutate-methods.html#patch) for a single item, but also fetches the updated row from the database afterwards.
+
+With an empty patch, like `patchAndFetchById(1, {})`, nothing is written, and the unchanged model is returned if a row matches the query, or `undefined` if none does.
 
 ##### Arguments
 
@@ -243,6 +259,14 @@ Just like [patch](/api/query-builder/mutate-methods.html#patch) for a single ite
 | [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
 
 ##### Examples
+
+The fetch selects what the query selects, and the returned model also has the values of the patch:
+
+```js
+// select `id`, `name` from `persons` where `persons`.`id` = 134
+const person = await Person.query().patchAndFetchById(134, { age: 24 }).select('id', 'name');
+// { age: 24, id: 134, name: 'Jennifer' }
+```
 
 ```js
 const updatedPerson = await Person.query().patchAndFetchById(134, { age: 24 });
@@ -463,7 +487,14 @@ const numberOfDeletedRows = await Person.query()
 console.log('removed', numberOfDeletedRows, 'people');
 ```
 
-You can always use subqueries and all query building methods with `delete` queries, just like with every query in objection. With some databases, you cannot use joins with deletes (db restriction, not objection). You can replace joins with subqueries like this:
+You can always use subqueries and all query building methods with `delete` queries, just like with every query in objection, joins too:
+
+```js
+// This query deletes all people that have a pet named "Fluffy".
+await Person.query().delete().joinRelated('pets').where('pets.name', 'Fluffy');
+```
+
+SQLite can't compile a delete with joins, so there the rows are filtered by their ids in a subquery that has the joins and the where clauses, and the model needs an [idColumn](/api/model/static-properties.html#static-idcolumn). The same queries written with subqueries:
 
 ```js
 // This query deletes all people that have a pet named "Fluffy".
@@ -901,6 +932,8 @@ console.log(people[1].id); // the id of the inserted row (postgres and SQLite)
 See [knex documentation](https://knexjs.org/guide/query-builder.html#merge)
 
 The keys of the merge object can be [field expressions](/api/types/#type-fieldexpression). Use [fn.excluded()](/fork/expressions.md#fn-excluded) for the value the upsert tried to insert. See [Upserts](/fork/knex.md#upserts).
+
+The returned model gets the id of the inserted or the existing row. On MySQL, that's the case when one model is inserted and its table has an `AUTO_INCREMENT` id. A multi-row upsert, or a table with another kind of id, returns models without an id when their rows existed. See [The id of a MySQL upsert](/fork/knex.md#the-id-of-a-mysql-upsert).
 
 ##### Return value
 

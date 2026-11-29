@@ -1,7 +1,9 @@
-import { isObject, asArray, asSingle, uniqBy } from '../utils/objectUtils';
+import { isObject, asArray, uniqBy } from '../utils/objectUtils';
 import { normalizeIds } from '../utils/normalizeIds';
+import { valuesKey } from '../model/modelValues';
 import type { Relation, RelationModel, RelationQueryBuilder } from './Relation';
-import type { ReferenceBuilder, RelationProperty } from './RelationProperty';
+import type { ReferenceBuilder } from '../queryBuilder/ReferenceBuilder';
+import type { RelationProperty } from './RelationProperty';
 
 const Type = {
   Models: 'Models',
@@ -49,10 +51,6 @@ class RelationOwner {
 
   get modelArray(): RelationModel[] {
     return asArray(this.owner as RelationModel | RelationModel[]);
-  }
-
-  get model(): RelationModel {
-    return asSingle(this.owner as RelationModel | RelationModel[]);
   }
 
   get reference(): ReferenceBuilder[] {
@@ -103,11 +101,8 @@ class RelationOwner {
     }
   }
 
-  getSplitProps(
-    builder: RelationQueryBuilder,
-    relation: Relation,
-    ownerProp: RelationProperty = relation.ownerProp,
-  ) {
+  getSplitProps(builder: RelationQueryBuilder, relation: Relation) {
+    const { ownerProp } = relation;
     const values = this.getProps(relation, relation.ownerProp);
 
     if (isQueryBuilder(values)) {
@@ -140,7 +135,7 @@ class RelationOwner {
       return null;
     }
 
-    return uniqBy(props, join);
+    return uniqBy(props, valuesKey);
   }
 
   _getPropsFromIdentifiers(relation: Relation, ownerProp: RelationProperty) {
@@ -240,10 +235,6 @@ function containsNonNull(arr: unknown[]): boolean {
   return false;
 }
 
-function join(id: unknown[]): string {
-  return id.map((x) => (Buffer.isBuffer(x) ? x.toString('hex') : x)).join(',');
-}
-
 function isIdProp(relationProp: RelationProperty): boolean {
   const idProp = relationProp.modelClass.getIdRelationProperty();
   return idProp.props.every((prop, i) => prop === relationProp.props[i]);
@@ -253,4 +244,55 @@ function isOwnerModelClassQuery(query: RelationQueryBuilder, relation: Relation)
   return query.modelClass().getTableName() === relation.ownerModelClass.getTableName();
 }
 
-export { RelationOwner };
+// Inserting or relating rows writes the key `prop` of the owner models, like
+// `Person.id`, into the related rows, the join rows or the owner query. An
+// owner model without it, like a model of an insert that didn't return an id,
+// would fail deep in the operation, or write a null key, or update no rows.
+function assertOwnerModelsHaveProps(
+  owner: RelationOwner,
+  relation: Relation,
+  verb: string,
+  prop: RelationProperty = relation.ownerProp,
+): void {
+  if (!owner.isModels) {
+    return;
+  }
+
+  for (const model of owner.modelArray) {
+    if (!prop.hasProps(model)) {
+      const props = prop.props.map((it) => `${prop.modelClass.name}.${it}`).join(', ');
+
+      throw relation.createError(
+        `can't ${verb} related rows: the owner model has no value for ${props}. Insert or fetch the owner first.`,
+      );
+    }
+  }
+}
+
+// Inserting or relating through a has-many or many-to-many relation needs one
+// owner: a single model, a single id, or a query that selects the owner.
+function assertSingleOwner(
+  owner: RelationOwner,
+  relation: Relation,
+  verb: string,
+  relationName: string,
+  queryKind: string,
+): void {
+  const singleModel = owner.isModels && owner.modelArray.length === 1;
+  const singleId =
+    owner.isIdentifiers && owner.getNormalizedIdentifiers(relation.ownerProp).length === 1;
+
+  if (!singleModel && !singleId && !owner.isQueryBuilder) {
+    throw new Error(
+      [
+        `Can only ${verb} items for one parent at a time in case of ${relationName}.`,
+        `Otherwise multiple ${queryKind} queries would need to be created.`,
+
+        `If you need to ${verb} items for multiple parents, simply loop through them.`,
+        `That's the most performant way.`,
+      ].join(' '),
+    );
+  }
+}
+
+export { RelationOwner, assertSingleOwner, assertOwnerModelsHaveProps };

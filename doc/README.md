@@ -26,14 +26,23 @@ features:
   - title: MySQL and MariaDB, not just postgres
     details: JSON field expressions, the whereJson* methods, batch inserts and an fn.* helper for every MySQL 8.4 function. MariaDB 10.6 and 11.4 are tested in CI.
     link: /fork/mysql
+  - title: Large results without the memory
+    details: for await (const person of Person.query().stream()) yields the models one at a time as the database sends the rows, so memory stays flat however many rows a query finds.
+    link: /recipes/streaming
+  - title: Cursor pagination
+    details: cursorPage(20, after) pages by the sort columns instead of an offset, with no count query. The page at row 50,000 took under 1 ms where page() took 31 to 69 ms on MySQL and MariaDB.
+    link: /recipes/paging#cursor-pagination
+  - title: Tracing built in
+    details: Every query is published on Node's diagnostics_channel with its model, relation and SQL, never its values, for OpenTelemetry and APM tools. Nothing to install or configure.
+    link: /recipes/tracing
   - title: Expressions without raw SQL
     details: Pet.ref('age').gte(3), fn.count().filter(...), fn.case(), window functions and more, all typed.
     link: /fork/expressions
   - title: Safer queries
-    details: Escaped JSON field keys (an SQL injection in objection.js 3.1.5), orWhere() that can't match other owners' rows, and a for() that is no longer ignored.
+    details: Escaped JSON field keys (an SQL injection in objection.js 3.1.5), orWhere() that can't match other owners' rows, a for() that is no longer ignored, and patches with joins that only change the rows the joins match.
     link: /fork/breaking-changes
   - title: Modern
-    details: Written in strict TypeScript. Node.js 24+, ES modules and CommonJS from one package, knex 3.3, no lodash and no bluebird.
+    details: Written in strict TypeScript. Node.js 22+, ES modules and CommonJS from one package, knex 3.3, no lodash and no bluebird.
     link: /fork/
 ---
 
@@ -51,11 +60,14 @@ What you get:
 
 - **A declarative way of [defining models](/guide/models.html) and the relations between them**
 - **[Fetching, inserting, updating and deleting](/guide/query-examples.html) objects with the full power of SQL**
+- **[Streaming](/recipes/streaming.html) large results as models, one at a time, and [cursor pagination](/recipes/paging.html#cursor-pagination)**
 - **[Eager loading](/guide/query-examples.html#eager-loading), [inserting](/guide/query-examples.html#graph-inserts) and [upserting](/guide/query-examples.html#graph-upserts) object graphs**
 - **Easy [transactions](/guide/transactions.html)**
 - **[Strict TypeScript types](/fork/typescript)**
+- **[Tracing](/recipes/tracing.html) of every query through Node's `diagnostics_channel`**
+- **[snake_case columns with camelCase properties](/recipes/snake-case-to-camel-case-conversion.html)**, with options for JSON keys and digits
 - **Optional [JSON schema](/guide/validation.html) validation**
-- **A way to [store complex documents](/guide/documents.html) as single rows**
+- **A way to [store complex documents](/guide/documents.html) as single rows**, with their JSON keys kept as written under [snakeCaseMappers](/recipes/snake-case-to-camel-case-conversion.html#json-keys-in-field-expressions)
 
 What you don't get:
 

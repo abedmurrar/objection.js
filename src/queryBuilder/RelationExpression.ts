@@ -46,8 +46,7 @@ interface GraphModel {
   [property: string]: unknown;
 }
 
-// The class of a `GraphModel`. The model classes are still JavaScript, and the
-// types of the operations don't list `getRelationNames()`.
+// The part of a `GraphModel`'s class that `modelToNode()` uses.
 interface GraphModelClass extends Function {
   getRelationNames(): string[];
 }
@@ -263,7 +262,9 @@ function parse(str: string): RelationNode {
   if (cachedNode) {
     return cloneNode(cachedNode);
   } else {
-    const node: RelationNode = parseRelationExpression(str);
+    // Normalized like the object form, which removes duplicate modifiers and
+    // relations.
+    const node = normalizeNode(parseRelationExpression(str));
     parseCache.set(str, cloneNode(node));
     return node;
   }
@@ -295,6 +296,16 @@ function toString(node: RelationNode): string | null {
     .map(toString);
   let str = node.$relation;
 
+  // The modifiers and the alias come before the recursion marker, which ends
+  // the node in the grammar: `a(f1) as b.^` (#2812).
+  if (node.$modify.length) {
+    str += `(${node.$modify.join(', ')})`;
+  }
+
+  if (node.$name !== node.$relation) {
+    str += ` as ${node.$name}`;
+  }
+
   if (node.$recursive) {
     if (isNumber(node.$recursive)) {
       str += '.^' + node.$recursive;
@@ -309,14 +320,6 @@ function toString(node: RelationNode): string | null {
     childExpr = `[${childExpr.join(', ')}]`;
   } else {
     childExpr = childExpr[0];
-  }
-
-  if (node.$modify.length) {
-    str += `(${node.$modify.join(', ')})`;
-  }
-
-  if (node.$name !== node.$relation) {
-    str += ` as ${node.$name}`;
   }
 
   if (childExpr) {
@@ -418,7 +421,7 @@ function normalizeModify(node: RelationNodeInput | null): string[] {
     return [];
   }
 
-  return Array.isArray(node.$modify) ? node.$modify.slice() : [node.$modify];
+  return Array.isArray(node.$modify) ? union(node.$modify, []) : [node.$modify];
 }
 
 function normalizeRecursive(node: RelationNodeInput | null): boolean | number {
@@ -430,7 +433,7 @@ function normalizeAllRecursive(node: RelationNodeInput | null, allRecusive: bool
 }
 
 function normalizeChildNames(node: RelationNodeInput | null): string[] {
-  return (node && node.$childNames && node.$childNames.slice()) || getChildNames(node);
+  return (node && node.$childNames && union(node.$childNames, [])) || getChildNames(node);
 }
 
 function findExpressionsAtPath(

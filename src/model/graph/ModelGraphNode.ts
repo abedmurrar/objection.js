@@ -14,6 +14,9 @@ class ModelGraphNode {
   declare obj: Model;
   declare edges: ModelGraphEdge[];
   declare userData: Record<string, unknown>;
+  // What `upsertGraph()` does with the node, see `GraphData.planActions()`, or
+  // `null` before it's planned.
+  declare action: string | null;
   declare hasId: boolean;
   declare uid: unknown;
 
@@ -34,6 +37,7 @@ class ModelGraphNode {
     this.obj = obj;
     this.edges = [];
     this.userData = {};
+    this.action = null;
     this.hasId = obj.$hasId();
     this.uid = obj[modelClass.uidProp];
 

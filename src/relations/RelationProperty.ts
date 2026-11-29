@@ -1,11 +1,8 @@
 import { asArray, isObject, uniqBy, get, set } from '../utils/objectUtils';
 import { ref as createRef } from '../queryBuilder/ReferenceBuilder';
-import { propToStr, PROP_KEY_PREFIX } from '../model/modelValues';
-import type { ReferenceBuilder as ReferenceBuilderClass } from '../queryBuilder/ReferenceBuilder';
+import { compositePropToStr, propToStr, PROP_KEY_PREFIX } from '../model/modelValues';
+import type { ReferenceBuilder } from '../queryBuilder/ReferenceBuilder';
 import type { RelationModelClass, RelationQueryBuilder } from './Relation';
-
-// The still-JavaScript ReferenceBuilder class is only a value to TypeScript.
-export type ReferenceBuilder = InstanceType<typeof ReferenceBuilderClass>;
 
 // An object that holds the property values: a model, a plain object such as
 // a join table row or a patch.
@@ -53,6 +50,7 @@ class RelationProperty {
   declare _propGetters: PropGetter[];
   declare _propSetters: PropSetter[];
   declare _patchers: Patcher[];
+  declare _topLevelJsonKeys: boolean[];
 
   // references must be a reference string like `Table.column:maybe.some.json[1].path`.
   // or an array of such references (composite key).
@@ -71,6 +69,15 @@ class RelationProperty {
     this._propGetters = paths.map((it) => createGetter(it.path));
     this._propSetters = paths.map((it) => createSetter(it.path));
     this._patchers = refs.map((it, i) => createPatcher(it, paths[i].path));
+    this._topLevelJsonKeys = refs.map(
+      (it, i) => !it.isPlainColumnRef && paths[i].path.length === 2,
+    );
+  }
+
+  // Whether the index:th property is a key at the top level of a json column,
+  // like `data:ownerId`.
+  isTopLevelJsonKey(index: number): boolean {
+    return this._topLevelJsonKeys[index];
   }
 
   static get ModelNotFoundError(): typeof ModelNotFoundError {
@@ -113,17 +120,19 @@ class RelationProperty {
     }
   }
 
-  // Creates a concatenated string from the property values of the given object.
+  // A key of the property values of the given object, like `valuesKey()` of
+  // them, without collecting them.
   propKey(obj: PropObject): string {
     const size = this.size;
-    let key: string = PROP_KEY_PREFIX;
 
-    for (let i = 0; i < size; ++i) {
-      key += propToStr(this.getProp(obj, i));
+    if (size === 1) {
+      return PROP_KEY_PREFIX + propToStr(this.getProp(obj, 0));
+    }
 
-      if (i !== size - 1) {
-        key += ',';
-      }
+    let key: string = PROP_KEY_PREFIX + compositePropToStr(this.getProp(obj, 0));
+
+    for (let i = 1; i < size; ++i) {
+      key += ',' + compositePropToStr(this.getProp(obj, i));
     }
 
     return key;
@@ -215,14 +224,18 @@ function createRefs(refs: unknown[]): ReferenceBuilder[] {
 
 function createPaths(refs: ReferenceBuilder[], modelClassResolver: ModelClassResolver): PropPath[] {
   return refs.map((ref) => {
-    if (!ref.tableName) {
+    // A reference made with `SomeModel.ref(column)` has no table name of its
+    // own: it's the one of its model class (#1873).
+    const tableName = ref.tableName || (ref.modelClass ? ref.modelClass.getTableName() : null);
+
+    if (!tableName) {
       throw new InvalidReferenceError();
     }
 
-    const modelClass = modelClassResolver(ref.tableName);
+    const modelClass = modelClassResolver(tableName);
 
     if (!modelClass) {
-      throw new ModelNotFoundError(ref.tableName);
+      throw new ModelNotFoundError(tableName);
     }
 
     const prop = modelClass.columnNameToPropertyName(ref.column);

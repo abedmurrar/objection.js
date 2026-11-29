@@ -16,8 +16,10 @@ describe('where scopes', () => {
 
   before(() => {
     mockKnex = mockKnexFactory(Knex({ client: 'pg' }), function (mock, oldImpl, args) {
-      executedQueries.push(this.toString());
-      const promise = Promise.resolve([]);
+      const sql = this.toString();
+      executedQueries.push(sql);
+      // The ids that many-to-many patches with join table extras select first.
+      const promise = Promise.resolve(sql.startsWith('select distinct') ? [{ id: 5 }] : []);
       return promise.then.apply(promise, args);
     });
   });
@@ -190,9 +192,12 @@ describe('where scopes', () => {
 
     it('patch with join table extras', () =>
       expectQueries(aOrB(person.$relatedQuery('movies').patch({ name: 'x', role: 'r' })), [
-        `update "movies" set "name" = 'x' where "movies"."id" in (${filter})`,
+        // The ids of the related rows first, then their join rows, while the
+        // filters still match them, and then the related rows by id (#161).
+        `select distinct "movies"."id" from "movies" inner join "pm" on "movies"."id" = "pm"."movieId" where "pm"."personId" in (1) and ("a" = 1 or "b" = 2)`,
         // Only the join rows whose related row matches the filters (#1853).
         `update "pm" set "role" = 'r' where "pm"."personId" in (1) and exists (select 1 from "movies" where "movies"."id" = "pm"."movieId" and ("a" = 1 or "b" = 2))`,
+        `update "movies" set "name" = 'x' where ("movies"."id" in (5))`,
       ]));
 
     it('unrelate', () =>

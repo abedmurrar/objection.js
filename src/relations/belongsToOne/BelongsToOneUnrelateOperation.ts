@@ -2,31 +2,21 @@ import { UnrelateOperation } from '../../queryBuilder/operations/UnrelateOperati
 import type { Relation, RelationQueryBuilder } from '../Relation';
 import type { RelationOwner } from '../RelationOwner';
 import type { Model } from '../../model/Model';
+import { unrelateKeyIndexes } from '../unrelateKeys';
 
 class BelongsToOneUnrelateOperation extends UnrelateOperation {
   declare relation: Relation;
   declare owner: RelationOwner;
-  declare ids: null[][];
-
-  onAdd(): boolean {
-    const ids = new Array<null>(this.relation.ownerProp.size);
-
-    this.relation.ownerProp.forEach((i) => {
-      ids[i] = null;
-    });
-
-    this.ids = [ids];
-    return true;
-  }
 
   queryExecutor(builder: RelationQueryBuilder): RelationQueryBuilder {
     const { relation, owner } = this;
     const { ownerProp, ownerModelClass } = relation;
     const patch = {};
+    const keyIndexes = unrelateKeyIndexes(relation, ownerProp, ownerModelClass);
 
-    ownerProp.forEach((i) => {
-      ownerProp.patch(patch, i, this.ids[0][i]);
-    });
+    for (const i of keyIndexes) {
+      ownerProp.patch(patch, i, null);
+    }
 
     const ownerIdProp = ownerModelClass.getIdRelationProperty();
     const ownerRefs = ownerIdProp.refs(builder);
@@ -35,7 +25,9 @@ class BelongsToOneUnrelateOperation extends UnrelateOperation {
 
     const clearOwnerKeys = (owners: Model[]): void => {
       for (const owner of owners) {
-        ownerProp.forEach((i) => ownerProp.setProp(owner, i, null));
+        for (const i of keyIndexes) {
+          ownerProp.setProp(owner, i, null);
+        }
       }
     };
 

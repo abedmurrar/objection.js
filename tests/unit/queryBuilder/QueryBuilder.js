@@ -402,6 +402,75 @@ describe('QueryBuilder', () => {
     });
   });
 
+  describe('returning() with options (#2309)', () => {
+    it('should pass the options to knex instead of selecting them', () => {
+      expect(
+        TestModel.query()
+          .insert({ a: 1 })
+          .returning('*', { includeTriggerModifications: true })
+          .toKnexQuery()
+          .toString(),
+      ).to.equal('insert into "Model" ("a") values (1) returning *');
+
+      expect(
+        TestModel.query()
+          .patch({ a: 1 })
+          .returning(['id', 'a'], { includeTriggerModifications: true })
+          .toKnexQuery()
+          .toString(),
+      ).to.equal('update "Model" set "a" = 1 returning "id", "a"');
+    });
+  });
+
+  describe('operations that an onBuild() hook removes', () => {
+    // From ditojs/objection caa05dc5 (#2269).
+    it('should build the operations after the removed ones', () => {
+      expect(
+        TestModel.query()
+          .select('a')
+          .onBuild((builder) => builder.clearSelect().select('b'))
+          .findById(1)
+          .toKnexQuery()
+          .toString(),
+      ).to.equal('select "b" from "Model" where "Model"."id" = 1');
+    });
+
+    it('should keep the where clause of a patch and a delete', async () => {
+      await TestModel.query()
+        .select('id')
+        .onBuild((builder) => builder.clearSelect())
+        .findById(2)
+        .patch({ a: 1 });
+      await TestModel.query()
+        .where('a', 1)
+        .onBuild((builder) => builder.clearWhere().where('b', 2))
+        .delete();
+
+      expect(executedQueries).to.eql([
+        'update "Model" set "a" = 1 where "Model"."id" = 2',
+        'delete from "Model" where "b" = 2',
+      ]);
+    });
+
+    it('should run every onBuild() hook when one removes operations around it', () => {
+      const calls = [];
+      const sql = TestModel.query()
+        .where('a', 1)
+        .onBuild((builder) => {
+          calls.push('first');
+          // Removes the where before this hook and the one after it.
+          builder.clearWhere().where('c', 3);
+        })
+        .where('b', 2)
+        .onBuild(() => calls.push('second'))
+        .toKnexQuery()
+        .toString();
+
+      expect(calls).to.eql(['first', 'second']);
+      expect(sql).to.equal('select "Model".* from "Model" where "c" = 3');
+    });
+  });
+
   it('should have knex query builder methods', () => {
     // Doesn't test all the methods. Just enough to make sure the method calls are correctly
     // passed to the knex query builder.
@@ -794,6 +863,24 @@ describe('QueryBuilder', () => {
       .then(() => {
         expect(executedQueries).to.have.length(1);
         expect(executedQueries[0]).to.equal('select "Model".* from "Model" where "a" = 1');
+      });
+  });
+
+  // The query is cloned when it's executed, and the clone of the operation lost
+  // the hooks assigned to the operation, so the delete left out this filter.
+  it('should keep the hooks assigned to the operation of a custom factory', () => {
+    return QueryBuilder.forClass(TestModel)
+      .deleteOperationFactory((builder) => {
+        const operation = operationBuilder._deleteOperationFactory(builder);
+        operation.onBuild = (builder) => {
+          builder.where('tenant', 7);
+        };
+        return operation;
+      })
+      .delete()
+      .where('a', 1)
+      .then(() => {
+        expect(executedQueries).to.eql(['delete from "Model" where "tenant" = 7 and "a" = 1']);
       });
   });
 
@@ -1658,6 +1745,62 @@ describe('QueryBuilder', () => {
       .catch(done);
   });
 
+  it('withGraphFetched() should apply a modifier listed twice once', async () => {
+    let calls = 0;
+
+    class M1 extends Model {
+      static get tableName() {
+        return 'M1';
+      }
+
+      static get modifiers() {
+        return {
+          f(query) {
+            calls++;
+            query.where('M1.x', 1);
+          },
+          g(query) {
+            query.where('M1.y', 2);
+          },
+        };
+      }
+    }
+
+    class M2 extends Model {
+      static get tableName() {
+        return 'M2';
+      }
+
+      static get relationMappings() {
+        return {
+          m1: {
+            relation: Model.HasManyRelation,
+            modelClass: M1,
+            join: {
+              from: 'M2.id',
+              to: 'M1.m2Id',
+            },
+          },
+        };
+      }
+    }
+
+    M1.knex(mockKnex);
+    M2.knex(mockKnex);
+
+    mockKnexQueryResults = [[{ id: 1 }], [], [{ id: 1 }], []];
+    await M2.query().withGraphFetched('m1(f, f)');
+    await M2.query().withGraphFetched('m1(f, f)').withGraphFetched('m1(g)');
+
+    expect(calls).to.equal(2);
+    expect(executedQueries[1]).to.equal(
+      'select "M1".* from "M1" where "M1"."m2Id" in (1) and "M1"."x" = 1',
+    );
+    expect(executedQueries[3]).to.equal(
+      'select "M1".* from "M1" where "M1"."m2Id" in (1) and "M1"."x" = 1 and "M1"."y" = 2',
+    );
+  });
+
   it('undefined values as query builder method arguments should raise an exception', () => {
     expect(() => {
       QueryBuilder.forClass(TestModel).where('id', undefined).toKnexQuery();
@@ -1705,9 +1848,13 @@ describe('QueryBuilder', () => {
       QueryBuilder.forClass(TestModel).skipUndefined().orWhere('id', undefined, 10).toKnexQuery();
     }).to.not.throwException();
 
+    // The id is the only condition of deleteById(), so skipUndefined() doesn't
+    // leave it out: that would delete every row.
     expect(() => {
       QueryBuilder.forClass(TestModel).skipUndefined().deleteById(undefined).toKnexQuery();
-    }).to.not.throwException();
+    }).to.throwException((err) => {
+      expect(err.message).to.equal('undefined was passed to deleteById');
+    });
 
     expect(() => {
       QueryBuilder.forClass(TestModel)

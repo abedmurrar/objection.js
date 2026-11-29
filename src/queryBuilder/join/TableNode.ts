@@ -1,10 +1,12 @@
 import type { RelationExpression } from '../RelationExpression';
-import type { FlatRow, JoinModelClass, JoinQueryBuilder, JoinRelation } from './RelationJoiner';
+import type { FlatRow, JoinRelation } from './RelationJoiner';
+import type { ModelClass, QueryBuilder } from '../operations/types';
 import type { TableTree } from './TableTree';
+import { compositePropToStr, propToStr } from '../../model/modelValues';
 
 interface TableNodeArgs {
   tableTree: TableTree;
-  modelClass: JoinModelClass;
+  modelClass: ModelClass;
   expression: RelationExpression;
   parentNode?: TableNode | null;
   relation?: JoinRelation | null;
@@ -14,7 +16,7 @@ type IdGetter = (flatRow: FlatRow) => string | null;
 
 class TableNode {
   declare tableTree: TableTree;
-  declare modelClass: JoinModelClass;
+  declare modelClass: ModelClass;
   declare parentNode: TableNode | null;
   // Null for the root node only.
   declare relation: JoinRelation | null;
@@ -60,10 +62,6 @@ class TableNode {
     return this.expression.node.$name;
   }
 
-  getReferenceForColumn(column: string): string {
-    return `${this.alias}.${column}`;
-  }
-
   getColumnAliasForColumn(column: string): string {
     if (this.parentNode) {
       return `${this.alias}${this.options.separator}${column}`;
@@ -86,10 +84,10 @@ class TableNode {
     return this.idGetter(flatRow);
   }
 
-  getJoinTableAlias(builder: JoinQueryBuilder): string | undefined {
+  getJoinTableAlias(builder: QueryBuilder): string | undefined {
     if (this.relation!.isObjectionManyToManyRelation) {
       return (
-        builder.aliasFor(this.relation!.joinTableModelClass) ||
+        builder.aliasFor(this.relation!.joinTableModelClass!) ||
         this.modelClass.joinTableAlias(this.alias)
       );
     } else {
@@ -127,6 +125,16 @@ class TableNode {
   }
 }
 
+// The ids of the rows, to merge the rows of one model. Numbers and strings
+// are the ids themselves, like before. Buffers are keyed by their bytes and
+// dates by their time: `${id}` turned binary ids into strings of their bytes,
+// which merged different BINARY(16) uuids, and dates into strings in seconds
+// (#222, #223).
+function idToStr(id: unknown): string {
+  const type = typeof id;
+  return type === 'string' ? (id as string) : type === 'number' ? `${id}` : propToStr(id);
+}
+
 function createIdGetter(columnAliases: string[]): IdGetter {
   const columnAlias = columnAliases[0];
 
@@ -137,7 +145,7 @@ function createIdGetter(columnAliases: string[]): IdGetter {
       return null;
     }
 
-    return `${id}`;
+    return idToStr(id);
   };
 }
 
@@ -149,6 +157,7 @@ function createCompositeIdGetter(columnAliases: string[]): IdGetter {
   }
 }
 
+// Composite ids escape the separators in strings, see `compositePropToStr()`.
 function createTwoIdGetter(columnAliases: string[]): IdGetter {
   const columnAlias1 = columnAliases[0];
   const columnAlias2 = columnAliases[1];
@@ -161,7 +170,7 @@ function createTwoIdGetter(columnAliases: string[]): IdGetter {
       return null;
     }
 
-    return `${id1},${id2}`;
+    return compositePropToStr(id1) + ',' + compositePropToStr(id2);
   };
 }
 
@@ -170,18 +179,13 @@ function createMultiIdGetter(columnAliases: string[]): IdGetter {
     let idStr = '';
 
     for (let i = 0, l = columnAliases.length; i < l; ++i) {
-      const columnAlias = columnAliases[i];
-      const id = flatRow[columnAlias];
+      const id = flatRow[columnAliases[i]];
 
       if (id === null) {
         return null;
       }
 
-      idStr += id;
-
-      if (i !== l - 1) {
-        idStr += ',';
-      }
+      idStr += i === 0 ? compositePropToStr(id) : ',' + compositePropToStr(id);
     }
 
     return idStr;

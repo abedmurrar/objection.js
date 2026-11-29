@@ -25,6 +25,8 @@ interface GraphNode {
   edges: GraphEdge[];
   refEdges: GraphEdge[];
   userData: Record<string, unknown>;
+  // See `GraphData.planActions()`.
+  action: GraphNodeAction | null;
   hasId: boolean;
   uid: unknown;
   parentEdge: GraphEdge | null;
@@ -63,6 +65,10 @@ interface Graph {
   nodeForNode(node: GraphNode): GraphNode | null;
 }
 
+// For the nodes of the graph: 'insert', 'relate', 'patch' or 'ignore'. For the
+// nodes of the current graph: 'delete', 'unrelate' or 'keep'.
+type GraphNodeAction = 'insert' | 'relate' | 'patch' | 'ignore' | 'delete' | 'unrelate' | 'keep';
+
 interface GraphDataOptions {
   graph: Graph;
   currentGraph: Graph;
@@ -75,14 +81,104 @@ class GraphData {
   declare currentGraph: Graph;
   declare graphOptions: GraphOptions;
   declare nodeDbExistence: GraphNodeDbExistence;
+  // The nodes of `graph` before `upsertGraph()` removes the branches that need
+  // no operations, or that a recursive `upsertGraph()` writes. References into
+  // those branches are resolved with these.
+  declare nodesBeforePruning: GraphNode[];
+  // See `keptNodeForRow()`.
+  declare _keptNodesByRowKey: Map<string, GraphNode> | null;
 
   constructor({ graph, currentGraph, graphOptions, nodeDbExistence }: GraphDataOptions) {
     this.graph = graph;
+    // Pruning replaces `graph.nodes` with a new array, so this one stays whole.
+    this.nodesBeforePruning = graph.nodes;
     this.currentGraph = currentGraph;
     this.graphOptions = graphOptions;
     this.nodeDbExistence = nodeDbExistence;
+    this._keptNodesByRowKey = null;
+  }
+
+  // Decides what to do with each node once, before the first write, since the
+  // writes change the models that the rules of `GraphOptions` read: an insert
+  // gives a model an id, which made it look like a model to relate (#214).
+  // Only call this after pruning.
+  planActions(): void {
+    const { graph, currentGraph, graphOptions } = this;
+
+    for (const node of graph.nodes) {
+      const currentNode = currentGraph.nodeForNode(node);
+
+      if (currentNode !== null && !node.isReference && !node.isDbReference) {
+        // A node with a current node isn't inserted or related, but patched:
+        // `shouldPatchOrUpdateIgnoreDisable()` is having one.
+        node.action = 'patch';
+      } else {
+        node.action = graphOptions.shouldInsert(node, this)
+          ? 'insert'
+          : graphOptions.shouldRelate(node, this)
+            ? 'relate'
+            : currentNode !== null
+              ? 'patch'
+              : 'ignore';
+      }
+    }
+
+    for (const currentNode of currentGraph.nodes) {
+      currentNode.action = graphOptions.shouldDelete(currentNode, this)
+        ? 'delete'
+        : graphOptions.shouldUnrelate(currentNode, this)
+          ? 'unrelate'
+          : 'keep';
+    }
+  }
+
+  // The node that keeps the row of `currentNode` in another place of the
+  // graph, by relating or patching it there, or by upserting it below a related
+  // node, or `null`. Such a row must not be deleted where the graph leaves it
+  // out (#214). Only call this after pruning.
+  keptNodeForRow(currentNode: GraphNode): GraphNode | null {
+    if (this._keptNodesByRowKey === null) {
+      const keptNodes = new Map<string, GraphNode>();
+
+      // It's called while the nodes of the current graph are planned, after
+      // those of the graph: the nodes of the graph have their actions, and the
+      // pruned ones don't. Nested upserts write the pruned branches below
+      // related nodes.
+      const isUpsertedBelowRelatedNode = (node: GraphNode): boolean => {
+        const parentNode = node.parentNode;
+
+        if (!parentNode) {
+          return false;
+        }
+
+        return parentNode.action !== null
+          ? parentNode.action === 'relate'
+          : isUpsertedBelowRelatedNode(parentNode);
+      };
+
+      for (const node of this.nodesBeforePruning) {
+        const action = node.action;
+
+        if (
+          node.hasId &&
+          (action !== null
+            ? action === 'relate' || action === 'patch'
+            : isUpsertedBelowRelatedNode(node))
+        ) {
+          keptNodes.set(getRowKey(node), node);
+        }
+      }
+
+      this._keptNodesByRowKey = keptNodes;
+    }
+
+    return this._keptNodesByRowKey.get(getRowKey(currentNode)) || null;
   }
 }
 
+function getRowKey(node: GraphNode): string {
+  return `${node.modelClass.getTableName()}:${node.obj.$idKey()}`;
+}
+
 export { GraphData };
-export type { Graph, GraphEdge, GraphModel, GraphNode, GraphRelation };
+export type { Graph, GraphEdge, GraphModel, GraphNode, GraphNodeAction, GraphRelation };

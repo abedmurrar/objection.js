@@ -2,6 +2,7 @@ import { withWhereScope } from '../whereScopes';
 import { DelegateOperation } from './DelegateOperation';
 import { FindByIdOperation } from './FindByIdOperation';
 import { UpdateOperation } from './UpdateOperation';
+import type { QueryBuilderOperation } from './QueryBuilderOperation';
 import type { Model, OperationOptions, QueryBuilder } from './types';
 
 class UpdateAndFetchOperation extends DelegateOperation {
@@ -10,6 +11,9 @@ class UpdateAndFetchOperation extends DelegateOperation {
   declare skipIdWhere: boolean;
   // Shared with the clones that each execution runs.
   declare state: { isMerged: boolean };
+  // A query with the selects of the query, for the fetch, or `null` if it has
+  // none. Set in each execution.
+  declare selects: QueryBuilder | null;
 
   constructor(name: string | null, opt: OperationOptions) {
     super(name, opt);
@@ -21,6 +25,7 @@ class UpdateAndFetchOperation extends DelegateOperation {
     this.id = null;
     this.skipIdWhere = false;
     this.state = { isMerged: false };
+    this.selects = null;
   }
 
   get model(): Model {
@@ -45,6 +50,18 @@ class UpdateAndFetchOperation extends DelegateOperation {
     return super.onBefore1(builder, result);
   }
 
+  // The fetch selects what the query selects (#1938). The selects are taken
+  // before the query is built, as the `onBuild()` hooks of the context that
+  // add selects run for the fetch too.
+  onBefore3(builder: QueryBuilder, result: unknown): unknown {
+    const selector = builder.constructor.SelectSelector;
+    this.selects = builder.has(selector)
+      ? builder.emptyInstance().copyFrom(builder, selector)
+      : null;
+
+    return super.onBefore3(builder, result);
+  }
+
   onBuild(builder: QueryBuilder): void {
     if (!this.skipIdWhere) {
       withWhereScope(builder, () => builder.findById(this.id));
@@ -54,21 +71,36 @@ class UpdateAndFetchOperation extends DelegateOperation {
   }
 
   async onAfter2(builder: QueryBuilder, numUpdated: unknown): Promise<unknown> {
-    if (numUpdated == 0) {
+    const hasNothingToUpdate = this.delegate.hasNothingToUpdate;
+
+    if (numUpdated == 0 && !hasNothingToUpdate) {
       // If nothing was updated, we should fetch nothing.
       await super.onAfter2(builder, numUpdated);
       return undefined;
     }
 
-    const fetched = await builder
-      .emptyInstance()
-      .childQueryOf(builder)
-      .modify((builder) => {
-        if (!this.skipIdWhere) {
-          builder.findById(this.id);
-        }
-      })
-      .castTo(builder.resultModelClass());
+    // An empty patch writes nothing, so the row is fetched if it matches the
+    // filters of the query, and it's returned unchanged (dito #518). It
+    // returned `undefined`. The find query leaves out the value that the
+    // query was resolved with, the 0 of the empty patch, and its `runAfter()`.
+    // Otherwise the model has the values of the patch too, merged with the
+    // fetched row.
+    const selects = this.selects;
+    const fetchQuery: QueryBuilder = hasNothingToUpdate
+      ? builder.toFindQuery().clear('runAfter').clearResolve().clearWithGraphFetched().first()
+      : builder
+          .emptyInstance()
+          .childQueryOf(builder)
+          .modify((builder) => {
+            if (selects) {
+              builder.copyFrom(selects, builder.constructor.SelectSelector);
+            }
+
+            if (!this.skipIdWhere) {
+              builder.findById(this.id);
+            }
+          });
+    const fetched = await fetchQuery.castTo(builder.resultModelClass());
 
     if (fetched) {
       this.model.$set(fetched);
@@ -79,10 +111,17 @@ class UpdateAndFetchOperation extends DelegateOperation {
     return fetched ? this.model : undefined;
   }
 
-  toFindOperation(): FindByIdOperation {
-    return new FindByIdOperation('findById', {
-      id: this.id,
-    });
+  // The find operation of the delegate keeps its filters, e.g. the ones that
+  // many-to-many patches move into a subquery when the query is built (dito
+  // 7dce6831). It found the row by its id among all rows.
+  toFindOperation(builder: QueryBuilder): QueryBuilderOperation {
+    const delegate = (this.delegate as QueryBuilderOperation).toFindOperation(builder);
+
+    if (delegate) {
+      return new FindByIdDelegateOperation('find', { delegate, id: this.id });
+    } else {
+      return new FindByIdOperation('findById', { id: this.id });
+    }
   }
 
   clone(): this {
@@ -93,6 +132,21 @@ class UpdateAndFetchOperation extends DelegateOperation {
     clone.state = this.state;
 
     return clone;
+  }
+}
+
+// The find operation of a delegate that also finds the row by its id, in its
+// own where scope, as `UpdateAndFetchOperation` updates it. It isn't named
+// `findById`, which would put the delegate's filters in the user's scope.
+class FindByIdDelegateOperation extends DelegateOperation {
+  onBuild(builder: QueryBuilder): void {
+    super.onBuild(builder);
+    // Not `findById()`, which would make the find query return one row.
+    withWhereScope(builder, () => builder.whereComposite(builder.fullIdColumn(), this.opt.id));
+  }
+
+  hasOnBuild(): boolean {
+    return true;
   }
 }
 

@@ -4,7 +4,6 @@ import { asArray } from '../utils/objectUtils';
 import type {
   Relation,
   RelationModel,
-  RelationModelClass,
   RelationOperationOptions,
   RelationQueryBuilder,
 } from './Relation';
@@ -22,6 +21,8 @@ class RelationFindOperation extends FindOperation {
   // `useAfterFindInGraphs`: the related models are assigned to the owners by
   // `assignResult()`, after the hooks of the query.
   declare assignAfterHooks: boolean;
+  // Set by `withGraphFetched()` for the queries of the relations it loads.
+  declare eager: boolean;
   // Shared with the clones that execute the query.
   declare ownerKeyByRelated: Map<RelationModel, string>;
 
@@ -32,11 +33,20 @@ class RelationFindOperation extends FindOperation {
     this.owner = opt.owner;
     this.alwaysReturnArray = false;
     this.assignResultToOwner = true;
-    this.relationProperty = opt.relationProperty || this.relation.name;
+    this.relationProperty = this.relation.name;
     this.omitProps = [];
     this.alias = null;
     this.assignAfterHooks = false;
+    this.eager = false;
     this.ownerKeyByRelated = new Map();
+  }
+
+  // The alias of a static `relatedQuery()` subquery is set when the operation
+  // is added, before the `onBuild()` hooks of the query, so that they see it in
+  // `tableRefFor()`. A later `alias()` call replaces it.
+  onAdd(builder: RelationQueryBuilder, args: unknown[]): boolean {
+    this.maybeApplyAlias(builder);
+    return super.onAdd(builder, args);
   }
 
   onBuild(builder: RelationQueryBuilder): void {
@@ -134,7 +144,9 @@ class RelationFindOperation extends FindOperation {
       this.omitImplicitJoinProps(related);
     }
 
-    if (!this.alwaysReturnArray && isOneToOne && related.length <= 1) {
+    // A context `runAfter()` can have returned anything, so `related` isn't
+    // always an array here.
+    if (!this.alwaysReturnArray && isOneToOne && Array.isArray(related) && related.length <= 1) {
       related = related[0] || undefined;
     }
 
@@ -167,39 +179,21 @@ class RelationFindOperation extends FindOperation {
     }
   }
 
-  omitImplicitJoinProps(
-    related: RelationModel[] | RelationModel | undefined,
-  ): RelationModel[] | RelationModel | undefined {
+  // Removes the join columns that `selectMissingJoinColumns()` added from the
+  // found models, which is one model or none when a context `runAfter()`
+  // returned one.
+  omitImplicitJoinProps(related: RelationModel[] | RelationModel | undefined): void {
+    if (!this.omitProps.length || !related) {
+      return;
+    }
+
     const relatedModelClass = this.relation.relatedModelClass;
 
-    if (!this.omitProps.length || !related) {
-      return related;
+    for (const model of asArray(related)) {
+      for (const prop of this.omitProps) {
+        relatedModelClass.omitImpl(model, prop);
+      }
     }
-
-    if (!Array.isArray(related)) {
-      return this.omitImplicitJoinPropsFromOne(relatedModelClass, related);
-    }
-
-    if (!related.length) {
-      return related;
-    }
-
-    for (let i = 0, l = related.length; i < l; ++i) {
-      this.omitImplicitJoinPropsFromOne(relatedModelClass, related[i]);
-    }
-
-    return related;
-  }
-
-  omitImplicitJoinPropsFromOne(
-    relatedModelClass: RelationModelClass,
-    model: RelationModel,
-  ): RelationModel {
-    for (let c = 0, lc = this.omitProps.length; c < lc; ++c) {
-      relatedModelClass.omitImpl(model, this.omitProps[c]);
-    }
-
-    return model;
   }
 
   clone(): this {
@@ -211,6 +205,7 @@ class RelationFindOperation extends FindOperation {
     clone.omitProps = this.omitProps.slice();
     clone.alias = this.alias;
     clone.assignAfterHooks = this.assignAfterHooks;
+    clone.eager = this.eager;
     clone.ownerKeyByRelated = this.ownerKeyByRelated;
 
     return clone;

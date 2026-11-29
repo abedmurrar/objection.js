@@ -135,7 +135,7 @@ Inferred relations are added to the models objection creates: the results of `qu
 interface Person extends RelationsOf<typeof Person> {}
 ```
 
-This only works when no relation leads back to the model. `Person` above has two that do: `mom` refers to `Person` itself, and `pets` leads to `Animal`, whose `owner` refers to `Person`. For models like these, TypeScript reports a circularity error, like `Type 'Person' recursively references itself as a base type`. Use `ModelInstance<typeof Person>` instead, or declare the relation properties in the class.
+It also works when relations lead back to the model, like `mom`, which refers to `Person` itself, and `pets`, which leads to `Animal`, whose `owner` refers to `Person`. That's with `relationMappings` written as an object, a function, a getter or with `defineRelations()`, and with `modelClass` written as a class or a function that returns one. Before 4.4.10, models like these got a circularity error, like `Type of property 'mom' circularly references itself in mapped type` or `Type 'Person' recursively references itself as a base type`.
 
 `ModelInstance<typeof Person>` is the instance type with the inferred relations:
 
@@ -503,6 +503,79 @@ const numDeleted = await Person.query().where('id', 1).softDelete(); // number
 - `first()`, `findById()` and the other result-kind changes resolve inside custom methods too, where `this` is generic.
 - `patch()`, `update()` and `insert()` take an explicit type argument in generic code where the model type isn't known.
 
+### Builder methods that load relations
+
+Inside a builder method `this` is generic: the types don't know that the builder belongs to `Message`, so they can't check relation names on their own. Give the model as a type argument, as `modifyGraph<RM>()` already took. To also say which relations the method loads, give the expression as a second type argument and use the `WithGraphQueryBuilder` type:
+
+```ts
+import { type ModelInstance, type WithGraphQueryBuilder } from 'objection';
+
+type MessageModel = ModelInstance<typeof Message>;
+type UserModel = ModelInstance<typeof User>;
+
+class MessageQueryBuilder<
+  M extends Model,
+  R = M[],
+  S extends QueryBuilderState = DefaultQueryBuilderState<M, R>,
+> extends QueryBuilder<M, R, S> {
+  declare '~rebind': MessageQueryBuilder<this['~M'], this['~R'], this['~S']>;
+
+  // The model only: the query builder stays `this`.
+  forBasic(): this {
+    return this.withGraphFetched<MessageModel>('[user, threadedMessage]')
+      .modifyGraph<UserModel>('user', (user) => user.forBasic())
+      .modifyGraph<MessageModel>('threadedMessage', (threaded) => threaded.forInfo());
+  }
+
+  // The model and the expression: the expression is checked against the
+  // model, and the rows of `Message.query().withUser()` have `user`.
+  withUser(): WithGraphQueryBuilder<this, 'user'> {
+    return this.withGraphFetched<MessageModel, 'user'>('user').modifyGraph<UserModel>(
+      'user',
+      (user) => user.forBasic(),
+    );
+  }
+}
+
+const messages = await Message.query().withUser();
+messages[0].user; // User | null
+```
+
+In a builder method, `modifyGraph()` takes the related model as a type argument too, since the types can't look it up from a generic `this`. `withGraphJoined()` and `allowGraph()` take the same type arguments as `withGraphFetched()`. Outside builder methods, where the model is known, call them without type arguments, and relation names are checked as before.
+
+### A `runAfter()` that returns its input keeps `this`
+
+A `runAfter()` callback that returns the rows it got, or a promise of them, keeps the type of the query builder, so a builder method can return it:
+
+```ts
+forList(): this {
+  return this.select('id').runAfter(async (rows) => {
+    await audit(rows);
+    return rows;
+  });
+}
+```
+
+A callback that returns something else changes the result type, as before, and then the method can't return `this`.
+
+### Builders in their own files
+
+A builder in its own file usually imports its model, for `Message.ref()`, while the model imports the builder. When the builder's file is loaded first, the model's class body runs before the builder's module has finished loading, and `static QueryBuilder = MessageQueryBuilder` is `undefined`. A getter is read only when a query is built, so it works in either order:
+
+```ts
+class Message extends BaseModel {
+  static get QueryBuilder() {
+    return MessageQueryBuilder;
+  }
+
+  declare QueryBuilderType: MessageQueryBuilder<this>;
+}
+```
+
+`Message.query()` is typed as a `MessageQueryBuilder` with the getter too.
+
+`select()` doesn't narrow the row type in builder methods either: a method that selects a few columns still returns rows typed with all of them, and the columns it didn't select are `undefined` at runtime. Use [`castTo<T>()`](#runafter-and-castto-t-set-the-result-type) to type rows with only some columns.
+
 ## `runAfter()` and `castTo<T>()` set the result type
 
 ```ts
@@ -579,6 +652,20 @@ They also skip `QueryBuilderType` and the `~` keys.
 ## Join callbacks are typed as `JoinBuilder`
 
 Join callbacks get objection's `JoinBuilder` instead of knex's `JoinClause`, so `ref()`, `Model.ref()` and expressions can be used for every column. See [Joins and model classes](./joins.md).
+
+## Abstract base model classes
+
+The static methods of a model class, like `query()`, `relatedQuery()`, `fromJson()` and `fetchGraph()`, also work on an abstract base class and in its static methods:
+
+```ts
+abstract class BaseModel extends Model {
+  createdAt?: string;
+
+  static latest() {
+    return this.query().orderBy('createdAt', 'desc').first();
+  }
+}
+```
 
 ## Model classes as mixin bases
 

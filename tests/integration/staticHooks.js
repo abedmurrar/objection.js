@@ -1214,6 +1214,21 @@ module.exports = (session) => {
               expect(queries.length).to.equal(0);
             });
         });
+
+        // From ditojs/objection a7f584ad.
+        it('`asFindQuery` should find the rows of a canceled query instead of the cancel value', async () => {
+          let found = null;
+
+          Movie.beforeUpdate = createHookSpy(async ({ asFindQuery, cancelQuery }) => {
+            cancelQuery(['lol']);
+            found = await asFindQuery().select('name').where('name', 'like', '%gam%');
+          });
+
+          const result = await Movie.query().update({ name: 'Updated' });
+
+          expect(result).to.eql(['lol']);
+          expect(found.map((movie) => movie.name)).to.eql(['Hungergames']);
+        });
       });
 
       describe('$query', () => {
@@ -1684,6 +1699,29 @@ module.exports = (session) => {
             .then(() => {
               expect(Movie.afterUpdate.calls.length).to.equal(1);
             });
+        });
+
+        // From ditojs/objection 652da3f0.
+        it('`asFindQuery` should run the onBuild hooks of the context once', async () => {
+          let found = null;
+          let sql = null;
+          Movie.afterUpdate = createHookSpy(async ({ asFindQuery }) => {
+            const query = asFindQuery().select('movies.name');
+            sql = query.toKnexQuery().toString();
+            found = await query;
+          });
+
+          await Movie.query()
+            .context({
+              onBuild: (query) => query.leftJoin('actorsMovies', 'actorsMovies.id', 'movies.id'),
+            })
+            .patch({ name: 'Hungergames 2' })
+            .where('movies.name', 'like', 'Hunger%');
+
+          chaiExpect(found).to.eql([{ name: 'Hungergames 2' }]);
+          // The joins of the query itself, not of the subquery of ids that
+          // SQLite and PostgreSQL patches with joins have.
+          chaiExpect(sql.split(' where ')[0].match(/ join /g)).to.have.length(1);
         });
       });
 

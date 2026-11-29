@@ -100,6 +100,28 @@ class DelegateOperation extends QueryBuilderOperation {
     return this.onAfter3 !== DelegateOperation.prototype.onAfter3 || this.delegate.hasOnAfter3();
   }
 
+  onAfterBuild(builder: QueryBuilder): unknown {
+    return this.delegate.onAfterBuild(builder);
+  }
+
+  hasOnAfterBuild(): boolean {
+    return (
+      this.onAfterBuild !== DelegateOperation.prototype.onAfterBuild ||
+      this.delegate.hasOnAfterBuild()
+    );
+  }
+
+  queryBatches(builder: QueryBuilder): Iterable<unknown> | null {
+    return this.delegate.queryBatches(builder);
+  }
+
+  hasQueryBatches(): boolean {
+    return (
+      this.queryBatches !== DelegateOperation.prototype.queryBatches ||
+      this.delegate.hasQueryBatches()
+    );
+  }
+
   queryExecutor(builder: QueryBuilder): unknown {
     return this.delegate.queryExecutor(builder);
   }
@@ -125,7 +147,7 @@ class DelegateOperation extends QueryBuilderOperation {
 
   hasToFindOperation(): boolean {
     return (
-      this.hasToFindOperation !== DelegateOperation.prototype.hasToFindOperation ||
+      this.toFindOperation !== DelegateOperation.prototype.toFindOperation ||
       this.delegate.hasToFindOperation()
     );
   }

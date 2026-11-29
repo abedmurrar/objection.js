@@ -1,12 +1,12 @@
 import { QueryBuilderOperation } from './QueryBuilderOperation';
-import { StaticHookArguments, hasStaticHook } from '../StaticHookArguments';
-import { isPromise, after, afterReturn } from '../../utils/promiseUtils';
+import { callStaticBeforeHook, callStaticAfterHook } from '../StaticHookArguments';
+import { isPromise, after, afterReturn, handleRejections } from '../../utils/promiseUtils';
 import { isObject } from '../../utils/objectUtils';
 import type { Model, QueryBuilder } from './types';
 
 class FindOperation extends QueryBuilderOperation {
   onBefore2(builder: QueryBuilder, result: unknown): unknown {
-    return afterReturn(callStaticBeforeFind(builder), result);
+    return afterReturn(callStaticBeforeHook(builder, 'beforeFind'), result);
   }
 
   onAfter3(builder: QueryBuilder, results: unknown): unknown {
@@ -20,37 +20,11 @@ class FindOperation extends QueryBuilderOperation {
   }
 }
 
-function callStaticBeforeFind(builder: QueryBuilder): unknown {
-  if (!hasStaticHook(builder.modelClass(), 'beforeFind')) {
-    return undefined;
-  }
-
-  const args = StaticHookArguments.create({ builder });
-  return builder.modelClass().beforeFind(args);
-}
-
 function callAfterFind(builder: QueryBuilder, result: unknown): unknown {
   const opt = builder.findOptions();
   const maybePromise = callInstanceAfterFind(builder.context(), result, opt.callAfterFindDeeply);
 
-  return after(maybePromise, () => callStaticAfterFind(builder, result));
-}
-
-function callStaticAfterFind(builder: QueryBuilder, result: unknown): unknown {
-  if (!hasStaticHook(builder.modelClass(), 'afterFind')) {
-    return result;
-  }
-
-  const args = StaticHookArguments.create({ builder, result });
-  const maybePromise = builder.modelClass().afterFind(args);
-
-  return after(maybePromise, (maybeResult: unknown) => {
-    if (maybeResult === undefined) {
-      return result;
-    } else {
-      return maybeResult;
-    }
-  });
+  return after(maybePromise, () => callStaticAfterHook(builder, 'afterFind', result));
 }
 
 function callInstanceAfterFind(ctx: unknown, results: unknown, deep: boolean | undefined): unknown {
@@ -73,16 +47,25 @@ function callAfterFindArray(ctx: unknown, results: unknown[], deep: boolean | un
   const start = deep ? 0 : firstWithAfterFindHook(results);
   let promises: unknown[] | null = null;
 
-  for (let i = start, l = results.length; i < l; ++i) {
-    const maybePromise = callAfterFindForOne(ctx, results[i], results[i], deep);
+  try {
+    for (let i = start, l = results.length; i < l; ++i) {
+      const maybePromise = callAfterFindForOne(ctx, results[i], results[i], deep);
 
-    if (isPromise(maybePromise)) {
-      if (promises === null) {
-        promises = [maybePromise];
-      } else {
-        promises.push(maybePromise);
+      if (isPromise(maybePromise)) {
+        if (promises === null) {
+          promises = [maybePromise];
+        } else {
+          promises.push(maybePromise);
+        }
       }
     }
+  } catch (err) {
+    // See `handleRejections()`.
+    if (promises !== null) {
+      handleRejections(promises);
+    }
+
+    throw err;
   }
 
   if (promises !== null) {
@@ -145,19 +128,25 @@ function callAfterFindForRelations(ctx: unknown, model: Model, results: unknown[
   const keys = Object.keys(model);
   let containsPromise = false;
 
-  for (let i = 0, l = keys.length; i < l; ++i) {
-    const key = keys[i];
-    const value = model[key];
+  try {
+    for (let i = 0, l = keys.length; i < l; ++i) {
+      const key = keys[i];
+      const value = model[key];
 
-    if (isRelation(value)) {
-      const maybePromise = callInstanceAfterFind(ctx, value, true);
+      if (isRelation(value)) {
+        const maybePromise = callInstanceAfterFind(ctx, value, true);
 
-      if (isPromise(maybePromise)) {
-        containsPromise = true;
+        if (isPromise(maybePromise)) {
+          containsPromise = true;
+        }
+
+        results.push(maybePromise);
       }
-
-      results.push(maybePromise);
     }
+  } catch (err) {
+    // See `handleRejections()`.
+    handleRejections(results);
+    throw err;
   }
 
   return containsPromise;
@@ -198,4 +187,4 @@ function getAfterFindHook(model: Model): Model['$afterFind'] | null {
   }
 }
 
-export { FindOperation };
+export { FindOperation, callInstanceAfterFind };

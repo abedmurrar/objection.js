@@ -191,6 +191,57 @@ value for example in case an alias has been given.
 | ------ | -------------------------------------------------------------- |
 | string | The name that should be used to refer to a table in the query. |
 
+## tableName()
+
+```js
+const tableName = queryBuilder.tableName();
+queryBuilder = queryBuilder.tableName('persons_archive');
+```
+
+Without an argument, returns the name of the model's table in the query: the one that [table](/api/query-builder/find-methods.html#table) or `tableName(name)` set, or the model's [tableName](/api/model/static-properties.html#static-tablename). With a name, the query uses that table for the model and returns the query builder. It's `tableNameFor(this.modelClass())`.
+
+##### Return value
+
+| Type                                          | Description                                                      |
+| --------------------------------------------- | ---------------------------------------------------------------- |
+| string&nbsp;&#124;&nbsp;[QueryBuilder](/api/query-builder/) | The table name, or `this` query builder when a name is given. |
+
+## tableRef()
+
+```js
+const tableRef = queryBuilder.tableRef();
+```
+
+Returns the name that the query uses for the model's table: its alias, if [alias](/api/query-builder/other-methods.html#alias) gave it one, else its table name. It's `tableRefFor(this.modelClass())`. Use it to qualify columns in custom query builders and modifiers:
+
+```js
+class PersonQueryBuilder extends QueryBuilder {
+  adults() {
+    return this.where(`${this.tableRef()}.age`, '>=', 18);
+  }
+}
+```
+
+##### Return value
+
+| Type   | Description                                       |
+| ------ | ------------------------------------------------- |
+| string | The alias or the name of the model's table.       |
+
+## emptyInstance()
+
+```js
+const builder = queryBuilder.emptyInstance();
+```
+
+Returns a new query builder of the same class and model class, without operations or a context. Unlike [clone](/api/query-builder/other-methods.html#clone), it only keeps what makes a relation query one: the relation's operation factories and the owner it's for.
+
+##### Return value
+
+| Type                                | Description                |
+| ----------------------------------- | -------------------------- |
+| [QueryBuilder](/api/query-builder/) | A new, empty query builder. |
+
 ## reject()
 
 ```js
@@ -775,6 +826,8 @@ queryBuilder = queryBuilder.skipUndefined();
 
 If this method is called for a builder then undefined values passed to the query builder methods don't cause an exception but are ignored instead.
 
+An undefined id passed to [findById](/api/query-builder/find-methods.html#findbyid), [deleteById](/api/query-builder/mutate-methods.html#deletebyid), [patchAndFetchById](/api/query-builder/mutate-methods.html#patchandfetchbyid) or [updateAndFetchById](/api/query-builder/mutate-methods.html#updateandfetchbyid) is still an error: the id is the only condition of these methods, and leaving it out would find, update or delete every row.
+
 For example the following query will return all `Person` rows if `req.query.firstName` is `undefined`.
 
 ##### Return value
@@ -853,6 +906,32 @@ A query can be executed again, e.g. by awaiting it twice, except for the `*AndFe
 | --------- | ----------------------------------------------------------- |
 | `Promise` | Promise that will be resolved with the result of the query. |
 
+## stream()
+
+```js
+for await (const model of queryBuilder.stream()) {
+  // ...
+}
+```
+
+Runs the query and yields the found models one at a time, as the database sends the rows. Memory stays flat however many rows the query finds, so a query can export or process millions of rows:
+
+```js
+for await (const person of Person.query().where('active', true).orderBy('id').stream()) {
+  await csv.write([person.id, person.firstName, person.lastName]);
+}
+```
+
+The query runs on the first iteration. The models are created and their `$afterFind()` hooks run as with `execute()`. Breaking out of the loop, or an error, ends the query and releases the connection.
+
+`stream()` throws for queries that need the whole result: writes, `first()` (and `findById()`, `findOne()`), `page()`, `range()`, `runAfter()` and `throwIfNotFound()`, `withGraphFetched()` and `withGraphJoined()`, a model class with a static `afterFind()` hook, and `$relatedQuery()` of a model class with [relatedFindQueryMutates](/api/model/static-properties.html#static-relatedfindquerymutates). See the [streaming recipe](/recipes/streaming.html) for the drivers and for streaming in a transaction.
+
+##### Return value
+
+| Type                    | Description                                    |
+| ----------------------- | ---------------------------------------------- |
+| `AsyncIterableIterator` | Yields the found models, one at a time.        |
+
 ## then()
 
 ```js
@@ -922,6 +1001,8 @@ const promise = queryBuilder.resultSize();
 
 Returns the amount of rows the current query would produce without [limit](/api/query-builder/find-methods.html#limit) and [offset](/api/query-builder/find-methods.html#offset) applied. Note that this executes a copy of the query and returns a Promise.
 
+With [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) it counts the root models, not the joined rows, and so does the `total` of [page](/api/query-builder/other-methods.html#page). The count leaves out the orders of the query, also those of a relation's `modify`.
+
 This method is often more convenient than `count` which returns an array of objects instead a single number.
 
 ##### Return value
@@ -976,6 +1057,47 @@ Postgresql has window functions that can be used to get the total count like thi
 | Type                                | Description                       |
 | ----------------------------------- | --------------------------------- |
 | [QueryBuilder](/api/query-builder/) | `this` query builder for chaining |
+
+## cursorPage()
+
+```js
+queryBuilder = queryBuilder.cursorPage(limit, after);
+```
+
+```js
+const first = await Person.query().where('age', '>', 20).orderBy('lastName').cursorPage(100);
+
+console.log(first.results.length); // --> 100
+console.log(first.next); // --> 'WyJCcm93biIsMzQ1XQ' or null on the last page
+
+const second = await Person.query()
+  .where('age', '>', 20)
+  .orderBy('lastName')
+  .cursorPage(100, first.next);
+```
+
+Fetches the `limit` rows after the cursor `after`, and a cursor for the next page. This is keyset pagination: instead of skipping rows with an offset, the query asks for the rows that sort after the last row of the previous page. It runs one query, without a count, and a page deep in the result is as fast as the first one, where [page()](#page) reads and skips every row before the page. On a table of 100,000 rows with an index on the sort columns, the page at row 50,000 took 0.6 to 1 ms with `cursorPage()` and 31 to 69 ms with `page()` on MySQL 8.4, MariaDB 10.6 and 11.4.
+
+The order is the order of the query's `orderBy()` calls, followed by the id columns that aren't among them, so that every row has its own place in the order and no row is skipped or repeated between pages. Without `orderBy()`, the pages are in the order of the ids. Index the sort columns, followed by the id, for the speed.
+
+The cursor is the values of the sort columns of the last row of the page, encoded as base64url JSON. Pass it back with the same query to get the next page. `next` is `null` on the last page. The values of a cursor are always bound as values, never put in the SQL, and a cursor that `cursorPage()` didn't make for the query's sort columns is rejected with a [ValidationError](/api/types/#class-validationerror) of type `InvalidCursor` and status code 400, before the query runs. A cursor isn't signed: it only tells where a page starts, so the query must still filter the rows the user may see.
+
+Only plain column names can be sort columns, with `'asc'` or `'desc'`, also as an array like `orderBy([{ column: 'lastName', order: 'desc' }, 'firstName'])`. The sort columns must be columns of the query's table, selected, and can't be `null`: their values are read from the models, which don't have the columns of joined tables. A timestamp is compared with the precision of the column, also with microseconds, which a JavaScript `Date` doesn't have: the query selects the sort columns once more as text for the cursor, and those columns aren't part of the models. `cursorPage()` sets the limit itself, so it can't be combined with `limit()`, `offset()`, `page()`, `range()` or `first()`. It can't be used with `withGraphJoined()`, whose rows aren't one per model; [withGraphFetched()](/api/query-builder/eager-methods.html#withgraphfetched) works, and loads the relations of the page only.
+
+See also [Paging](/recipes/paging.html#cursor-pagination).
+
+##### Arguments
+
+| Argument | Type                   | Description                                                              |
+| -------- | ---------------------- | ------------------------------------------------------------------------ |
+| limit    | number                 | The number of rows of a page, a positive integer.                        |
+| after    | string \| null         | The `next` cursor of the previous page. Leave it out for the first page. |
+
+##### Return value
+
+| Type                                | Description                                                                            |
+| ----------------------------------- | -------------------------------------------------------------------------------------- |
+| [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. Resolves to `{ results, next }` instead of an array. |
 
 ## range()
 

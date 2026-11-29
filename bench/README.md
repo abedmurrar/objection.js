@@ -7,9 +7,11 @@ npm run bench                                   # all scenarios
 npm run bench -- --filter rows                  # scenarios whose name matches a regex
 npm run bench:compare -- --baseline ../other    # compare against another checkout
 node bench/sql-check.js --baseline ../other     # check that both generate the same SQL
+npm run sql-check:upstream                      # compare with objection.js 3.1.5
 ```
 
 - `scenarios/mock.js` runs against a mocked knex (`testUtils/mockKnex.js`) that answers queries with canned rows. These scenarios measure only objection: building queries, running them through the operation pipeline, turning rows into models, eager loading, graph inserts and validation.
+  `execute: findById with select` has five classes of operations. V8 keeps a call site fast for up to four kinds of objects, so the shared code that walks the operations of a query gets much slower with five or more, as most real queries have. The other small scenarios have four or fewer, and miss that.
 - `scenarios/sqlite.js` runs the same kind of queries end to end on an in-memory SQLite database, which includes the database's own time.
 
 Every scenario runs in its own process, warms up, and is then timed in samples (`--samples`, `--sample-ms`, `--warmup-ms`). `bench:compare` alternates between the two checkouts for `--rounds` rounds, so changes in machine load affect both alike. A change only counts when it is more than 3 times the spread between rounds.
@@ -24,6 +26,25 @@ ln -s "$PWD/node_modules" ../objection-baseline/node_modules
 npm run bench:compare -- --baseline ../objection-baseline
 ```
 
+## Compared with objection.js 3.1.5
+
+`npm run sql-check:upstream` installs objection.js 3.1.5 into `.upstream/` and runs `sql-check.js` against it, with the known differences in `upstream-differences.json`. Each entry names a scenario, optionally a client, the reason, and the docs that describe the change. The check fails on a difference that isn't listed, and on an entry that no longer differs. Of the 22 mocked scenarios, 15 generate the same SQL and results as 3.1.5 on postgres, MySQL and SQLite. The others differ on purpose: the expression methods the fork adds, `orWhere()` that no longer escapes a relation's conditions, and batch inserts on MySQL and SQLite.
+
+A new difference is either a change to document, in the changelog and `upstream-differences.json`, or a bug.
+
+## Concurrent graph writes
+
+`npm run stress:graph` runs 20 `upsertGraph()` calls at the same time, without a transaction, on MySQL 8.4 and MariaDB 10.6 and 11.4 of `docker-compose.yml`. It runs every combination of foreign keys on the join table, an item that every owner shares, and graph write concurrency 1 and 4, for 20 rounds each: 9,600 calls. Each call patches, inserts, deletes and unrelates many-to-many rows and patches and inserts has-many rows. After every round it checks that each owner has exactly the graph it asked for. It fails on any wrong result or other error, and on deadlocks and lock wait timeouts between calls that write different rows, and prints the failing statements. With the shared item, the calls write the same rows (even owners delete it while odd owners unrelate it), which can deadlock with any queries, so those deadlocks are counted but don't fail it: CI saw 1 in 2,400 such calls on MariaDB 10.6.
+
+```sh
+docker compose up -d mysql mariadb10 mariadb11
+npm run stress:graph
+node bench/stress-graph-writes.js --rounds 3 --databases mysql   # fewer rounds, one database
+node bench/stress-graph-writes.js --lib ../objection-old         # another checkout
+```
+
+It tests the 4.2.2 fix, which deletes the many-to-many rows of `upsertGraph()` by id. On 4.2.1, the release before it, 68 and 94 of the 3,200 calls on MariaDB 10.6 deadlocked in two runs, all between calls that write different rows. On 4.4.1, none of the 9,600 calls did locally. It takes about 3.5 minutes. CI runs 5 rounds of it. Run all 20 before releasing a change to graph writes.
+
 ## On a busy machine
 
 Times depend on what else runs on the machine. Two more tools compare checkouts in ways that depend on it much less:
@@ -34,6 +55,16 @@ node bench/count.js --baseline ../other                  # CPU instructions per 
 ```
 
 `count.js` runs each scenario under `perf stat` in single-threaded Node processes, so that V8's background compiler and GC threads don't add to the counts. The counts repeat within about ±1%. It needs `perf` and `sudo sysctl kernel.perf_event_paranoid=1` (until the next reboot).
+
+With `--max-change 1`, `count.js` exits with 1 when a scenario takes more than 1% more instructions than the baseline. A scenario over the limit is measured twice more, and only fails if the median of the three is still over: in CI, `transaction: bindKnex + validated insert`, which allocates a new bound class per operation, measured +1.1% once on a branch that didn't change `src/`. Every scenario has the same limit.
+
+The Node processes run with an old generation larger than any scenario needs (`--initial-old-space-size=512`) and no pretenuring (`--no-allocation-site-pretenuring`), so that a full collection or a pretenuring decision can't land differently in the two checkouts. Without them, a little more heap or code, from the machine or an unrelated change, moved the eager loading scenarios by 7–15%: a full collection fell inside the measured iterations of one checkout and not the other, or V8 started allocating the objects of an allocation site in the old generation. With 1 to 8 MB more heap, the same `withGraphJoined` code measured 15% fewer instructions without the flags, and at most 0.36% fewer with them. The flags don't change the counts of the other scenarios: `execute: insert 1 row` measured 83.5k instructions without them and 83.4k with them. A fixed young generation (`--min-semi-space-size=16 --max-semi-space-size=16`) is left out: it made `insert 1 row` measure 120.4k.
+
+## In CI
+
+`.github/workflows/checks.yml` runs on every pull request. It builds the pull request and `main` in two checkouts whose paths have the same length, and runs `sql-check.js`, `scripts/typings-bench.js --check` and `count.js --max-change 1` against `main`, and `sql-check.js` against objection.js 3.1.5 with `upstream-differences.json`. A pull request with the `sql-change` label reports SQL differences without failing.
+
+GitHub's runners don't have the hardware counters `perf` needs, so CI counts with valgrind (`--counter valgrind`). Its counts of the same code repeat within 0.2%, but every process takes about 20 seconds longer, so CI runs one count per checkout (`--runs 1`), fewer iterations (`--target 3e8`) and a scenario per CPU (`--jobs`). It only checks the scenarios on the mocked knex: under valgrind, the SQLite scenarios (SQLite's threads) and the "1 ms per query" ones (timers) vary by several percent between runs of the same code. See [checks on pull requests](../doc/guide/contributing.md#checks-on-pull-requests).
 
 `node bench/profile.js "<scenario>"` runs one scenario under the CPU profiler and prints the functions with the most self time. With `--orm`, it runs an ORM scenario on MySQL instead (see below).
 

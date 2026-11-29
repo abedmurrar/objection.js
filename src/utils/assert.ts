@@ -19,11 +19,14 @@ function assertHasId(model: AssertableModel): void {
 }
 
 function assertIdNotUndefined(id: unknown, message: string): void {
-  if (Array.isArray(id)) {
-    id.forEach((id) => assertIdNotUndefined(id, message));
-  } else if (id === undefined) {
+  if (hasUndefinedId(id)) {
     throw Error(message);
   }
 }
 
-export { assertHasId, assertIdNotUndefined };
+// Whether the id, or a value of a composite id, is undefined.
+function hasUndefinedId(id: unknown): boolean {
+  return Array.isArray(id) ? id.some(hasUndefinedId) : id === undefined;
+}
+
+export { assertHasId, assertIdNotUndefined, hasUndefinedId };

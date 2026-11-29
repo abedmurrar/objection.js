@@ -1295,3 +1295,22 @@ async () => {
 };
 
 Person.fromJson({ id: 1 }).$modelClass.query();
+
+// snakeCaseMappers() takes preserveJsonKeys; knexSnakeCaseMappers() doesn't.
+const preservingMappers: objection.ColumnNameMappers = objection.snakeCaseMappers({
+  preserveJsonKeys: true,
+  upperCase: false,
+});
+const knexMappers: objection.KnexMappers = objection.knexSnakeCaseMappers({ upperCase: false });
+// Both take noDoubleUnderscores (#2805).
+const noDoubleMappers: objection.ColumnNameMappers = objection.snakeCaseMappers({
+  underscoreBeforeDigits: true,
+  noDoubleUnderscores: true,
+});
+const knexNoDoubleMappers: objection.KnexMappers = objection.knexSnakeCaseMappers({
+  noDoubleUnderscores: true,
+});
+void preservingMappers;
+void knexMappers;
+void noDoubleMappers;
+void knexNoDoubleMappers;

@@ -29,6 +29,8 @@ For a pull request to get merged it needs to have the following things:
 
 3. **For features you also need to write documentation.** See the [development setup](/guide/contributing.html#development-setup) section for instructions on how to write documentation.
 
+4. **The checks have to pass.** Besides the tests, CI compares every pull request with `main`. See [checks on pull requests](#checks-on-pull-requests).
+
 ## Development setup
 
 1. **Fork objection in github**
@@ -57,7 +59,11 @@ You can run the tests on a subset of databases by setting the `DATABASES` env va
 DATABASES=sqlite3 npm test
 ```
 
-The code runs on Node.js 24 and newer, so it can use everything Node.js 24 supports.
+The names are `sqlite3`, `mysql`, `mariadb10`, `mariadb11` and `postgres`. `mariadb10-mysql2` runs the tests with the `mysql2` driver on MariaDB 10.6, without a `version` in the knex config. It only runs when `DATABASES` names it.
+
+`tests/integration/misc/graphFuzz.js` writes random graphs with `insertGraph()` and `upsertGraph()` and checks the database after each one, also through models whose `$beforeInsert()`, `$beforeUpdate()` and static `beforeInsert()` and `beforeUpdate()` hooks set columns, and through a custom query builder that hides rows from every find query and overrides `findById()`. It runs 50 graphs per property (20 on SQLite). `GRAPH_FUZZ_RUNS=1000` runs more, and `GRAPH_FUZZ_SEED` changes the seed. A failure prints the seed and the smallest graph that fails.
+
+The code runs on Node.js 22 and newer, so it can only use what Node.js 22 supports. `@types/node` is kept at 22, so `tsc` rejects newer APIs, and CI runs the tests on 22, 24 and 26.
 
 Two rules keep the compiled code as fast as the JavaScript it replaced:
 
@@ -65,3 +71,15 @@ Two rules keep the compiled code as fast as the JavaScript it replaced:
 - **Import JavaScript modules by name** (`import { parse } from './parser'`), not with `import * as`, which wraps them in an object of getters.
 
 [Biome](https://biomejs.dev/) lints and formats the code. `npm run lint` checks both, and `npm run format` fixes what can be fixed automatically. Run it before committing; CI runs `biome ci`.
+
+## Checks on pull requests
+
+Besides the tests on every database and Node.js version, the `checks` workflow (`.github/workflows/checks.yml`) builds the pull request and `main`, and compares them:
+
+- **The SQL.** `bench/sql-check.js` runs every mocked benchmark scenario on postgres, MySQL and SQLite, and compares the SQL, the bindings and the returned models. Any difference fails. If the pull request changes SQL on purpose, for example to fix a bug, add the `sql-change` label: the check then still shows the difference, but doesn't fail.
+- **The SQL, against objection.js 3.1.5.** The same comparison runs against objection.js 3.1.5, with the differences that are on purpose listed in `bench/upstream-differences.json`, each with its reason and docs. A new difference from 3.1.5 fails until it's added there, also with the `sql-change` label, and an entry that no longer differs fails too. `npm run sql-check:upstream` runs it locally.
+- **The size of the types.** `scripts/typings-bench.js --check` fails when compiling `tests/ts` takes more than 10% more types or instantiations than `tests/ts-bench-baseline.json`. If the growth is worth it, update the baseline with `npm run bench:typings -- --update`.
+- **The public types match the implementation.** The public types are hand-written in `typings/`. `tests/ts-drift/drift.ts`, part of `npm run test:typings`, fails when an exported value, a `Model` member or static, or a `QueryBuilder` method exists in one of `typings/` and `src/` but not the other. It names the members. Declare a new public member in `typings/objection/index.d.ts`, or add an internal one to the lists in `drift.ts`.
+- **The speed.** `bench/count.js --max-change 1` counts the CPU instructions per operation of the benchmark scenarios that run on a mocked knex, and fails when one takes more than 1% more than on `main`. Instruction counts repeat, unlike times: in CI, valgrind counts them (GitHub's runners don't have the hardware counters `perf` needs), and the counts of the same code repeat within 0.2%. The SQLite scenarios and the ones that wait 1 ms per query aren't checked there, because their counts depend on threads and timers. Every other scenario has the same 1% limit.
+
+To run them locally, see the [benchmarks](https://github.com/abedmurrar/objection.js/tree/main/bench) README.

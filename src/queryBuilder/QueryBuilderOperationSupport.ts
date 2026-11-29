@@ -1,9 +1,9 @@
-import { isString, isFunction, isRegExp, mergeMaps, last } from '../utils/objectUtils';
+import { isString, isFunction, isRegExp, mergeMaps } from '../utils/objectUtils';
 import { QueryBuilderContextBase } from './QueryBuilderContextBase';
 import { QueryBuilderUserContext } from './QueryBuilderUserContext';
 import { deprecate } from '../utils/deprecate';
 import { isPromise } from '../utils/promiseUtils/isPromise';
-import { effectiveWhereScope, createWhereGrouping } from './whereScopes';
+import { effectiveWhereScope, createWhereGrouping, WhereSelector } from './whereScopes';
 import type { WhereScope } from './whereScopes';
 import { HookBits } from './operations/QueryBuilderOperation';
 import type { QueryBuilderOperation, HookName } from './operations/QueryBuilderOperation';
@@ -49,10 +49,11 @@ interface ActiveOperation {
 const AllSelector = () => true;
 const SelectSelector =
   /^(select|columns|column|distinct|count|countDistinct|min|max|sum|sumDistinct|avg|avgDistinct)$/;
-const WhereSelector = /^(where|orWhere|andWhere|find\w+)/;
 const OnSelector = /^(on|orOn|andOn)/;
 const OrderBySelector = /orderBy/;
-const JoinSelector = /(join|joinRaw|joinRelated)$/i;
+// The `joinRelated()` family are operations named `joinRelation`,
+// `leftJoinRelation`, and so on.
+const JoinSelector = /(join|joinRaw|joinRelation)$/i;
 const FromSelector = /^(from|fromRaw|into|table)$/;
 
 // What a walk of the operations found, for the version of the operations it
@@ -75,6 +76,9 @@ class QueryBuilderOperationSupport {
   declare _isPartialQuery: boolean;
   declare _activeOperations: ActiveOperation[];
   declare _whereScope: WhereScope | null;
+  // The operations that the `onBuild` hooks of the context added when the
+  // query was built, which `toFindQuery()` leaves out, or `null`.
+  declare _contextOperations: Set<Operation> | null;
 
   constructor(...args: [modelClass: ModelClass]) {
     (this.constructor as typeof QueryBuilderOperationSupport).init(this, ...args);
@@ -88,6 +92,7 @@ class QueryBuilderOperationSupport {
   ): void {
     self._modelClass = modelClass;
     self._operations = [];
+    self._contextOperations = null;
     self._operationsVersion = 0;
     self._operationsSummary = null;
     self._context = skipContext ? null! : new this.QueryBuilderContext(self);
@@ -336,6 +341,17 @@ class QueryBuilderOperationSupport {
 
   toFindQuery(): this {
     const findQuery = this.clone();
+    const contextOperations = this._contextOperations;
+
+    if (contextOperations !== null) {
+      // The `onBuild` hooks of the context add their operations again when
+      // the find query is built, so they'd be there twice, like a join. The
+      // clone has the operations in the same order.
+      findQuery._operations = findQuery._operations.filter(
+        (_, index) => !contextOperations.has(this._operations[index]),
+      );
+    }
+
     const operationsToReplace: Array<{ op: Operation; findOp: Operation }> = [];
     const operationsToRemove: Operation[] = [];
 
@@ -628,7 +644,7 @@ class QueryBuilderOperationSupport {
       }
 
       if (this._activeOperations.length) {
-        const { operation: parentOperation, hookName } = last(this._activeOperations);
+        const { operation: parentOperation, hookName } = this._activeOperations.at(-1)!;
         parentOperation.addChildOperation(hookName, operation);
       } else {
         this._operations[arrayMethod](operation);
@@ -712,11 +728,40 @@ class QueryBuilderOperationSupport {
       return;
     }
 
-    this.forEachOperation(true, (op) => {
+    this.executeOnBuildOf(this._operations);
+  }
+
+  // Calls the `onBuild()` hooks of `operations` and their children. A hook can
+  // remove operations, like one calling `clearSelect()`, also the current one
+  // or the ones before it, and going on by index would then skip the next
+  // operation, like the one of `findById()`, whose where clause a patch lost.
+  // After a hook, the walk continues after the current operation's new
+  // position, or at the operation that took its place. Operations that a hook
+  // adds after the current one are called too, as before.
+  executeOnBuildOf(operations: Operation[]): void {
+    for (let i = 0; i < operations.length; ++i) {
+      const op = operations[i];
+
       if ((op.hookMask() & HookBits.onBuild) !== 0) {
         this.callOperationMethod(op, 'onBuild', [this]);
+
+        if (operations[i] !== op) {
+          const index = operations.indexOf(op);
+
+          if (index === -1) {
+            // Removed, with its children: call the operation in its place next.
+            --i;
+            continue;
+          }
+
+          i = index;
+        }
       }
-    });
+
+      if (op.childOperations.length !== 0) {
+        this.executeOnBuildOf(op.childOperations);
+      }
+    }
   }
 
   executeOnBuildKnex(knexBuilder: KnexLike): KnexLike {
@@ -815,7 +860,8 @@ function matchesSelector(
 // Visits the operations and their descendants depth first, each operation
 // before its children. Returns false if the callback stopped the walk by
 // returning false. The arrays are read as the walk goes, so operations that
-// the callback adds are visited too, as before.
+// the callback adds are visited too, as before. The `onBuild()` hooks, which can
+// remove operations, are called by `executeOnBuildOf()`.
 function visitOperations(
   operations: Operation[],
   kind: SelectorKind,

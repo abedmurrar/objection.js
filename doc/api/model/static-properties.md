@@ -20,7 +20,7 @@ This property defines the relations (relationships, associations) to other model
 
 `relationMappings` is an object (or a function/getter that returns an object) whose keys are relation names and values are [RelationMapping](/api/types/#type-relationmapping) instances. The `join` property in addition to the relation type define how the models are related to one another.
 
-The `from` and `to` properties of the `join` object define the database columns through which the models are associated. Note that neither of these columns need to be primary keys. They can be any columns. In fact they can even be fields inside JSON columns (using the [ref](/api/objection/#ref) helper). In the case of ManyToManyRelation also the join table needs to be defined. This is done using the `through` object.
+The `from` and `to` properties of the `join` object define the database columns through which the models are associated. Note that neither of these columns need to be primary keys. They can be any columns. In fact they can even be fields inside JSON columns (using the [ref](/api/objection/#ref) helper). `Model.ref()` works too, like `join: { from: Person.ref('id'), to: Animal.ref('ownerId') }`: a ref without a table uses the table of its model class. In the case of ManyToManyRelation also the join table needs to be defined. This is done using the `through` object.
 
 The `modelClass` passed to the relation mappings is the class of the related model. It can be one of the following:
 
@@ -120,7 +120,7 @@ Composite id can be specified by giving an array of column names.
 
 Defaults to 'id'.
 
-You can return `null` in order to tell objection there is no primary key. This may be useful in models of join tables.
+You can return `null` in order to tell objection there is no primary key. This may be useful in models of join tables. Inserts then set no id on the models, and [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined), [findById](/api/query-builder/find-methods.html#findbyid) and updates or deletes with joins on databases that filter them by ids need a primary key.
 
 ## `static` jsonSchema
 
@@ -362,6 +362,15 @@ How many queries can be run concurrently per connection.
 This doesn't limit the concurrency of the entire server. It only limits the number of concurrent queries that can be run on a single connection. By default knex connection pool size is 10, which means that the maximum number of concurrent queries started by objection is `Model.concurrency * 10`. You can also easily increase the knex pool size.
 
 The default concurrency is 4 except for mssql, for which the default is 1. The mssql default is needed because of the buggy driver that only allows one query at a time per connection. From 4.0.0 to 4.2.1, the default was 1 for the graph writes of MySQL too, see [Graph operations run 4 queries at a time](/fork/mysql.html#graph-operations-run-4-queries-at-a-time).
+
+In a Postgres transaction (postgres, cockroachdb and redshift), queries run one at a time, whatever the concurrency. A transaction has one connection, node-postgres runs the queries of a connection one at a time, pg 8 warns when more than one waits for it, and pg 9 will reject them. With pg's pipeline mode (pg 8.23 or later), the concurrency applies again, and graph operations in a transaction are faster than without it, see [Graph operations in a Postgres transaction](/fork/performance.html#graph-operations-in-a-postgres-transaction):
+
+```js
+const knex = Knex({
+  client: 'pg',
+  connection: { host: 'localhost', database: 'app', pipeline: true },
+});
+```
 
 ## `static` jsonAttributes
 
