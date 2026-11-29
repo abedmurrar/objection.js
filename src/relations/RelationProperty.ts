@@ -1,6 +1,6 @@
 import { asArray, isObject, uniqBy, get, set } from '../utils/objectUtils';
 import { ref as createRef } from '../queryBuilder/ReferenceBuilder';
-import { propToStr, PROP_KEY_PREFIX } from '../model/modelValues';
+import { compositePropToStr, propToStr, PROP_KEY_PREFIX } from '../model/modelValues';
 import type { ReferenceBuilder } from '../queryBuilder/ReferenceBuilder';
 import type { RelationModelClass, RelationQueryBuilder } from './Relation';
 
@@ -110,17 +110,19 @@ class RelationProperty {
     }
   }
 
-  // Creates a concatenated string from the property values of the given object.
+  // A key of the property values of the given object, like `valuesKey()` of
+  // them, without collecting them.
   propKey(obj: PropObject): string {
     const size = this.size;
-    let key: string = PROP_KEY_PREFIX;
 
-    for (let i = 0; i < size; ++i) {
-      key += propToStr(this.getProp(obj, i));
+    if (size === 1) {
+      return PROP_KEY_PREFIX + propToStr(this.getProp(obj, 0));
+    }
 
-      if (i !== size - 1) {
-        key += ',';
-      }
+    let key: string = PROP_KEY_PREFIX + compositePropToStr(this.getProp(obj, 0));
+
+    for (let i = 1; i < size; ++i) {
+      key += ',' + compositePropToStr(this.getProp(obj, i));
     }
 
     return key;

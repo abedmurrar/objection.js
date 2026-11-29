@@ -1,5 +1,6 @@
 import { isObject, asArray, uniqBy } from '../utils/objectUtils';
 import { normalizeIds } from '../utils/normalizeIds';
+import { valuesKey } from '../model/modelValues';
 import type { Relation, RelationModel, RelationQueryBuilder } from './Relation';
 import type { ReferenceBuilder } from '../queryBuilder/ReferenceBuilder';
 import type { RelationProperty } from './RelationProperty';
@@ -134,7 +135,7 @@ class RelationOwner {
       return null;
     }
 
-    return uniqBy(props, join);
+    return uniqBy(props, valuesKey);
   }
 
   _getPropsFromIdentifiers(relation: Relation, ownerProp: RelationProperty) {
@@ -232,10 +233,6 @@ function containsNonNull(arr: unknown[]): boolean {
   }
 
   return false;
-}
-
-function join(id: unknown[]): string {
-  return id.map((x) => (Buffer.isBuffer(x) ? x.toString('hex') : x)).join(',');
 }
 
 function isIdProp(relationProp: RelationProperty): boolean {

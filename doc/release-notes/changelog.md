@@ -4,6 +4,15 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Bug fixes
+
+- `withGraphJoined()` and `withGraphFetched()` mixed up related models whose keys were different but looked the same as strings, and returned them under the wrong parents or merged them. Ported from [ditojs/objection](/fork/dito.md):
+  - Binary ids, like `BINARY(16)` uuids on MySQL, were turned into strings of their bytes in `withGraphJoined()`, which merged different ids.
+  - Dates were keyed by their strings, which are in seconds, so dates within one second were one key, and dates that a driver returns as numbers didn't match [#223](https://github.com/Vincit/objection.js/issues/223).
+  - Composite keys with commas in strings, like `['a,b', 'c']` and `['a', 'b,c']`, were one key.
+
+  Keys of plain numbers and strings are built as before.
+
 ## 4.9.0 (2026-11-29)
 
 ### What's new
