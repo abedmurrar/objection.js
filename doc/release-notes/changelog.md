@@ -13,6 +13,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - Hooks assigned to the operation of a custom operation factory, like an `onBuild` that adds a `where` clause, were lost when the query was cloned to run, so the delete or update left out what they added. Clones keep them now.
 - `deleteById(undefined)` with `toKnexQuery()` threw "undefined was passed to findById". It throws "undefined was passed to deleteById" now, as when the query is executed.
 
+### Internal
+
+- New random graph tests for `upsertGraph(..., { update: true })` with hooks that set columns and a json schema: the same nodes are written as with patches, the changed ones are validated as updates (required properties, schema defaults for the values the graph leaves out), and the unchanged ones get no update hook (`tests/integration/misc/graphFuzz.js`).
+- New MySQL and MariaDB tests for inserts of a composite id whose `id` the database generates, in batches and in graph inserts, where those rows are inserted one at a time (`tests/integration/misc/mysqlPaths.js`). Three of them are skipped: on MySQL and MariaDB the inserted models don't get the generated id, so the children of a graph insert are written with a `NULL` foreign key. Postgres sets the ids.
+
 ## 4.9.4 (2026-11-29)
 
 ### Bug fixes
