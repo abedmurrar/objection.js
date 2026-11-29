@@ -1,4 +1,4 @@
-import { isObject, isFunction } from '../utils/objectUtils';
+import { isObject, isFunction, omit } from '../utils/objectUtils';
 import { defineNonEnumerableProperty } from './modelUtils';
 import { isKnexRaw, isKnexQueryBuilder } from '../utils/knexUtils';
 import type { Model, ModelClass, ModelJson } from './Model';
@@ -13,13 +13,16 @@ interface KnexRawConvertable {
   toKnexRaw(builder: QueryBuilder): unknown;
 }
 
-// Removes query properties from `json` and stores them into a hidden property
-// inside `model` so that they can be later merged back to `json`.
+// Moves the query properties of `json` into a hidden property of `model` so
+// that they can be later merged back to its database json. A key holds either
+// a value or a query property, so the keys given in `json` replace the ones
+// that the model holds as the other kind (dito #202).
 function splitQueryProps(model: Model, json: ModelJson): ModelJson {
   const keys = Object.keys(json);
+  const oldQueryProps = model[QUERY_PROPS_PROPERTY] as ModelJson | undefined;
 
-  if (hasQueryProps(json, keys)) {
-    const queryProps: ModelJson = {};
+  if (!json.$isObjectionModel && hasQueryProps(json, keys)) {
+    const queryProps: ModelJson = Object.assign({}, oldQueryProps);
     const modelProps: ModelJson = {};
 
     for (let i = 0, l = keys.length; i < l; ++i) {
@@ -28,16 +31,68 @@ function splitQueryProps(model: Model, json: ModelJson): ModelJson {
 
       if (isQueryProp(value)) {
         queryProps[key] = value;
+        delete (model as ModelJson)[key];
       } else {
         modelProps[key] = value;
+        delete queryProps[key];
       }
     }
 
     defineNonEnumerableProperty(model, QUERY_PROPS_PROPERTY, queryProps);
 
     return modelProps;
-  } else {
-    return json;
+  }
+
+  if (oldQueryProps) {
+    defineNonEnumerableProperty(model, QUERY_PROPS_PROPERTY, omit(oldQueryProps, keys));
+  }
+
+  return json;
+}
+
+// Omits the values that parsing and validation add to `json` for the keys that
+// `model` holds query properties for, like the defaults of the schema.
+function omitQueryProps(model: Model, json: ModelJson): ModelJson {
+  const queryProps = model[QUERY_PROPS_PROPERTY] as ModelJson | undefined;
+  return queryProps ? (omit(json, Object.keys(queryProps)) as ModelJson) : json;
+}
+
+// Removes the query properties of the keys that were given a value since, by an
+// assignment, `$set()` or a write that fetched the value from the database, so
+// that a later write writes the value instead of running the query property
+// again. This happens when the model is passed to a write, not when its
+// database json is built, so that the values that its hooks set don't win.
+function removeOverriddenQueryProps(model: Model): void {
+  const queryProps = model[QUERY_PROPS_PROPERTY] as ModelJson | undefined;
+
+  if (!queryProps) {
+    return;
+  }
+
+  // The json column of a field expression key like `data:a` overrides it too.
+  const keys = Object.keys(queryProps).filter((key) => {
+    const colon = key.indexOf(':');
+    return (
+      (model as ModelJson)[key] !== undefined ||
+      (colon !== -1 && (model as ModelJson)[key.slice(0, colon)] !== undefined)
+    );
+  });
+
+  if (keys.length > 0) {
+    defineNonEnumerableProperty(model, QUERY_PROPS_PROPERTY, omit(queryProps, keys));
+  }
+}
+
+// Removes the values that the hooks of a write set for the keys that `model`
+// holds query properties for. The query properties are written instead, so the
+// values must not count as given in later writes.
+function removeOverriddenValues(model: Model): void {
+  const queryProps = model[QUERY_PROPS_PROPERTY] as ModelJson | undefined;
+
+  if (queryProps) {
+    for (const key of Object.keys(queryProps)) {
+      delete (model as ModelJson)[key];
+    }
   }
 }
 
@@ -177,4 +232,12 @@ function getQueryPropKeys(model: Model): string[] | null {
   return queryProps ? Object.keys(queryProps) : null;
 }
 
-export { splitQueryProps, mergeQueryProps, isQueryProp, getQueryPropKeys };
+export {
+  splitQueryProps,
+  omitQueryProps,
+  removeOverriddenQueryProps,
+  removeOverriddenValues,
+  mergeQueryProps,
+  isQueryProp,
+  getQueryPropKeys,
+};

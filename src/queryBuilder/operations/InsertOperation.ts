@@ -6,6 +6,7 @@ import { after, mapAfterAllReturn } from '../../utils/promiseUtils';
 import { isSqlite, isMySql } from '../../utils/knexUtils';
 import { isObject, isString } from '../../utils/objectUtils';
 import type { KnexBuilder, Model, ModelOptions, OperationOptions, QueryBuilder } from './types';
+import { removeOverriddenValues } from '../../model/modelQueryProps';
 
 // The id of an inserted row as the database driver returns it.
 type InsertedId = number | bigint | string;
@@ -57,9 +58,15 @@ class InsertOperation extends QueryBuilderOperation {
   // Returns synchronously when no hook returns a promise and no query is
   // needed, so that the query doesn't wait for promises it doesn't need.
   onBefore2(builder: QueryBuilder, result: unknown): unknown {
-    const maybePromise = this.callInstanceBeforeInsert
+    const hooks = this.callInstanceBeforeInsert
       ? callBeforeInsert(builder, this.models)
       : callStaticBeforeHook(builder, 'beforeInsert');
+    // The query properties are written over the values that the hooks set.
+    const maybePromise = after(hooks, () => {
+      for (const model of this.models) {
+        removeOverriddenValues(model);
+      }
+    });
 
     if (this.models.length > 1 && isMySql(builder.knex())) {
       return after(
