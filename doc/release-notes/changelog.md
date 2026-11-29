@@ -13,6 +13,16 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - Hooks assigned to the operation of a custom operation factory, like an `onBuild` that adds a `where` clause, were lost when the query was cloned to run, so the delete or update left out what they added. Clones keep them now.
 - `deleteById(undefined)` with `toKnexQuery()` threw "undefined was passed to findById". It throws "undefined was passed to deleteById" now, as when the query is executed.
 
+## 4.9.4 (2026-11-29)
+
+### Bug fixes
+
+- On MySQL, a `patch()`, `update()` or `delete()` with a subquery that joins the written table with `joinRaw()`, like `.whereIn('id', Owner.query().joinRaw('join items as i2 on ...').select('i2.id'))`, failed with "You can't specify target table ... for update in FROM clause". The raw SQL's first word was read as the joined table, so the subquery wasn't wrapped like the ones of `join()` and `joinRelated()`. It is now. MariaDB wasn't affected.
+
+### Internal
+
+- New integration tests for the MySQL and MariaDB code paths that no test ran: the casts of `ref()` and `val()` to each MySQL type, `castJson()`, `castBool()` of JSON fields, `whereJsonHasAny()` and `whereJsonHasAll()` without keys, patches of array indexes into a NULL json column, a `merge()` that sets the id, batch insert ids returned as BigInts by the mariadb driver, and the wrapping of update and delete subqueries that join the written table through a subquery, a model class, `raw()` or nested `joinRelated()` (`tests/integration/misc/mysqlPaths.js`).
+
 ## 4.9.3 (2026-11-29)
 
 ### Performance

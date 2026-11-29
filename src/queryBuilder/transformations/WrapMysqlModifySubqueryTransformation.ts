@@ -94,6 +94,9 @@ function hasJoinsToTable(query: QueryBuilder, tableName: string): boolean {
     (op): boolean | void => {
       if (op instanceof JoinRelatedOperation) {
         found = joinRelatedReadsTable(query, op, tableName);
+      } else if (op.name === 'joinRaw') {
+        // Raw SQL can join any table. Its first word isn't a table name.
+        found = true;
       } else {
         // The other join operations are `KnexOperation`s, which have `args`.
         const args = (op as ObjectionToKnexConvertingOperation).args;
