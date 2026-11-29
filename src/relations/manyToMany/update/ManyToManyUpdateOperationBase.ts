@@ -1,13 +1,33 @@
 import { withWhereScope } from '../../../queryBuilder/whereScopes';
 import { UpdateOperation } from '../../../queryBuilder/operations/UpdateOperation';
+import { getWindowOrder, rowNumberColumn } from '../../../queryBuilder/operations/windowOrder';
+import { chunk } from '../../../utils/objectUtils';
+import { isMsSql, isMySql } from '../../../utils/knexUtils';
 import type { RelationOperationOptions, RelationQueryBuilder } from '../../Relation';
 import type { RelationOwner } from '../../RelationOwner';
 import type { ManyToManyRelation } from '../ManyToManyRelation';
+
+const LimitSelector = /^(limit|offset)$/;
+const LimitAndOrderSelector = /^(orderBy\w*|limit|offset)$/;
+
+// The most values bound in one statement: SQL Server accepts 2100 parameters,
+// SQLite 32766 (since 3.32) and Postgres 65535. MySQL and MariaDB have no such
+// limit, as knex sends them the values in the SQL.
+function maxBoundValues(knex: unknown): number {
+  return isMsSql(knex) ? 2000 : 30000;
+}
+
+// MySQL is the only supported database with a limit in updates.
+function hasLimit(builder: RelationQueryBuilder): boolean {
+  return isMySql(builder.knex()) && builder.has(LimitSelector);
+}
 
 class ManyToManyUpdateOperationBase extends UpdateOperation {
   // Defined by `ManyToManyModifyMixin`, which every concrete class uses.
   declare applyModifyFilterForRelatedTable: (builder: RelationQueryBuilder) => RelationQueryBuilder;
   declare applyModifyFilterForJoinTable: (builder: RelationQueryBuilder) => RelationQueryBuilder;
+  declare modifyFilterSubquery: RelationQueryBuilder | null;
+  declare modifyMainQuery: boolean;
 
   declare relation: ManyToManyRelation;
   declare owner: RelationOwner;
@@ -17,6 +37,18 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
   // Set by `ManyToManyModifyMixin.onAdd()`.
   declare skipRelationFilter: boolean;
 
+  // The query that selects the ids of the related rows to update, see
+  // `fetchesRelatedIds`, and the ids it fetched when the query was executed.
+  declare relatedIdsQuery: RelationQueryBuilder | null;
+  declare relatedIds: unknown[][] | null;
+  // The ids of the related rows that the statement being built updates.
+  declare queryBatch: unknown[][] | null;
+  // The number of join rows that a patch of only join table extras updated.
+  declare numJoinRowsUpdated: number | null;
+
+  // The most values of the related ids in one statement. Tests set it lower.
+  static maxBatchValues: number | null = null;
+
   constructor(name: string, opt: RelationOperationOptions<ManyToManyRelation>) {
     super(name, opt);
 
@@ -25,6 +57,10 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
 
     this.hasExtraProps = false;
     this.joinTablePatch = {};
+    this.relatedIdsQuery = null;
+    this.relatedIds = null;
+    this.queryBatch = null;
+    this.numJoinRowsUpdated = null;
   }
 
   // Only patches with join table extras write join rows.
@@ -34,6 +70,16 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
 
   get modifiesJoinTableOnly(): boolean {
     return false;
+  }
+
+  // Patches with join table extras. The filters can read what the patch
+  // changes in either table, so the ids of the related rows are fetched first,
+  // then their join rows are updated while the filters still match them, and
+  // then the related rows by their ids (dito #161). A patch of only join table
+  // extras fetches them too, for `asFindQuery()` and `patchAndFetch()`, which
+  // find the patched rows afterwards.
+  get fetchesRelatedIds(): boolean {
+    return this.hasExtraProps && this.modifyMainQuery;
   }
 
   onAdd(builder: RelationQueryBuilder, args: unknown[]): boolean {
@@ -58,32 +104,173 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
     return res;
   }
 
-  async onAfter1(builder: RelationQueryBuilder, result: unknown) {
-    // A query resolved without updating anything, e.g. with `none()`, leaves
-    // the join rows untouched too.
-    if (this.hasExtraProps && !this.isResolvedWithoutUpdate(builder)) {
-      const joinTableUpdateQuery = this.relation
-        .getJoinModelClass(builder.knex())!
-        .query()
-        .childQueryOf(builder)
-        .patch(this.joinTablePatch);
-
-      withWhereScope(joinTableUpdateQuery, () => {
-        if (this.skipRelationFilter) {
-          this.applyIdFilterForJoinTable(joinTableUpdateQuery);
-        } else {
-          this.applyModifyFilterForJoinTable(joinTableUpdateQuery);
-        }
-      });
-      withWhereScope(joinTableUpdateQuery, () => {
-        joinTableUpdateQuery.modify(this.relation.joinTableModify);
-      });
-
-      await joinTableUpdateQuery;
-      return result;
-    } else {
-      return result;
+  // Runs at the end of the `onBuild()` of `ManyToManyModifyMixin`, which has
+  // created the filter subquery then.
+  onBuild(builder: RelationQueryBuilder): void {
+    if (this.fetchesRelatedIds) {
+      this.relatedIdsQuery = this.createRelatedIdsQuery(builder);
     }
+
+    super.onBuild(builder);
+  }
+
+  // Selects the ids of the related rows to update from the filter subquery
+  // itself: filtering the related table by them again lets Postgres pick plans
+  // that run the subquery once per related row (dito 59db0841).
+  createRelatedIdsQuery(builder: RelationQueryBuilder): RelationQueryBuilder {
+    const { relatedModelClass } = this.relation;
+    const idProperty = relatedModelClass.getIdRelationProperty();
+    const filterQuery = this.modifyFilterSubquery!.clone();
+    const idRefs = idProperty.refs(filterQuery);
+
+    // MySQL is the only database with a limit in updates. The related rows are
+    // updated by their ids, so the order and the limit pick the ids instead of
+    // limiting each statement (dito 800a142d and 5be57306).
+    if (!hasLimit(builder)) {
+      return filterQuery.distinct(idRefs);
+    }
+
+    // The filter subquery returns a row for each join row, and `distinct`
+    // can't order by columns that it doesn't select. So the rows are numbered
+    // in the order of the query, which can use the columns of the join table,
+    // and the limit picks the related rows by their first row.
+    const order = getWindowOrder(builder, builder.tableRef());
+    const numberedQuery = filterQuery
+      .select(idRefs)
+      .onBuildKnex((knexBuilder: any) =>
+        knexBuilder.rowNumber(rowNumberColumn, (window: any) => window.orderBy(order)),
+      );
+
+    const relatedIdsQuery = relatedModelClass
+      .query()
+      .childQueryOf(builder)
+      .from(numberedQuery.as(rowNumberColumn))
+      .select(idProperty.cols)
+      .groupBy(idProperty.cols)
+      .orderByRaw('min(??)', [rowNumberColumn])
+      .copyFrom(builder, LimitSelector);
+
+    builder.clear(LimitAndOrderSelector);
+    return relatedIdsQuery;
+  }
+
+  onAfterBuild(builder: RelationQueryBuilder): unknown {
+    // A query resolved without updating anything, e.g. with `none()`, leaves
+    // the join rows untouched too. `upsertGraph()` updates the join rows by
+    // their ids after the related rows, see `onAfter1()`.
+    if (!this.hasExtraProps || this.skipRelationFilter || this.isResolvedWithoutUpdate(builder)) {
+      return undefined;
+    }
+
+    return this.relatedIdsQuery === null ? undefined : this.updateJoinRowsOfRelatedIds(builder);
+  }
+
+  async updateJoinRowsOfRelatedIds(builder: RelationQueryBuilder): Promise<void> {
+    const relatedIdsQuery = this.relatedIdsQuery!;
+    // The raw rows: no models, so that no hooks run for them.
+    const rows: Record<string, unknown>[] = await relatedIdsQuery.toKnexQuery();
+    this.relatedIds = rows.map((row) => Object.values(row));
+
+    let numUpdated: unknown;
+
+    if (relatedIdsQuery.has(LimitSelector)) {
+      // The filters match the join rows of more related rows than the limit
+      // picks, so only update the join rows of the picked ones.
+      numUpdated = 0;
+
+      for (const ids of this.relatedIdBatches(builder)) {
+        const result: unknown = await this.createJoinRowsUpdateQuery(builder, ids);
+        numUpdated = typeof result === 'number' ? (numUpdated as number) + result : result;
+      }
+    } else {
+      numUpdated = await this.createJoinRowsUpdateQuery(builder, null);
+    }
+
+    if (this.hasNothingToUpdate) {
+      this.numJoinRowsUpdated = typeof numUpdated === 'number' ? numUpdated : null;
+    }
+  }
+
+  createJoinRowsUpdateQuery(
+    builder: RelationQueryBuilder,
+    relatedIds: unknown[][] | null,
+  ): RelationQueryBuilder {
+    const joinTableUpdateQuery = this.relation
+      .getJoinModelClass(builder.knex())!
+      .query()
+      .childQueryOf(builder)
+      .patch(this.joinTablePatch);
+
+    withWhereScope(joinTableUpdateQuery, () => {
+      if (this.skipRelationFilter) {
+        this.applyIdFilterForJoinTable(joinTableUpdateQuery);
+      } else {
+        this.applyModifyFilterForJoinTable(joinTableUpdateQuery);
+      }
+    });
+
+    if (relatedIds !== null) {
+      withWhereScope(joinTableUpdateQuery, () => {
+        joinTableUpdateQuery.whereInComposite(
+          this.relation.joinTableRelatedProp!.refs(joinTableUpdateQuery),
+          relatedIds,
+        );
+      });
+    }
+
+    withWhereScope(joinTableUpdateQuery, () => {
+      joinTableUpdateQuery.modify(this.relation.joinTableModify);
+    });
+
+    return joinTableUpdateQuery;
+  }
+
+  // The related rows are updated in batches of their ids, as databases limit
+  // the number of values in one statement.
+  queryBatches(builder: RelationQueryBuilder): Iterable<unknown> | null {
+    return this.relatedIds === null ? null : this.relatedQueryBatches(builder);
+  }
+
+  *relatedQueryBatches(builder: RelationQueryBuilder): Generator<unknown[][]> {
+    try {
+      const batches = this.relatedIdBatches(builder);
+
+      // Without ids, the statement still runs once, for the result of the
+      // dialect, e.g. 0 or an empty array.
+      for (const batch of batches.length > 0 ? batches : [[]]) {
+        this.queryBatch = batch;
+        yield batch;
+      }
+    } finally {
+      this.queryBatch = null;
+    }
+  }
+
+  relatedIdBatches(builder: RelationQueryBuilder): unknown[][][] {
+    const idSize = this.relation.relatedModelClass.getIdRelationProperty().size;
+    const patchSize = Object.keys(this.model.$toDatabaseJson(builder)).length;
+    const maxValues =
+      (this.constructor as typeof ManyToManyUpdateOperationBase).maxBatchValues ??
+      maxBoundValues(builder.knex()) - patchSize;
+
+    return chunk(this.relatedIds!, Math.max(1, Math.floor(maxValues / idSize)));
+  }
+
+  // `upsertGraph()` updates the join rows by the ids of the updated model,
+  // after it. A patch of only join table extras returns the number of join
+  // rows it updated.
+  async onAfter1(builder: RelationQueryBuilder, result: unknown) {
+    if (this.hasExtraProps && this.skipRelationFilter && !this.isResolvedWithoutUpdate(builder)) {
+      const numUpdated: unknown = await this.createJoinRowsUpdateQuery(builder, null);
+
+      if (this.hasNothingToUpdate && typeof numUpdated === 'number') {
+        return numUpdated;
+      }
+    } else if (this.numJoinRowsUpdated !== null) {
+      return this.numJoinRowsUpdated;
+    }
+
+    return result;
   }
 
   // Filters the join rows by the ids of the owner and the updated model.
@@ -104,6 +291,9 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
 
     clone.hasExtraProps = this.hasExtraProps;
     clone.joinTablePatch = this.joinTablePatch;
+    clone.relatedIdsQuery = this.relatedIdsQuery;
+    clone.relatedIds = this.relatedIds;
+    clone.numJoinRowsUpdated = this.numJoinRowsUpdated;
 
     return clone;
   }

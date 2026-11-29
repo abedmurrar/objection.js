@@ -4,6 +4,16 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Bug fixes
+
+- A many-to-many `patch()` or `update()` with join table extras wrote the wrong rows when its filters read a column that it changes. The related rows were updated first, so a filter on a related column, like `.patch({ name: 'B', role: 'lead' }).where('movies.name', 'A')`, no longer matched when the join rows were updated, and their extras weren't changed. Such patches select the ids of the matching related rows first now, update their join rows while the filters still match, and then update the related rows by their ids, in batches of up to 30000 values per statement (2000 on SQL Server). They run one more query, and the statements aren't atomic, so use a transaction if that matters. See [extra properties](/recipes/extra-properties.md#how-patches-with-extra-properties-run). Ported from [ditojs/objection](/fork/dito.md) [#161](https://github.com/ditojs/objection/issues/161), with larger batches than dito's 500 values.
+- On MySQL, `limit()`, `offset()` and `orderBy()` of such patches limited the related rows of each statement. They pick the related rows now, also by columns of the join table, and only the join rows of those rows are updated. Ported from [ditojs/objection](/fork/dito.md).
+- A many-to-many patch of only join table extras returned `0`, although it updated join rows. It returns the number of join rows it updated now.
+- `asFindQuery()` in static hooks:
+  - In the `after` hooks of a many-to-many patch with join table extras, it found the rows that match the filters after the patch, not the patched rows. It finds them by their ids now. Ported from [ditojs/objection](/fork/dito.md).
+  - It returned the value the query was resolved with, like the result of `cancelQuery()` or the `0` of a patch of only join table extras, instead of fetching the rows. Ported from [ditojs/objection](/fork/dito.md).
+  - For `patchAndFetchById()` and `updateAndFetchById()` of a many-to-many relation, it lost the filters that the patch moves into a subquery, and found the row by its id among all rows. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.9.2 (2026-11-29)
 
 ### Bug fixes

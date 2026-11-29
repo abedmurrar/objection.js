@@ -1802,6 +1802,18 @@ function checkForUsage(builder: QueryBuilder): void {
 
 function doExecute(builder: QueryBuilder): unknown {
   builder = callOnBuildHooks(builder);
+
+  // Most queries have no `onAfterBuild` hook, and skip it without a promise.
+  const afterBuild = runOperationHooks(builder, 'onAfterBuild', undefined);
+
+  if (isPromise(afterBuild)) {
+    return afterBuild.then(() => executeBuiltQuery(builder));
+  } else {
+    return executeBuiltQuery(builder);
+  }
+}
+
+function executeBuiltQuery(builder: QueryBuilder): unknown {
   const queryExecutorOperation = findQueryExecutorOperation(builder);
 
   const explicitRejectValue = builder._explicitRejectValue;
@@ -1819,17 +1831,66 @@ function doExecute(builder: QueryBuilder): unknown {
 }
 
 async function runKnexQuery(builder: QueryBuilder): Promise<unknown> {
-  const knexQuery = buildKnexQuery(builder);
+  const batches = findQueryBatches(builder);
 
-  // The knex query builder is a thenable: awaiting it runs the query.
-  let result: unknown = isTracing()
-    ? await traceQuery(builder, null, knexQuery, () => knexQuery.then())
-    : await knexQuery;
+  let result: unknown =
+    batches === null
+      ? await executeKnexQuery(builder)
+      : await executeKnexQueryBatches(builder, batches);
 
   result = runOperationHooks(builder, 'onRawResult', result);
   if (isPromise(result)) result = await result;
 
   return createModels(result, builder);
+}
+
+function executeKnexQuery(builder: QueryBuilder): unknown {
+  const knexQuery = buildKnexQuery(builder);
+
+  // The knex query builder is a thenable: awaiting it runs the query.
+  return isTracing() ? traceQuery(builder, null, knexQuery, () => knexQuery.then()) : knexQuery;
+}
+
+// The batches of the operation that splits the query, see
+// `QueryBuilderOperation.queryBatches()`, or null.
+function findQueryBatches(builder: QueryBuilder): Iterable<unknown> | null {
+  if ((builder.operationsSummary().hooks & HookBits.queryBatches) === 0) {
+    return null;
+  }
+
+  const operation = builder.findOperation(
+    (op: Operation) => (op.hookMask() & HookBits.queryBatches) !== 0,
+  );
+
+  return operation ? operation.queryBatches(builder) : null;
+}
+
+// Builds and executes the knex query once per batch, and merges the results:
+// counts are added up and rows concatenated.
+async function executeKnexQueryBatches(
+  builder: QueryBuilder,
+  batches: Iterable<unknown>,
+): Promise<unknown> {
+  let merged: unknown;
+  let executed = false;
+
+  for (const _batch of batches) {
+    const result = await executeKnexQuery(builder);
+    merged = executed ? mergeBatchResults(merged, result) : result;
+    executed = true;
+  }
+
+  return executed ? merged : executeKnexQuery(builder);
+}
+
+function mergeBatchResults(merged: unknown, result: unknown): unknown {
+  if (Array.isArray(merged) && Array.isArray(result)) {
+    return merged.concat(result);
+  } else if (typeof merged === 'number' && typeof result === 'number') {
+    return merged + result;
+  } else {
+    return result;
+  }
 }
 
 class ReturnImmediatelyException {

@@ -15,11 +15,24 @@ interface ManyToManyModifyOperation {
   // table extras), and whether it writes only those (unrelate).
   readonly modifiesJoinTable: boolean;
   readonly modifiesJoinTableOnly: boolean;
+  // Patches that fetch the ids of the related rows to update first, and the
+  // ids, see `ManyToManyUpdateOperationBase`.
+  readonly fetchesRelatedIds?: boolean;
+  readonly relatedIds?: unknown[][] | null;
+  readonly queryBatch?: unknown[][] | null;
   onAdd(builder: RelationQueryBuilder, args: unknown[]): boolean;
   onBuild(builder: RelationQueryBuilder): void;
   clone(): this;
   applyModifyFilterForRelatedTable(builder: RelationQueryBuilder): RelationQueryBuilder;
   applyModifyFilterForJoinTable(builder: RelationQueryBuilder): RelationQueryBuilder;
+}
+
+// An operation that the mixin was applied to.
+interface ManyToManyModifyMixinOperation extends ManyToManyModifyOperation {
+  applyIdFilterForRelatedTable(
+    builder: RelationQueryBuilder,
+    ids: unknown[][],
+  ): RelationQueryBuilder;
 }
 
 // A mixin's base class must have a constructor that takes `...args: any[]`.
@@ -93,8 +106,23 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
         // We can now remove the where and join statements from the main query.
         this.removeFiltersFromMainQuery(builder);
 
-        // Add a single where clause that uses the created subquery.
-        withWhereScope(builder, () => this.applyModifyFilterForRelatedTable(builder));
+        // Add a single where clause that uses the created subquery. Patches
+        // that fetch the ids of the related rows first are executed in
+        // batches of the ids instead, see `queryBatches()` (dito #161). The
+        // callback reads the batch when the statement is built.
+        withWhereScope(builder, () => {
+          if (this.fetchesRelatedIds) {
+            builder.where((whereBuilder: RelationQueryBuilder) => {
+              if (this.queryBatch) {
+                this.applyIdFilterForRelatedTable(whereBuilder, this.queryBatch);
+              } else {
+                this.applyModifyFilterForRelatedTable(whereBuilder);
+              }
+            });
+          } else {
+            this.applyModifyFilterForRelatedTable(builder);
+          }
+        });
       }
 
       return super.onBuild(builder);
@@ -131,6 +159,14 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
       const subquery = this.modifyFilterSubquery!.clone().select(idRefs);
 
       return builder.whereInComposite(idRefs, subquery);
+    }
+
+    applyIdFilterForRelatedTable(
+      builder: RelationQueryBuilder,
+      ids: unknown[][],
+    ): RelationQueryBuilder {
+      const idRefs = this.relation.relatedModelClass.getIdRelationProperty().refs(builder);
+      return builder.whereInComposite(idRefs, ids);
     }
 
     // Only modifies the join rows of the owner whose related row matches the
@@ -272,8 +308,18 @@ class ManyToManyModifyFindOperation extends ManyToManyFindOperation {
   onBuild(builder: RelationQueryBuilder): void {
     super.onBuild(builder);
 
-    const { modifyOperation } = this.opt as { modifyOperation: ManyToManyModifyOperation };
-    withWhereScope(builder, () => modifyOperation.applyModifyFilterForRelatedTable(builder));
+    // Once the patch has fetched the ids of the related rows, it finds them by
+    // these, as the patch can change what its filters read (dito #161).
+    const { modifyOperation } = this.opt as { modifyOperation: ManyToManyModifyMixinOperation };
+    const { relatedIds } = modifyOperation;
+
+    withWhereScope(builder, () => {
+      if (relatedIds) {
+        modifyOperation.applyIdFilterForRelatedTable(builder, relatedIds);
+      } else {
+        modifyOperation.applyModifyFilterForRelatedTable(builder);
+      }
+    });
   }
 }
 

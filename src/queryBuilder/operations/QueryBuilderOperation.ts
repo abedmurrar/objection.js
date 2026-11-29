@@ -7,6 +7,8 @@ export type HookName =
   | 'onBefore3'
   | 'onBuild'
   | 'onBuildKnex'
+  | 'onAfterBuild'
+  | 'queryBatches'
   | 'onRawResult'
   | 'queryExecutor'
   | 'onAfter1'
@@ -21,6 +23,8 @@ const hookNameToHasMethodName = {
   onBefore3: 'hasOnBefore3',
   onBuild: 'hasOnBuild',
   onBuildKnex: 'hasOnBuildKnex',
+  onAfterBuild: 'hasOnAfterBuild',
+  queryBatches: 'hasQueryBatches',
   onRawResult: 'hasOnRawResult',
   queryExecutor: 'hasQueryExecutor',
   onAfter1: 'hasOnAfter1',
@@ -46,6 +50,8 @@ const HookBits = {
   onAfter2: 256,
   onAfter3: 512,
   onError: 1024,
+  onAfterBuild: 2048,
+  queryBatches: 4096,
 } as const;
 
 export type PhaseHookName = keyof typeof HookBits;
@@ -183,6 +189,38 @@ class QueryBuilderOperation {
   }
   hasOnBuildKnex(): boolean {
     return this.onBuildKnex !== QueryBuilderOperation.prototype.onBuildKnex;
+  }
+
+  // This is called after `onBuild` when the query is executed, before the knex
+  // query is built, but not when the query is only built, e.g. with
+  // `toKnexQuery()`. Use it for work that needs the built query, like queries
+  // that have to run before it. It's also called for queries that are resolved
+  // or rejected without executing, e.g. with `none()`, so check
+  // `builder.isExplicitlyResolvedOrRejected()` first.
+  //
+  // This method can be asynchronous.
+  // This method should never call any methods that add operations to the builder.
+  onAfterBuild(builder: QueryBuilder): unknown {
+    return undefined;
+  }
+  hasOnAfterBuild(): boolean {
+    return this.onAfterBuild !== QueryBuilderOperation.prototype.onAfterBuild;
+  }
+
+  // This is called after `onAfterBuild` when the query is executed. It can
+  // return an iterable to build and execute the knex query once per item, e.g.
+  // when a filter has more values than the database accepts in one statement.
+  // The query is built after each item is taken, so the operation can keep the
+  // current batch itself, e.g. with a generator. The counts of all batches are
+  // added up, and their rows are concatenated, before `onRawResult` is called.
+  // Return null to execute the query once.
+  //
+  // This method must be synchronous.
+  queryBatches(builder: QueryBuilder): Iterable<unknown> | null {
+    return null;
+  }
+  hasQueryBatches(): boolean {
+    return this.queryBatches !== QueryBuilderOperation.prototype.queryBatches;
   }
 
   // The raw knex result is passed to this method right after the database query
@@ -383,6 +421,8 @@ function computeHookMask(op: QueryBuilderOperation): number {
     op.hasOnBefore3 !== BASE.hasOnBefore3 ||
     op.hasOnBuild !== BASE.hasOnBuild ||
     op.hasOnBuildKnex !== BASE.hasOnBuildKnex ||
+    op.hasOnAfterBuild !== BASE.hasOnAfterBuild ||
+    op.hasQueryBatches !== BASE.hasQueryBatches ||
     op.hasOnRawResult !== BASE.hasOnRawResult ||
     op.hasQueryExecutor !== BASE.hasQueryExecutor ||
     op.hasOnAfter1 !== BASE.hasOnAfter1 ||
@@ -408,6 +448,8 @@ function computeHookMask(op: QueryBuilderOperation): number {
     (op.onBefore3 !== BASE.onBefore3 ? HookBits.onBefore3 : 0) |
     (op.onBuild !== BASE.onBuild ? HookBits.onBuild : 0) |
     (op.onBuildKnex !== BASE.onBuildKnex ? HookBits.onBuildKnex : 0) |
+    (op.onAfterBuild !== BASE.onAfterBuild ? HookBits.onAfterBuild : 0) |
+    (op.queryBatches !== BASE.queryBatches ? HookBits.queryBatches : 0) |
     (op.onRawResult !== BASE.onRawResult ? HookBits.onRawResult : 0) |
     (op.queryExecutor !== BASE.queryExecutor ? HookBits.queryExecutor : 0) |
     (op.onAfter1 !== BASE.onAfter1 ? HookBits.onAfter1 : 0) |

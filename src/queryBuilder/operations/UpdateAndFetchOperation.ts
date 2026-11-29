@@ -2,6 +2,7 @@ import { withWhereScope } from '../whereScopes';
 import { DelegateOperation } from './DelegateOperation';
 import { FindByIdOperation } from './FindByIdOperation';
 import { UpdateOperation } from './UpdateOperation';
+import type { QueryBuilderOperation } from './QueryBuilderOperation';
 import type { Model, OperationOptions, QueryBuilder } from './types';
 
 class UpdateAndFetchOperation extends DelegateOperation {
@@ -110,10 +111,17 @@ class UpdateAndFetchOperation extends DelegateOperation {
     return fetched ? this.model : undefined;
   }
 
-  toFindOperation(): FindByIdOperation {
-    return new FindByIdOperation('findById', {
-      id: this.id,
-    });
+  // The find operation of the delegate keeps its filters, e.g. the ones that
+  // many-to-many patches move into a subquery when the query is built (dito
+  // 7dce6831). It found the row by its id among all rows.
+  toFindOperation(builder: QueryBuilder): QueryBuilderOperation {
+    const delegate = (this.delegate as QueryBuilderOperation).toFindOperation(builder);
+
+    if (delegate) {
+      return new FindByIdDelegateOperation('find', { delegate, id: this.id });
+    } else {
+      return new FindByIdOperation('findById', { id: this.id });
+    }
   }
 
   clone(): this {
@@ -124,6 +132,21 @@ class UpdateAndFetchOperation extends DelegateOperation {
     clone.state = this.state;
 
     return clone;
+  }
+}
+
+// The find operation of a delegate that also finds the row by its id, in its
+// own where scope, as `UpdateAndFetchOperation` updates it. It isn't named
+// `findById`, which would put the delegate's filters in the user's scope.
+class FindByIdDelegateOperation extends DelegateOperation {
+  onBuild(builder: QueryBuilder): void {
+    super.onBuild(builder);
+    // Not `findById()`, which would make the find query return one row.
+    withWhereScope(builder, () => builder.whereComposite(builder.fullIdColumn(), this.opt.id));
+  }
+
+  hasOnBuild(): boolean {
+    return true;
   }
 }
 
