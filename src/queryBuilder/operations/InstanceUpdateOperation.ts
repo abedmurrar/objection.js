@@ -4,6 +4,7 @@ import { InstanceFindOperation } from './InstanceFindOperation';
 import { assertHasId } from '../../utils/assert';
 import { isObject } from '../../utils/objectUtils';
 import type { Model, OperationOptions, QueryBuilder } from './types';
+import { removeOverriddenQueryProps } from '../../model/modelQueryProps';
 
 class InstanceUpdateOperation extends UpdateOperation {
   declare instance: Model;
@@ -20,6 +21,7 @@ class InstanceUpdateOperation extends UpdateOperation {
 
     if (!this.model) {
       this.model = this.instance;
+      removeOverriddenQueryProps(this.model);
     }
 
     return retVal;

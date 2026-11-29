@@ -15,11 +15,13 @@ npm install @abedmurrar/objection knex
 ## Why this one
 
 - **Types that know what you loaded.** Relations are inferred from `relationMappings`, query results only contain the relations the query fetched, and relation expressions, modifier names and `Model.ref()` columns are checked at compile time. See [TypeScript](https://abedmurrar.github.io/objection.js/fork/typescript).
-- **Fast.** objection's own work for a query takes 13% to 19% less time than in objection.js 3.1.5, and since 4.1.3 another 10% to 27% fewer CPU instructions; `toJSON()` takes 44% less, validation 55% less, and a validated insert in a new transaction 91% less, with the same SQL and results. On a real MySQL, among the ORMs we measured (objection, sequelize, typeorm, mikro-orm, drizzle-orm) it was the fastest at finding rows and eager loading, and found a row by id 13% faster than objection.js 3.1.5; drizzle-orm, typeorm and sequelize were faster at deleting a row by id. Since 4.2.2, `upsertGraph()` on MySQL takes half the time without a transaction, because graph writes run 4 queries at a time there again. See [Performance](https://abedmurrar.github.io/objection.js/fork/performance).
+- **Fast.** objection's own work for a query takes 13% to 19% less time than in objection.js 3.1.5, and since 4.1.3 another 10% to 27% fewer CPU instructions; `toJSON()` takes 44% less, validation 55% less, and a validated insert in a new transaction 91% less, with the same SQL and results. On a real MySQL, among the ORMs we measured (objection, sequelize, typeorm, mikro-orm, drizzle-orm) it was the fastest at finding rows and eager loading, and found a row by id 8% faster than objection.js 3.1.5 (in the run of 4.7.0); drizzle-orm, typeorm and sequelize were faster at deleting a row by id. Since 4.2.2, `upsertGraph()` on MySQL takes half the time without a transaction, because graph writes run 4 queries at a time there again. See [Performance](https://abedmurrar.github.io/objection.js/fork/performance).
 - **MySQL and MariaDB as first-class databases**, not only postgres: JSON field expressions, the `whereJson*` methods, batch inserts and an `fn.*` helper for every MySQL 8.4 function. MariaDB 10.6 and 11.4 are tested in CI. See [MySQL and MariaDB](https://abedmurrar.github.io/objection.js/fork/mysql).
+- **Large results without the memory or the offset.** `for await (const person of Person.query().stream())` yields the models one at a time as the database sends the rows: 200,000 rows on MySQL took 10 MB of heap instead of 48 MB. See [Streaming](https://abedmurrar.github.io/objection.js/recipes/streaming). `cursorPage(20, after)` pages by the sort columns instead of an offset, so the page at row 50,000 took under 1 ms where `page()` took 31 to 69 ms on MySQL and MariaDB. See [Paging](https://abedmurrar.github.io/objection.js/recipes/paging#cursor-pagination).
+- **Tracing built in.** Every query is published on Node's `diagnostics_channel` as `objection:query`, with its model, relation and SQL but never its values, so OpenTelemetry and APM tools can trace it without wrapping anything. See [Tracing](https://abedmurrar.github.io/objection.js/recipes/tracing).
 - **Expressions without raw SQL**, like `Pet.ref('age').gte(3)`, `fn.count().filter(...)`, `fn.case()` and window functions. See [Expressions](https://abedmurrar.github.io/objection.js/fork/expressions).
-- **Safer.** JSON field keys are escaped (in objection.js 3.1.5 they allowed SQL injection), an `orWhere()` can no longer match the rows of other relation owners, `for()` is no longer silently ignored, many-to-many `unrelate()` and patches only touch the join rows that match their filters, and with [`useAfterFindInGraphs`](https://abedmurrar.github.io/objection.js/api/model/static-properties#static-useafterfindingraphs) the `afterFind()` filters of related models apply to eager loading too. See [Breaking changes](https://abedmurrar.github.io/objection.js/fork/breaking-changes).
-- **Modern.** Node.js 24+, ES modules and CommonJS from one package, knex 3.3, the knex methods objection didn't have, no lodash and no bluebird, and `npm audit` reports nothing. The source is written in strict TypeScript and compiled with TypeScript 7.
+- **Safer.** JSON field keys are escaped (in objection.js 3.1.5 they allowed SQL injection), an `orWhere()` can no longer match the rows of other relation owners, `for()` is no longer silently ignored, many-to-many `unrelate()` and patches only touch the join rows that match their filters, patches and deletes with joins only change the rows the joins match (objection.js 3.1.5 updated every row on SQLite and postgres), and with [`useAfterFindInGraphs`](https://abedmurrar.github.io/objection.js/api/model/static-properties#static-useafterfindingraphs) the `afterFind()` filters of related models apply to eager loading too. See [Breaking changes](https://abedmurrar.github.io/objection.js/fork/breaking-changes).
+- **Modern.** Node.js 22+, ES modules and CommonJS from one package, knex 3.3, the knex methods objection didn't have, no lodash and no bluebird, and `npm audit` reports nothing. The source is written in strict TypeScript and compiled with TypeScript 7.
 
 ## A quick look
 
@@ -66,13 +68,13 @@ await Person.query().insertGraph({
 
 ## Requirements
 
-| Dependency | Version                                                |
-| ---------- | ------------------------------------------------------ |
-| Node.js    | 24 or newer (24 and 26 are tested)                     |
-| knex       | 3.3 or newer                                           |
-| MySQL      | 8.0.17 or newer (tested on 8.4 with `mysql2`)          |
-| MariaDB    | 10.6 or newer (tested on 10.6 and 11.4 with `mariadb`) |
-| SQLite     | 3.35 or newer for batch inserts                        |
+| Dependency | Version                                                                           |
+| ---------- | --------------------------------------------------------------------------------- |
+| Node.js    | 22 or newer (22, 24 and 26 are tested)                                            |
+| knex       | 3.3 or newer                                                                      |
+| MySQL      | 8.0.17 or newer (tested on 8.4 with `mysql2`)                                     |
+| MariaDB    | 10.6 or newer (tested on 10.6 and 11.4 with `mariadb`, and on 10.6 with `mysql2`) |
+| SQLite     | 3.35 or newer for batch inserts                                                   |
 
 Postgres is tested on the current release.
 
@@ -104,6 +106,6 @@ Like objection.js, this is less a classic ORM than **a relational query builder*
 
 This project is built on objection.js by Sami Koskimäki and its many contributors, maintained at Vincit. Its design, its API, most of its code and much of the documentation come from there. Thank you.
 
-Many fixes are ported from [ditojs/objection](https://github.com/ditojs/objection) by Jürg Lehni and its contributors, with credit in each commit. [Ported from ditojs/objection](https://abedmurrar.github.io/objection.js/fork/dito) lists them.
+Many fixes, and options like `snakeCaseMappers({ preserveJsonKeys: true })` and `noDoubleUnderscores`, are ported from [ditojs/objection](https://github.com/ditojs/objection) by Jürg Lehni and its contributors, with credit in each commit. [Ported from ditojs/objection](https://abedmurrar.github.io/objection.js/fork/dito) lists them.
 
 Released under the MIT license, like objection.js.

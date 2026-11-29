@@ -1,7 +1,12 @@
 const Knex = require('knex');
 const expect = require('expect.js');
 const { Model, ref, val, fn } = require('../../../');
-const { isMariaDb, getMariaDbVersion } = require('../../../lib/utils/knexUtils');
+const {
+  isMariaDb,
+  getMariaDbVersion,
+  isMySqlServerUnknown,
+  learnMySqlServer,
+} = require('../../../lib/utils/knexUtils');
 
 describe('MariaDB', () => {
   const mysql = Knex({ client: 'mysql2' });
@@ -41,6 +46,159 @@ describe('MariaDB', () => {
       // knex's transaction clients inherit from the client.
       const trx = { client: Object.create(mariadb.client) };
       expect(isMariaDb(trx)).to.equal(true);
+    });
+  });
+
+  describe('detection from the server', () => {
+    // The parts of knex's mysql2 clients that are read. knex sets `isMariaDB`
+    // and `version` when it connects for the first time.
+    function mysql2Client(props = {}) {
+      return {
+        dialect: 'mysql',
+        driverName: 'mysql2',
+        config: { client: 'mysql2' },
+        pool: {},
+        checkVersion() {},
+        ...props,
+      };
+    }
+
+    // A knex transaction: a new client with the config of the knex, but not
+    // what knex learned from the server.
+    function transaction(client, raw) {
+      return {
+        client: { ...mysql2Client(), config: client.config, transacting: true, pool: undefined },
+        raw,
+      };
+    }
+
+    it('should recognize MariaDB once knex has connected', () => {
+      const knex = { client: mysql2Client() };
+      expect(isMySqlServerUnknown(knex)).to.equal(true);
+      expect(isMariaDb(knex)).to.equal(false);
+
+      Object.assign(knex.client, { isMariaDB: true, version: '10.6.28' });
+
+      expect(isMariaDb(knex)).to.equal(true);
+      expect(getMariaDbVersion(knex)).to.eql([10, 6]);
+      expect(isMySqlServerUnknown(knex)).to.equal(false);
+      // The transactions of the knex know it too.
+      expect(isMariaDb(transaction(knex.client))).to.equal(true);
+      expect(getMariaDbVersion(transaction(knex.client))).to.eql([10, 6]);
+    });
+
+    it('should recognize MySQL once knex has connected', () => {
+      const knex = { client: mysql2Client({ isMariaDB: false, version: '8.4.0' }) };
+      expect(isMySqlServerUnknown(knex)).to.equal(false);
+      expect(isMariaDb(knex)).to.equal(false);
+      expect(getMariaDbVersion(knex)).to.equal(null);
+      expect(isMariaDb(transaction(knex.client))).to.equal(false);
+    });
+
+    it('should use the version of the knex config instead of the server', () => {
+      const mysqlConfig = {
+        client: mysql2Client({ config: { version: '8.0.0' }, isMariaDB: true }),
+      };
+      expect(isMariaDb(mysqlConfig)).to.equal(false);
+      expect(isMySqlServerUnknown(mysqlConfig)).to.equal(false);
+
+      const mariaDbConfig = {
+        client: mysql2Client({ config: { version: '11.4.2-MariaDB' }, isMariaDB: false }),
+      };
+      expect(isMariaDb(mariaDbConfig)).to.equal(true);
+      expect(getMariaDbVersion(mariaDbConfig)).to.eql([11, 4]);
+    });
+
+    it("should not ask without a pool, or for knex's mariadb client", () => {
+      expect(isMySqlServerUnknown(mysql)).to.equal(false);
+      expect(isMySqlServerUnknown({ client: mysql2Client({ pool: undefined }) })).to.equal(false);
+      expect(isMySqlServerUnknown(mariadb)).to.equal(false);
+      expect(isMySqlServerUnknown(Knex({ client: 'pg' }))).to.equal(false);
+    });
+
+    it('should connect once, also for queries that start at the same time', async () => {
+      let acquired = 0;
+      const knex = {
+        client: mysql2Client({
+          async acquireConnection() {
+            acquired++;
+            // knex asks the server for its version when the pool connects.
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            Object.assign(this, { isMariaDB: true, version: '10.11.8' });
+            return {};
+          },
+          releaseConnection() {},
+        }),
+      };
+
+      await Promise.all([learnMySqlServer(knex), learnMySqlServer(knex)]);
+
+      expect(acquired).to.equal(1);
+      expect(isMySqlServerUnknown(knex)).to.equal(false);
+      expect(getMariaDbVersion(transaction(knex.client))).to.eql([10, 11]);
+    });
+
+    it('should reject when the pool does', async () => {
+      const knex = {
+        client: mysql2Client({
+          acquireConnection: () => Promise.reject(new Error('connect ECONNREFUSED')),
+          releaseConnection() {},
+        }),
+      };
+
+      const err = await learnMySqlServer(knex).catch((err) => err);
+      expect(err.message).to.equal('connect ECONNREFUSED');
+      expect(isMySqlServerUnknown(knex)).to.equal(true);
+    });
+
+    it('should ask the server in a transaction', async () => {
+      const root = mysql2Client();
+      const sql = [];
+      const trx = transaction(root, async (query) => {
+        sql.push(query);
+        return [[{ version: '10.6.28-MariaDB-ubu2004' }], []];
+      });
+
+      expect(isMySqlServerUnknown(trx)).to.equal(true);
+      await learnMySqlServer(trx);
+
+      expect(sql).to.eql(['select version() as version']);
+      expect(isMariaDb(trx)).to.equal(true);
+      expect(getMariaDbVersion(trx)).to.eql([10, 6]);
+      expect(isMySqlServerUnknown(trx)).to.equal(false);
+      // The knex of the transaction knows it too.
+      expect(isMariaDb({ client: root })).to.equal(true);
+    });
+
+    it('should ask again when the question fails', async () => {
+      let asked = 0;
+      const trx = transaction(mysql2Client(), async () => {
+        if (++asked === 1) {
+          throw new Error('Connection lost');
+        }
+        return [[{ version: '8.4.0' }], []];
+      });
+
+      await learnMySqlServer(trx);
+      expect(isMySqlServerUnknown(trx)).to.equal(true);
+      expect(isMariaDb(trx)).to.equal(false);
+
+      await learnMySqlServer(trx);
+      expect(asked).to.equal(2);
+      expect(isMySqlServerUnknown(trx)).to.equal(false);
+      expect(isMariaDb(trx)).to.equal(false);
+    });
+
+    it("should not ask with clients that aren't knex's mysql clients", async () => {
+      const trx = transaction(mysql2Client(), () => {
+        throw new Error('unexpected query');
+      });
+      // Like a client of a library that mocks knex.
+      trx.client.checkVersion = undefined;
+
+      await learnMySqlServer(trx);
+      expect(isMySqlServerUnknown(trx)).to.equal(false);
+      expect(isMariaDb(trx)).to.equal(false);
     });
   });
 

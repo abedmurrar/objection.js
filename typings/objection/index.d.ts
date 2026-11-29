@@ -1119,11 +1119,13 @@ declare namespace Objection {
   type PrimitiveValue =
     | string
     | number
+    | bigint
     | boolean
     | Date
     | Buffer
     | string[]
     | number[]
+    | bigint[]
     | boolean[]
     | Date[]
     | Buffer[]
@@ -1157,6 +1159,8 @@ declare namespace Objection {
    */
   type AnyQueryBuilder<M extends Model = any> = QueryBuilder<M, any, any>;
   type AnyModelConstructor = ModelConstructor<Model>;
+  // A model class, also an abstract one, as the `this` of static methods.
+  type AbstractModelConstructor = abstract new (...args: any[]) => Model;
   type ModifierFunction<QB extends AnyQueryBuilder> = (qb: QB, ...args: any[]) => void;
   type Modifier<QB extends AnyQueryBuilder = AnyQueryBuilder> =
     | ModifierFunction<QB>
@@ -1408,8 +1412,43 @@ declare namespace Objection {
       }[keyof Other]
     | Exclude<keyof Other, keyof M>;
 
-  // The query builder `QB` after loading the relations of expression `E`.
-  type WithGraphQueryBuilder<QB extends AnyQueryBuilder, E> = QB['~state'] extends {
+  /**
+   * The query builder `QB` after loading the relations of expression `E`, the
+   * type `withGraphFetched(E)` and `withGraphJoined(E)` return. A custom query
+   * builder method can use it to say which relations it loads:
+   *
+   * ```ts
+   * withUser(): WithGraphQueryBuilder<this, 'user'> {
+   *   return this.withGraphFetched<MessageModel, 'user'>('user');
+   * }
+   * ```
+   */
+  //
+  // It's always a rebound `QB`, with the conditions in its type arguments, so
+  // that its methods can be called while `QB` is generic, as `this` is in a
+  // builder method: a conditional type around it would have no methods there.
+  export type WithGraphQueryBuilder<QB extends AnyQueryBuilder, E> = RebindQueryBuilder<
+    QB,
+    ModelType<QB>,
+    ReplaceResultItem<ResultType<QB>, WithGraphItem<QB, E>>,
+    WithGraphState<QB, E>
+  >;
+
+  // The result item of `WithGraphQueryBuilder`. After `castTo(ModelClass)` the
+  // relations aren't known, so the item stays as it is.
+  type WithGraphItem<QB extends AnyQueryBuilder, E> = QB['~state'] extends { cast: true }
+    ? QB['~state']['item']
+    : WithGraph<QB['~state']['item'], GraphModel<QB>, E>;
+
+  type WithGraphState<QB extends AnyQueryBuilder, E> = QB['~state'] extends { cast: true }
+    ? QB['~state']
+    : QB['~state'] extends { opaque: true }
+      ? OpaqueItemState<WithGraphItem<QB, E>>
+      : QueryBuilderItemState<WithGraphItem<QB, E>>;
+
+  // What `withGraphFetched(E)` and `withGraphJoined(E)` return when the model
+  // is known: an expression that can't be parsed makes the result opaque.
+  type GraphQueryBuilder<QB extends AnyQueryBuilder, E> = QB['~state'] extends {
     cast: true;
   }
     ? OpaqueQueryBuilder<QB>
@@ -1421,7 +1460,7 @@ declare namespace Objection {
   // time a model class is compared with another one.
   interface StaticFetchGraphMethod {
     <
-      MC extends Constructor<Model>,
+      MC extends AbstractModelConstructor,
       T extends PartialModelObject<Extract<ModelInstance<MC>, Model>>,
       const E extends RelationExpression<Extract<ModelInstance<MC>, Model>>,
     >(
@@ -1431,7 +1470,7 @@ declare namespace Objection {
       options?: FetchGraphOptions,
     ): StaticFetchGraphQueryBuilder<MC, T, E, 'one'>;
     <
-      MC extends Constructor<Model>,
+      MC extends AbstractModelConstructor,
       T extends PartialModelObject<Extract<ModelInstance<MC>, Model>>,
       const E extends RelationExpression<Extract<ModelInstance<MC>, Model>>,
     >(
@@ -1671,7 +1710,9 @@ declare namespace Objection {
           ? I
           : [R] extends [Page<infer I>]
             ? I
-            : Exclude<R, undefined>;
+            : [R] extends [CursorPage<infer I>]
+              ? I
+              : Exclude<R, undefined>;
 
   type IsSingleResult<R> =
     IsAnyType<R> extends true
@@ -1682,7 +1723,9 @@ declare namespace Objection {
           ? false
           : [R] extends [Page<any>]
             ? false
-            : true;
+            : [R] extends [CursorPage<any>]
+              ? false
+              : true;
 
   /**
    * The type-level state of a query builder. It's kept when the result kind
@@ -1837,9 +1880,11 @@ declare namespace Objection {
       ? I[]
       : R extends Page<any>
         ? Page<I>
-        : R extends undefined | null
-          ? R
-          : I;
+        : R extends CursorPage<any>
+          ? CursorPage<I>
+          : R extends undefined | null
+            ? R
+            : I;
 
   /**
    * The query builder type of the static `query()` method of model class `MC`.
@@ -2124,6 +2169,8 @@ declare namespace Objection {
 
   interface WithMethod<QB extends AnyQueryBuilder> {
     (alias: string, expr: CallbackVoid<QB> | AnyQueryBuilder | Raw): QB;
+    // The names of the columns of the common table expression.
+    (alias: string, columns: readonly string[], expr: CallbackVoid<QB> | AnyQueryBuilder | Raw): QB;
   }
 
   interface JoinRelatedOptions {
@@ -2143,6 +2190,8 @@ declare namespace Objection {
     (table: TableRef<QB>, leftCol: ColumnRef, rightCol: ColumnRef): QB;
     (table: TableRef<QB>, cb: CallbackVoid<JoinBuilder>): QB;
     (table: TableRef<QB>, raw: Raw): QB;
+    // Columns of the joined table and the columns they equal: `{ 'pets.ownerId': 'persons.id' }`.
+    (table: TableRef<QB>, columns: { [column: string]: ColumnRef }): QB;
     (raw: Raw): QB;
   }
 
@@ -2287,10 +2336,24 @@ declare namespace Objection {
   type ForIdValue = MaybeCompositeId | AnyQueryBuilder;
 
   interface WithGraphMethod<QB extends AnyQueryBuilder> {
+    // With the model given explicitly, for code where it isn't known, like the
+    // methods of a custom query builder, where `this` is generic:
+    // `withGraphFetched<MessageModel>('user')` returns the query builder as it
+    // was. Given the expression type too, the expression is checked against the
+    // model and the result has the loaded relations:
+    // `withGraphFetched<MessageModel, 'user'>('user')`.
+    <RM extends Model = never, const E extends RelationExpression<RM> = never>(
+      expr: [RM] extends [never]
+        ? never
+        : [E] extends [never]
+          ? RelationExpression<RM>
+          : CheckRelationExpression<RelationsModel<RM>, E>,
+      options?: GraphOptions,
+    ): [E] extends [never] ? QB : WithGraphQueryBuilder<QB, E>;
     <const E extends RelationExpression<ModelType<QB>>>(
       expr: CheckRelationExpression<GraphModel<QB>, E, ChecksModifierNames<QB>>,
       options?: GraphOptions,
-    ): WithGraphQueryBuilder<QB, E>;
+    ): GraphQueryBuilder<QB, E>;
   }
 
   // The model whose relations the graph methods of `QB` use, or `any` if they're
@@ -2312,6 +2375,14 @@ declare namespace Objection {
         : M;
 
   interface AllowGraphMethod<QB extends AnyQueryBuilder> {
+    // With the model given explicitly, as for `withGraphFetched<RM>()`.
+    <RM extends Model = never, const E extends RelationExpression<RM> = never>(
+      expr: [RM] extends [never]
+        ? never
+        : [E] extends [never]
+          ? RelationExpression<RM>
+          : CheckRelationExpression<RelationsModel<RM>, E>,
+    ): QB;
     <const E extends RelationExpression<ModelType<QB>>>(
       expr: CheckRelationExpression<GraphModel<QB>, E, ChecksModifierNames<QB>>,
     ): QB;
@@ -2374,7 +2445,8 @@ declare namespace Objection {
   interface ReturningMethod {
     <QB extends AnyQueryBuilder>(
       this: QB,
-      column: string | Raw | (string | Raw)[],
+      column: string | Raw | readonly (string | Raw)[],
+      options?: { includeTriggerModifications?: boolean },
     ): [ResultType<QB>] extends [number] ? ArrayQueryBuilder<QB> : QB;
   }
 
@@ -2384,6 +2456,50 @@ declare namespace Objection {
 
   interface TimeoutMethod<QB extends AnyQueryBuilder> {
     (ms: number, options?: TimeoutOptions): QB;
+  }
+
+  /**
+   * The message of the events that objection publishes for each query on the
+   * tracing channel `objection:query` of `node:diagnostics_channel`:
+   *
+   * ```ts
+   * import diagnosticsChannel from 'node:diagnostics_channel';
+   *
+   * diagnosticsChannel.tracingChannel<unknown, QueryTraceContext>('objection:query').subscribe({
+   *   start(query) { console.log(query.operation, query.tableName, query.sql); },
+   *   end() {},
+   *   asyncStart() {},
+   *   asyncEnd(query) {},
+   *   error(query) {},
+   * });
+   * ```
+   *
+   * The SQL has placeholders: the values of the query and the rows it returns
+   * aren't in the message.
+   */
+  export interface QueryTraceContext {
+    modelClass: ModelClass<any>;
+    tableName: string;
+    operation: 'find' | 'insert' | 'update' | 'patch' | 'delete' | 'relate' | 'unrelate' | 'count';
+    /** The relation of `$relatedQuery()`, `relatedQuery()` and eager loading. */
+    relation: { name: string; ownerModelClass: ModelClass<any> } | null;
+    /** `true` for the queries of `withGraphFetched()`. */
+    eager: boolean;
+    sql: string;
+    /**
+     * The error of the database driver, on the `error` event. knex writes the
+     * values of the query into its messages.
+     */
+    error?: unknown;
+  }
+
+  /**
+   * The result of `cursorPage()`: the models of the page, and the cursor of the
+   * next page, which is `null` on the last page.
+   */
+  export interface CursorPage<T> {
+    results: T[];
+    next: string | null;
   }
 
   export interface Page<T> {
@@ -2404,6 +2520,11 @@ declare namespace Objection {
   }
 
   interface RunAfterMethod<QB extends AnyQueryBuilder> {
+    // A callback that returns the result type keeps the query builder type, so
+    // a custom query builder method can return `this.runAfter(...)` as `this`.
+    // The result type is a constraint and not the callback's return type, which
+    // would make query builders invariant in their result type.
+    <T extends ResultType<QB> | PromiseLike<ResultType<QB>>>(cb: RunAfterCallback<QB, T>): QB;
     // The callback's return value replaces the result of the query.
     <T>(
       cb: RunAfterCallback<QB, T>,
@@ -2466,6 +2587,13 @@ declare namespace Objection {
     noRelate?: boolean | string[];
     noUnrelate?: boolean | string[];
     allowRefs?: boolean;
+    /**
+     * Which existing rows the graph fetches before it's compared with them:
+     * `'OnlyNeeded'` (the default) fetches the columns that the graph has,
+     * `'OnlyIdentifiers'` only the ids and the relation columns, and
+     * `'Everything'` all the columns.
+     */
+    fetchStrategy?: 'OnlyNeeded' | 'OnlyIdentifiers' | 'Everything';
   }
 
   interface UpsertGraphMethod<M extends Model> {
@@ -2697,6 +2825,8 @@ declare namespace Objection {
      */
     static parseRelationExpression(expr: RelationExpression<any>): object;
 
+    constructor(modelClass: ModelClass<M> | AbstractModelConstructor);
+
     /**
      * Type-only members used to compute the type of the query builder after
      * methods that change the result type, like `first()` or `patch()`.
@@ -2738,6 +2868,12 @@ declare namespace Objection {
       this,
       this['ModelType'],
       Page<this['~state']['item']>,
+      this['~state']
+    >;
+    '~cursorPage': RebindQueryBuilder<
+      this,
+      this['ModelType'],
+      CursorPage<this['~state']['item']>,
       this['~state']
     >;
 
@@ -2965,6 +3101,21 @@ declare namespace Objection {
     findOne: WhereMethod<this['~maybe']>;
 
     execute(): Promise<R>;
+    /**
+     * Runs the query and yields the found models one at a time, as the database
+     * sends the rows, so that a large result doesn't have to fit in memory:
+     *
+     * ```ts
+     * for await (const person of Person.query().where('active', true).stream()) {
+     *   await write(person);
+     * }
+     * ```
+     *
+     * Only queries that find rows can be streamed, without `first()`, `page()`,
+     * `range()`, `runAfter()` or relations to load. On PostgreSQL it needs the
+     * `pg-query-stream` package.
+     */
+    stream(this: QueryBuilder<any, any[], any>): AsyncIterableIterator<this['~state']['item']>;
     // `castTo()` only changes the types. The relations of the graph methods are
     // still the relations of the original model, so they aren't checked after it.
     castTo<MC extends Model>(
@@ -3015,8 +3166,26 @@ declare namespace Objection {
     insert(insert: PartialModelObject<M>): this['~one'];
 
     onConflict(column?: ColumnRef | ColumnRef[] | true): this;
+    /**
+     * Skips the rows that conflict. The models of the skipped rows are
+     * returned without an id, unless the input had one.
+     */
     ignore(): this;
+    /**
+     * Updates the rows that conflict. The returned models get the id of the
+     * inserted or the existing row. On MySQL only for an insert of one model,
+     * into a table with an `AUTO_INCREMENT` id: the models of a multi-row
+     * upsert, or of a table with another kind of id, have no id when their
+     * rows existed.
+     */
     merge<U extends object>(merge: U & CheckModelUpdate<M, U>): this;
+    /**
+     * Updates the rows that conflict. The returned models get the id of the
+     * inserted or the existing row. On MySQL only for an insert of one model,
+     * into a table with an `AUTO_INCREMENT` id: the models of a multi-row
+     * upsert, or of a table with another kind of id, have no id when their
+     * rows existed.
+     */
     merge(merge?: PartialModelObject<M> | string[]): this;
 
     insertAndFetch(insert: PartialModelObject<M>): this['~one'];
@@ -3039,7 +3208,8 @@ declare namespace Objection {
     throwIfNotFound(arg?: any): IsSingleResult<R> extends true ? this['~one'] : this;
 
     returning(
-      column: string | Raw | (string | Raw)[],
+      column: string | Raw | readonly (string | Raw)[],
+      options?: { includeTriggerModifications?: boolean },
     ): IsAnyType<R> extends true ? any : [R] extends [number] ? this['~many'] : this;
     forUpdate: IdentityMethod<this>;
     forShare: IdentityMethod<this>;
@@ -3055,6 +3225,19 @@ declare namespace Objection {
     modelClass: ModelClassMethod<M>;
     tableNameFor: TableRefForMethod;
     tableRefFor: TableRefForMethod;
+    /**
+     * The name of the model's table, or of the table set with `tableName(name)`.
+     */
+    tableName(): string;
+    tableName(newTableName: string): this;
+    /**
+     * The name that the query uses for the model's table: its alias, if it has one.
+     */
+    tableRef(): string;
+    /**
+     * A new query builder of the same class and model class, without operations.
+     */
+    emptyInstance(): this;
     reject: OneArgMethod<any, this>;
     resolve: OneArgMethod<any, this>;
     transacting: OneArgMethod<TransactionOrKnex, this>;
@@ -3068,10 +3251,25 @@ declare namespace Objection {
     clone(): this;
 
     page(page: number, pageSize: number): this['~page'];
+    /**
+     * Fetches `limit` models after the cursor `after`, in the order of the
+     * query's `orderBy()` columns and then the id columns, and the cursor of the
+     * next page. Unlike `page()`, it doesn't count the rows, and a page deep in
+     * the result is as fast as the first one:
+     *
+     * ```ts
+     * const { results, next } = await Person.query()
+     *   .orderBy('lastName')
+     *   .cursorPage(20, req.query.after);
+     * ```
+     *
+     * An invalid cursor throws a `ValidationError` of type `InvalidCursor`.
+     */
+    cursorPage(limit: number, after?: string | null): this['~cursorPage'];
     range(): this['~page'];
     range(start: number, end: number): this['~page'];
-    offset(offset: number): this;
-    limit(limit: number): this;
+    offset(offset: number, options?: boolean | Readonly<{ skipBinding?: boolean }>): this;
+    limit(limit: number, options?: string | Readonly<{ skipBinding?: boolean }>): this;
     resultSize(): Promise<number>;
 
     runBefore: RunBeforeMethod<this>;
@@ -3233,12 +3431,12 @@ declare namespace Objection {
       ? never
       : C extends abstract new (
             ...args: any[]
-          ) => Model
+          ) => { $modelClass: any }
         ? C
         : C extends () => infer K
           ? K extends abstract new (
               ...args: any[]
-            ) => Model
+            ) => { $modelClass: any }
             ? K
             : never
           : never;
@@ -3415,7 +3613,18 @@ declare namespace Objection {
     ? object | object[] | null | undefined
     : RM | RM[] | null | undefined;
 
-  type RelationMappingsDefinition = { readonly [relationName: string]: RelationMapping<any> };
+  // The constraint of `defineRelations()`. Its `modelClass` accepts any class:
+  // checking that a class extends `Model` compares their members, which for a
+  // model that declares `interface X extends RelationsOf<typeof X> {}` include
+  // the relations being inferred here. The mappings are checked against
+  // `RelationMappings` where they're assigned to `relationMappings`.
+  type DefinedModelClass = abstract new (...args: any[]) => any;
+
+  type RelationMappingsDefinition = {
+    readonly [relationName: string]: Omit<RelationMapping<any>, 'modelClass'> & {
+      modelClass: DefinedModelClass | (() => DefinedModelClass) | string;
+    };
+  };
 
   export interface DefineRelationsFunction {
     /**
@@ -3508,10 +3717,25 @@ declare namespace Objection {
     constructor(config: AjvConfig);
   }
 
-  export interface SnakeCaseMappersOptions {
+  export interface KnexSnakeCaseMappersOptions {
     upperCase?: boolean;
     underscoreBeforeDigits?: boolean;
     underscoreBetweenUppercaseLetters?: boolean;
+    /**
+     * Never put an underscore right after an existing one, so `foo_1` stays
+     * `foo_1` instead of becoming `foo__1` with `underscoreBeforeDigits`.
+     * `false` by default.
+     */
+    noDoubleUnderscores?: boolean;
+  }
+
+  export interface SnakeCaseMappersOptions extends KnexSnakeCaseMappersOptions {
+    /**
+     * Only convert the column part of field expressions used as property
+     * names, like `'jsonColumn:someKey'`, and keep their JSON keys as written.
+     * `false` by default, which converts the JSON keys too.
+     */
+    preserveJsonKeys?: boolean;
   }
 
   export interface ColumnNameMappers {
@@ -3529,7 +3753,7 @@ declare namespace Objection {
   }
 
   export interface KnexSnakeCaseMappersFactory {
-    (options?: SnakeCaseMappersOptions): KnexMappers;
+    (options?: KnexSnakeCaseMappersOptions): KnexMappers;
   }
 
   /**
@@ -3544,7 +3768,8 @@ declare namespace Objection {
     | 'ModelValidation'
     | 'RelationExpression'
     | 'UnallowedRelation'
-    | 'InvalidGraph';
+    | 'InvalidGraph'
+    | 'InvalidCursor';
 
   export class ValidationError extends Error {
     constructor(args: CreateValidationErrorArgs & { modelClass?: ModelClass<Model> });
@@ -3631,12 +3856,12 @@ declare namespace Objection {
     QueryBuilder: typeof QueryBuilder;
 
     tableName: string;
-    idColumn: string | string[];
+    idColumn: string | readonly string[] | null;
     jsonSchema: JSONSchema;
     relationMappings: RelationMappings | RelationMappingsThunk;
     modelPaths: string[];
-    jsonAttributes: string[];
-    virtualAttributes: string[];
+    jsonAttributes: readonly string[];
+    virtualAttributes: readonly string[];
     uidProp: string;
     uidRefProp: string;
     dbRefProp: string;
@@ -3686,6 +3911,7 @@ declare namespace Objection {
     propertyNameToColumnName(propertyName: string): string;
 
     createValidator(): Validator;
+    modifierNotFound(builder: AnyQueryBuilder, modifier: string): void;
     createValidationError(args: CreateValidationErrorArgs): Error;
     createNotFoundError(queryContext: QueryContext, args: CreateNotFoundErrorArgs): Error;
 
@@ -3751,12 +3977,13 @@ declare namespace Objection {
     static QueryBuilder: typeof QueryBuilder;
 
     static tableName: string;
-    static idColumn: string | string[];
+    // `null` for a model without a primary key.
+    static idColumn: string | readonly string[] | null;
     static jsonSchema: JSONSchema;
     static relationMappings: RelationMappings | RelationMappingsThunk;
     static modelPaths: string[];
-    static jsonAttributes: string[];
-    static virtualAttributes: string[];
+    static jsonAttributes: readonly string[];
+    static virtualAttributes: readonly string[];
     static uidProp: string;
     static uidRefProp: string;
     static dbRefProp: string;
@@ -3809,12 +4036,12 @@ declare namespace Objection {
 
     static defaultGraphOptions?: GraphOptions;
 
-    static query<MC extends Constructor<Model>>(
+    static query<MC extends AbstractModelConstructor>(
       this: MC,
       trxOrKnex?: TransactionOrKnex,
     ): ModelClassQueryBuilder<MC, Extract<ModelInstance<MC>, Model>>;
 
-    static relatedQuery<MC extends Constructor<Model>, K extends RelationNamesOf<MC>>(
+    static relatedQuery<MC extends AbstractModelConstructor, K extends RelationNamesOf<MC>>(
       this: MC,
       relationName: K,
       trxOrKnex?: TransactionOrKnex,
@@ -3833,13 +4060,13 @@ declare namespace Objection {
       trxOrKnex?: TransactionOrKnex,
     ): RowQueryBuilder<QueryBuilderType<RM>, RM>;
 
-    static fromJson<MC extends Constructor<Model>>(
+    static fromJson<MC extends AbstractModelConstructor>(
       this: MC,
       json: object,
       opt?: ModelOptions,
     ): ModelInstance<MC>;
     static fromJson<M extends Model>(this: Constructor<M>, json: object, opt?: ModelOptions): M;
-    static fromDatabaseJson<MC extends Constructor<Model>>(
+    static fromDatabaseJson<MC extends AbstractModelConstructor>(
       this: MC,
       json: object,
     ): ModelInstance<MC>;
@@ -3849,6 +4076,12 @@ declare namespace Objection {
     static propertyNameToColumnName(propertyName: string): string;
 
     static createValidator(): Validator;
+    /**
+     * Called when a query uses a modifier that the model doesn't have. Throws a
+     * `ModifierNotFoundError` by default. Override it to handle the modifier
+     * through `builder`, and call `super.modifierNotFound()` to still throw.
+     */
+    static modifierNotFound(builder: AnyQueryBuilder, modifier: string): void;
     static createValidationError(args: CreateValidationErrorArgs): Error;
     static createNotFoundError(queryContext: QueryContext, args: CreateNotFoundErrorArgs): Error;
 

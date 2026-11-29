@@ -1193,6 +1193,66 @@ describe('ManyToManyRelation', () => {
   });
 
   describe('patch', () => {
+    // dito #161, from ditojs/objection 918cac40 and 59db0841: the ids of the
+    // related rows first, then their join rows while the filters still match
+    // them, then the related rows by their ids.
+    it('patch with extras should patch the join rows first and the related rows by their ids (#161)', () => {
+      mockKnexQueryResults = [[{ id: 5 }], 1, 1];
+      const owner = OwnerModel.fromJson({ oid: 666 });
+
+      return QueryBuilder.forClass(RelatedModel)
+        .patchOperationFactory((builder) => {
+          return relation.patch(builder, RelationOwner.create(owner));
+        })
+        .patch({ a: 'str1', extra2: 'extraVal' })
+        .where('RelatedModel.code', 55)
+        .then((numUpdated) => {
+          expect(numUpdated).to.equal(1);
+          expect(executedQueries).to.eql([
+            `select distinct "RelatedModel"."id" from "RelatedModel" inner join "JoinModel" on "RelatedModel"."rid" = "JoinModel"."relatedId" where "JoinModel"."ownerId" in (666) and "RelatedModel"."code" = 55`,
+            `update "JoinModel" set "extra2" = 'extraVal' where "JoinModel"."ownerId" in (666) and exists (select 1 from "RelatedModel" where "RelatedModel"."rid" = "JoinModel"."relatedId" and "RelatedModel"."code" = 55)`,
+            `update "RelatedModel" set "a" = 'str1' where ("RelatedModel"."id" in (5))`,
+          ]);
+        });
+    });
+
+    it('patch with extras should patch no related rows if the filters match none (#161)', () => {
+      mockKnexQueryResults = [[]];
+      const owner = OwnerModel.fromJson({ oid: 666 });
+
+      return QueryBuilder.forClass(RelatedModel)
+        .patchOperationFactory((builder) => {
+          return relation.patch(builder, RelationOwner.create(owner));
+        })
+        .patch({ a: 'str1', extra2: 'extraVal' })
+        .where('RelatedModel.code', 55)
+        .then(() => {
+          expect(executedQueries).to.eql([
+            `select distinct "RelatedModel"."id" from "RelatedModel" inner join "JoinModel" on "RelatedModel"."rid" = "JoinModel"."relatedId" where "JoinModel"."ownerId" in (666) and "RelatedModel"."code" = 55`,
+            `update "JoinModel" set "extra2" = 'extraVal' where "JoinModel"."ownerId" in (666) and exists (select 1 from "RelatedModel" where "RelatedModel"."rid" = "JoinModel"."relatedId" and "RelatedModel"."code" = 55)`,
+            `update "RelatedModel" set "a" = 'str1' where (1 = 0)`,
+          ]);
+        });
+    });
+
+    it('patch with extras should build the statement with the filter subquery', () => {
+      const owner = OwnerModel.fromJson({ oid: 666 });
+
+      const sql = QueryBuilder.forClass(RelatedModel)
+        .patchOperationFactory((builder) => {
+          return relation.patch(builder, RelationOwner.create(owner));
+        })
+        .patch({ a: 'str1', extra2: 'extraVal' })
+        .where('RelatedModel.code', 55)
+        .toKnexQuery()
+        .toString();
+
+      expect(executedQueries).to.eql([]);
+      expect(sql).to.equal(
+        `update "RelatedModel" set "a" = 'str1' where ("RelatedModel"."id" in (select "RelatedModel"."id" from "RelatedModel" inner join "JoinModel" on "RelatedModel"."rid" = "JoinModel"."relatedId" where "JoinModel"."ownerId" in (666) and "RelatedModel"."code" = 55))`,
+      );
+    });
+
     it('should generate a patch query', () => {
       mockKnexQueryResults = [42];
 

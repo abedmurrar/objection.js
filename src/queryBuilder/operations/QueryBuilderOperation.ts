@@ -7,6 +7,8 @@ export type HookName =
   | 'onBefore3'
   | 'onBuild'
   | 'onBuildKnex'
+  | 'onAfterBuild'
+  | 'queryBatches'
   | 'onRawResult'
   | 'queryExecutor'
   | 'onAfter1'
@@ -21,6 +23,8 @@ const hookNameToHasMethodName = {
   onBefore3: 'hasOnBefore3',
   onBuild: 'hasOnBuild',
   onBuildKnex: 'hasOnBuildKnex',
+  onAfterBuild: 'hasOnAfterBuild',
+  queryBatches: 'hasQueryBatches',
   onRawResult: 'hasOnRawResult',
   queryExecutor: 'hasQueryExecutor',
   onAfter1: 'hasOnAfter1',
@@ -46,6 +50,7 @@ const HookBits = {
   onAfter2: 256,
   onAfter3: 512,
   onError: 1024,
+  onAfterBuild: 2048,
 } as const;
 
 export type PhaseHookName = keyof typeof HookBits;
@@ -65,6 +70,10 @@ class QueryBuilderOperation {
   declare parentOperation: QueryBuilderOperation | null;
   declare childOperations: QueryBuilderOperation[];
   declare whereScope: unknown;
+  // The `HookBits` of the hooks, see `hookMask()`: -1 before they're worked
+  // out, and below -1 for an operation whose hooks can be assigned to the
+  // instance itself, like the operations of custom operation factories, so
+  // that its clones work them out again.
   declare _hookMask: number;
   declare _kindMask: number;
 
@@ -73,7 +82,7 @@ class QueryBuilderOperation {
     this.opt = opt;
 
     // The hooks this operation has, see `hookMask()`.
-    this._hookMask = -1;
+    this._hookMask = HOOK_MASK_UNKNOWN;
 
     // The kinds of operation this is, cached by the query builder. A clone
     // has the same class, so it keeps them.
@@ -89,7 +98,7 @@ class QueryBuilderOperation {
     // Operations this operation added in any of its hooks.
     this.childOperations = [];
 
-    // The where scope (see `whereScopes.js`) this operation was added in.
+    // The where scope (see `whereScopes.ts`) this operation was added in.
     this.whereScope = null;
   }
 
@@ -105,14 +114,15 @@ class QueryBuilderOperation {
   // call: an operation's hooks are set when it is created or cloned, before it
   // takes part in a query.
   hookMask(): number {
-    let mask = this._hookMask;
+    const mask = this._hookMask;
+    return mask >= 0 ? mask : resolveHookMask(this, mask);
+  }
 
-    if (mask === -1) {
-      mask = computeHookMask(this);
-      this._hookMask = mask;
-    }
-
-    return mask;
+  // Makes the operation and its clones work out their hooks for themselves,
+  // for operations whose hooks can be assigned to the instance, like the ones
+  // of custom operation factories.
+  hooksPerInstance(): void {
+    this._hookMask = INSTANCE_HOOK_MASK_UNKNOWN;
   }
 
   // This is called immediately when a query builder method is called.
@@ -183,6 +193,37 @@ class QueryBuilderOperation {
   }
   hasOnBuildKnex(): boolean {
     return this.onBuildKnex !== QueryBuilderOperation.prototype.onBuildKnex;
+  }
+
+  // This is called after `onBuild` when the knex query of the query is about to
+  // be built and executed, but not when the query is only built, e.g. with
+  // `toKnexQuery()`, or when it's resolved or rejected without executing, e.g.
+  // with `none()`, or replaced by a `queryExecutor`. Use it for work that needs
+  // the built query, like queries that have to run before it.
+  //
+  // This method can be asynchronous.
+  // This method should never call any methods that add operations to the builder.
+  onAfterBuild(builder: QueryBuilder): unknown {
+    return undefined;
+  }
+  hasOnAfterBuild(): boolean {
+    return this.onAfterBuild !== QueryBuilderOperation.prototype.onAfterBuild;
+  }
+
+  // This is called after `onAfterBuild` when the query is executed. It can
+  // return an iterable to build and execute the knex query once per item, e.g.
+  // when a filter has more values than the database accepts in one statement.
+  // The query is built after each item is taken, so the operation can keep the
+  // current batch itself, e.g. with a generator. The counts of all batches are
+  // added up, and their rows are concatenated, before `onRawResult` is called.
+  // Return null to execute the query once.
+  //
+  // This method must be synchronous.
+  queryBatches(builder: QueryBuilder): Iterable<unknown> | null {
+    return null;
+  }
+  hasQueryBatches(): boolean {
+    return this.queryBatches !== QueryBuilderOperation.prototype.queryBatches;
   }
 
   // The raw knex result is passed to this method right after the database query
@@ -287,6 +328,10 @@ class QueryBuilderOperation {
       ) => this
     )(this.name, this.opt);
 
+    // A clone has the same class, so it has the same hooks, unless they can be
+    // assigned to the instance, e.g. by a custom `clone()`.
+    const mask = this._hookMask;
+    clone._hookMask = mask >= HOOK_MASK_UNKNOWN ? mask : cloneInstanceHooks(this, clone);
     clone._kindMask = this._kindMask;
     clone.adderHookName = this.adderHookName;
     clone.parentOperation = this.parentOperation;
@@ -372,12 +417,52 @@ Object.defineProperties(QueryBuilderOperation, {
 });
 
 const PHASE_HOOK_NAMES = Object.keys(HookBits) as PhaseHookName[];
+
+// The hooks, and the methods that tell whether an operation has one, that can
+// be assigned to an operation instance.
+const HOOK_PROPERTY_NAMES = new Set<string>(
+  (Object.keys(hookNameToHasMethodName) as HookName[]).flatMap((hookName) => [
+    hookName,
+    hookNameToHasMethodName[hookName],
+  ]),
+);
+HOOK_PROPERTY_NAMES.add('hasHook');
+
+// The hooks assigned to an operation instance, e.g. an `onBuild` that adds a
+// where clause, apply to its clone too. They were lost, so a delete of a custom
+// operation factory could delete rows that its hook left out. Returns the hook
+// mask of the clone, which works out its hooks for itself. Kept out of
+// `clone()`, so that `clone()` stays small enough for V8 to inline.
+function cloneInstanceHooks(source: QueryBuilderOperation, target: QueryBuilderOperation): number {
+  for (const key of Object.keys(source)) {
+    if (HOOK_PROPERTY_NAMES.has(key)) {
+      (target as any)[key] = (source as any)[key];
+    }
+  }
+
+  return INSTANCE_HOOK_MASK_UNKNOWN;
+}
 const BASE = QueryBuilderOperation.prototype;
 
-// The hooks are compared with the base class directly, unless the operation's
-// class decides itself whether it has a hook, like `DelegateOperation`.
-function computeHookMask(op: QueryBuilderOperation): number {
-  if (
+const HOOK_MASK_UNKNOWN = -1;
+const INSTANCE_HOOK_MASK_UNKNOWN = -2;
+
+// The hooks of an operation whose mask isn't known, or of one that works out
+// its own hooks, whose mask is stored as `INSTANCE_HOOK_MASK_UNKNOWN - 1 - mask`.
+function resolveHookMask(op: QueryBuilderOperation, mask: number): number {
+  if (mask < INSTANCE_HOOK_MASK_UNKNOWN) {
+    return INSTANCE_HOOK_MASK_UNKNOWN - 1 - mask;
+  }
+
+  const computed = computeHookMask(op);
+  op._hookMask = mask === HOOK_MASK_UNKNOWN ? computed : INSTANCE_HOOK_MASK_UNKNOWN - 1 - computed;
+  return computed;
+}
+
+// `DelegateOperation` overrides these, and it's the only class that decides
+// whether it has a hook.
+function decidesOwnHooks(op: QueryBuilderOperation): boolean {
+  return (
     op.hasOnBefore1 !== BASE.hasOnBefore1 ||
     op.hasOnBefore2 !== BASE.hasOnBefore2 ||
     op.hasOnBefore3 !== BASE.hasOnBefore3 ||
@@ -390,7 +475,13 @@ function computeHookMask(op: QueryBuilderOperation): number {
     op.hasOnAfter3 !== BASE.hasOnAfter3 ||
     op.hasOnError !== BASE.hasOnError ||
     op.hasHook !== BASE.hasHook
-  ) {
+  );
+}
+
+// The hooks are compared with the base class directly, unless the operation's
+// class decides itself whether it has a hook, like `DelegateOperation`.
+function computeHookMask(op: QueryBuilderOperation): number {
+  if (decidesOwnHooks(op)) {
     let mask = 0;
 
     for (const hookName of PHASE_HOOK_NAMES) {
@@ -408,6 +499,7 @@ function computeHookMask(op: QueryBuilderOperation): number {
     (op.onBefore3 !== BASE.onBefore3 ? HookBits.onBefore3 : 0) |
     (op.onBuild !== BASE.onBuild ? HookBits.onBuild : 0) |
     (op.onBuildKnex !== BASE.onBuildKnex ? HookBits.onBuildKnex : 0) |
+    (op.onAfterBuild !== BASE.onAfterBuild ? HookBits.onAfterBuild : 0) |
     (op.onRawResult !== BASE.onRawResult ? HookBits.onRawResult : 0) |
     (op.queryExecutor !== BASE.queryExecutor ? HookBits.queryExecutor : 0) |
     (op.onAfter1 !== BASE.onAfter1 ? HookBits.onAfter1 : 0) |

@@ -29,12 +29,6 @@ class WhereInCompositeOperation extends ObjectionToKnexConvertingOperation {
       return knexBuilder.whereIn(...whereInArgs);
     }
   }
-
-  clone(): this {
-    const clone = super.clone();
-    clone.prefix = this.prefix;
-    return clone;
-  }
 }
 
 function buildWhereInArgs(knex: KnexInstance, columns: unknown, values: unknown): unknown[] {
@@ -114,4 +108,4 @@ function pickNonNull(values: unknown[], output: unknown[]): unknown[] {
   return output;
 }
 
-export { WhereInCompositeOperation };
+export { WhereInCompositeOperation, buildCompositeSubqueryArgs };

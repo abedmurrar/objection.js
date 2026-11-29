@@ -1,17 +1,17 @@
 const { setTimeout: sleep } = require('node:timers/promises');
 const expect = require('expect.js');
-const classUtils = require('../../lib/utils/classUtils');
 
 const {
   snakeCase,
   camelCase,
   snakeCaseKeys,
   camelCaseKeys,
+  snakeCaseMappers,
 } = require('../../lib/utils/identifierMapping');
 
 const { compose, mixin } = require('../../lib/utils/mixin');
 const { map } = require('../../lib/utils/promiseUtils');
-const { jsonEquals, uniqBy } = require('../../lib/utils/objectUtils');
+const { jsonEquals, uniqBy, union } = require('../../lib/utils/objectUtils');
 
 const range = (n) => Array.from({ length: n }, (v, i) => i);
 
@@ -172,6 +172,19 @@ describe('utils', () => {
         'foo_bar.spam_baz.trolo_lolo',
       );
 
+      // #2805, from ditojs/objection 3fded6bf and 35adc13a.
+      testNoDoubleUnderscores('foo_1', 'foo_1');
+      testNoDoubleUnderscores('address_line_2', 'address_line_2');
+      testNoDoubleUnderscores('foo_Bar', 'foo_bar');
+      testNoDoubleUnderscores('foo1Bar', 'foo_1_bar');
+      testNoDoubleUnderscores('line2', 'line_2');
+      testNoDoubleUnderscores('fooBar', 'foo_bar');
+
+      it('should double the underscores without noDoubleUnderscores, as before', () => {
+        expect(snakeCase('foo_1', { underscoreBeforeDigits: true })).to.equal('foo__1');
+        expect(snakeCase('foo_Bar')).to.equal('foo__bar');
+      });
+
       function test(camel, snake, backToCamel) {
         backToCamel = backToCamel || camel;
 
@@ -191,6 +204,15 @@ describe('utils', () => {
         it(`${camel} --> ${snake} --> ${backToCamel}`, () => {
           expect(snakeCase(camel, opt)).to.equal(snake);
           expect(camelCase(snakeCase(camel, opt), opt)).to.equal(backToCamel);
+        });
+      }
+
+      function testNoDoubleUnderscores(input, snake) {
+        const opt = { underscoreBeforeDigits: true, noDoubleUnderscores: true };
+
+        it(`${input} --> ${snake} with noDoubleUnderscores`, () => {
+          expect(snakeCase(input, opt)).to.equal(snake);
+          expect(snakeCaseMappers(opt).format({ [input]: 1 })).to.eql({ [snake]: 1 });
         });
       }
 
@@ -465,5 +487,102 @@ describe('utils', () => {
         ),
       ).to.eql(items);
     });
+  });
+  describe('union', () => {
+    // The same results as lodash's `_.union`: the unique values of both arrays,
+    // in the order they are first seen. Arrays of 10 or more items take another
+    // code path, so each case is checked with short and long arrays.
+    const long = range(12).map((i) => `x${i}`);
+
+    it('should remove duplicates of the first array', () => {
+      expect(union(['m', 'm'], ['n'])).to.eql(['m', 'n']);
+      expect(union(['m', 'm'], long)).to.eql(['m', ...long]);
+    });
+
+    it('should remove duplicates of the second array', () => {
+      expect(union(['m'], ['n', 'n'])).to.eql(['m', 'n']);
+      expect(union(long, ['n', 'n'])).to.eql([...long, 'n']);
+    });
+
+    it('should remove values of the second array that are in the first one', () => {
+      expect(union(['a', 'b'], ['b', 'c'])).to.eql(['a', 'b', 'c']);
+      expect(union([...long, 'b'], ['b', 'c'])).to.eql([...long, 'b', 'c']);
+    });
+
+    it('should keep the order in which values are first seen', () => {
+      expect(union(['b', 'a', 'b'], ['c', 'a'])).to.eql(['b', 'a', 'c']);
+    });
+
+    it('should treat NaN like any other value', () => {
+      // `eql` treats NaN as unequal to NaN, so compare as strings.
+      expect(union([NaN, NaN], [NaN]).map(String)).to.eql(['NaN']);
+      expect(union([NaN, ...long], [NaN]).map(String)).to.eql(['NaN', ...long]);
+    });
+
+    it('should not modify its arguments', () => {
+      const arr1 = ['m', 'm'];
+      const arr2 = ['n'];
+      union(arr1, arr2);
+      expect(arr1).to.eql(['m', 'm']);
+      expect(arr2).to.eql(['n']);
+    });
+  });
+});
+
+// From ditojs/objection 0fabf86e (#1089).
+describe('snakeCaseMappers and field expressions', () => {
+  const { snakeCaseMappers } = require('../../lib/utils/identifierMapping');
+
+  it('maps the JSON keys of field expressions by default, as before', () => {
+    const mappers = snakeCaseMappers();
+
+    expect(
+      mappers.format({
+        'jsonCol:[0][innerKey]': 1,
+        'jsonCol:someKey.otherKey': 2,
+        fooBar: 3,
+      }),
+    ).to.eql({
+      'json_col:[0][inner_key]': 1,
+      'json_col:some_key.other_key': 2,
+      foo_bar: 3,
+    });
+  });
+
+  it('only maps the column part of field expressions with preserveJsonKeys', () => {
+    const mappers = snakeCaseMappers({ preserveJsonKeys: true });
+
+    expect(
+      mappers.format({
+        'jsonCol:[0][innerKey]': 1,
+        'jsonCol:someKey.otherKey': 2,
+        'jsonCol:[a:bC]': 3,
+        'json_col:someKey': 4,
+        fooBar: 5,
+      }),
+    ).to.eql({
+      'json_col:[0][innerKey]': 1,
+      'json_col:someKey.otherKey': 2,
+      'json_col:[a:bC]': 3,
+      'json_col:someKey': 4,
+      foo_bar: 5,
+    });
+  });
+
+  it('combines preserveJsonKeys with the other options', () => {
+    const mappers = snakeCaseMappers({ preserveJsonKeys: true, upperCase: true });
+
+    expect(mappers.format({ 'jsonCol:someKey': 1, fooBar: 2 })).to.eql({
+      'JSON_COL:someKey': 1,
+      FOO_BAR: 2,
+    });
+  });
+
+  it("doesn't change parse", () => {
+    const mappers = snakeCaseMappers({ preserveJsonKeys: true });
+
+    expect(mappers.parse({ foo_bar: 1, 'rel:some_prop': 2 })).to.eql(
+      snakeCaseMappers().parse({ foo_bar: 1, 'rel:some_prop': 2 }),
+    );
   });
 });

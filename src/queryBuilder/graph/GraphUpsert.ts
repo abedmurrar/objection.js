@@ -5,6 +5,7 @@ import { GraphFetcher } from '../graph/GraphFetcher';
 import { GraphInsert } from './insert/GraphInsert';
 import { GraphPatch } from './patch/GraphPatch';
 import { GraphDelete } from './delete/GraphDelete';
+import { GraphRelate } from './patch/GraphRelate';
 import { GraphRecursiveUpsert } from './recursiveUpsert/GraphRecursiveUpsert';
 import { GraphOptions } from './GraphOptions';
 import { ValidationErrorType } from '../../model/ValidationError';
@@ -13,7 +14,6 @@ import { GraphNodeDbExistence } from './GraphNodeDbExistence';
 import { GraphData } from './GraphData';
 import { uniqBy, asArray, isObject } from '../../utils/objectUtils';
 import type { Graph, GraphEdge, GraphModel, GraphNode } from './GraphData';
-import type { GraphAction } from './GraphAction';
 import type { GraphOptionsInput } from './GraphOptions';
 import type { QueryBuilder } from '../QueryBuilder';
 import type { ModelClass } from '../QueryBuilderOperationSupport';
@@ -47,18 +47,23 @@ class GraphUpsert {
     return { skipValidation: true };
   }
 
-  run(builder: QueryBuilder): Promise<GraphModel | GraphModel[]> {
+  async run(builder: QueryBuilder): Promise<GraphModel | GraphModel[]> {
     const modelClass = builder.modelClass();
     const graphOptions = new GraphOptions(this.upsertOpt, this.insertOnly);
 
     const graph = ModelGraph.create(modelClass, this.objects) as Graph;
     assignDbRefsAsRelateProps(graph);
 
-    return createGraphData(builder, graphOptions, graph)
-      .then(checkForErrors(builder))
-      .then(pruneGraphs())
-      .then(executeOperations(builder))
-      .then(returnResult(this.objects, this.isArray));
+    const graphData = await createGraphData(builder, graphOptions, graph);
+
+    // The checks look at the whole graph, so they run before it's pruned.
+    checkForErrors(graphData, builder);
+    pruneGraphs(graphData);
+    graphData.planActions();
+
+    await executeOperations(graphData, builder);
+
+    return this.isArray ? this.objects : this.objects[0];
   }
 }
 
@@ -112,17 +117,13 @@ function fetchCurrentGraph(
 // Remove branches from the graph that require no operations. For example
 // we never want to do anything for descendant nodes of a node that is
 // deleted or unrelated. We never delete recursively.
-function pruneGraphs(): (graphData: GraphData) => GraphData {
-  return (graphData) => {
-    pruneRelatedBranches(graphData);
-    pruneSkippedBranches(graphData);
+function pruneGraphs(graphData: GraphData): void {
+  pruneRelatedBranches(graphData);
+  pruneSkippedBranches(graphData);
 
-    if (!graphData.graphOptions.isInsertOnly()) {
-      pruneDeletedBranches(graphData);
-    }
-
-    return graphData;
-  };
+  if (!graphData.graphOptions.isInsertOnly()) {
+    pruneDeletedBranches(graphData);
+  }
 }
 
 function pruneRelatedBranches(graphData: GraphData): void {
@@ -133,7 +134,38 @@ function pruneRelatedBranches(graphData: GraphData): void {
     );
   });
 
-  removeBranchesFromGraph(findRoots(relateNodes), graphData.graph);
+  const roots = findRoots(relateNodes);
+  checkForReferencesIntoRelatedBranches(roots, graphData.graph);
+  removeBranchesFromGraph(roots, graphData.graph);
+}
+
+// The branches below related nodes are written by a recursive `upsertGraph()`,
+// after the rest of the graph. A reference from the rest of the graph into one
+// of them can't be resolved: what it refers to doesn't exist yet when the node
+// that refers to it is written. References between two such branches work.
+function checkForReferencesIntoRelatedBranches(branchRoots: GraphNode[], graph: Graph): void {
+  if (
+    !branchRoots.length ||
+    !graph.edges.some((edge) => edge.type === ModelGraphEdge.Type.Reference)
+  ) {
+    return;
+  }
+
+  const branches = branchRoots.map((root) => ({ root, nodes: root.descendantRelationNodes }));
+  const branchNodes = new Set(branches.flatMap((branch) => branch.nodes));
+
+  for (const { root, nodes } of branches) {
+    for (const node of nodes) {
+      for (const edge of node.refEdges) {
+        if (edge.isRelatedNode(node) && !branchNodes.has(edge.ownerNode)) {
+          throw node.modelClass.createValidationError({
+            type: ValidationErrorType.InvalidGraph,
+            message: `could not resolve reference ${node.uid} at ${edge.ownerNode.dataPath.join('.') || 'the root'}: the model with that #id is in the graph of a related model (${root.dataPath.join('.')}), which upsertGraph() writes after the rest of the graph. Only the graphs of other related models can refer to it.`,
+          });
+        }
+      }
+    }
+  }
 }
 
 // Nothing is written below nodes that `noInsert` skips, as their descendants
@@ -240,18 +272,14 @@ function removeNodesFromGraph(nodesToRemove: Set<GraphNode>, graph: Graph): Grap
   return graph;
 }
 
-function checkForErrors(builder: QueryBuilder): (graphData: GraphData) => GraphData {
-  return (graphData) => {
-    checkForNotFoundErrors(graphData, builder);
-    checkForUnallowedRelationErrors(graphData, builder);
-    checkForUnallowedReferenceErrors(graphData, builder);
+function checkForErrors(graphData: GraphData, builder: QueryBuilder): void {
+  checkForNotFoundErrors(graphData, builder);
+  checkForUnallowedRelationErrors(graphData, builder);
+  checkForUnallowedReferenceErrors(graphData, builder);
 
-    if (graphData.graphOptions.isInsertOnly()) {
-      checkForHasManyRelateErrors(graphData);
-    }
-
-    return graphData;
-  };
+  if (graphData.graphOptions.isInsertOnly()) {
+    checkForHasManyRelateErrors(graphData);
+  }
 }
 
 function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): void {
@@ -327,34 +355,31 @@ function checkForHasManyRelateErrors(graphData: GraphData): void {
   }
 }
 
-function executeOperations(builder: QueryBuilder): (graphData: GraphData) => Promise<unknown> {
-  return (graphData) => {
-    const operations = graphData.graphOptions.isInsertOnly()
-      ? [GraphInsert]
-      : [GraphDelete, GraphInsert, GraphPatch, GraphRecursiveUpsert];
+// Relates the rows that move to existing owners, deletes the rows that aren't
+// rows of BelongsToOneRelations, inserts, patches, deletes the rows of
+// BelongsToOneRelations that the patches stopped referencing, then upserts
+// recursively, one action at a time (#212, #214). The actions of every
+// operation are created before the first one runs, so an error in creating
+// them, e.g. for a cycle, writes nothing.
+async function executeOperations(graphData: GraphData, builder: QueryBuilder): Promise<void> {
+  const operations = graphData.graphOptions.isInsertOnly()
+    ? [new GraphInsert(graphData)]
+    : [
+        new GraphRelate(graphData),
+        new GraphDelete(graphData, { belongsToOne: false }),
+        new GraphInsert(graphData),
+        new GraphPatch(graphData),
+        new GraphDelete(graphData, { belongsToOne: true }),
+        new GraphRecursiveUpsert(graphData),
+      ];
 
-    // Create all actions before chaining the first ones, which would run even
-    // if creating the actions of a later operation throws, e.g. for a cycle.
-    const operationActions = operations.map((Operation) =>
-      new Operation(graphData).createActions(),
-    );
+  const operationActions = operations.map((operation) => operation.createActions());
 
-    return operationActions.reduce<Promise<unknown>>(
-      (promise, actions) => promise.then(() => executeActions(builder, actions)),
-      Promise.resolve(),
-    );
-  };
-}
-
-function executeActions(builder: QueryBuilder, actions: GraphAction[]): Promise<unknown> {
-  return actions.reduce<Promise<unknown>>(
-    (promise, action) => promise.then(() => action.run(builder)),
-    Promise.resolve(),
-  );
-}
-
-function returnResult(objects: GraphModel[], isArray: boolean): () => GraphModel | GraphModel[] {
-  return () => (isArray ? objects : objects[0]);
+  for (const actions of operationActions) {
+    for (const action of actions) {
+      await action.run(builder);
+    }
+  }
 }
 
 export { GraphUpsert };

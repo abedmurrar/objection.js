@@ -5,16 +5,12 @@ import type { RelationOwner } from '../../RelationOwner';
 import type { ManyToManyRelation } from '../ManyToManyRelation';
 
 class ManyToManyUnrelateOperationBase extends UnrelateOperation {
+  // Defined by `ManyToManyModifyMixin`, which every concrete class uses.
+  declare applyModifyFilterForRelatedTable: (builder: RelationQueryBuilder) => RelationQueryBuilder;
+  declare applyModifyFilterForJoinTable: (builder: RelationQueryBuilder) => RelationQueryBuilder;
+
   declare relation: ManyToManyRelation;
   declare owner: RelationOwner;
-  declare skipRelationFilter: boolean;
-
-  // The rows that `upsertGraph()` unrelates are known to be related to the
-  // owner, see `ManyToManyModifyMixin.relatedIdsOfFilters()`.
-  onAdd(builder: RelationQueryBuilder, args: unknown[]): boolean {
-    this.skipRelationFilter = builder.internalOptions().skipRelationFilter;
-    return super.onAdd(builder, args);
-  }
 
   get modifiesJoinTable(): boolean {
     return true;
@@ -40,16 +36,6 @@ class ManyToManyUnrelateOperationBase extends UnrelateOperation {
     });
 
     return unrelateQuery;
-  }
-
-  /* istanbul ignore next */
-  applyModifyFilterForRelatedTable(builder: RelationQueryBuilder): RelationQueryBuilder {
-    throw new Error('not implemented');
-  }
-
-  /* istanbul ignore next */
-  applyModifyFilterForJoinTable(builder: RelationQueryBuilder): RelationQueryBuilder {
-    throw new Error('not implemented');
   }
 }
 

@@ -1,10 +1,11 @@
 import { ref } from '../../queryBuilder/ReferenceBuilder';
 import { isEmpty } from '../../utils/objectUtils';
-import { isKnexRaw, isKnexQueryBuilder } from '../../utils/knexUtils';
+import { isKnexRaw, isKnexQueryBuilder, isMySql } from '../../utils/knexUtils';
 import { toPgJsonPathLiteral, getJsonDialect } from '../../utils/postgresJsonPath';
 import { toMySqlJsonPath, toJsonSql } from '../../utils/mysqlJsonPath';
 import { QueryBuilderOperation } from './QueryBuilderOperation';
-import { StaticHookArguments, hasStaticHook } from '../StaticHookArguments';
+import { callStaticBeforeHook, callStaticAfterHook } from '../StaticHookArguments';
+import { after, afterReturn } from '../../utils/promiseUtils';
 import type {
   KnexBuilder,
   Model,
@@ -13,6 +14,8 @@ import type {
   QueryBuilder,
   RawBinding,
 } from './types';
+import { removeOverriddenValues } from '../../model/modelQueryProps';
+import { ValidationErrorType } from '../../model/ValidationError';
 
 class UpdateOperation extends QueryBuilderOperation {
   // `null` until `onAdd()`, which runs before all the other hooks. The hooks
@@ -40,9 +43,14 @@ class UpdateOperation extends QueryBuilderOperation {
     return true;
   }
 
-  async onBefore2(builder: QueryBuilder, result: unknown): Promise<unknown> {
-    await callBeforeUpdate(builder, this.model, this.modelOptions);
-    return result;
+  // Only returns a promise when a hook does.
+  onBefore2(builder: QueryBuilder, result: unknown): unknown {
+    const maybePromise = this.model.$beforeUpdate(this.modelOptions, builder.context());
+    const beforeHooks = after(maybePromise, () => callStaticBeforeHook(builder, 'beforeUpdate'));
+    // The query properties are written over the values that the hooks set.
+    const removed = after(beforeHooks, () => removeOverriddenValues(this.model));
+
+    return afterReturn(removed, result);
   }
 
   onBefore3(builder: QueryBuilder): void {
@@ -59,6 +67,12 @@ class UpdateOperation extends QueryBuilderOperation {
     const json = this.model.$toDatabaseJson(builder);
     const convertedJson = convertFieldExpressionsToRaw(builder, json);
 
+    if (builder.operationsSummary().hasJoinOperation && isMySql(builder.unsafeKnex())) {
+      // A column of the same name in a joined table, like `name`, made the
+      // column ambiguous.
+      return knexBuilder.update(qualifyColumns(convertedJson, builder.tableRef()));
+    }
+
     return knexBuilder.update(convertedJson);
   }
 
@@ -69,12 +83,19 @@ class UpdateOperation extends QueryBuilderOperation {
     return builder.isExplicitlyResolvedOrRejected() && !this.hasNothingToUpdate;
   }
 
-  async onAfter2(builder: QueryBuilder, numUpdated: unknown): Promise<unknown> {
-    const result = await callAfterUpdate(builder, this.model, this.modelOptions, numUpdated);
+  // Only returns a promise when a hook does.
+  onAfter2(builder: QueryBuilder, numUpdated: unknown): unknown {
+    const maybePromise = this.model.$afterUpdate(this.modelOptions, builder.context());
+    const result = after(maybePromise, () =>
+      callStaticAfterHook(builder, 'afterUpdate', numUpdated),
+    );
+
     // The patched model is what the write returns, e.g. to `upsertGraph()` and
     // `patchAndFetch()`, or what it merges into the instance of `$query()`.
-    removeFieldExpressions(this.model);
-    return result;
+    return after(result, (result: unknown) => {
+      removeFieldExpressions(this.model);
+      return result;
+    });
   }
 
   toFindOperation(): QueryBuilderOperation | null {
@@ -89,69 +110,21 @@ class UpdateOperation extends QueryBuilderOperation {
   }
 }
 
+// Qualifies the columns of an update with the table that it updates.
+function qualifyColumns(json: Record<string, unknown>, tableRef: string): Record<string, unknown> {
+  const qualified: Record<string, unknown> = {};
+
+  for (const column of Object.keys(json)) {
+    qualified[column.includes('.') ? column : `${tableRef}.${column}`] = json[column];
+  }
+
+  return qualified;
+}
+
 // An item of the `access` path of a parsed field expression.
 interface JsonAccess {
   readonly type: 'array' | 'object';
   readonly ref: string | number;
-}
-
-async function callBeforeUpdate(
-  builder: QueryBuilder,
-  model: Model,
-  modelOptions: ModelOptions,
-): Promise<unknown> {
-  await callInstanceBeforeUpdate(builder, model, modelOptions);
-  return callStaticBeforeUpdate(builder);
-}
-
-function callInstanceBeforeUpdate(
-  builder: QueryBuilder,
-  model: Model,
-  modelOptions: ModelOptions,
-): unknown {
-  return model.$beforeUpdate(modelOptions, builder.context());
-}
-
-function callStaticBeforeUpdate(builder: QueryBuilder): unknown {
-  if (!hasStaticHook(builder.modelClass(), 'beforeUpdate')) {
-    return undefined;
-  }
-
-  const args = StaticHookArguments.create({ builder });
-  return builder.modelClass().beforeUpdate(args);
-}
-
-async function callAfterUpdate(
-  builder: QueryBuilder,
-  model: Model,
-  modelOptions: ModelOptions,
-  result: unknown,
-): Promise<unknown> {
-  await callInstanceAfterUpdate(builder, model, modelOptions);
-  return callStaticAfterUpdate(builder, result);
-}
-
-function callInstanceAfterUpdate(
-  builder: QueryBuilder,
-  model: Model,
-  modelOptions: ModelOptions,
-): unknown {
-  return model.$afterUpdate(modelOptions, builder.context());
-}
-
-async function callStaticAfterUpdate(builder: QueryBuilder, result: unknown): Promise<unknown> {
-  if (!hasStaticHook(builder.modelClass(), 'afterUpdate')) {
-    return result;
-  }
-
-  const args = StaticHookArguments.create({ builder, result });
-  const maybeResult = await builder.modelClass().afterUpdate(args);
-
-  if (maybeResult === undefined) {
-    return result;
-  } else {
-    return maybeResult;
-  }
 }
 
 // Field expressions only describe the writes into json columns, they aren't
@@ -164,6 +137,22 @@ function removeFieldExpressions(model: Model): void {
       delete model[key];
     }
   }
+}
+
+function createJsonColumnError(builder: QueryBuilder, key: string, column: string): Error {
+  const modelClass = builder.modelClass();
+  const property = modelClass.columnNameToPropertyName(column);
+
+  const item = {
+    message: `can't be combined with a value for the json column '${property}'`,
+    keyword: null,
+    params: { property },
+  };
+
+  return modelClass.createValidationError({
+    type: ValidationErrorType.ModelValidation,
+    data: { [modelClass.columnNameToPropertyName(key)]: [item] },
+  });
 }
 
 function convertFieldExpressionsToRaw(
@@ -184,6 +173,14 @@ function convertFieldExpressionsToRaw(
       // on mysql. A NULL column is treated as an empty object (or array).
 
       const parsed: { column: string; parsedExpr: { access: readonly JsonAccess[] } } = ref(key);
+
+      // Next to a value for the whole json column, the field expression was
+      // lost or applied to that value, depending on the order of the keys
+      // (dito #206). It's reported with the property names.
+      if (Object.hasOwn(json, parsed.column)) {
+        throw createJsonColumnError(builder, key, parsed.column);
+      }
+
       const access = parsed.parsedExpr.access;
       const isSqlValue = isKnexQueryBuilder(val) || isKnexRaw(val);
       // When the column is set by an earlier key, that expression is used instead.

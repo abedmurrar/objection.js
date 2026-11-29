@@ -1,6 +1,6 @@
 {
   "name": "@abedmurrar/objection",
-  "version": "4.2.6",
+  "version": "4.9.6",
   "description": "A fast, strictly typed SQL ORM for Node.js and TypeScript, built on knex: models, relations, eager loading, graph upserts and transactions on Postgres, MySQL, MariaDB and SQLite. A maintained fork of objection.js.",
   "main": "lib/objection.js",
   "type": "commonjs",
@@ -26,7 +26,7 @@
     "test": "npm run lint && mocha --slow 10 --timeout 15000 --reporter spec --recursive tests --exclude \"tests/unit/relations/files/**\" && npm run test:typings",
     "pretest:fast": "npm run build",
     "test:fast": "mocha --slow 10 --timeout 15000 --reporter spec --recursive tests --bail --exclude \"tests/unit/relations/files/**\"",
-    "test:typings": "npm run build && node scripts/generate-fn-typings.js --check && node scripts/generate-esm-typings.js --check && tsc && tsc -p tests/ts/tsconfig.loose.json && node scripts/typings-errors.js && attw --pack .",
+    "test:typings": "npm run build && node scripts/generate-fn-typings.js --check && node scripts/generate-esm-typings.js --check && tsc && tsc -p tests/ts/tsconfig.loose.json && tsc -p tests/ts-drift/tsconfig.json && node scripts/typings-errors.js && attw --pack .",
     "bench:typings": "node scripts/typings-bench.js",
     "prebench": "npm run build",
     "bench": "node bench/run.js",
@@ -43,7 +43,9 @@
     "docs:preview": "vitepress preview doc",
     "release": "node scripts/release.js",
     "prepublishOnly": "npm run build && npm run lint && npm run test:typings",
-    "sql-check": "npm run build && node bench/sql-check.js"
+    "sql-check": "npm run build && node bench/sql-check.js",
+    "sql-check:upstream": "npm run build && npm install --no-save --no-package-lock --prefix .upstream objection@3.1.5 && node bench/sql-check.js --baseline .upstream/node_modules/objection --expected bench/upstream-differences.json",
+    "stress:graph": "npm run build && node bench/stress-graph-writes.js"
   },
   "publishConfig": {
     "access": "public",
@@ -69,7 +71,7 @@
   },
   "homepage": "https://abedmurrar.github.io/objection.js/",
   "engines": {
-    "node": ">=24"
+    "node": ">=22"
   },
   "keywords": [
     "orm",
@@ -118,16 +120,18 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
-    "@biomejs/biome": "2.6.4",
-    "@types/node": "^24.19.2",
+    "@biomejs/biome": "2.6.6",
+    "@types/node": "^22.20.5",
     "chai": "^6.3.0",
     "chai-subset": "^1.6.0",
     "expect.js": "^0.3.1",
+    "fast-check": "^4.10.2",
     "knex": "^3.3.0",
-    "mariadb": "^3.5.4",
+    "mariadb": "^3.5.5",
     "mocha": "^12.0.3",
     "mysql2": "^3.24.6",
     "pg": "^8.15.6",
+    "pg-query-stream": "^4.17.1",
     "sqlite3": "^6.0.1",
     "typescript": "^7.0.2",
     "vitepress": "2.0.0-alpha.21"

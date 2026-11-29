@@ -13,8 +13,8 @@ jobs:
 
     strategy:
       matrix:
-        # Node 24 and 26 are the supported LTS lines.
-        node-version: [24.x, 26.x]
+        # Node 22, 24 and 26 are the maintained LTS lines.
+        node-version: [22.x, 24.x, 26.x]
 
     steps:
       - uses: actions/checkout@v7
@@ -38,3 +38,9 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: Stress graph writes on MySQL and MariaDB
+        # Concurrent upsertGraph() calls must not deadlock. 5 of the 20 rounds
+        # of `npm run stress:graph`, on one Node.js version.
+        if: matrix.node-version == '24.x'
+        run: node bench/stress-graph-writes.js --rounds 5

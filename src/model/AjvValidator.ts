@@ -7,6 +7,7 @@ import { isObject, cloneDeep as cloneDeepValue, omit } from '../utils/objectUtil
 import type { JsonSchema, Model, ModelClass, ModelJson, ModelOptions } from './Model';
 import type { ValidatorArgs } from './Validator';
 import type { ValidationError } from './ValidationError';
+import { getQueryPropKeys } from './modelQueryProps';
 
 // The Ajv options, and the options of older Ajv versions that people may still
 // pass, like `v5` (which `Model.createValidator()` passes too).
@@ -23,6 +24,9 @@ interface AjvValidatorConfig {
 interface CompiledValidators {
   patchValidator: ValidateFunction | null;
   normalValidator: ValidateFunction | null;
+  // Validators of the schema without the `required` properties that are given
+  // as query properties, keyed by their names.
+  queryPropValidators: Map<string, ValidateFunction> | null;
 }
 
 interface ValidationErrorItem {
@@ -105,15 +109,33 @@ class AjvValidator extends Validator {
     }
 
     const modelClass = model.constructor as ModelClass;
-    const validator = this.getValidator(modelClass, ctx.jsonSchema, !!options.patch);
+    const isPatch = !!options.patch;
+    let validator = this.getValidator(modelClass, ctx.jsonSchema, isPatch);
 
     // We need to clone the input json if we are about to set default values.
-    if (!options.mutable && !options.patch && setsDefaultValues(ctx.jsonSchema)) {
+    if (!options.mutable && !isPatch && setsDefaultValues(ctx.jsonSchema)) {
       json = cloneDeep(json) as ModelJson;
     }
 
     validator.call(model, json);
-    const error = parseValidationError(validator.errors, modelClass, options, this.ajvOptions);
+    let errors = validator.errors;
+
+    if (errors && !isPatch) {
+      // Query properties, like `raw()`, are split from the json before it's
+      // validated, but they do give the property a value (#2199). The schema
+      // without those required keys only accepts more, so it's only needed when
+      // the validation fails, which keeps the validation of every other model
+      // as fast as before.
+      const queryPropKeys = getMissingQueryPropKeys(model, json, ctx.jsonSchema);
+
+      if (queryPropKeys !== null) {
+        validator = this.getValidator(modelClass, ctx.jsonSchema, false, queryPropKeys);
+        validator.call(model, json);
+        errors = validator.errors;
+      }
+    }
+
+    const error = parseValidationError(errors, modelClass, options, this.ajvOptions);
 
     if (error) {
       throw error;
@@ -126,6 +148,7 @@ class AjvValidator extends Validator {
     modelClass: ModelClass,
     jsonSchema: JsonSchema,
     isPatchObject: boolean,
+    queryPropKeys: string[] | null = null,
   ): ValidateFunction {
     // Use the Ajv custom serializer if provided.
     const createCacheKey = this.ajvOptions.serialize || JSON.stringify;
@@ -152,6 +175,8 @@ class AjvValidator extends Validator {
 
           // Validator created for the unmodified schema.
           normalValidator: null,
+
+          queryPropValidators: null,
         };
 
         this.cache.set(cacheKey, validators);
@@ -168,6 +193,17 @@ class AjvValidator extends Validator {
       if (!validator) {
         validator = this.compilePatchValidator(jsonSchema);
         validators.patchValidator = validator;
+      }
+    } else if (queryPropKeys !== null) {
+      const key = JSON.stringify(queryPropKeys);
+      validators.queryPropValidators = validators.queryPropValidators || new Map();
+      validator = validators.queryPropValidators.get(key) || null;
+
+      if (!validator) {
+        validator = this.compileNormalValidator(
+          jsonSchemaWithoutRequiredKeys(jsonSchema, queryPropKeys),
+        );
+        validators.queryPropValidators.set(key, validator);
       }
     } else {
       validator = validators.normalValidator;
@@ -190,6 +226,39 @@ class AjvValidator extends Validator {
   compileNormalValidator(jsonSchema: JsonSchema): ValidateFunction {
     return this.ajv.compile(jsonSchema);
   }
+}
+
+// The keys of the query properties of `model`, like `raw()`, `val()` or a
+// subquery, that the schema requires and `json` doesn't have, sorted, or `null`
+// if there are none. Query properties are split from the json before it's
+// validated, but they do give the property a value (#2199).
+function getMissingQueryPropKeys(
+  model: Model,
+  json: ModelJson,
+  jsonSchema: JsonSchema,
+): string[] | null {
+  const queryPropKeys = getQueryPropKeys(model);
+
+  if (queryPropKeys === null) {
+    return null;
+  }
+
+  const required = (jsonSchema as { required?: unknown }).required;
+
+  if (!Array.isArray(required) || required.length === 0) {
+    return null;
+  }
+
+  const keys = queryPropKeys.filter((key) => required.includes(key) && !Object.hasOwn(json, key));
+  return keys.length > 0 ? keys.sort() : null;
+}
+
+function jsonSchemaWithoutRequiredKeys(jsonSchema: JsonSchema, keys: string[]): JsonSchema {
+  const required = (jsonSchema as { required: string[] }).required;
+  return {
+    ...(jsonSchema as object),
+    required: required.filter((key) => !keys.includes(key)),
+  } as JsonSchema;
 }
 
 function parseValidationError(
@@ -288,40 +357,22 @@ function setsDefaultValues(jsonSchema: JsonSchema): boolean {
   return result;
 }
 
+// Whether a schema, or a part of it, has a `default`. Arrays are walked by
+// their indexes, which are never called `default`.
 function hasDefaults(obj: object): boolean {
-  if (Array.isArray(obj)) {
-    return arrayHasDefaults(obj);
-  } else {
-    return objectHasDefaults(obj as Record<string, unknown>);
-  }
-}
-
-function arrayHasDefaults(arr: unknown[]): boolean {
-  for (let i = 0, l = arr.length; i < l; ++i) {
-    const val = arr[i];
-
-    if (isObject(val) && hasDefaults(val as object)) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-function objectHasDefaults(obj: Record<string, unknown>): boolean {
   const keys = Object.keys(obj);
 
   for (let i = 0, l = keys.length; i < l; ++i) {
     const key = keys[i];
 
-    if (key === 'default') {
+    if (key === 'default' && !Array.isArray(obj)) {
       return true;
-    } else {
-      const val = obj[key];
+    }
 
-      if (isObject(val) && hasDefaults(val as object)) {
-        return true;
-      }
+    const val = (obj as Record<string, unknown>)[key];
+
+    if (isObject(val) && hasDefaults(val as object)) {
+      return true;
     }
   }
 

@@ -1,11 +1,13 @@
 /* global BigInt */
 
 import { QueryBuilderOperation } from './QueryBuilderOperation';
-import { StaticHookArguments, hasStaticHook } from '../StaticHookArguments';
+import { callStaticBeforeHook, callStaticAfterHook, hasStaticHook } from '../StaticHookArguments';
+import { getModel } from '../../model/getModel';
 import { after, mapAfterAllReturn } from '../../utils/promiseUtils';
 import { isSqlite, isMySql } from '../../utils/knexUtils';
 import { isObject, isString } from '../../utils/objectUtils';
 import type { KnexBuilder, Model, ModelOptions, OperationOptions, QueryBuilder } from './types';
+import { removeOverriddenValues } from '../../model/modelQueryProps';
 
 // The id of an inserted row as the database driver returns it.
 type InsertedId = number | bigint | string;
@@ -14,6 +16,10 @@ type InsertedId = number | bigint | string;
 // which transactions share with the knex they were started from.
 const autoIncrementIncrements = new WeakMap<object, number>();
 
+// Whether a column of a table is `AUTO_INCREMENT`, for each MySQL knex instance
+// like `autoIncrementIncrements`, keyed by the table and the column.
+const autoIncrementColumns = new WeakMap<object, Map<string, boolean>>();
+
 // Base class for all insert operations.
 class InsertOperation extends QueryBuilderOperation {
   // `null` until `onAdd()`, which runs before all the other hooks.
@@ -21,6 +27,13 @@ class InsertOperation extends QueryBuilderOperation {
   declare isArray: boolean;
   declare modelOptions: ModelOptions;
   declare autoIncrementIncrement: number | null;
+  // False when the caller has run the `$beforeInsert()` hooks of the models
+  // already. A MySQL graph insert does, to see the ids that the hooks set
+  // before it splits the rows into inserts, see `GraphInsertAction`.
+  declare callInstanceBeforeInsert: boolean;
+  // The id column that `merge()` reads the id of an existing row from on MySQL.
+  // See `prepareMySqlMerge()`.
+  declare mergeIdColumn: string | null;
 
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
@@ -29,6 +42,8 @@ class InsertOperation extends QueryBuilderOperation {
     this.isArray = false;
     this.modelOptions = Object.assign({}, this.opt.modelOptions || {});
     this.autoIncrementIncrement = null;
+    this.callInstanceBeforeInsert = true;
+    this.mergeIdColumn = null;
   }
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
@@ -41,21 +56,50 @@ class InsertOperation extends QueryBuilderOperation {
     return true;
   }
 
-  async onBefore2(builder: QueryBuilder, result: unknown): Promise<unknown> {
-    await callBeforeInsert(builder, this.models);
+  // Returns synchronously when no hook returns a promise and no query is
+  // needed, so that the query doesn't wait for promises it doesn't need.
+  onBefore2(builder: QueryBuilder, result: unknown): unknown {
+    const hooks = this.callInstanceBeforeInsert
+      ? callBeforeInsert(builder, this.models)
+      : callStaticBeforeHook(builder, 'beforeInsert');
+    // The query properties are written over the values that the hooks set,
+    // when there are hooks that may have set any.
+    const maybePromise = this.hasBeforeInsertHooks(builder)
+      ? after(hooks, () => {
+          for (const model of this.models) {
+            removeOverriddenValues(model);
+          }
+        })
+      : hooks;
 
     if (this.models.length > 1 && isMySql(builder.knex())) {
-      await this.prepareMySqlBatchInsert(builder);
+      return after(
+        after(maybePromise, () => this.prepareMySqlBatchInsert(builder)),
+        () => result,
+      );
     }
 
-    return result;
+    return after(maybePromise, () => result);
+  }
+
+  hasBeforeInsertHooks(builder: QueryBuilder): boolean {
+    const model = this.models[0];
+
+    return (
+      (this.callInstanceBeforeInsert &&
+        !!model &&
+        model.$beforeInsert !== getModel().prototype.$beforeInsert) ||
+      hasStaticHook(builder.modelClass(), 'beforeInsert')
+    );
   }
 
   // MySQL only returns the id of the first row of a multi-row insert. InnoDB
   // gives the rows of one multi-row VALUES insert consecutive ids (in every
   // `innodb_autoinc_lock_mode`), so the other ids can be computed from it and
   // `@@auto_increment_increment`.
-  async prepareMySqlBatchInsert(builder: QueryBuilder): Promise<void> {
+  // Only queries `@@auto_increment_increment` once per knex instance, and
+  // returns synchronously after that.
+  prepareMySqlBatchInsert(builder: QueryBuilder): void | Promise<void> {
     const withId = this.models.filter((model) => model.$hasId()).length;
 
     if (withId === this.models.length) {
@@ -73,15 +117,77 @@ class InsertOperation extends QueryBuilderOperation {
     }
 
     const knex = builder.knex();
-    let increment = autoIncrementIncrements.get(knex.client.config);
+    const increment = autoIncrementIncrements.get(knex.client.config);
 
-    if (increment === undefined) {
-      const [rows] = await knex.raw('select @@auto_increment_increment as increment');
-      increment = Number(rows[0].increment);
-      autoIncrementIncrements.set(knex.client.config, increment);
+    if (increment !== undefined) {
+      this.autoIncrementIncrement = increment;
+      return;
     }
 
-    this.autoIncrementIncrement = increment;
+    return knex.raw('select @@auto_increment_increment as increment').then(([rows]: any) => {
+      const increment = Number(rows[0].increment);
+      autoIncrementIncrements.set(knex.client.config, increment);
+      this.autoIncrementIncrement = increment;
+    });
+  }
+
+  // MySQL reports the id of the existing row for `insert().onConflict().merge()`
+  // only when the merge changed it, and `0` when it didn't. With
+  // `id = LAST_INSERT_ID(id)` in the `on duplicate key update` clause, which
+  // `MergeOperation` adds, it always reports the id. The assignment doesn't
+  // change the row. It's only added to an `AUTO_INCREMENT` id column:
+  // `LAST_INSERT_ID()` converts its argument to an integer, so it would
+  // overwrite other ids, like a `uuid()` default. And only for a single model
+  // without an id: the ids of a multi-row merge can't be told apart.
+  // Reads the columns of each table once per knex instance, and returns
+  // synchronously after that. Called by `MergeOperation.onBefore2()`, after the
+  // `$beforeInsert()` hooks, so that only upserts pay for it.
+  prepareMySqlMerge(builder: QueryBuilder): void | Promise<void> {
+    const idColumn = builder.modelClass().getIdColumn();
+    this.mergeIdColumn = null;
+
+    if (this.models.length !== 1 || typeof idColumn !== 'string' || this.models[0].$hasId()) {
+      return;
+    }
+
+    const knex = builder.knex();
+    // The table in the schema of `withSchema()`, as `columnInfo()` reads it.
+    const schema = (builder.internalOptions() as { schema?: string }).schema;
+    const table = schema ? `${schema}.${builder.tableName()}` : builder.tableName();
+    // The name of the column in the database, after the identifier mapping of
+    // the knex config, like `knexSnakeCaseMappers()`, which `??` applies to the
+    // table name.
+    const wrapIdentifier = knex.client.config.wrapIdentifier;
+    const column =
+      typeof wrapIdentifier === 'function'
+        ? wrapIdentifier(idColumn, (it: string) => it)
+        : idColumn;
+    const key = JSON.stringify([table, column]);
+    let columns = autoIncrementColumns.get(knex.client.config);
+
+    if (columns === undefined) {
+      columns = new Map();
+      autoIncrementColumns.set(knex.client.config, columns);
+    }
+
+    const isAutoIncrement = columns.get(key);
+
+    if (isAutoIncrement !== undefined) {
+      this.mergeIdColumn = isAutoIncrement ? idColumn : null;
+      return;
+    }
+
+    return knex
+      .raw('show columns from ?? where `Field` = ? and `Extra` like ?', [
+        table,
+        column,
+        '%auto_increment%',
+      ])
+      .then(([rows]: any) => {
+        const isAutoIncrement = rows.length === 1;
+        columns.set(key, isAutoIncrement);
+        this.mergeIdColumn = isAutoIncrement ? idColumn : null;
+      });
   }
 
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
@@ -136,6 +242,10 @@ class InsertOperation extends QueryBuilderOperation {
           this.models[i].$setDatabaseJson(ret[i]);
         }
       }
+    } else if (builder.modelClass().getIdColumn() === null) {
+      // The insert ids that MySQL and SQLite return belong to no column of a
+      // model without an `idColumn`, which `$id()` would set as a property
+      // named "null" (#2305).
     } else if (ret.length === 1 && this.models.length > 1) {
       this.setMySqlBatchInsertIds(builder, ret[0]);
     } else {
@@ -183,6 +293,8 @@ class InsertOperation extends QueryBuilderOperation {
     clone.models = this.models;
     clone.isArray = this.isArray;
     clone.autoIncrementIncrement = this.autoIncrementIncrement;
+    clone.callInstanceBeforeInsert = this.callInstanceBeforeInsert;
+    clone.mergeIdColumn = this.mergeIdColumn;
 
     return clone;
   }
@@ -366,7 +478,7 @@ function createMatchError(): Error {
 
 function callBeforeInsert(builder: QueryBuilder, models: Model[]): unknown {
   const maybePromise = callInstanceBeforeInsert(builder, models);
-  return after(maybePromise, () => callStaticBeforeInsert(builder));
+  return after(maybePromise, () => callStaticBeforeHook(builder, 'beforeInsert'));
 }
 
 function callInstanceBeforeInsert(builder: QueryBuilder, models: Model[]): unknown {
@@ -377,39 +489,13 @@ function callInstanceBeforeInsert(builder: QueryBuilder, models: Model[]): unkno
   );
 }
 
-function callStaticBeforeInsert(builder: QueryBuilder): unknown {
-  if (!hasStaticHook(builder.modelClass(), 'beforeInsert')) {
-    return undefined;
-  }
-
-  const args = StaticHookArguments.create({ builder });
-  return builder.modelClass().beforeInsert(args);
-}
-
 function callAfterInsert(builder: QueryBuilder, models: Model[], result: unknown): unknown {
   const maybePromise = callInstanceAfterInsert(builder, models);
-  return after(maybePromise, () => callStaticAfterInsert(builder, result));
+  return after(maybePromise, () => callStaticAfterHook(builder, 'afterInsert', result));
 }
 
 function callInstanceAfterInsert(builder: QueryBuilder, models: Model[]): unknown {
   return mapAfterAllReturn(models, (model: Model) => model.$afterInsert(builder.context()), models);
-}
-
-function callStaticAfterInsert(builder: QueryBuilder, result: unknown): unknown {
-  if (!hasStaticHook(builder.modelClass(), 'afterInsert')) {
-    return result;
-  }
-
-  const args = StaticHookArguments.create({ builder, result });
-  const maybePromise = builder.modelClass().afterInsert(args);
-
-  return after(maybePromise, (maybeResult: unknown) => {
-    if (maybeResult === undefined) {
-      return result;
-    } else {
-      return maybeResult;
-    }
-  });
 }
 
 export { InsertOperation };

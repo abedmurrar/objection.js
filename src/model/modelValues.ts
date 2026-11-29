@@ -70,17 +70,22 @@ function propKey1(model: Model, props: readonly string[]): string {
 }
 
 function propKey2(model: Model, props: readonly string[]): string {
-  return PROP_KEY_PREFIX + propToStr(model[props[0]]) + ',' + propToStr(model[props[1]]);
+  return (
+    PROP_KEY_PREFIX +
+    compositePropToStr(model[props[0]]) +
+    ',' +
+    compositePropToStr(model[props[1]])
+  );
 }
 
 function propKey3(model: Model, props: readonly string[]): string {
   return (
     PROP_KEY_PREFIX +
-    propToStr(model[props[0]]) +
+    compositePropToStr(model[props[0]]) +
     ',' +
-    propToStr(model[props[1]]) +
+    compositePropToStr(model[props[1]]) +
     ',' +
-    propToStr(model[props[2]])
+    compositePropToStr(model[props[2]])
   );
 }
 
@@ -88,11 +93,26 @@ function propKeyN(model: Model, props: readonly string[]): string {
   let key = PROP_KEY_PREFIX;
 
   for (let i = 0, l = props.length; i < l; ++i) {
-    key += propToStr(model[props[i]]);
+    key += compositePropToStr(model[props[i]]);
 
     if (i < l - 1) {
       key += ',';
     }
+  }
+
+  return key;
+}
+
+// The key of `values`, like `propKey()` of a model with them.
+function valuesKey(values: readonly unknown[]): string {
+  if (values.length === 1) {
+    return PROP_KEY_PREFIX + propToStr(values[0]);
+  }
+
+  let key = PROP_KEY_PREFIX + compositePropToStr(values[0]);
+
+  for (let i = 1, l = values.length; i < l; ++i) {
+    key += ',' + compositePropToStr(values[i]);
   }
 
   return key;
@@ -110,6 +130,10 @@ function propToStr(value: unknown): string {
     return 'null';
   } else if (value === undefined) {
     return 'undefined';
+  } else if (value instanceof Date) {
+    // Dates by their time: their strings are in seconds, so dates within one
+    // second were one key, and some drivers return dates as numbers (#223).
+    return `${value.getTime()}`;
   } else if (Buffer.isBuffer(value)) {
     return value.toString('hex');
   } else if (isObject(value)) {
@@ -119,8 +143,20 @@ function propToStr(value: unknown): string {
   }
 }
 
+// A value of a composite key. The separators in strings are escaped, so that
+// `['a,b', 'c']` and `['a', 'b,c']` are different keys (#223). Numbers can't
+// contain them.
+function compositePropToStr(value: unknown): string {
+  if (typeof value === 'number') {
+    return `${value}`;
+  }
+
+  const str = propToStr(value);
+  return str.includes(',') || str.includes('\\') ? str.replace(/[,\\]/g, '\\$&') : str;
+}
+
 function isNullOrUndefined(val: unknown): val is null | undefined {
   return val === null || val === undefined;
 }
 
-export { PROP_KEY_PREFIX, propToStr, values, hasProps, propKey };
+export { PROP_KEY_PREFIX, propToStr, compositePropToStr, values, valuesKey, hasProps, propKey };

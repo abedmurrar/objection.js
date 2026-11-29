@@ -19,6 +19,11 @@ describe('integration tests', () => {
       },
       pool: {
         afterCreate: (conn, cb) => {
+          // node-sqlite3 doesn't keep the order of the statements of a
+          // connection by default: a statement sent just before ROLLBACK can
+          // run after it, outside the transaction. Remove when knex does this
+          // itself: https://github.com/knex/knex/pull/6569
+          conn.serialize();
           conn.run('PRAGMA foreign_keys = ON', cb);
         },
       },
@@ -70,6 +75,29 @@ describe('integration tests', () => {
       },
     },
     {
+      // The mysql2 driver on MariaDB 10.6, without a `version`: objection
+      // learns from the server that it's MariaDB. Only runs when named in
+      // DATABASES, since it runs the same tests on the same server as mariadb10.
+      name: 'mariadb10-mysql2',
+      optIn: true,
+      client: 'mysql2',
+      connection: {
+        host: '127.0.0.1',
+        port: 3307,
+        user: 'objection',
+        database: 'objection_test',
+      },
+      pool: {
+        min: 2,
+        max: 10,
+        afterCreate: (conn, cb) => {
+          conn.query(`SET SESSION sql_mode='NO_AUTO_VALUE_ON_ZERO'`, (err) => {
+            cb(err, conn);
+          });
+        },
+      },
+    },
+    {
       name: 'mariadb11',
       client: 'mariadb',
       // The server version, which objection uses for MariaDB's differences.
@@ -105,9 +133,12 @@ describe('integration tests', () => {
         database: 'objection_test',
       },
     },
-  ].filter((it) => {
-    return DATABASES.length === 0 || DATABASES.includes(it.name || it.client);
-  });
+  ]
+    .filter((it) => {
+      const name = it.name || it.client;
+      return DATABASES.includes(name) || (DATABASES.length === 0 && !it.optIn);
+    })
+    .map(({ optIn, ...knexConfig }) => knexConfig);
 
   const sessions = testDatabaseConfigs.map((knexConfig) => {
     const session = new TestSession({
@@ -121,7 +152,10 @@ describe('integration tests', () => {
 
       require('./misc')(session);
       require('./find')(session);
+      require('./stream')(session);
+      require('./cursorPage')(session);
       require('./insert')(session);
+      require('./onConflictIds')(session);
       require('./batchInsert')(session);
       require('./insertGraph')(session);
       require('./upsertGraph')(session);
@@ -135,6 +169,8 @@ describe('integration tests', () => {
       require('./transactions')(session);
       require('./queryContext')(session);
       require('./compositeKeys')(session);
+      require('./compositeKeysMatrix')(session);
+      require('./customQueryBuilder')(session);
       require('./crossDb')(session);
       require('./viewsAndAliases')(session);
       require('./schema')(session);
@@ -160,6 +196,7 @@ describe('integration tests', () => {
 
       if (session.isMySql()) {
         require('./mysqlFunctions')(session);
+        require('./mysqlServerDetection')(session);
       }
     });
 

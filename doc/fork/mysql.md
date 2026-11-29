@@ -236,6 +236,18 @@ A transaction is faster either way: without one, MySQL commits each update to di
 
 Graph patches and deletes of many-to-many rows filter the rows by their ids only, without a subquery that reads the join table. Such subqueries lock the join rows they read, and they deadlocked with concurrent writes of the join table, also between separate `upsertGraph()` calls at concurrency 1. Two calls that write the same rows at the same time can still deadlock, as with any other queries: run them in a transaction and retry on `ER_LOCK_DEADLOCK`.
 
+## Cursor pagination uses the index
+
+[cursorPage()](/api/query-builder/other-methods.html#cursorpage) writes the condition for the rows after the cursor as `a >= ? and (a > ? or (a = ? and id > ?))` rather than as a row value comparison `(a, id) > (?, ?)`. On a table of 100,000 rows with an index on `(score, id)`, `EXPLAIN` showed:
+
+| Condition                       | MySQL 8.4                  | MariaDB 10.6               | MariaDB 11.4             |
+| ------------------------------- | -------------------------- | -------------------------- | ------------------------ |
+| `cursorPage()`'s condition      | index range                | index range                | index range              |
+| `(score, id) > (?, ?)`          | full table scan and a sort | full table scan and a sort | index                    |
+| `limit 20 offset 50000` (`page()`) | full table scan and a sort | full table scan and a sort | index, 50,020 rows read |
+
+The page at row 50,000 took 0.99 ms with `cursorPage()` and 31 ms with `page()` on MySQL 8.4, 0.60 ms and 69 ms on MariaDB 10.6, and 0.68 ms and 45 ms on MariaDB 11.4. For the speed, index the sort columns followed by the id columns, in the order of `orderBy()`.
+
 ## `fn` helpers for MySQL functions
 
 `fn` has a helper for every MySQL 8.4 built-in function (about 230 of them), with camel-case names. For example, `fn.dateFormat()` calls `DATE_FORMAT()` and `fn.jsonArrayAgg()` calls `JSON_ARRAYAGG()`. Arguments are bindings, so strings are values. Pass columns with `ref()` or `Model.ref()`.
@@ -342,10 +354,10 @@ await knex.destroy();
 await pool.end();
 ```
 
-What we measured with `bench/orms` (the `fork-native-pool` contender, 4 connections, MySQL 8.4 in Docker, 3 runs):
+What we measured with `bench/orms` (the `fork-native-pool` contender, 4 connections, MySQL 8.4 in Docker):
 
-- Finds of one row by id were 2% to 17% faster.
-- Finds of 100 rows were 3% to 5% faster.
+- Finds of one row by id were 2% to 17% faster in 3 runs on 4.2.5, and 10% faster on 4.7.0 (133.6 µs against 148.6 µs).
+- Finds of 100 rows were 3% to 5% faster on 4.2.5, and the same on 4.7.0 (247.3 µs against 246.4 µs).
 - Everything else, from finds of 1000 rows to eager loading, writes and transactions, changed by less than the runs differed from each other.
 
 What breaks or changes, checked with knex 3.3.0 and mysql2 3.24:
@@ -363,10 +375,20 @@ The MySQL features work on MariaDB too. They are tested on MariaDB 10.6 and 11.4
 
 ### Connecting
 
-objection recognizes MariaDB in two ways:
+objection recognizes MariaDB in three ways:
 
 - knex's `mariadb` client, which needs knex 3.3 and the `mariadb` driver. This is the recommended way.
-- With the `mysql2` driver, a `version` that contains `MariaDB` in the knex config. Without it, objection treats the server as MySQL and generates SQL that MariaDB rejects in places.
+- With the `mysql2` driver, a `version` that contains `MariaDB` in the knex config, like `version: '10.6.0-MariaDB'`. A `version` in the config is used as it is: `version: '8.0.0'` makes objection treat the server as MySQL, also when it's MariaDB.
+- With the `mysql2` driver and no `version` in the config, from the server. knex asks the server for its version when it opens its first connection, and objection builds the SQL of a query before knex runs it. So before the first query of a knex, objection takes a connection from the pool and gives it back, which makes knex open it and ask. The query then uses the same connection, so this runs no query of its own. Older releases treated such a server as MySQL, and `CAST(? AS JSON)` in patches of JSON fields, the `whereJson*` methods and `castJson()` failed with `You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'JSON)'`.
+
+What objection learns from the server is kept for each knex instance, and its transactions use it too. Some cases work differently:
+
+- If the first query of a knex runs in a transaction, objection asks the server with `select version()` once, in the transaction. knex opened the transaction's connection before objection saw it, and the transaction doesn't have what knex learned.
+- With [mysql2's own connection pool](#mysql2-s-own-connection-pool), knex doesn't ask the server, so objection asks with `select version()` once.
+- Queries that are only built, like `toKnexQuery().toSQL()`, before the first query of the knex runs are built for MySQL. So is SQL built with a knex that has no `connection`, which can't run queries, and the SQL of libraries that mock knex.
+- If `select version()` fails, the query is built for MySQL, and the next query asks again.
+
+Set the `version` in the config to build the right SQL before the first query, or to skip the question.
 
 ```js
 const knex = Knex({
@@ -400,6 +422,8 @@ MariaDB has no JSON data type: its JSON columns are text. objection generates di
 
 Comparisons of JSON objects compare the text. Objects with the same keys in a different order aren't equal on MariaDB, unlike on MySQL.
 
+`castText()` of a JSON field ignores case in comparisons on MariaDB 10.6, as its `JSON_UNQUOTE()` returns `utf8mb3_general_ci`. On MariaDB 11.4 and MySQL it returns `utf8mb4_bin`, which is case-sensitive like `->>`. To compare case-sensitively on 10.6, compare in raw SQL with a binary collation, like `COLLATE utf8mb3_bin`.
+
 ### What doesn't work
 
 These throw an error that says so, instead of sending SQL that MariaDB rejects:
@@ -407,6 +431,6 @@ These throw an error that says so, instead of sending SQL that MariaDB rejects:
 - `fn.regexpLike()`, `fn.memberOf()`, `fn.anyValue()`, `fn.grouping()`, `fn.uuidToBin()`, `fn.binToUuid()`, `fn.isUuid()`, `fn.icuVersion()`, `fn.rolesGraphml()`, `fn.statementDigest()`, `fn.statementDigestText()`, `fn.formatBytes()`, `fn.psCurrentThreadId()`, `fn.psThreadId()`, `fn.gtidSubset()`, `fn.gtidSubtract()`, `fn.waitForExecutedGtidSet()`, `fn.sourcePosWait()`, `fn.jsonSchemaValidationReport()`, `fn.jsonStorageFree()` and `fn.jsonStorageSize()`, which MariaDB doesn't have.
 - More than 2 arguments to `fn.regexpInstr()` and `fn.regexpSubstr()`, and more than 3 to `fn.regexpReplace()`.
 - The `returning` option of `fn.jsonValue()`.
-- `whereJsonOverlaps()` and `whereJsonNotOverlaps()` when the `version` in the knex config is older than 10.9, which added `JSON_OVERLAPS()`.
+- `whereJsonOverlaps()` and `whereJsonNotOverlaps()` when the `version` in the knex config, or the version of the server with the `mysql2` driver and no `version`, is older than 10.9, which added `JSON_OVERLAPS()`.
 
 `fn.jsonOverlaps()`, `fn.jsonSchemaValid()`, `fn.randomBytes()`, `fn.formatPicoTime()` and the extra arguments of `fn.aesEncrypt()` and `fn.aesDecrypt()` work on MariaDB 11.4, but not on 10.6. Ranking window functions like `fn.rank()` need an `orderBy` in `over()` on MariaDB.

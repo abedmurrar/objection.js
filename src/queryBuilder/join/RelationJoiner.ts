@@ -1,11 +1,13 @@
 import { uniqBy } from '../../utils/objectUtils';
 import { Selection } from '../operations/select/Selection';
+import type { SelectOperation } from '../operations/select/SelectOperation';
 import { createModifier } from '../../utils/createModifier';
 import { map as mapPromise } from '../../utils/promiseUtils';
 import { ValidationErrorType } from '../../model/ValidationError';
 import type { RelationExpression } from '../RelationExpression';
-import type { Relation, RelationModelClass } from '../../relations/Relation';
-import type { GraphOptions, Model, ModelClass, QueryBuilder } from '../operations/types';
+import type { JoinOperationOfCall } from '../operations/eager/EagerOperation';
+import type { Relation } from '../../relations/Relation';
+import type { GraphOptions, Model, ModelClass, Modifiers, QueryBuilder } from '../operations/types';
 
 import { TableTree } from './TableTree';
 import { JoinResultParser } from './JoinResultParser';
@@ -21,27 +23,6 @@ type JoinModel = Model;
 // `ManyToManyRelation` sets `isObjectionManyToManyRelation` on its prototype.
 type JoinRelation = Relation & { readonly isObjectionManyToManyRelation?: boolean };
 
-// The model classes and query builders are still JavaScript. `ModelClass` and
-// `QueryBuilder` of the operations have the parts that the operations use, and
-// these are the other parts that the joins use. They come first, so that
-// `query()` and the one argument `aliasFor()` resolve to them.
-
-type JoinModelClass = {
-  getRelationNames(): string[];
-  getRelationUnsafe(relationName: string | null): JoinRelation | null;
-  fromDatabaseJson(row: FlatRow): JoinModel;
-  fetchTableMetadata(opt: { parentBuilder: QueryBuilder }): Promise<unknown>;
-  tableMetadata(opt: { table: string }): { columns: string[] } | null | undefined;
-  query(): JoinQueryBuilder;
-} & ModelClass;
-
-type JoinQueryBuilder = {
-  aliasFor(modelClass: RelationModelClass | null): string | null | undefined;
-  tableNameFor(modelClass: RelationModelClass): string;
-  findAllSelections(): Selection[];
-  modify(modifier: Relation['modify']): JoinQueryBuilder;
-} & QueryBuilder;
-
 // The options of `RelationJoiner`, the `withGraphJoined()` options.
 interface JoinOptions {
   joinOperation: string;
@@ -50,25 +31,23 @@ interface JoinOptions {
   aliases: Record<string, string>;
 }
 
-// The modifiers of `withGraphJoined()`, by name.
-type Modifiers = Record<string, unknown>;
-
 // The query of each table node that has the selects of the user.
-type UserSelectQueries = Map<TableNode, JoinQueryBuilder>;
+type UserSelectQueries = Map<TableNode, QueryBuilder>;
 
 /**
  * Given a relation expression, builds a query using joins to fetch it.
  */
 class RelationJoiner {
-  declare rootModelClass: JoinModelClass;
+  declare rootModelClass: ModelClass;
   declare expression: RelationExpression | null;
   declare modifiers: Modifiers | null;
   declare options: JoinOptions;
   declare tableTree: TableTree | null;
   declare internalSelections: Selection[] | null;
+  declare joinOperations: JoinOperationOfCall[];
 
   constructor({ modelClass }: { modelClass: ModelClass }) {
-    this.rootModelClass = modelClass as JoinModelClass;
+    this.rootModelClass = modelClass;
 
     // The relation expression to join.
     this.expression = null;
@@ -79,6 +58,7 @@ class RelationJoiner {
     this.options = defaultOptions();
     this.tableTree = null;
     this.internalSelections = null;
+    this.joinOperations = [];
   }
 
   setExpression(expression: RelationExpression): this {
@@ -102,6 +82,31 @@ class RelationJoiner {
     return this;
   }
 
+  setJoinOperations(joinOperations: JoinOperationOfCall[]): this {
+    this.joinOperations = joinOperations;
+    return this;
+  }
+
+  // The `joinOperation` of the last `withGraphJoined()` call whose relations
+  // contain the relation of `tableNode`, or else the one of the options.
+  _getJoinOperation(tableNode: TableNode): string {
+    const path: string[] = [];
+
+    for (let node: TableNode | null = tableNode; node.parentNode; node = node.parentNode) {
+      path.unshift(node.relationProperty!);
+    }
+
+    for (let i = this.joinOperations.length - 1; i >= 0; --i) {
+      const { expression, joinOperation } = this.joinOperations[i];
+
+      if (containsPath(expression, path)) {
+        return joinOperation;
+      }
+    }
+
+    return this.options.joinOperation;
+  }
+
   /**
    * Fetches the column information needed for building the select clauses.
    *
@@ -114,17 +119,14 @@ class RelationJoiner {
 
     return mapPromise(
       Array.from(allModelClasses),
-      (modelClass: JoinModelClass) => modelClass.fetchTableMetadata({ parentBuilder: builder }),
+      (modelClass: ModelClass) => modelClass.fetchTableMetadata({ parentBuilder: builder }),
       {
         concurrency: this.rootModelClass.getConcurrency(builder.unsafeKnex()),
       },
     );
   }
 
-  // The callers have the operations' `QueryBuilder`. The overload takes it as
-  // the `JoinQueryBuilder` it is.
-  build(builder: QueryBuilder, buildSelects?: boolean): void;
-  build(builder: JoinQueryBuilder, buildSelects = true): void {
+  build(builder: QueryBuilder, buildSelects = true): void {
     const rootTableNode = this._getTableTree(builder).rootNode;
     const userSelectQueries: UserSelectQueries = new Map([[rootTableNode, builder]]);
 
@@ -165,7 +167,7 @@ class RelationJoiner {
     tableNode,
     userSelectQueries,
   }: {
-    builder: JoinQueryBuilder;
+    builder: QueryBuilder;
     tableNode: TableNode;
     userSelectQueries: UserSelectQueries;
   }): void {
@@ -185,8 +187,14 @@ class RelationJoiner {
     // for later use.
     userSelectQueries.set(tableNode, userSelectQuery);
 
+    if (selectsOnlyAliasesKeepingSelectAll(findJoinSelections(userSelectQuery))) {
+      // The main query selects all the columns of the joined subquery, so the
+      // subquery needs to select them too.
+      subqueryToJoin.select(`${subqueryToJoin.tableRef()}.*`);
+    }
+
     tableNode.relation!.join(builder, {
-      joinOperation: this.options.joinOperation,
+      joinOperation: this._getJoinOperation(tableNode),
 
       ownerTable: tableNode.parentNode!.alias,
       relatedTableAlias: tableNode.alias,
@@ -208,7 +216,7 @@ class RelationJoiner {
     tableNode,
     userSelectQueries,
   }: {
-    builder: JoinQueryBuilder;
+    builder: QueryBuilder;
     tableNode: TableNode;
     userSelectQueries: UserSelectQueries;
   }): void {
@@ -246,10 +254,10 @@ function createSubqueryToJoin({
   tableNode,
   modifiers,
 }: {
-  builder: JoinQueryBuilder;
+  builder: QueryBuilder;
   tableNode: TableNode;
   modifiers: Modifiers | null;
-}): JoinQueryBuilder {
+}): QueryBuilder {
   const { relation, expression, modelClass } = tableNode;
   const modifierQuery = modelClass.query().childQueryOf(builder);
 
@@ -281,9 +289,9 @@ function ensureIdAndRelationPropsAreSelected({
   builder,
   tableNode,
 }: {
-  builder: JoinQueryBuilder;
+  builder: QueryBuilder;
   tableNode: TableNode;
-}): JoinQueryBuilder {
+}): QueryBuilder {
   const tableRef = builder.tableRef();
 
   const cols = [
@@ -295,8 +303,9 @@ function ensureIdAndRelationPropsAreSelected({
     ),
   ];
 
+  const hasSelectionAs = createHasSelectionAs(builder);
   const selectStrings = uniqBy(cols)
-    .filter((col: string) => !builder.hasSelectionAs(col, col))
+    .filter((col: string) => !hasSelectionAs(col))
     .map((col: string) => `${tableRef}.${col}`);
 
   return builder.select(selectStrings);
@@ -307,14 +316,22 @@ function getSelectionsForNode({
   tableNode,
   userSelectQueries,
 }: {
-  builder: JoinQueryBuilder;
+  builder: QueryBuilder;
   tableNode: TableNode;
   userSelectQueries: UserSelectQueries;
 }): { selections: Selection[]; internalSelections: Selection[] } {
   // Every node has a query: `build()` and `_buildJoinsForNode()` add them.
   const userSelectQuery = userSelectQueries.get(tableNode)!;
-  const userSelections = userSelectQuery.findAllSelections();
+  // Only the joined subqueries select aggregates by their aliases. The root
+  // query keeps treating the columns passed to them as selected.
+  const isJoined = tableNode.parentNode !== null;
+  const userSelections = isJoined
+    ? findJoinSelections(userSelectQuery)
+    : userSelectQuery.findAllSelections();
   const userSelectedAllColumns = isSelectAllSelectionSet(userSelections);
+  const hasUserSelectionAs = isJoined
+    ? createHasSelectionAs(userSelectQuery)
+    : (column: string) => userSelectQuery.hasSelectionAs(column, column);
 
   let selections: Selection[] = [];
   let internalSelections: Selection[] = [];
@@ -336,7 +353,7 @@ function getSelectionsForNode({
 
     for (const idSelection of idSelections) {
       // The id selections have a column.
-      if (!userSelectQuery.hasSelectionAs(idSelection.column!, idSelection.column!)) {
+      if (!hasUserSelectionAs(idSelection.column!)) {
         selections.push(idSelection);
         internalSelections.push(idSelection);
       }
@@ -377,7 +394,7 @@ function getJoinTableExtraSelectionsForNode({
   builder,
   tableNode,
 }: {
-  builder: JoinQueryBuilder;
+  builder: QueryBuilder;
   tableNode: TableNode;
 }): Selection[] {
   return tableNode.relation!.joinTableExtras.map((extra) => {
@@ -394,7 +411,7 @@ function getAllColumnSelectionsForNode({
   builder,
   tableNode,
 }: {
-  builder: JoinQueryBuilder;
+  builder: QueryBuilder;
   tableNode: TableNode;
 }): Selection[] {
   const table = builder.tableNameFor(tableNode.modelClass);
@@ -440,11 +457,55 @@ function isNotSelectAll(selection: Selection): boolean {
   return selection.column !== '*';
 }
 
+// The selections that don't keep all columns selected decide it: a modifier that
+// only selects aliased subqueries or raw SQL still selects all columns.
 function isSelectAllSelectionSet(selections: Selection[]): boolean {
+  selections = selections.filter((it) => !it.keepsSelectAll);
   return selections.length === 0 || selections.some(isSelectAll);
 }
 
-function checkAliasLength(modelClass: JoinModelClass, alias: string): void {
+function selectsOnlyAliasesKeepingSelectAll(selections: Selection[]): boolean {
+  return selections.length > 0 && selections.every((it) => it.keepsSelectAll);
+}
+
+// Like `builder.findAllSelections()`, but aggregates select their aliases
+// instead of the columns they're passed (#2219). Aggregates without an alias
+// are left out, as the name of their column differs between databases.
+function findJoinSelections(builder: QueryBuilder): Selection[] {
+  let selections: Selection[] = [];
+
+  builder.forEachOperation(true, (op) => {
+    if (isSelectOperation(op)) {
+      selections = selections.concat(op.aggregateSelections || op.selections);
+    }
+  });
+
+  return selections;
+}
+
+// `(column) => builder.hasSelectionAs(column, column)`, but ignoring the columns
+// passed to aggregates, as they don't select them.
+function createHasSelectionAs(builder: QueryBuilder): (column: string) => boolean {
+  if (builder.has(isAggregateOperation)) {
+    const selectionQuery = builder.clone().clear(isAggregateOperation);
+    // Explicit, as a query with only aggregates doesn't select all columns.
+    return (column) => selectionQuery.hasSelectionAs(column, column, true);
+  } else {
+    return (column) => builder.hasSelectionAs(column, column);
+  }
+}
+
+// Only `SelectOperation`s have `aggregateSelections`. Checked without the
+// class, which this module can't import: the modules import each other.
+function isSelectOperation(op: unknown): op is SelectOperation {
+  return (op as Partial<SelectOperation>).aggregateSelections !== undefined;
+}
+
+function isAggregateOperation(op: unknown): boolean {
+  return isSelectOperation(op) && op.aggregateSelections !== null;
+}
+
+function checkAliasLength(modelClass: ModelClass, alias: string): void {
   if (alias.length > ID_LENGTH_LIMIT) {
     throw modelClass.createValidationError({
       type: ValidationErrorType.RelationExpression,
@@ -453,12 +514,19 @@ function checkAliasLength(modelClass: JoinModelClass, alias: string): void {
   }
 }
 
-export {
-  RelationJoiner,
-  type FlatRow,
-  type JoinModel,
-  type JoinModelClass,
-  type JoinOptions,
-  type JoinQueryBuilder,
-  type JoinRelation,
-};
+// Whether `expression` has the relations of `path`, like `['pets', 'toys']`.
+function containsPath(expression: RelationExpression, path: string[]): boolean {
+  let current: RelationExpression | null = expression;
+
+  for (const name of path) {
+    current = current.childExpression(name);
+
+    if (current === null) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export { RelationJoiner, type FlatRow, type JoinModel, type JoinOptions, type JoinRelation };

@@ -1,16 +1,15 @@
 import { clone } from './modelClone';
 import { bindKnex } from './modelBindKnex';
 import { validate } from './modelValidate';
-import { isMsSql } from '../utils/knexUtils';
+import { getDialect, isMsSql, isPostgres } from '../utils/knexUtils';
 import { visitModels } from './modelVisitor';
 import { hasId, getSetId } from './modelId';
-import { map as promiseMap } from '../utils/promiseUtils';
 import { toJson, toDatabaseJson } from './modelToJson';
 import { values, propKey, hasProps } from './modelValues';
 import { defineNonEnumerableProperty } from './modelUtils';
 import { parseRelationsIntoModelInstances } from './modelParseRelations';
 import { fetchTableMetadata, tableMetadata } from './modelTableMetadata';
-import { asArray, isFunction, isString, asSingle } from '../utils/objectUtils';
+import { asArray, isFunction, isObject, isString, asSingle } from '../utils/objectUtils';
 import { setJson, setFast, setRelated, appendRelated, setDatabaseJson } from './modelSet';
 import {
   getJsonAttributes,
@@ -54,6 +53,7 @@ import type {
   FetchTableMetadataOptions,
   TableMetadataOptions,
 } from './modelTableMetadata';
+import { removeOverriddenQueryProps } from './modelQueryProps';
 
 // The JSON (or database row) a model is created from or converted into. Its
 // properties are the user's columns and relations, which hold anything.
@@ -191,7 +191,6 @@ class Model {
   declare static $$propToCol: Map<string, string>;
   declare static $$relationMappings: RelationMappings;
   declare static $$relations: Record<string, Relation>;
-  declare static $$relationArray: Relation[];
   declare static $$relationNames: string[];
   declare static $$jsonAttributes: string[];
   declare static $$columnNameMappers: ColumnNameMappers | null;
@@ -551,6 +550,22 @@ class Model {
   static getConcurrency(knex?: Knex | null): number {
     const DEFAULT_CONCURRENCY = 4;
 
+    // A transaction has one connection. node-postgres runs the queries sent to
+    // a connection one at a time, pg 8 warns when more than one waits for it,
+    // and pg 9 will reject them. So in a Postgres transaction objection sends
+    // them one at a time, even if the model's concurrency is higher, unless the
+    // connection uses pg's pipeline mode (pg 8.23+), which is made for several
+    // queries at a time. The MySQL and MariaDB drivers queue the queries of a
+    // connection themselves, and keep the default.
+    if (
+      knex &&
+      (knex as { isTransaction?: boolean }).isTransaction &&
+      usesPg(knex) &&
+      !usesPipelineMode(knex)
+    ) {
+      return 1;
+    }
+
     if (this.concurrency === null) {
       if (!knex) {
         return DEFAULT_CONCURRENCY;
@@ -751,6 +766,7 @@ class Model {
     }
 
     if (model instanceof modelClass) {
+      removeOverriddenQueryProps(model);
       return parseRelationsIntoModelInstances(model, model, options);
     } else {
       return modelClass.fromJson(model as ModelJson, options);
@@ -855,9 +871,9 @@ class Model {
       }
     });
 
-    return promiseMap(promises, (it: unknown) => it, {
-      concurrency: this.getConcurrency(this.knex()),
-    });
+    // The traversers have all been called above, so a concurrency limit here
+    // would limit nothing.
+    return Promise.all(promises);
   }
 }
 
@@ -946,7 +962,7 @@ function instanceQuery({
 }): QueryBuilder {
   const modelClass = instance.constructor as ModelClass;
 
-  return modelClass
+  const query = modelClass
     .query(transaction)
     .findOperationFactory(() => {
       return new InstanceFindOperation('find', { instance });
@@ -972,6 +988,11 @@ function instanceQuery({
     .unrelateOperationFactory(() => {
       throw new Error('`unrelate` makes no sense in this context');
     });
+
+  // objection's own factories: their operations have no hooks assigned to
+  // them, see `markCustomFactoryOperation()`.
+  query._customOperationFactories = false;
+  return query;
 }
 
 interface RelatedQueryArgs {
@@ -1036,6 +1057,9 @@ function relatedQuery(
       return relation.unrelate(builder, owner);
     });
 
+  // objection's own factories: their operations have no hooks assigned to them,
+  // see `markCustomFactoryOperation()`.
+  query._customOperationFactories = false;
   query._isRelatedQuery = true;
   return query;
 }
@@ -1164,6 +1188,20 @@ function getTraverseArgs(
     models,
     filterConstructor,
   } as TraverseArgs;
+}
+
+// The clients that use node-postgres: postgres and cockroachdb (whose dialect
+// is also `postgresql`), and redshift.
+function usesPg(knex: Knex): boolean {
+  return isPostgres(knex) || getDialect(knex) === 'redshift';
+}
+
+// Whether the knex config turns on pg's pipeline mode: `connection: { ...,
+// pipeline: true }`. A connection string or function can't be read, and counts
+// as no.
+function usesPipelineMode(knex: Knex): boolean {
+  const connection = (knex.client as { config?: { connection?: unknown } }).config?.connection;
+  return isObject(connection) && (connection as { pipeline?: unknown }).pipeline === true;
 }
 
 function asPropsArray(props: OmitProps): string[] {

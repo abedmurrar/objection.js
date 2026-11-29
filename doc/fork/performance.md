@@ -18,6 +18,7 @@ The fork does less work per query than objection.js 3.1.5. The generated SQL and
 | Hooks run without promises (4.1.3)     | Every phase of a query (`onBefore1` ... `onAfter3`, `runBefore()`, `runAfter()`) used to chain promises and await each hook, about 40 promises per query, even with no hooks. The hooks now run one after another and only wait when a hook returns a promise.                  |
 | Graph inserts in one query per table on MySQL (4.1.2) | `insertGraph()` and `upsertGraph()` inserted one row per query on MySQL. They now insert the rows of a table together, as on postgres: a person with 2 pets with 2 toys each takes 3 inserts instead of 7.                                                                         |
 | Graph unrelates in one statement (4.2.3) | `upsertGraph()` deletes the join rows of the many-to-many rows it unrelates by the ids of both sides in one statement. MySQL fetched their ids in a separate query first: an `upsertGraph()` that unrelates one item takes 4.6 ms instead of 5.1 ms on MySQL 8.4. See [Many-to-many writes](./mysql.md#many-to-many-writes). |
+| Deletes without promises (4.2.7) | Every delete waited on two promises, from its `beforeDelete` and `afterDelete` hooks, even when the model has neither. They now return right away without them, and a query with one where operation skips looking for where clauses to group: `deleteById()` takes 16.2% fewer instructions, a delete with a where 12.0% fewer, and on MySQL 8.4 a `deleteById()` takes 206.0 µs instead of 216.4 µs. |
 | Rows written to models directly | Every row of a query went through `fromDatabaseJson()`, `$setDatabaseJson()` and `$parseDatabaseJson()`, and with `snakeCaseMappers()` it was copied into a mapped object before it was copied onto the model. `withGraphJoined()` built such an object for every model of every row. When a model class keeps these methods, the columns are now written to the model directly: `withGraphJoined()` takes 22.5% fewer instructions, `withGraphFetched()` 13.8% fewer, and 1000 rows with `snakeCaseMappers()` 22.2% fewer. |
 
 ## Benchmarks
@@ -64,25 +65,27 @@ The scenarios that are dominated by rows, graphs and validation are unchanged by
 
 ## Compared with other ORMs
 
-`bench/orms` runs the same scenarios on a real MySQL 8.4 through the mysql2 driver with this fork, objection 3.1.5 and 4.4.2, raw knex, kysely, drizzle-orm, sequelize, typeorm and mikro-orm, each with its own API. These are the results of 4.2.5, on Linux with Node.js 24.17 and MySQL 8.4 in Docker, median time per operation of 3 rounds, all from one run on a quiet machine:
+`bench/orms` runs the same scenarios on a real MySQL 8.4 through the mysql2 driver with this fork, objection 3.1.5 and 4.4.2, raw knex, kysely, drizzle-orm, sequelize, typeorm and mikro-orm, each with its own API. These are the results of 4.7.0 (2026-11-17), on Linux with Node.js 24.17 and MySQL 8.4 in Docker, median time per operation of 3 rounds, all from one run on a quiet machine. The other contenders are the same versions as in the previous run, of 4.2.5:
 
 | Scenario                        | This fork | objection 3.1.5 | objection 4.4.2 | Fastest other ORM     | knex (no ORM) | kysely   |
 | ------------------------------- | --------: | --------------: | --------------: | --------------------- | ------------: | -------: |
-| Find by id                      |  178.2 µs |        204.9 µs |        226.8 µs | typeorm, 190.8 µs     |      144.2 µs | 111.3 µs |
-| Find 100 rows                   |  252.2 µs |        262.6 µs |        334.0 µs | typeorm, 325.4 µs     |      206.1 µs | 188.6 µs |
-| Find 1000 rows                  |  714.1 µs |        772.3 µs |         1.09 ms | drizzle-orm, 1.16 ms  |      528.2 µs | 499.2 µs |
-| Delete by id                    |  169.2 µs |        172.7 µs |        199.6 µs | drizzle-orm, 127.3 µs |      103.1 µs |  97.1 µs |
-| Eager loading, separate queries |   2.66 ms |         2.73 ms |         3.35 ms | drizzle-orm, 3.23 ms  |       1.98 ms |  1.97 ms |
-| Eager loading, one query        |   2.27 ms |         2.59 ms |         3.23 ms | typeorm, 2.85 ms      |       1.61 ms | 100.2 ms |
-| Batch insert of 100 rows        |   4.16 ms |    not on MySQL |    not on MySQL | mikro-orm, 4.14 ms    |       3.89 ms |  3.96 ms |
-| Nested insert                   |   4.64 ms |         5.00 ms |         5.48 ms | drizzle-orm, 4.25 ms  |       4.17 ms |  4.09 ms |
-| `upsertGraph()` in a transaction |   6.22 ms |         6.45 ms |         7.33 ms | none has one          |               |          |
+| Find by id                      |  164.4 µs |        178.8 µs |        205.3 µs | typeorm, 179.6 µs     |      120.4 µs |  96.9 µs |
+| Find 100 rows                   |  248.6 µs |        269.6 µs |        339.5 µs | drizzle-orm, 317.2 µs |      205.5 µs | 183.3 µs |
+| Find 1000 rows                  |  720.7 µs |        740.9 µs |         1.13 ms | typeorm, 1.16 ms      |      544.0 µs | 509.9 µs |
+| Delete by id                    |  156.9 µs |        167.2 µs |        193.0 µs | drizzle-orm, 130.0 µs |      111.4 µs |  94.8 µs |
+| Eager loading, separate queries |   2.70 ms |         2.68 ms |         3.46 ms | drizzle-orm, 3.31 ms  |       1.99 ms |  1.93 ms |
+| Eager loading, one query        |   2.29 ms |         2.62 ms |         3.21 ms | typeorm, 2.97 ms      |       1.62 ms | 103.4 ms |
+| Batch insert of 100 rows        |   4.24 ms |    not on MySQL |    not on MySQL | mikro-orm, 4.14 ms    |       3.97 ms |  3.93 ms |
+| Nested insert                   |   4.28 ms |         4.70 ms |         5.19 ms | drizzle-orm, 4.14 ms  |       4.04 ms |  4.01 ms |
+| `upsertGraph()` in a transaction |   6.22 ms |         6.25 ms |         7.23 ms | none has one          |               |          |
 
-The nested insert is a person with 2 pets with 2 toys each, in a transaction. kysely's eager loading in one query builds the graph from JSON aggregates, which is slow on MySQL.
+The nested insert is a person with 2 pets with 2 toys each, in a transaction. kysely's eager loading in one query builds the graph from JSON aggregates, which is slow on MySQL. The eager loading with separate queries of this fork and of objection 3.1.5 were within their spread in this run (±2.0% and ±6.2%); a rerun of that scenario with 5 rounds put the fork 3% ahead, at 2.81 ms against 2.90 ms.
 
-Among the ORMs, the fork was the fastest at finding rows and at eager loading. drizzle-orm, typeorm and sequelize deleted a row by id faster, and drizzle-orm and mikro-orm were faster at the nested insert; mikro-orm's batch insert was even. Inserts and updates of single rows and transactions take mostly MySQL's commit to disk, about 3 to 4 ms here, and all contenders were within 9% of each other there.
+Compared with the run of 4.2.5, the fork found a row by id 8% faster (164.4 µs against 178.2 µs) and deleted one 7% faster (156.9 µs against 169.2 µs), and the nested insert took 8% less (4.28 ms against 4.64 ms). The other scenarios were within 2% of that run.
 
-knex and kysely, which are query builders and don't create models, are faster than every ORM at the small queries. The fork builds on knex, so knex's own work per query is part of every query: a find by id took 34 µs more than knex and 67 µs more than kysely. kysely also uses mysql2's connection pool, but that explains only a small part of its lead over knex (23% at a find by id in this run): with mysql2's pool, the fork found rows by id 2% to 17% faster. See [mysql2's own connection pool](./mysql.md#mysql2-s-own-connection-pool). Times on a database depend on the machine and on what else runs on it; run the benchmark on your own setup before relying on these numbers.
+Among the ORMs, the fork was the fastest at finding rows and at eager loading, with separate queries or with one. drizzle-orm (130.0 µs), typeorm (150.5 µs) and sequelize (154.2 µs) deleted a row by id faster, drizzle-orm was faster at the nested insert, and mikro-orm at the batch insert. Inserts and updates of single rows and transactions take mostly MySQL's commit to disk, about 3 to 4 ms here, and all contenders were within 11% of each other there.
+
+knex and kysely, which are query builders and don't create models, are faster than every ORM at the small queries. The fork builds on knex, so knex's own work per query is part of every query: a find by id took 44 µs more than knex and 68 µs more than kysely. kysely also uses mysql2's connection pool, but that explains only a part of its lead over knex (kysely took 20% less time at a find by id in this run): with mysql2's pool, the fork found a row by id 10% faster, and rows of 100 and 1000 no faster. See [mysql2's own connection pool](./mysql.md#mysql2-s-own-connection-pool). Times on a database depend on the machine and on what else runs on it; run the benchmark on your own setup before relying on these numbers.
 
 ## The TypeScript build
 
@@ -103,6 +106,18 @@ The source is TypeScript, compiled to CommonJS by `tsc`. The compiled code does 
 4.0.0-alpha.0 ran every query of `withGraphFetched()` and `fetchGraph()` one at a time on MySQL, along with the graph writes, which deadlocked when they ran concurrently. Reads don't deadlock, so eager loading runs its queries 4 at a time again, as in objection.js 3.1.5. Since 4.1.2, graph writes insert the rows of a table in one query, and since 4.2.2 they run 4 queries at a time on MySQL too: with 1 ms per query, `upsertGraph()` of 20 persons with pets takes 32 ms instead of 101 ms (68% less), and on a real MySQL 8.4 an `upsertGraph()` of a person, 2 pets and 4 toys takes 14.0 ms instead of 28.2 ms without a transaction, and 6.6 ms instead of 7.5 ms in one. See [Graph operations run 4 queries at a time](./mysql.md#graph-operations-run-4-queries-at-a-time). With 1 ms per query, `withGraphFetched('[pets.toys, movies]')` takes 23.5% less time than in 4.0.0-alpha.0.
 
 The number of queries doesn't change: eager loading runs one query per relation in the expression for all the models, not one per model.
+
+## Graph operations in a Postgres transaction
+
+A transaction has one connection. node-postgres runs the queries of a connection one at a time, so the 4 queries that eager loading and graph writes send at once wait in pg's queue. pg 8 prints a deprecation warning when more than one waits, and pg 9 will reject them. Since 4.4.7, objection sends the queries of a Postgres transaction one at a time, which is slower because objection builds the next query only after the last one returns. With pg's pipeline mode (`connection: { ..., pipeline: true }`, pg 8.23 or later), pg sends the queries without waiting, and objection keeps sending 4 at a time.
+
+In one transaction, an `insertGraph()` of 4 persons with 2 pets, a car and a book each, a `withGraphFetched('[pets, cars, books]')` of them, an `upsertGraph()` that deletes the related rows, and a delete of the persons, median of 500 runs on postgres in Docker:
+
+| | Time |
+| --- | --- |
+| 4.4.6, 4 queries at a time (pg warns) | 4.8-5.4 ms |
+| 4.4.7, one query at a time | 5.7-6.0 ms |
+| 4.4.7 with `pipeline: true`, 4 queries at a time | 3.8-4.4 ms |
 
 ## Running the benchmarks
 

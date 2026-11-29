@@ -218,7 +218,16 @@ There are two methods that can be used to load relations eagerly: [withGraphFetc
 
 As mentioned, this method uses [SQL joins](https://www.postgresql.org/docs/12/tutorial-join.html) to join all the relations defined in the `relationExpression` and then parses the result into a graph of model instances equal to the one you get from `withGraphFetched`. The main benefit of this is that you can filter the query based on the relations. See the examples.
 
-By default left join is used but you can define the join type using the [joinOperation](/api/types/#type-graphoptions) option.
+By default left join is used but you can define the join type using the [joinOperation](/api/types/#type-graphoptions) option. It applies to the relations of the call it's passed to, so one query can join some relations with `innerJoin` and others with `leftJoin`:
+
+```js
+// People who have pets, with their movies if they have any.
+const people = await Person.query()
+  .withGraphJoined('pets', { joinOperation: 'innerJoin' })
+  .withGraphJoined('movies', { joinOperation: 'leftJoin' });
+```
+
+A query that uses both `withGraphJoined()` and `withGraphFetched()` joins all its relations, whichever method comes first, so its `where()` and `orderBy()` can refer to the joined tables.
 
 In TypeScript, the relation expression is checked and the loaded relations are added to the result type, like with [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched).
 
@@ -226,6 +235,8 @@ In TypeScript, the relation expression is checked and the loaded relations are a
 
 - `limit`, `page` and `range` methods will work incorrectly because they will limit the result set that contains all the result rows in a flattened format. For example the result set of the eager expression children.children will have 10 \* 10 \* 10 rows assuming that you fetched 10 models that all had 10 children that all had 10 children.
 - All models in the relation expression, including the root model, need a primary key. The flat result rows are grouped into a graph using the [idColumn](/api/model/static-properties.html#static-idcolumn) values, so the `idColumn` must exist in the table and uniquely identify the rows. If it doesn't, `withGraphJoined` throws an error instead of returning a wrong result. Use [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) for models without a primary key.
+- The relations are joined as subqueries, and only the selections of their modifiers that objection can name are selected from them: columns, aliased columns like `'name as petName'`, aggregates with an alias like `count('* as toyCount')`, `count('id', { as: 'toyCount' })` or `sum({ totalPrice: 'price' })`, [ref](/api/objection/#ref) and [raw](/api/objection/#raw) with `as()`, subqueries with `as()`, and raw SQL that ends with an alias like `as "petName"`, `as pet_name` or `as ??`. Subqueries and raw SQL like this are selected in addition to the other columns, and don't change which other columns are selected. Other selections, like `count()` without an alias or raw SQL with an unquoted alias that has upper case letters, are missing from the result: give them an alias.
+- To merge the rows into models, `withGraphJoined` adds the [idColumn](/api/model/static-properties.html#static-idcolumn) and the relation columns to the selections of the joined subqueries. A modifier that uses `groupBy` needs to group by the `idColumn` too, for example `groupBy('animals.id')`, as most databases don't allow selecting columns that aren't grouped. To group by other columns only, use [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched).
 
 **About performance:**
 
