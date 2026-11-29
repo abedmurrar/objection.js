@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.9.1 (2026-11-29)
+
 ### Bug fixes
 
 Graph writes that lost data, ported from [ditojs/objection](/fork/dito.md). See [The order of the writes](/guide/query-examples.md#the-order-of-the-writes):
