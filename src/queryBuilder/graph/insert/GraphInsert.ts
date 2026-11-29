@@ -43,7 +43,7 @@ class GraphInsert extends GraphOperation {
       edge.relation.isObjectionBelongsToOneRelation &&
       // Ignored models don't replace the current one, so their keys must not
       // be copied to the owner either (#261).
-      this.graphData.actions.get(edge.relatedNode) !== 'ignore'
+      edge.relatedNode.action !== 'ignore'
     ) {
       // In case of BelongsToOneRelation the owner node depends on the related
       // node because the owner node has the foreign key.

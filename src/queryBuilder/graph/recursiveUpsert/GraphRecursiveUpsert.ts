@@ -7,7 +7,7 @@ class GraphRecursiveUpsert extends GraphOperation {
     return [
       new GraphRecursiveUpsertAction(this.graphData, {
         nodes: this.graph.nodes.filter((node) => {
-          const shouldRelate = this.graphData.actions.get(node) === 'relate';
+          const shouldRelate = node.action === 'relate';
           return shouldRelate && hasRelations(node.obj);
         }),
       }),
