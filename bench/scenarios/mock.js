@@ -114,6 +114,15 @@ module.exports = {
     return () => Person.query().delete().where('age', '<', 20);
   },
 
+  // Five operation classes or more, like most real queries, make V8's call
+  // sites of the operations megamorphic, which the smaller scenarios miss.
+  'execute: findById with select': async (objection) => {
+    const { Person } = defineModels(objection);
+    bind(objection, { Person }, { personCount: 1 });
+
+    return () => Person.query().findById(1).select('id', 'firstName');
+  },
+
   'execute: deleteById': async (objection) => {
     const { Person } = defineModels(objection);
     bind(objection, { Person });

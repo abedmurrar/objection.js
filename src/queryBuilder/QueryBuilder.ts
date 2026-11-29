@@ -8,7 +8,7 @@ import { ValidationErrorType } from '../model/ValidationError';
 import { isObject, isFunction, asArray } from '../utils/objectUtils';
 import { isPromise } from '../utils/promiseUtils/isPromise';
 import { RelationExpression, DuplicateRelationError } from './RelationExpression';
-import { assertIdNotUndefined } from '../utils/assert';
+import { hasUndefinedId } from '../utils/assert';
 
 import { Selection } from './operations/select/Selection';
 
@@ -133,6 +133,9 @@ class QueryBuilder extends QueryBuilderBase {
   declare _findOperationOptions: FindOptions;
   declare _relatedQueryFor: unknown;
   declare _isRelatedQuery: boolean;
+  // An error in how the query was made, like `for()` on a query that isn't a
+  // static `relatedQuery()`, or `deleteById(undefined)`. Thrown when the query
+  // is executed or built, before any hook runs.
   declare _forError: Error | null;
 
   declare _findOperationFactory: OperationFactory;
@@ -1228,11 +1231,14 @@ class QueryBuilder extends QueryBuilderBase {
     // The id is checked before any hook, like a static `beforeDelete`, runs.
     // Also with `skipUndefined()`: the id is the only condition, so leaving it
     // out would delete every row.
-    return withWhereScope(this, () => this.findById(id))
-      .delete()
-      .runBefore(() => {
-        assertIdNotUndefined(id, `undefined was passed to deleteById`);
-      });
+    // The error is kept and thrown when the query is executed or built, before
+    // any hook, like the errors of `for()`. A `runBefore()` that checked it was
+    // a fifth operation class in the query, which made it twice as slow.
+    if (this._forError === null && hasUndefinedId(id)) {
+      this._forError = new Error('undefined was passed to deleteById');
+    }
+
+    return withWhereScope(this, () => this.findById(id)).delete();
   }
 
   findById(...args: unknown[]): this {

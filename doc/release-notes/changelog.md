@@ -4,11 +4,20 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Performance
+
+- `deleteById()` checked its id in a `runBefore()` operation. That was the fifth class of operation in the query, which made V8's call sites for the operations megamorphic. It checks the id when it's called now, and throws the error when the query is executed or built, before any hook, like the errors of `for()`. `deleteById()` runs about 21% fewer instructions in the benchmarks (`bench/count.js`), 151.5k against 119.8k per query.
+
+### Bug fixes
+
+- Hooks assigned to the operation of a custom operation factory, like an `onBuild` that adds a `where` clause, were lost when the query was cloned to run, so the delete or update left out what they added. Clones keep them now.
+- `deleteById(undefined)` with `toKnexQuery()` threw "undefined was passed to findById". It throws "undefined was passed to deleteById" now, as when the query is executed.
+
 ## 4.9.3 (2026-11-29)
 
 ### Performance
 
-- Each operation worked out which hooks it has again for every clone, and a query is cloned when it runs. Clones keep it now, except the operations of custom operation factories, which can have hooks assigned to their instances. `deleteById()` runs about 7.6% fewer instructions in the benchmarks.
+- Each operation worked out which hooks it has again for every clone, and a query is cloned when it runs. Clones keep it now, except the operations of custom operation factories, which can have hooks assigned to their instances. `deleteById()` runs 9.4% fewer instructions in CI's count of the benchmarks (`bench/count.js`).
 
 ### Bug fixes
 
