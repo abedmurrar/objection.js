@@ -243,6 +243,8 @@ queryBuilder = queryBuilder.patchAndFetchById(id, modelOrObject);
 
 Just like [patch](/api/query-builder/mutate-methods.html#patch) for a single item, but also fetches the updated row from the database afterwards.
 
+With an empty patch, like `patchAndFetchById(1, {})`, nothing is written, and the unchanged model is returned if a row matches the query, or `undefined` if none does.
+
 ##### Arguments
 
 | Argument      | Type                                         | Description                                               |

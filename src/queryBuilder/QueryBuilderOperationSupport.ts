@@ -76,6 +76,9 @@ class QueryBuilderOperationSupport {
   declare _isPartialQuery: boolean;
   declare _activeOperations: ActiveOperation[];
   declare _whereScope: WhereScope | null;
+  // The operations that the `onBuild` hooks of the context added when the
+  // query was built, which `toFindQuery()` leaves out, or `null`.
+  declare _contextOperations: Set<Operation> | null;
 
   constructor(...args: [modelClass: ModelClass]) {
     (this.constructor as typeof QueryBuilderOperationSupport).init(this, ...args);
@@ -89,6 +92,7 @@ class QueryBuilderOperationSupport {
   ): void {
     self._modelClass = modelClass;
     self._operations = [];
+    self._contextOperations = null;
     self._operationsVersion = 0;
     self._operationsSummary = null;
     self._context = skipContext ? null! : new this.QueryBuilderContext(self);
@@ -337,6 +341,17 @@ class QueryBuilderOperationSupport {
 
   toFindQuery(): this {
     const findQuery = this.clone();
+    const contextOperations = this._contextOperations;
+
+    if (contextOperations !== null) {
+      // The `onBuild` hooks of the context add their operations again when
+      // the find query is built, so they'd be there twice, like a join. The
+      // clone has the operations in the same order.
+      findQuery._operations = findQuery._operations.filter(
+        (_, index) => !contextOperations.has(this._operations[index]),
+      );
+    }
+
     const operationsToReplace: Array<{ op: Operation; findOp: Operation }> = [];
     const operationsToRemove: Operation[] = [];
 
