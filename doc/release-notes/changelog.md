@@ -4,9 +4,13 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Bug fixes
+
+- On MySQL, a `patch()`, `update()` or `delete()` with a subquery that joins the written table with `joinRaw()`, like `.whereIn('id', Owner.query().joinRaw('join items as i2 on ...').select('i2.id'))`, failed with "You can't specify target table ... for update in FROM clause". The raw SQL's first word was read as the joined table, so the subquery wasn't wrapped like the ones of `join()` and `joinRelated()`. It is now. MariaDB wasn't affected.
+
 ### Internal
 
-- New integration tests for the MySQL and MariaDB code paths that no test ran: the casts of `ref()` and `val()` to each MySQL type, `castJson()`, `castBool()` of JSON fields, `whereJsonHasAny()` and `whereJsonHasAll()` without keys, patches of array indexes into a NULL json column, a `merge()` that sets the id, batch insert ids returned as BigInts by the mariadb driver, and the wrapping of update and delete subqueries that join the written table through a subquery, a model class, `raw()` or nested `joinRelated()` (`tests/integration/misc/mysqlPaths.js`). One of them is skipped on MySQL for a known bug: a subquery that joins the written table with `joinRaw()` isn't wrapped, and MySQL rejects the statement with "You can't specify target table ... for update in FROM clause".
+- New integration tests for the MySQL and MariaDB code paths that no test ran: the casts of `ref()` and `val()` to each MySQL type, `castJson()`, `castBool()` of JSON fields, `whereJsonHasAny()` and `whereJsonHasAll()` without keys, patches of array indexes into a NULL json column, a `merge()` that sets the id, batch insert ids returned as BigInts by the mariadb driver, and the wrapping of update and delete subqueries that join the written table through a subquery, a model class, `raw()` or nested `joinRelated()` (`tests/integration/misc/mysqlPaths.js`).
 
 ## 4.9.3 (2026-11-29)
 
