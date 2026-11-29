@@ -5,6 +5,7 @@ const { Model, raw } = require('../../../');
 const { ModelGraph } = require('../../../lib/model/graph/ModelGraph');
 const { GraphInsert } = require('../../../lib/queryBuilder/graph/insert/GraphInsert');
 const { GraphOptions } = require('../../../lib/queryBuilder/graph/GraphOptions');
+const { GraphData } = require('../../../lib/queryBuilder/graph/GraphData');
 const { GraphNodeDbExistence } = require('../../../lib/queryBuilder/graph/GraphNodeDbExistence');
 const { GraphFetcher } = require('../../../lib/queryBuilder/graph/GraphFetcher');
 const { asArray } = require('../../../lib/utils/objectUtils');
@@ -1040,12 +1041,10 @@ module.exports = (session) => {
         .then((currentGraph) => {
           numExecutedQueries = 0;
 
-          const graphInsert = new GraphInsert({
-            graph,
-            currentGraph,
-            graphOptions,
-            nodeDbExistence,
-          });
+          // Like `upsertGraph()`, which plans the actions before the first write.
+          const graphData = new GraphData({ graph, currentGraph, graphOptions, nodeDbExistence });
+          graphData.planActions();
+          const graphInsert = new GraphInsert(graphData);
           const actions = graphInsert.createActions();
           let promise = Promise.resolve();
 

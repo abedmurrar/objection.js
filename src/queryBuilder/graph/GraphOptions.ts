@@ -105,20 +105,15 @@ class GraphOptions {
     return !!getCurrentNode(node, graphData);
   }
 
-  shouldPatch(node: GraphNode, graphData: GraphData): boolean {
-    return (
-      this.shouldPatchOrUpdateIgnoreDisable(node, graphData) &&
-      !this._hasOption(node, NO_UPDATE) &&
-      !this._hasOption(node, UPDATE)
-    );
+  // Whether a node that the graph relates or patches is written with `patch()`
+  // or `update()`. With `noUpdate`, it's neither, and only the foreign keys of
+  // its BelongsToOneRelations are patched.
+  shouldPatch(node: GraphNode): boolean {
+    return !this._hasOption(node, NO_UPDATE) && !this._hasOption(node, UPDATE);
   }
 
-  shouldUpdate(node: GraphNode, graphData: GraphData): boolean {
-    return (
-      this.shouldPatchOrUpdateIgnoreDisable(node, graphData) &&
-      !this._hasOption(node, NO_UPDATE) &&
-      this._hasOption(node, UPDATE)
-    );
+  shouldUpdate(node: GraphNode): boolean {
+    return !this._hasOption(node, NO_UPDATE) && this._hasOption(node, UPDATE);
   }
 
   // Like `shouldUnrelate` but ignores settings that explicitly disable unrelate operations.
@@ -131,7 +126,9 @@ class GraphOptions {
       !getNode(currentNode, graphData.graph) &&
       !hasIgnoredOtherModel(currentNode, graphData) &&
       !this._hasOption(currentNode, NO_UNRELATE) &&
-      this.shouldUnrelateIgnoreDisable(currentNode)
+      (this.shouldUnrelateIgnoreDisable(currentNode) ||
+        // The unrelate replaces a delete, so `noDelete` disables it too.
+        (!this._hasOption(currentNode, NO_DELETE) && shouldUnrelateKeptRow(currentNode, graphData)))
     );
   }
 
@@ -140,7 +137,9 @@ class GraphOptions {
       !getNode(currentNode, graphData.graph) &&
       !hasIgnoredOtherModel(currentNode, graphData) &&
       !this._hasOption(currentNode, NO_DELETE) &&
-      !this.shouldUnrelateIgnoreDisable(currentNode)
+      !this.shouldUnrelateIgnoreDisable(currentNode) &&
+      // Rows that the graph keeps in another place must not be deleted (#214).
+      !graphData.keptNodeForRow(currentNode)
     );
   }
 
@@ -149,12 +148,10 @@ class GraphOptions {
   }
 
   // The graph ignores models that it neither inserts, relates nor patches, like
-  // models skipped by \`noInsert\` or \`noRelate\`. Inserted models have ids and
-  // can look like models to relate afterwards, so we check that they were
-  // inserted too.
+  // models skipped by `noInsert` or `noRelate`. Only called before the first
+  // write, see `GraphData.planActions()`.
   shouldIgnore(node: GraphNode, graphData: GraphData): boolean {
     return (
-      !node.userData.inserted &&
       !this.shouldInsertOrRelate(node, graphData) &&
       !this.shouldPatchOrUpdateIgnoreDisable(node, graphData)
     );
@@ -228,6 +225,20 @@ function getCurrentNode(
   }
 
   return graphData.currentGraph.nodeForNode(node);
+}
+
+// A row that the graph keeps in another place is unrelated here instead of
+// being deleted, unless it's a has-many row that the graph relates through the
+// same relation: that relate moves it by overwriting the foreign key, which
+// may not be nullable.
+function shouldUnrelateKeptRow(currentNode: GraphNode, graphData: GraphData): boolean {
+  const keptNode = graphData.keptNodeForRow(currentNode);
+  const relation = currentNode.parentEdge?.relation;
+
+  return (
+    !!keptNode &&
+    !(relation?.isObjectionHasManyRelation && keptNode.parentEdge?.relation === relation)
+  );
 }
 
 // An ignored model that isn't the current model of a BelongsToOneRelation

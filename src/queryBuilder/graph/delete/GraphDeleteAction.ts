@@ -68,7 +68,7 @@ class GraphDeleteAction extends GraphAction {
     relation: GraphRelation,
     nodes: GraphNode[],
   ): boolean {
-    if (!this.graphOptions.shouldUnrelate(nodes[0], this.graphData)) {
+    if (this.graphData.actions.get(nodes[0]) !== 'unrelate') {
       return false;
     }
 
@@ -128,7 +128,7 @@ class GraphDeleteAction extends GraphAction {
     // one field of the parent node.
     return nodes.filter((node) => {
       return !(
-        this.graphOptions.shouldUnrelate(node, this.graphData) &&
+        this.graphData.actions.get(node) === 'unrelate' &&
         node.parentEdge!.relation.isObjectionBelongsToOneRelation
       );
     });
@@ -143,7 +143,7 @@ class GraphDeleteAction extends GraphAction {
       const nodesByParent = groupBy(nodes, getParent);
 
       nodesByParent.forEach((nodes, parentNode) => {
-        const shouldUnrelate = this.graphOptions.shouldUnrelate(nodes[0], this.graphData);
+        const shouldUnrelate = this.graphData.actions.get(nodes[0]) === 'unrelate';
 
         // Forked, so that the options set below stay on this query.
         const builder: QueryBuilder = (
