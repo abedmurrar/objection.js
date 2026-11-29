@@ -1,6 +1,6 @@
 const fc = require('fast-check');
 const chai = require('chai');
-const { Model } = require('../../../');
+const { Model, ValidationError } = require('../../../');
 
 // Random graphs for insertGraph() and upsertGraph(), checked against the
 // database. The models have a composite primary key, a nullable self
@@ -16,6 +16,11 @@ const { Model } = require('../../../');
 //   and stamp the time. The values that the graph gives are kept, and a node
 //   of upsertGraph() is only patched, and its hooks only called, when the graph
 //   gives it values that differ from the database (#2233, #2605).
+// - The same hooks, with `upsertGraph(..., { update: true })` and a schema on
+//   the models: the same nodes are written, with `update()` instead of
+//   `patch()`. So they are validated as updates: a changed node must give the
+//   required properties, and the defaults of the schema replace the values
+//   that it leaves out. The nodes that don't change aren't validated.
 // - A custom query builder that leaves the hidden rows out of every find query
 //   and overrides `findById()`. The rows it hides are left as they are.
 //
@@ -143,70 +148,13 @@ module.exports = (session) => {
     this.timeout(Math.max(60000, RUNS * 500));
     const t = tableNames('gh');
     const clock = { now: null };
-    // What each hook was called for: the owners' `tenant:id` keys and the pets'
-    // names.
-    const calls = { ownerInserts: [], ownerUpdates: [], petInserts: [], petUpdates: [] };
+    const calls = hookCalls();
+    const { HookOwner, HookPet } = hookModels(calls, clock);
     let Owner;
-
-    class HookOwner extends Model {
-      $beforeInsert(context) {
-        super.$beforeInsert(context);
-        calls.ownerInserts.push(ownerKey(this));
-        this.name = normalizeName(this.name);
-        if (this.status === undefined) {
-          this.status = 'new';
-        }
-        this.createdAt = clock.now;
-      }
-
-      async $beforeUpdate(opt, context) {
-        await super.$beforeUpdate(opt, context);
-        calls.ownerUpdates.push(ownerKey(this));
-        if (this.name !== undefined) {
-          this.name = normalizeName(this.name);
-        }
-        if (this.updatedAt === undefined) {
-          this.updatedAt = clock.now;
-        }
-      }
-    }
-
-    class HookPet extends Model {
-      static beforeInsert({ inputItems }) {
-        for (const pet of inputItems) {
-          calls.petInserts.push(pet.name);
-          if (pet.kind === undefined) {
-            pet.kind = 'dog';
-          }
-        }
-      }
-
-      static beforeUpdate({ inputItems }) {
-        for (const pet of inputItems) {
-          calls.petUpdates.push(pet.name);
-          pet.updatedAt = clock.now;
-        }
-      }
-    }
-
-    const stateOptions = {
-      ownerFields: ['status', 'createdAt', 'updatedAt'],
-      petFields: ['kind', 'updatedAt'],
-    };
 
     before(async () => {
       await dropTables(knex, t);
-      await createTables(knex, t, {
-        owner: (table) => {
-          table.string('status');
-          table.integer('createdAt').nullable();
-          table.integer('updatedAt').nullable();
-        },
-        pet: (table) => {
-          table.string('kind');
-          table.integer('updatedAt').nullable();
-        },
-      });
+      await createTables(knex, t, HOOK_COLUMNS);
       ({ Owner } = defineModels(t, { OwnerBase: HookOwner, PetBase: HookPet }));
     });
 
@@ -238,7 +186,7 @@ module.exports = (session) => {
           await insertGraph(owners, extras);
 
           chai
-            .expect(await fetchState(knex, Owner, stateOptions))
+            .expect(await fetchState(knex, Owner, HOOK_STATE))
             .to.eql(expectedHookState(owners, extras));
 
           // Each insert hook ran once for each model, and no update hook ran.
@@ -265,7 +213,7 @@ module.exports = (session) => {
           async ([owners, extras, edits, newOwner]) => {
             await resetAll();
             await insertGraph(owners, extras);
-            const before = await fetchState(knex, Owner, stateOptions);
+            const before = await fetchState(knex, Owner, HOOK_STATE);
 
             const pets = await knex(t.pet).select('id', 'name', 'ownerTenant', 'ownerId');
             const graph = edits.map((edit) => toHookUpsert(edit, owners, pets));
@@ -291,37 +239,9 @@ module.exports = (session) => {
               expected.sort(byKey);
             }
 
-            chai.expect(await fetchState(knex, Owner, stateOptions)).to.eql(expected);
+            chai.expect(await fetchState(knex, Owner, HOOK_STATE)).to.eql(expected);
 
-            // The update hooks ran once for each node that changes, and not for
-            // the others, and the insert hooks once for each new model.
-            const changedOwners = edits.filter((edit) =>
-              ownerChanges(
-                before.find((it) => indexOf(owners, it) === edit.index),
-                edit,
-              ),
-            );
-            chai
-              .expect(sorted(calls.ownerUpdates))
-              .to.eql(sorted(changedOwners.map((edit) => ownerKey(owners[edit.index]))));
-            chai
-              .expect(sorted(calls.petUpdates))
-              .to.eql(
-                sorted(
-                  edits.flatMap((edit) =>
-                    edit.renamePets ? edit.keepPets.map((name) => petName(edit, name)) : [],
-                  ),
-                ),
-              );
-            chai.expect(calls.ownerInserts).to.eql(newOwner ? [ownerKey(newOwner)] : []);
-            chai
-              .expect(sorted(calls.petInserts))
-              .to.eql(
-                sorted([
-                  ...edits.flatMap((edit) => hookNewPets(edit).map((pet) => pet.name)),
-                  ...(newOwner ? newOwner.pets : []),
-                ]),
-              );
+            checkHookCalls(calls, { owners, before, edits, newOwner, patch: true });
 
             await checkIntegrity(knex, t);
             await checkPetsKept(knex, t, owners, edits, pets, graph);
@@ -329,6 +249,183 @@ module.exports = (session) => {
         ),
         { numRuns: RUNS, seed: SEED },
       ));
+  });
+
+  describe('random graphs with hooks that set columns, upserted with update: true', function () {
+    this.timeout(Math.max(60000, RUNS * 500));
+    const t = tableNames('gu');
+    const clock = { now: null };
+    const calls = hookCalls();
+    const { HookOwner, HookPet } = hookModels(calls, clock);
+    let Owner;
+
+    // With `update: true`, the changed nodes are validated as updates, not as
+    // patches: the schema's required properties must be given, and its
+    // defaults fill in the properties that the graph leaves out.
+    class UpdateOwner extends HookOwner {
+      static jsonSchema = {
+        type: 'object',
+        required: ['name'],
+        properties: {
+          name: { type: 'string' },
+          status: { type: 'string', default: 'new' },
+        },
+      };
+    }
+
+    class UpdatePet extends HookPet {
+      static jsonSchema = {
+        type: 'object',
+        required: ['name'],
+        properties: {
+          name: { type: 'string' },
+          kind: { type: 'string', default: 'dog' },
+        },
+      };
+    }
+
+    const upsertOptions = {
+      relate: ['tags', 'mentor'],
+      unrelate: ['tags', 'mentor'],
+      insertMissing: true,
+      update: true,
+    };
+
+    before(async () => {
+      await dropTables(knex, t);
+      await createTables(knex, t, HOOK_COLUMNS);
+      ({ Owner } = defineModels(t, { OwnerBase: UpdateOwner, PetBase: UpdatePet }));
+    });
+
+    after(() => dropTables(knex, t));
+
+    function clearCalls() {
+      for (const list of Object.values(calls)) {
+        list.length = 0;
+      }
+    }
+
+    async function insertGraph(owners, extras) {
+      await reset(knex, t);
+      clock.now = INSERT_STAMP;
+      await Owner.query(knex).insertGraph(toHookGraph(owners, extras), {
+        allowRefs: true,
+        relate: ['tags'],
+      });
+      clearCalls();
+      clock.now = UPSERT_STAMP;
+    }
+
+    it('upsertGraph() updates through the hooks exactly the nodes that change', () =>
+      fc.assert(
+        fc.asyncProperty(
+          hookOwnersArbitrary().chain(([owners, extras]) =>
+            fc.tuple(
+              fc.constant(owners),
+              fc.constant(extras),
+              // The owners give their required name, the current one or another.
+              hookEditsArbitrary(owners).map((edits) =>
+                edits.map((edit) => ({ ...edit, name: edit.name ?? owners[edit.index].name })),
+              ),
+              fc.option(newOwnerArbitrary(owners), { nil: null }),
+            ),
+          ),
+          async ([owners, extras, edits, newOwner]) => {
+            await insertGraph(owners, extras);
+            const before = await fetchState(knex, Owner, HOOK_STATE);
+
+            const pets = await knex(t.pet).select('id', 'name', 'ownerTenant', 'ownerId');
+            const graph = edits.map((edit) => toHookUpsert(edit, owners, pets));
+            if (newOwner) {
+              graph.push(toNewOwner(newOwner));
+            }
+
+            await Owner.query(knex).upsertGraph(graph, upsertOptions);
+
+            const expected = before.map((owner) => {
+              const edit = edits.find((it) => it.index === indexOf(owners, owner));
+              return edit ? applyHookEdit(owner, edit, { update: true }) : owner;
+            });
+            if (newOwner) {
+              expected.push(expectedNewOwner(newOwner));
+              expected.sort(byKey);
+            }
+
+            chai.expect(await fetchState(knex, Owner, HOOK_STATE)).to.eql(expected);
+            checkHookCalls(calls, { owners, before, edits, newOwner, patch: false });
+
+            await checkIntegrity(knex, t);
+            await checkPetsKept(knex, t, owners, edits, pets, graph);
+          },
+        ),
+        { numRuns: RUNS, seed: SEED },
+      ));
+
+    it('upsertGraph() rejects a changed node without its required properties', async () => {
+      await insertGraph(
+        [{ tenant: 1, id: 1, name: 'ann', pets: ['rex'], tags: [], mentor: null }],
+        [{ rawName: 'ann', status: 'active', petKinds: ['cat'] }],
+      );
+      const before = await fetchState(knex, Owner, HOOK_STATE);
+      const [rex] = await knex(t.pet).select('id');
+
+      const error = await Owner.query(knex)
+        .upsertGraph({ tenant: 1, id: 1, status: 'gone' }, upsertOptions)
+        .catch((err) => err);
+      chai.expect(error).to.be.instanceOf(ValidationError);
+      chai.expect(error.data).to.have.property('name');
+
+      const petError = await Owner.query(knex)
+        .upsertGraph(
+          { tenant: 1, id: 1, name: 'ann', pets: [{ id: rex.id, kind: 'dog' }] },
+          upsertOptions,
+        )
+        .catch((err) => err);
+      chai.expect(petError).to.be.instanceOf(ValidationError);
+      chai.expect(Object.keys(petError.data)).to.eql(['pets[0].name']);
+
+      // Nothing was written, and no update hook ran.
+      chai.expect(await fetchState(knex, Owner, HOOK_STATE)).to.eql(before);
+      chai.expect(calls.ownerUpdates).to.eql([]);
+      chai.expect(calls.petUpdates).to.eql([]);
+    });
+
+    it('upsertGraph() leaves an unchanged node alone, even without its required properties', async () => {
+      await insertGraph(
+        [{ tenant: 1, id: 1, name: 'ann', pets: ['rex', 'tom'], tags: [], mentor: null }],
+        [{ rawName: 'ann', status: 'active', petKinds: ['cat', 'cat'] }],
+      );
+      const before = await fetchState(knex, Owner, HOOK_STATE);
+      const [rex, tom] = await knex(t.pet).orderBy('name').select('id');
+
+      // The owner gives no name and the pets no kind, and only the pet `tom`
+      // changes.
+      await Owner.query(knex).upsertGraph(
+        {
+          tenant: 1,
+          id: 1,
+          pets: [
+            { id: rex.id, name: 'rex' },
+            { id: tom.id, name: 'tom+' },
+          ],
+        },
+        upsertOptions,
+      );
+
+      chai.expect(await fetchState(knex, Owner, HOOK_STATE)).to.eql([
+        {
+          ...before[0],
+          pets: [
+            before[0].pets[0],
+            // The update sets the default kind that the schema gives.
+            { name: 'tom+', kind: 'dog', updatedAt: UPSERT_STAMP },
+          ],
+        },
+      ]);
+      chai.expect(calls.ownerUpdates).to.eql([]);
+      chai.expect(calls.petUpdates).to.eql(['tom+']);
+      chai.expect(calls.petUpdatePatches).to.eql([false]);
+    });
   });
 
   describe('random graphs through a custom query builder', function () {
@@ -837,6 +934,122 @@ function applyEdit(owner, edit) {
 
 // The hooks variant.
 
+// The columns that the hooks of the hooks variant set, and the state that
+// compares them.
+const HOOK_COLUMNS = {
+  owner: (table) => {
+    table.string('status');
+    table.integer('createdAt').nullable();
+    table.integer('updatedAt').nullable();
+  },
+  pet: (table) => {
+    table.string('kind');
+    table.integer('updatedAt').nullable();
+  },
+};
+
+const HOOK_STATE = {
+  ownerFields: ['status', 'createdAt', 'updatedAt'],
+  petFields: ['kind', 'updatedAt'],
+};
+
+// What each hook was called for: the owners' `tenant:id` keys and the pets'
+// names, and whether each update hook ran for a patch.
+function hookCalls() {
+  return {
+    ownerInserts: [],
+    ownerUpdates: [],
+    ownerUpdatePatches: [],
+    petInserts: [],
+    petUpdates: [],
+    petUpdatePatches: [],
+  };
+}
+
+// The update hooks ran once for each node that changes, and not for the
+// others, with `patch` set for patches and not for updates, and the insert
+// hooks once for each new model.
+function checkHookCalls(calls, { owners, before, edits, newOwner, patch }) {
+  const changedOwners = edits.filter((edit) =>
+    ownerChanges(
+      before.find((it) => indexOf(owners, it) === edit.index),
+      edit,
+    ),
+  );
+  chai
+    .expect(sorted(calls.ownerUpdates))
+    .to.eql(sorted(changedOwners.map((edit) => ownerKey(owners[edit.index]))));
+  chai
+    .expect(sorted(calls.petUpdates))
+    .to.eql(
+      sorted(
+        edits.flatMap((edit) =>
+          edit.renamePets ? edit.keepPets.map((name) => petName(edit, name)) : [],
+        ),
+      ),
+    );
+  chai.expect(calls.ownerUpdatePatches).to.eql(calls.ownerUpdates.map(() => patch));
+  chai.expect(calls.petUpdatePatches).to.eql(calls.petUpdates.map(() => patch));
+  chai.expect(calls.ownerInserts).to.eql(newOwner ? [ownerKey(newOwner)] : []);
+  chai
+    .expect(sorted(calls.petInserts))
+    .to.eql(
+      sorted([
+        ...edits.flatMap((edit) => hookNewPets(edit).map((pet) => pet.name)),
+        ...(newOwner ? newOwner.pets : []),
+      ]),
+    );
+}
+
+// The base classes of the hooks variant, which record their calls in `calls`
+// and stamp the times of `clock`.
+function hookModels(calls, clock) {
+  class HookOwner extends Model {
+    $beforeInsert(context) {
+      super.$beforeInsert(context);
+      calls.ownerInserts.push(ownerKey(this));
+      this.name = normalizeName(this.name);
+      if (this.status === undefined) {
+        this.status = 'new';
+      }
+      this.createdAt = clock.now;
+    }
+
+    async $beforeUpdate(opt, context) {
+      await super.$beforeUpdate(opt, context);
+      calls.ownerUpdates.push(ownerKey(this));
+      calls.ownerUpdatePatches.push(!!opt.patch);
+      if (this.name !== undefined) {
+        this.name = normalizeName(this.name);
+      }
+      if (this.updatedAt === undefined) {
+        this.updatedAt = clock.now;
+      }
+    }
+  }
+
+  class HookPet extends Model {
+    static beforeInsert({ inputItems }) {
+      for (const pet of inputItems) {
+        calls.petInserts.push(pet.name);
+        if (pet.kind === undefined) {
+          pet.kind = 'dog';
+        }
+      }
+    }
+
+    static beforeUpdate({ inputItems, modelOptions }) {
+      for (const pet of inputItems) {
+        calls.petUpdates.push(pet.name);
+        calls.petUpdatePatches.push(!!modelOptions.patch);
+        pet.updatedAt = clock.now;
+      }
+    }
+  }
+
+  return { HookOwner, HookPet };
+}
+
 function normalizeName(name) {
   return name.trim().toLowerCase();
 }
@@ -1008,21 +1221,31 @@ function toHookUpsert(edit, owners, pets) {
   };
 }
 
-function applyHookEdit(owner, edit) {
+// With `update`, the changed nodes are updated, and the defaults of the
+// schema replace the status and the pets' kinds that the graph leaves out.
+function applyHookEdit(owner, edit, { update = false } = {}) {
   // A patched owner gets the values of the graph, which the hook normalizes,
   // and the hook stamps `updatedAt` unless the graph gives it (#2233).
   const patched = ownerChanges(owner, edit)
     ? {
         name: normalizeName(edit.name ?? owner.name),
-        status: edit.status ?? owner.status,
+        status: edit.status ?? (update ? 'new' : owner.status),
         updatedAt: edit.updatedAt ?? UPSERT_STAMP,
       }
     : {};
 
-  // A renamed pet is patched, and stamped by the static hook.
+  // A renamed pet is patched, and stamped by the static hook. The graph
+  // gives the kept pets no kind.
   const kept = edit.keepPets.map((name) => {
     const pet = owner.pets.find((it) => it.name === name);
-    return edit.renamePets ? { ...pet, name: petName(edit, name), updatedAt: UPSERT_STAMP } : pet;
+    return edit.renamePets
+      ? {
+          ...pet,
+          name: petName(edit, name),
+          ...(update ? { kind: 'dog' } : {}),
+          updatedAt: UPSERT_STAMP,
+        }
+      : pet;
   });
   const added = hookNewPets(edit).map((pet) => ({
     name: pet.name,
