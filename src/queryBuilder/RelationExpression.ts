@@ -296,6 +296,16 @@ function toString(node: RelationNode): string | null {
     .map(toString);
   let str = node.$relation;
 
+  // The modifiers and the alias come before the recursion marker, which ends
+  // the node in the grammar: `a(f1) as b.^` (#2812).
+  if (node.$modify.length) {
+    str += `(${node.$modify.join(', ')})`;
+  }
+
+  if (node.$name !== node.$relation) {
+    str += ` as ${node.$name}`;
+  }
+
   if (node.$recursive) {
     if (isNumber(node.$recursive)) {
       str += '.^' + node.$recursive;
@@ -310,14 +320,6 @@ function toString(node: RelationNode): string | null {
     childExpr = `[${childExpr.join(', ')}]`;
   } else {
     childExpr = childExpr[0];
-  }
-
-  if (node.$modify.length) {
-    str += `(${node.$modify.join(', ')})`;
-  }
-
-  if (node.$name !== node.$relation) {
-    str += ` as ${node.$name}`;
   }
 
   if (childExpr) {

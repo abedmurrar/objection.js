@@ -13,6 +13,16 @@ Graph writes that lost data, ported from [ditojs/objection](/fork/dito.md). See 
 - `upsertGraph()` deleted a row that the graph leaves out in one place, also when the same graph relates or patches it in another place, like a pet that moves to another person, or below a related model. And a row that moved out of a deleted branch was lost with `ON DELETE CASCADE`. Such rows are moved now, before the deletes.
 - `upsertGraph()` relating or unrelating a row through a key in a json column, like `to: 'pets.data:ownerId'`, wrote the whole column, which lost its other values. It writes the key only now, when the graph gives the column nothing else.
 
+## 4.9.0 (2026-11-29)
+
+### What's new
+
+- `snakeCaseMappers({ noDoubleUnderscores: true })` and `knexSnakeCaseMappers({ noDoubleUnderscores: true })` never put an underscore right after an existing one. With `underscoreBeforeDigits`, `address_line_2` became `address_line__2`, and `foo_Bar` became `foo__bar` in any case. Off by default, as turning it on renames those columns. See [Underscores before digits](/recipes/snake-case-to-camel-case-conversion.md#underscores-before-digits). Ported from [ditojs/objection](/fork/dito.md) [#2805](https://github.com/Vincit/objection.js/issues/2805).
+
+### Bug fixes
+
+- `RelationExpression.toString()` put the recursion marker before the modifiers and the alias, so `a(f1).^` came out as `a.^(f1)`, which drops the modifier when it's parsed again, and `a as b.^` as `a.^ as b`. They come before it now. Ported from [ditojs/objection](/fork/dito.md) [#2812](https://github.com/Vincit/objection.js/issues/2812).
+
 ## 4.8.3 (2026-11-28)
 
 ### Bug fixes

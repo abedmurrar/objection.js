@@ -1203,6 +1203,12 @@ describe('RelationExpression', () => {
     testToString('a.^');
     testToString('a.^3');
     testToString('[a.*, b.c.^]');
+    // The modifiers and the alias before the recursion marker (#2812), from
+    // ditojs/objection 3653b358.
+    testToString('a(f1).^');
+    testToString('a(f1).^3');
+    testToString('a as b.^');
+    testToString('a(f1) as b.^');
   });
 
   describe('#isSubExpression', () => {

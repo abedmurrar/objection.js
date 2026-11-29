@@ -7,6 +7,8 @@ interface SnakeCaseOptions {
   upperCase?: boolean;
   underscoreBeforeDigits?: boolean;
   underscoreBetweenUppercaseLetters?: boolean;
+  // Never put an underscore right after another one: `foo_1` stays `foo_1`.
+  noDoubleUnderscores?: boolean;
 }
 
 interface SnakeCaseMappersOptions extends SnakeCaseOptions {
@@ -54,6 +56,7 @@ function snakeCase(
     upperCase = false,
     underscoreBeforeDigits = false,
     underscoreBetweenUppercaseLetters = false,
+    noDoubleUnderscores = false,
   }: SnakeCaseOptions = {},
 ): string {
   if (str.length === 0) {
@@ -75,11 +78,16 @@ function snakeCase(
     const lowerChar = lower[i];
     const prevLowerChar = lower[i - 1];
 
+    // With noDoubleUnderscores, no underscore goes right after an existing
+    // one, so `foo_1` stays `foo_1` instead of becoming `foo__1` with
+    // underscoreBeforeDigits, and `foo_Bar` becomes `foo_bar` (#2805).
+    const canInsertUnderscore = !noDoubleUnderscores || prevChar !== '_';
+
     // If underScoreBeforeDigits is true then, well, insert an underscore
     // before digits :). Only the first digit gets an underscore if
     // there are multiple.
     if (underscoreBeforeDigits && isDigit(char) && !isDigit(prevChar)) {
-      out += '_' + char;
+      out += canInsertUnderscore ? '_' + char : char;
       continue;
     }
 
@@ -92,7 +100,7 @@ function snakeCase(
       // If underscoreBetweenUppercaseLetters is true, we always place an underscore
       // before consecutive uppercase letters (e.g. "fooBAR" becomes "foo_b_a_r").
       // Otherwise, we don't (e.g. "fooBAR" becomes "foo_bar").
-      if (underscoreBetweenUppercaseLetters || !prevCharacterIsUppercase) {
+      if (canInsertUnderscore && (underscoreBetweenUppercaseLetters || !prevCharacterIsUppercase)) {
         out += '_' + lowerChar;
       } else {
         out += lowerChar;
