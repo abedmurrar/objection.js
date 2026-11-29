@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Bug fixes
+
+- With the `mysql2` driver on a MariaDB server and no `version` in the knex config, objection generated MySQL's `CAST(? AS JSON)`, which MariaDB rejects with a syntax error, in patches of JSON fields like `patch({ 'data:a': 1 })`, the `whereJson*` methods, `castJson()` and `val()` of objects and arrays. objection learns from the server that it's MariaDB now, before the first query of the knex, without a query of its own: it uses the version that knex asks for when it opens its first connection. Only when the first query runs in a transaction, or with mysql2's own connection pool, is it a `select version()`, once. A `version` in the knex config is used as before. See [MariaDB](/fork/mysql.md#connecting). Tested with a new `mariadb10-mysql2` test session, which runs the integration tests with the `mysql2` driver on MariaDB 10.6 when `DATABASES` names it.
+
 ## 4.9.3 (2026-11-29)
 
 ### Performance
