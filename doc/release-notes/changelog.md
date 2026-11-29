@@ -6,7 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Security
 
-- Releases are staged on npm by GitHub Actions through trusted publishing, and go live only after a maintainer approves them with 2FA. No npm token is stored in GitHub anymore, and a compromised release workflow can stage a version but not publish one. See [RELEASING.md](https://github.com/abedmurrar/objection.js/blob/main/RELEASING.md).
+- Releases are published to npm by GitHub Actions through trusted publishing, with a short-lived token that npm issues for each release run. No npm token is stored in GitHub anymore. See [RELEASING.md](https://github.com/abedmurrar/objection.js/blob/main/RELEASING.md).
 
 ## 4.9.6 (2026-11-29)
 
