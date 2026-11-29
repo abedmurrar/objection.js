@@ -1,5 +1,5 @@
 import { isInternalProp } from '../utils/internalPropUtils';
-import { splitQueryProps, omitQueryProps } from './modelQueryProps';
+import { getQueryProps, splitQueryProps, omitQueryProps } from './modelQueryProps';
 import { isFunction, isString, isPlainObject } from '../utils/objectUtils';
 import { parseRelationsIntoModelInstances } from './modelParseRelations';
 import type { Model, ModelClass, ModelJson, ModelOptions } from './Model';
@@ -20,10 +20,18 @@ function setJson<M extends Model>(model: M, json: ModelJson, options: ModelOptio
   // json can contain "query properties" like `raw` instances, query builders etc.
   // We take them out of `json` and store them to a hidden property $$queryProps
   // in the model instance for later use.
-  json = splitQueryProps(model, json);
-  json = model.$parseJson(json, options);
+  // The query properties are read once: a new json object means that `json`
+  // had some.
+  const oldQueryProps = getQueryProps(model);
+  const splitJson = splitQueryProps(model, json, oldQueryProps);
+  const hasQueryProps = splitJson !== json || oldQueryProps !== undefined;
+
+  json = model.$parseJson(splitJson, options);
   json = model.$validate(json, options);
-  json = omitQueryProps(model, json);
+
+  if (hasQueryProps) {
+    json = omitQueryProps(model, json);
+  }
 
   model.$set(json);
 

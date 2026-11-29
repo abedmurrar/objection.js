@@ -1,7 +1,8 @@
 /* global BigInt */
 
 import { QueryBuilderOperation } from './QueryBuilderOperation';
-import { callStaticBeforeHook, callStaticAfterHook } from '../StaticHookArguments';
+import { callStaticBeforeHook, callStaticAfterHook, hasStaticHook } from '../StaticHookArguments';
+import { getModel } from '../../model/getModel';
 import { after, mapAfterAllReturn } from '../../utils/promiseUtils';
 import { isSqlite, isMySql } from '../../utils/knexUtils';
 import { isObject, isString } from '../../utils/objectUtils';
@@ -61,12 +62,15 @@ class InsertOperation extends QueryBuilderOperation {
     const hooks = this.callInstanceBeforeInsert
       ? callBeforeInsert(builder, this.models)
       : callStaticBeforeHook(builder, 'beforeInsert');
-    // The query properties are written over the values that the hooks set.
-    const maybePromise = after(hooks, () => {
-      for (const model of this.models) {
-        removeOverriddenValues(model);
-      }
-    });
+    // The query properties are written over the values that the hooks set,
+    // when there are hooks that may have set any.
+    const maybePromise = this.hasBeforeInsertHooks(builder)
+      ? after(hooks, () => {
+          for (const model of this.models) {
+            removeOverriddenValues(model);
+          }
+        })
+      : hooks;
 
     if (this.models.length > 1 && isMySql(builder.knex())) {
       return after(
@@ -76,6 +80,17 @@ class InsertOperation extends QueryBuilderOperation {
     }
 
     return after(maybePromise, () => result);
+  }
+
+  hasBeforeInsertHooks(builder: QueryBuilder): boolean {
+    const model = this.models[0];
+
+    return (
+      (this.callInstanceBeforeInsert &&
+        !!model &&
+        model.$beforeInsert !== getModel().prototype.$beforeInsert) ||
+      hasStaticHook(builder.modelClass(), 'beforeInsert')
+    );
   }
 
   // MySQL only returns the id of the first row of a multi-row insert. InnoDB
