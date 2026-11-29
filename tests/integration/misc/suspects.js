@@ -319,9 +319,17 @@ module.exports = (session) => {
       });
     });
 
-    if (session.isMySql() && !session.isMariaDb()) {
+    if (session.isMySql()) {
       describe('MySQL updates with a subquery that joins the same table', () => {
         const { Model1, Model2 } = session.models;
+
+        // Read once the session has connected: a mysql2 client without a
+        // `version` in its config learns from the server that it's MariaDB.
+        before(function () {
+          if (session.isMariaDb()) {
+            this.skip();
+          }
+        });
 
         beforeEach(() =>
           session.populate([
