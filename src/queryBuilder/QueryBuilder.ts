@@ -900,8 +900,9 @@ class QueryBuilder extends QueryBuilderBase {
 
   insert(modelsOrObjects: unknown): this {
     return writeOperation(this, () => {
-      const insertOperation = operationOf(
-        this,
+      const insertOperation = this._insertOperationFactory(this);
+      markCustomFactoryOperation(
+        insertOperation,
         this._insertOperationFactory,
         insertOperationFactory,
       );
@@ -912,8 +913,9 @@ class QueryBuilder extends QueryBuilderBase {
 
   insertAndFetch(modelsOrObjects: unknown): this {
     return writeOperation(this, () => {
-      const insertOperation = operationOf(
-        this,
+      const insertOperation = this._insertOperationFactory(this);
+      markCustomFactoryOperation(
+        insertOperation,
         this._insertOperationFactory,
         insertOperationFactory,
       );
@@ -928,8 +930,9 @@ class QueryBuilder extends QueryBuilderBase {
 
   insertGraph(modelsOrObjects: unknown, opt?: Record<string, unknown>): this {
     return writeOperation(this, () => {
-      const insertOperation = operationOf(
-        this,
+      const insertOperation = this._insertOperationFactory(this);
+      markCustomFactoryOperation(
+        insertOperation,
         this._insertOperationFactory,
         insertOperationFactory,
       );
@@ -945,8 +948,9 @@ class QueryBuilder extends QueryBuilderBase {
 
   insertGraphAndFetch(modelsOrObjects: unknown, opt?: Record<string, unknown>): this {
     return writeOperation(this, () => {
-      const insertOperation = operationOf(
-        this,
+      const insertOperation = this._insertOperationFactory(this);
+      markCustomFactoryOperation(
+        insertOperation,
         this._insertOperationFactory,
         insertOperationFactory,
       );
@@ -966,8 +970,9 @@ class QueryBuilder extends QueryBuilderBase {
 
   update(modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const updateOperation = operationOf(
-        this,
+      const updateOperation = this._updateOperationFactory(this);
+      markCustomFactoryOperation(
+        updateOperation,
         this._updateOperationFactory,
         updateOperationFactory,
       );
@@ -978,8 +983,9 @@ class QueryBuilder extends QueryBuilderBase {
 
   updateAndFetch(modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const updateOperation = operationOf(
-        this,
+      const updateOperation = this._updateOperationFactory(this);
+      markCustomFactoryOperation(
+        updateOperation,
         this._updateOperationFactory,
         updateOperationFactory,
       );
@@ -1006,8 +1012,9 @@ class QueryBuilder extends QueryBuilderBase {
 
   updateAndFetchById(id: unknown, modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const updateOperation = operationOf(
-        this,
+      const updateOperation = this._updateOperationFactory(this);
+      markCustomFactoryOperation(
+        updateOperation,
         this._updateOperationFactory,
         updateOperationFactory,
       );
@@ -1046,7 +1053,12 @@ class QueryBuilder extends QueryBuilderBase {
 
   patch(modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const patchOperation = operationOf(this, this._patchOperationFactory, patchOperationFactory);
+      const patchOperation = this._patchOperationFactory(this);
+      markCustomFactoryOperation(
+        patchOperation,
+        this._patchOperationFactory,
+        patchOperationFactory,
+      );
 
       this.addOperation(patchOperation, [modelOrObject]);
     });
@@ -1054,7 +1066,12 @@ class QueryBuilder extends QueryBuilderBase {
 
   patchAndFetch(modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const patchOperation = operationOf(this, this._patchOperationFactory, patchOperationFactory);
+      const patchOperation = this._patchOperationFactory(this);
+      markCustomFactoryOperation(
+        patchOperation,
+        this._patchOperationFactory,
+        patchOperationFactory,
+      );
 
       // Only instance operations have `instance`, and this throws for the others.
       if (!((patchOperation as InstanceUpdateOperation).instance instanceof this.modelClass())) {
@@ -1078,7 +1095,12 @@ class QueryBuilder extends QueryBuilderBase {
 
   patchAndFetchById(id: unknown, modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const patchOperation = operationOf(this, this._patchOperationFactory, patchOperationFactory);
+      const patchOperation = this._patchOperationFactory(this);
+      markCustomFactoryOperation(
+        patchOperation,
+        this._patchOperationFactory,
+        patchOperationFactory,
+      );
 
       const patchAndFetch = new UpdateAndFetchOperation('patchAndFetch', {
         delegate: patchOperation,
@@ -1096,8 +1118,9 @@ class QueryBuilder extends QueryBuilderBase {
         );
       }
 
-      const deleteOperation = operationOf(
-        this,
+      const deleteOperation = this._deleteOperationFactory(this);
+      markCustomFactoryOperation(
+        deleteOperation,
         this._deleteOperationFactory,
         deleteOperationFactory,
       );
@@ -1111,8 +1134,9 @@ class QueryBuilder extends QueryBuilderBase {
 
   relate(...args: unknown[]): this {
     return writeOperation(this, () => {
-      const relateOperation = operationOf(
-        this,
+      const relateOperation = this._relateOperationFactory(this);
+      markCustomFactoryOperation(
+        relateOperation,
         this._relateOperationFactory,
         relateOperationFactory,
       );
@@ -1129,8 +1153,9 @@ class QueryBuilder extends QueryBuilderBase {
         );
       }
 
-      const unrelateOperation = operationOf(
-        this,
+      const unrelateOperation = this._unrelateOperationFactory(this);
+      markCustomFactoryOperation(
+        unrelateOperation,
         this._unrelateOperationFactory,
         unrelateOperationFactory,
       );
@@ -1842,19 +1867,9 @@ function checkForUsage(builder: QueryBuilder): void {
 
 function doExecute(builder: QueryBuilder): unknown {
   builder = callOnBuildHooks(builder);
-
-  // Most queries have no `onAfterBuild` hook, and skip it without a promise.
-  const afterBuild = runOperationHooks(builder, 'onAfterBuild', undefined);
-
-  if (isPromise(afterBuild)) {
-    return afterBuild.then(() => executeBuiltQuery(builder));
-  } else {
-    return executeBuiltQuery(builder);
-  }
-}
-
-function executeBuiltQuery(builder: QueryBuilder): unknown {
-  const queryExecutorOperation = findQueryExecutorOperation(builder);
+  const hooks = builder.operationsSummary().hooks;
+  const queryExecutorOperation =
+    (hooks & HookBits.queryExecutor) === 0 ? null : findQueryExecutorOperation(builder);
 
   const explicitRejectValue = builder._explicitRejectValue;
   const explicitResolveValue = builder._explicitResolveValue;
@@ -1865,18 +1880,32 @@ function executeBuiltQuery(builder: QueryBuilder): unknown {
     return explicitResolveValue;
   } else if (queryExecutorOperation !== null) {
     return queryExecutorOperation.queryExecutor(builder);
+  } else if ((hooks & HookBits.onAfterBuild) !== 0) {
+    // Only many-to-many patches with join table extras have these hooks.
+    return runKnexQueryAfterBuildHooks(builder);
   } else {
     return runKnexQuery(builder);
   }
 }
 
 async function runKnexQuery(builder: QueryBuilder): Promise<unknown> {
-  const batches = findQueryBatches(builder);
+  const knexQuery = buildKnexQuery(builder);
 
-  let result: unknown =
-    batches === null
-      ? await executeKnexQuery(builder)
-      : await executeKnexQueryBatches(builder, batches);
+  // The knex query builder is a thenable: awaiting it runs the query.
+  let result: unknown = isTracing()
+    ? await traceQuery(builder, null, knexQuery, () => knexQuery.then())
+    : await knexQuery;
+
+  result = runOperationHooks(builder, 'onRawResult', result);
+  if (isPromise(result)) result = await result;
+
+  return createModels(result, builder);
+}
+
+// `runKnexQuery()` for queries with `onAfterBuild` hooks, which run first, and
+// which can split the query into batches, see `QueryBuilderOperation`.
+async function runKnexQueryAfterBuildHooks(builder: QueryBuilder): Promise<unknown> {
+  let result: unknown = await runAfterBuildHooksAndKnexQuery(builder);
 
   result = runOperationHooks(builder, 'onRawResult', result);
   if (isPromise(result)) result = await result;
@@ -1886,31 +1915,22 @@ async function runKnexQuery(builder: QueryBuilder): Promise<unknown> {
 
 function executeKnexQuery(builder: QueryBuilder): unknown {
   const knexQuery = buildKnexQuery(builder);
-
-  // The knex query builder is a thenable: awaiting it runs the query.
   return isTracing() ? traceQuery(builder, null, knexQuery, () => knexQuery.then()) : knexQuery;
 }
 
-// The batches of the operation that splits the query, see
-// `QueryBuilderOperation.queryBatches()`, or null.
-function findQueryBatches(builder: QueryBuilder): Iterable<unknown> | null {
-  if ((builder.operationsSummary().hooks & HookBits.queryBatches) === 0) {
-    return null;
+// Runs the `onAfterBuild` hooks, then builds and executes the knex query, once
+// per batch of the operation that splits it, if any, and merges the results:
+// counts are added up and rows concatenated.
+async function runAfterBuildHooksAndKnexQuery(builder: QueryBuilder): Promise<unknown> {
+  await runOperationHooks(builder, 'onAfterBuild', undefined);
+
+  const operation = builder.findOperation((op: Operation) => op.hasQueryBatches());
+  const batches = operation ? operation.queryBatches(builder) : null;
+
+  if (batches === null) {
+    return executeKnexQuery(builder);
   }
 
-  const operation = builder.findOperation(
-    (op: Operation) => (op.hookMask() & HookBits.queryBatches) !== 0,
-  );
-
-  return operation ? operation.queryBatches(builder) : null;
-}
-
-// Builds and executes the knex query once per batch, and merges the results:
-// counts are added up and rows concatenated.
-async function executeKnexQueryBatches(
-  builder: QueryBuilder,
-  batches: Iterable<unknown>,
-): Promise<unknown> {
   let merged: unknown;
   let executed = false;
 
@@ -2078,27 +2098,23 @@ function addImplicitOperations(builder: QueryBuilder): QueryBuilder {
   return builder;
 }
 
-// The operation of an operation factory. The operations of factories other
-// than the defaults, like the ones of relations or a custom factory, can have
-// hooks assigned to their instances, see `QueryBuilderOperation.hookMask()`.
-function operationOf(
-  builder: QueryBuilder,
+// The operations of factories other than the defaults, like the ones of
+// relations or a custom factory, can have hooks assigned to their instances,
+// see `QueryBuilderOperation.hookMask()`.
+function markCustomFactoryOperation(
+  operation: Operation,
   factory: OperationFactory,
   defaultFactory: OperationFactory,
-): Operation {
-  // Called as a method of the builder, as before.
-  const operation = factory.call(builder, builder);
-
+): void {
   if (factory !== defaultFactory) {
-    operation._hooksPerInstance = true;
+    operation.hooksPerInstance();
   }
-
-  return operation;
 }
 
 function addFindOperation(builder: QueryBuilder): void {
   if (!builder.operationsSummary().hasFindOperation) {
-    const operation = operationOf(builder, builder._findOperationFactory, findOperationFactory);
+    const operation = builder._findOperationFactory(builder);
+    markCustomFactoryOperation(operation, builder._findOperationFactory, findOperationFactory);
     builder.addOperationToFront(operation, []);
   }
 }

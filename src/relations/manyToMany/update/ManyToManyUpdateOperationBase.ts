@@ -1,6 +1,6 @@
 import { withWhereScope } from '../../../queryBuilder/whereScopes';
 import { UpdateOperation } from '../../../queryBuilder/operations/UpdateOperation';
-import { getWindowOrder, rowNumberColumn } from '../../../queryBuilder/operations/windowOrder';
+import type * as WindowOrderModule from '../../../queryBuilder/operations/windowOrder';
 import { chunk } from '../../../utils/objectUtils';
 import { isMsSql, isMySql } from '../../../utils/knexUtils';
 import type { RelationOperationOptions, RelationQueryBuilder } from '../../Relation';
@@ -134,6 +134,11 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
     // can't order by columns that it doesn't select. So the rows are numbered
     // in the order of the query, which can use the columns of the join table,
     // and the limit picks the related rows by their first row.
+    // Loaded when it's first needed: importing it with this module made the
+    // small queries of the benchmarks, like a find, run about 0.8% more
+    // instructions, though they never call it.
+    const { getWindowOrder, rowNumberColumn } =
+      require('../../../queryBuilder/operations/windowOrder') as typeof WindowOrderModule;
     const order = getWindowOrder(builder, builder.tableRef());
     const numberedQuery = filterQuery
       .select(idRefs)
@@ -154,15 +159,15 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
     return relatedIdsQuery;
   }
 
+  // Runs when the statement of the related rows is executed, right before it.
+  // `upsertGraph()` updates the join rows by their ids after the related rows,
+  // see `onAfter1()`.
   onAfterBuild(builder: RelationQueryBuilder): unknown {
-    // A query resolved without updating anything, e.g. with `none()`, leaves
-    // the join rows untouched too. `upsertGraph()` updates the join rows by
-    // their ids after the related rows, see `onAfter1()`.
-    if (!this.hasExtraProps || this.skipRelationFilter || this.isResolvedWithoutUpdate(builder)) {
+    if (!this.hasExtraProps || this.skipRelationFilter || this.relatedIdsQuery === null) {
       return undefined;
     }
 
-    return this.relatedIdsQuery === null ? undefined : this.updateJoinRowsOfRelatedIds(builder);
+    return this.updateJoinRowsOfRelatedIds(builder);
   }
 
   async updateJoinRowsOfRelatedIds(builder: RelationQueryBuilder): Promise<void> {
@@ -259,18 +264,27 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
   // `upsertGraph()` updates the join rows by the ids of the updated model,
   // after it. A patch of only join table extras returns the number of join
   // rows it updated.
+  //
+  // A patch of only join table extras is resolved without executing the
+  // statement of the related rows, so its join rows are updated here. A query
+  // resolved without updating anything, e.g. with `none()`, leaves the join
+  // rows untouched too.
   async onAfter1(builder: RelationQueryBuilder, result: unknown) {
-    if (this.hasExtraProps && this.skipRelationFilter && !this.isResolvedWithoutUpdate(builder)) {
+    if (!this.hasExtraProps || this.isResolvedWithoutUpdate(builder)) {
+      return result;
+    }
+
+    if (this.skipRelationFilter) {
       const numUpdated: unknown = await this.createJoinRowsUpdateQuery(builder, null);
 
       if (this.hasNothingToUpdate && typeof numUpdated === 'number') {
         return numUpdated;
       }
-    } else if (this.numJoinRowsUpdated !== null) {
-      return this.numJoinRowsUpdated;
+    } else if (this.hasNothingToUpdate && this.relatedIdsQuery !== null) {
+      await this.updateJoinRowsOfRelatedIds(builder);
     }
 
-    return result;
+    return this.numJoinRowsUpdated !== null ? this.numJoinRowsUpdated : result;
   }
 
   // Filters the join rows by the ids of the owner and the updated model.

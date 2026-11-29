@@ -51,7 +51,6 @@ const HookBits = {
   onAfter3: 512,
   onError: 1024,
   onAfterBuild: 2048,
-  queryBatches: 4096,
 } as const;
 
 export type PhaseHookName = keyof typeof HookBits;
@@ -71,8 +70,11 @@ class QueryBuilderOperation {
   declare parentOperation: QueryBuilderOperation | null;
   declare childOperations: QueryBuilderOperation[];
   declare whereScope: unknown;
+  // The `HookBits` of the hooks, see `hookMask()`: -1 before they're worked
+  // out, and below -1 for an operation whose hooks can be assigned to the
+  // instance itself, like the operations of custom operation factories, so
+  // that its clones work them out again.
   declare _hookMask: number;
-  declare _hooksPerInstance: boolean;
   declare _kindMask: number;
 
   constructor(name: string | null = null, opt: OperationOptions = {}) {
@@ -80,11 +82,7 @@ class QueryBuilderOperation {
     this.opt = opt;
 
     // The hooks this operation has, see `hookMask()`.
-    this._hookMask = -1;
-
-    // Whether hooks can be assigned to this instance, which is the case for
-    // the operations of custom operation factories, see `hookMask()`.
-    this._hooksPerInstance = false;
+    this._hookMask = HOOK_MASK_UNKNOWN;
 
     // The kinds of operation this is, cached by the query builder. A clone
     // has the same class, so it keeps them.
@@ -116,14 +114,15 @@ class QueryBuilderOperation {
   // call: an operation's hooks are set when it is created or cloned, before it
   // takes part in a query.
   hookMask(): number {
-    let mask = this._hookMask;
+    const mask = this._hookMask;
+    return mask >= 0 ? mask : resolveHookMask(this, mask);
+  }
 
-    if (mask === -1) {
-      mask = this._hooksPerInstance ? computeHookMask(this) : classHookMask(this);
-      this._hookMask = mask;
-    }
-
-    return mask;
+  // Makes the operation and its clones work out their hooks for themselves,
+  // for operations whose hooks can be assigned to the instance, like the ones
+  // of custom operation factories.
+  hooksPerInstance(): void {
+    this._hookMask = INSTANCE_HOOK_MASK_UNKNOWN;
   }
 
   // This is called immediately when a query builder method is called.
@@ -196,12 +195,11 @@ class QueryBuilderOperation {
     return this.onBuildKnex !== QueryBuilderOperation.prototype.onBuildKnex;
   }
 
-  // This is called after `onBuild` when the query is executed, before the knex
-  // query is built, but not when the query is only built, e.g. with
-  // `toKnexQuery()`. Use it for work that needs the built query, like queries
-  // that have to run before it. It's also called for queries that are resolved
-  // or rejected without executing, e.g. with `none()`, so check
-  // `builder.isExplicitlyResolvedOrRejected()` first.
+  // This is called after `onBuild` when the knex query of the query is about to
+  // be built and executed, but not when the query is only built, e.g. with
+  // `toKnexQuery()`, or when it's resolved or rejected without executing, e.g.
+  // with `none()`, or replaced by a `queryExecutor`. Use it for work that needs
+  // the built query, like queries that have to run before it.
   //
   // This method can be asynchronous.
   // This method should never call any methods that add operations to the builder.
@@ -332,10 +330,8 @@ class QueryBuilderOperation {
 
     // A clone has the same class, so it has the same hooks, unless they can be
     // assigned to the instance, e.g. by a custom `clone()`.
-    clone._hooksPerInstance = this._hooksPerInstance;
-    if (!this._hooksPerInstance) {
-      clone._hookMask = this._hookMask;
-    }
+    const mask = this._hookMask;
+    clone._hookMask = mask >= HOOK_MASK_UNKNOWN ? mask : INSTANCE_HOOK_MASK_UNKNOWN;
     clone._kindMask = this._kindMask;
     clone.adderHookName = this.adderHookName;
     clone.parentOperation = this.parentOperation;
@@ -423,25 +419,19 @@ Object.defineProperties(QueryBuilderOperation, {
 const PHASE_HOOK_NAMES = Object.keys(HookBits) as PhaseHookName[];
 const BASE = QueryBuilderOperation.prototype;
 
-// The hook masks of the operation classes, computed once per class, and
-// `PER_INSTANCE` for the classes that decide themselves whether they have a
-// hook, like `DelegateOperation`, whose hooks are those of its delegate. A new
-// operation is created for each call of a query method, and comparing the
-// methods of each one with the base class was a large part of the time of a
-// small query. Weak, as mixins create classes at runtime.
-const classHookMasks = new WeakMap<Function, number>();
-const PER_INSTANCE = -2;
+const HOOK_MASK_UNKNOWN = -1;
+const INSTANCE_HOOK_MASK_UNKNOWN = -2;
 
-function classHookMask(op: QueryBuilderOperation): number {
-  const operationClass = op.constructor;
-  let mask = classHookMasks.get(operationClass);
-
-  if (mask === undefined) {
-    mask = decidesOwnHooks(op) ? PER_INSTANCE : computeHookMask(op);
-    classHookMasks.set(operationClass, mask);
+// The hooks of an operation whose mask isn't known, or of one that works out
+// its own hooks, whose mask is stored as `INSTANCE_HOOK_MASK_UNKNOWN - 1 - mask`.
+function resolveHookMask(op: QueryBuilderOperation, mask: number): number {
+  if (mask < INSTANCE_HOOK_MASK_UNKNOWN) {
+    return INSTANCE_HOOK_MASK_UNKNOWN - 1 - mask;
   }
 
-  return mask === PER_INSTANCE ? computeHookMask(op) : mask;
+  const computed = computeHookMask(op);
+  op._hookMask = mask === HOOK_MASK_UNKNOWN ? computed : INSTANCE_HOOK_MASK_UNKNOWN - 1 - computed;
+  return computed;
 }
 
 // `DelegateOperation` overrides these, and it's the only class that decides
@@ -485,7 +475,6 @@ function computeHookMask(op: QueryBuilderOperation): number {
     (op.onBuild !== BASE.onBuild ? HookBits.onBuild : 0) |
     (op.onBuildKnex !== BASE.onBuildKnex ? HookBits.onBuildKnex : 0) |
     (op.onAfterBuild !== BASE.onAfterBuild ? HookBits.onAfterBuild : 0) |
-    (op.queryBatches !== BASE.queryBatches ? HookBits.queryBatches : 0) |
     (op.onRawResult !== BASE.onRawResult ? HookBits.onRawResult : 0) |
     (op.queryExecutor !== BASE.queryExecutor ? HookBits.queryExecutor : 0) |
     (op.onAfter1 !== BASE.onAfter1 ? HookBits.onAfter1 : 0) |
