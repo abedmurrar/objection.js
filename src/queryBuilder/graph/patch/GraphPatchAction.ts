@@ -155,7 +155,9 @@ class GraphPatchAction extends GraphAction {
         edge.isOwnerNode(node) &&
         edge.relation &&
         edge.relation.isObjectionBelongsToOneRelation &&
-        edge.relation.relatedProp.hasProps(edge.relatedNode.obj)
+        edge.relation.relatedProp.hasProps(edge.relatedNode.obj) &&
+        // Ignored models don't replace the current one (#261).
+        !this.graphOptions.shouldIgnore(edge.relatedNode, this.graphData)
       ) {
         const { relation } = edge;
 
