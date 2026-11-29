@@ -962,32 +962,35 @@ function instanceQuery({
 }): QueryBuilder {
   const modelClass = instance.constructor as ModelClass;
 
-  return modelClass
-    .query(transaction)
-    .findOperationFactory(() => {
-      return new InstanceFindOperation('find', { instance });
-    })
-    .insertOperationFactory(() => {
-      return new InstanceInsertOperation('insert', { instance });
-    })
-    .updateOperationFactory(() => {
-      return new InstanceUpdateOperation('update', { instance });
-    })
-    .patchOperationFactory(() => {
-      return new InstanceUpdateOperation('patch', {
-        instance,
-        modelOptions: { patch: true },
-      });
-    })
-    .deleteOperationFactory(() => {
-      return new InstanceDeleteOperation('delete', { instance });
-    })
-    .relateOperationFactory(() => {
-      throw new Error('`relate` makes no sense in this context');
-    })
-    .unrelateOperationFactory(() => {
-      throw new Error('`unrelate` makes no sense in this context');
+  // The factories are assigned, not set with the public methods: these are
+  // objection's own, and their operations have no hooks assigned to them.
+  const query = modelClass.query(transaction);
+  query._findOperationFactory = () => {
+    return new InstanceFindOperation('find', { instance });
+  };
+  query._insertOperationFactory = () => {
+    return new InstanceInsertOperation('insert', { instance });
+  };
+  query._updateOperationFactory = () => {
+    return new InstanceUpdateOperation('update', { instance });
+  };
+  query._patchOperationFactory = () => {
+    return new InstanceUpdateOperation('patch', {
+      instance,
+      modelOptions: { patch: true },
     });
+  };
+  query._deleteOperationFactory = () => {
+    return new InstanceDeleteOperation('delete', { instance });
+  };
+  query._relateOperationFactory = () => {
+    throw new Error('`relate` makes no sense in this context');
+  };
+  query._unrelateOperationFactory = () => {
+    throw new Error('`unrelate` makes no sense in this context');
+  };
+
+  return query;
 }
 
 interface RelatedQueryArgs {
@@ -1008,49 +1011,49 @@ function relatedQuery(
   const relation = modelClass.getRelation(relationName);
   const relatedModelClass = relation.relatedModelClass;
 
-  const query = relatedModelClass
-    .query(transaction)
-    .findOperationFactory((builder) => {
-      const isSubQuery = !builder.for();
-      const owner = isSubQuery
-        ? RelationOwner.createParentReference(builder, relation)
-        : RelationOwner.create(builder.for());
+  // Assigned, not set with the public methods, see `instanceQuery()`.
+  const query = relatedModelClass.query(transaction);
+  query._findOperationFactory = (builder) => {
+    const isSubQuery = !builder.for();
+    const owner = isSubQuery
+      ? RelationOwner.createParentReference(builder, relation)
+      : RelationOwner.create(builder.for());
 
-      const operation = relation.find(builder, owner);
+    const operation = relation.find(builder, owner);
 
-      operation.assignResultToOwner = modelClass.getRelatedFindQueryMutates();
-      operation.alwaysReturnArray = alwaysReturnArray;
-      operation.alias = isSubQuery ? relation.name : null;
+    operation.assignResultToOwner = modelClass.getRelatedFindQueryMutates();
+    operation.alwaysReturnArray = alwaysReturnArray;
+    operation.alias = isSubQuery ? relation.name : null;
 
-      return operation;
-    })
-    .insertOperationFactory((builder) => {
-      const owner = writeOperationOwner(builder, 'insert');
-      const operation = relation.insert(builder, owner) as Operation;
+    return operation;
+  };
+  query._insertOperationFactory = (builder) => {
+    const owner = writeOperationOwner(builder, 'insert');
+    const operation = relation.insert(builder, owner) as Operation;
 
-      operation.assignResultToOwner = modelClass.getRelatedInsertQueryMutates();
-      return operation;
-    })
-    .updateOperationFactory((builder) => {
-      const owner = writeOperationOwner(builder, 'update');
-      return relation.update(builder, owner);
-    })
-    .patchOperationFactory((builder) => {
-      const owner = writeOperationOwner(builder, 'patch');
-      return relation.patch(builder, owner);
-    })
-    .deleteOperationFactory((builder) => {
-      const owner = writeOperationOwner(builder, 'delete');
-      return relation.delete(builder, owner);
-    })
-    .relateOperationFactory((builder) => {
-      const owner = writeOperationOwner(builder, 'relate');
-      return relation.relate(builder, owner);
-    })
-    .unrelateOperationFactory((builder) => {
-      const owner = writeOperationOwner(builder, 'unrelate');
-      return relation.unrelate(builder, owner);
-    });
+    operation.assignResultToOwner = modelClass.getRelatedInsertQueryMutates();
+    return operation;
+  };
+  query._updateOperationFactory = (builder) => {
+    const owner = writeOperationOwner(builder, 'update');
+    return relation.update(builder, owner);
+  };
+  query._patchOperationFactory = (builder) => {
+    const owner = writeOperationOwner(builder, 'patch');
+    return relation.patch(builder, owner);
+  };
+  query._deleteOperationFactory = (builder) => {
+    const owner = writeOperationOwner(builder, 'delete');
+    return relation.delete(builder, owner);
+  };
+  query._relateOperationFactory = (builder) => {
+    const owner = writeOperationOwner(builder, 'relate');
+    return relation.relate(builder, owner);
+  };
+  query._unrelateOperationFactory = (builder) => {
+    const owner = writeOperationOwner(builder, 'unrelate');
+    return relation.unrelate(builder, owner);
+  };
 
   query._isRelatedQuery = true;
   return query;
