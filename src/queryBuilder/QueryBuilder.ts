@@ -900,7 +900,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   insert(modelsOrObjects: unknown): this {
     return writeOperation(this, () => {
-      const insertOperation = this._insertOperationFactory(this);
+      const insertOperation = operationOf(
+        this,
+        this._insertOperationFactory,
+        insertOperationFactory,
+      );
 
       this.addOperation(insertOperation, [modelsOrObjects]);
     });
@@ -908,7 +912,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   insertAndFetch(modelsOrObjects: unknown): this {
     return writeOperation(this, () => {
-      const insertOperation = this._insertOperationFactory(this);
+      const insertOperation = operationOf(
+        this,
+        this._insertOperationFactory,
+        insertOperationFactory,
+      );
 
       const insertAndFetchOperation = new InsertAndFetchOperation('insertAndFetch', {
         delegate: insertOperation,
@@ -920,7 +928,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   insertGraph(modelsOrObjects: unknown, opt?: Record<string, unknown>): this {
     return writeOperation(this, () => {
-      const insertOperation = this._insertOperationFactory(this);
+      const insertOperation = operationOf(
+        this,
+        this._insertOperationFactory,
+        insertOperationFactory,
+      );
 
       const insertGraphOperation = new InsertGraphOperation('insertGraph', {
         delegate: insertOperation,
@@ -933,7 +945,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   insertGraphAndFetch(modelsOrObjects: unknown, opt?: Record<string, unknown>): this {
     return writeOperation(this, () => {
-      const insertOperation = this._insertOperationFactory(this);
+      const insertOperation = operationOf(
+        this,
+        this._insertOperationFactory,
+        insertOperationFactory,
+      );
 
       const insertGraphOperation = new InsertGraphOperation('insertGraph', {
         delegate: insertOperation,
@@ -950,7 +966,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   update(modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const updateOperation = this._updateOperationFactory(this);
+      const updateOperation = operationOf(
+        this,
+        this._updateOperationFactory,
+        updateOperationFactory,
+      );
 
       this.addOperation(updateOperation, [modelOrObject]);
     });
@@ -958,7 +978,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   updateAndFetch(modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const updateOperation = this._updateOperationFactory(this);
+      const updateOperation = operationOf(
+        this,
+        this._updateOperationFactory,
+        updateOperationFactory,
+      );
 
       // Only instance operations have `instance`, and this throws for the others.
       if (!((updateOperation as InstanceUpdateOperation).instance instanceof this.modelClass())) {
@@ -982,7 +1006,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   updateAndFetchById(id: unknown, modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const updateOperation = this._updateOperationFactory(this);
+      const updateOperation = operationOf(
+        this,
+        this._updateOperationFactory,
+        updateOperationFactory,
+      );
 
       const updateAndFetch = new UpdateAndFetchOperation('updateAndFetch', {
         delegate: updateOperation,
@@ -1018,7 +1046,7 @@ class QueryBuilder extends QueryBuilderBase {
 
   patch(modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const patchOperation = this._patchOperationFactory(this);
+      const patchOperation = operationOf(this, this._patchOperationFactory, patchOperationFactory);
 
       this.addOperation(patchOperation, [modelOrObject]);
     });
@@ -1026,7 +1054,7 @@ class QueryBuilder extends QueryBuilderBase {
 
   patchAndFetch(modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const patchOperation = this._patchOperationFactory(this);
+      const patchOperation = operationOf(this, this._patchOperationFactory, patchOperationFactory);
 
       // Only instance operations have `instance`, and this throws for the others.
       if (!((patchOperation as InstanceUpdateOperation).instance instanceof this.modelClass())) {
@@ -1050,7 +1078,7 @@ class QueryBuilder extends QueryBuilderBase {
 
   patchAndFetchById(id: unknown, modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const patchOperation = this._patchOperationFactory(this);
+      const patchOperation = operationOf(this, this._patchOperationFactory, patchOperationFactory);
 
       const patchAndFetch = new UpdateAndFetchOperation('patchAndFetch', {
         delegate: patchOperation,
@@ -1068,7 +1096,11 @@ class QueryBuilder extends QueryBuilderBase {
         );
       }
 
-      const deleteOperation = this._deleteOperationFactory(this);
+      const deleteOperation = operationOf(
+        this,
+        this._deleteOperationFactory,
+        deleteOperationFactory,
+      );
       this.addOperation(deleteOperation, args);
     });
   }
@@ -1079,7 +1111,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   relate(...args: unknown[]): this {
     return writeOperation(this, () => {
-      const relateOperation = this._relateOperationFactory(this);
+      const relateOperation = operationOf(
+        this,
+        this._relateOperationFactory,
+        relateOperationFactory,
+      );
 
       this.addOperation(relateOperation, args);
     });
@@ -1093,7 +1129,11 @@ class QueryBuilder extends QueryBuilderBase {
         );
       }
 
-      const unrelateOperation = this._unrelateOperationFactory(this);
+      const unrelateOperation = operationOf(
+        this,
+        this._unrelateOperationFactory,
+        unrelateOperationFactory,
+      );
       this.addOperation(unrelateOperation, args);
     });
   }
@@ -2038,9 +2078,27 @@ function addImplicitOperations(builder: QueryBuilder): QueryBuilder {
   return builder;
 }
 
+// The operation of an operation factory. The operations of factories other
+// than the defaults, like the ones of relations or a custom factory, can have
+// hooks assigned to their instances, see `QueryBuilderOperation.hookMask()`.
+function operationOf(
+  builder: QueryBuilder,
+  factory: OperationFactory,
+  defaultFactory: OperationFactory,
+): Operation {
+  // Called as a method of the builder, as before.
+  const operation = factory.call(builder, builder);
+
+  if (factory !== defaultFactory) {
+    operation._hooksPerInstance = true;
+  }
+
+  return operation;
+}
+
 function addFindOperation(builder: QueryBuilder): void {
   if (!builder.operationsSummary().hasFindOperation) {
-    const operation = builder._findOperationFactory(builder);
+    const operation = operationOf(builder, builder._findOperationFactory, findOperationFactory);
     builder.addOperationToFront(operation, []);
   }
 }
