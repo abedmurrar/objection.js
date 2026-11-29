@@ -2,9 +2,10 @@ import { getModel } from '../../../model/getModel';
 import { restoreOmitFromDatabaseJson } from '../../../model/modelUtils';
 import { GraphAction } from '../GraphAction';
 import { isInternalProp } from '../../../utils/internalPropUtils';
-import { difference, isObject, jsonEquals } from '../../../utils/objectUtils';
+import { difference, groupBy, isObject, jsonEquals } from '../../../utils/objectUtils';
 import * as promiseUtils from '../../../utils/promiseUtils';
 import type { GraphData, GraphNode } from '../GraphData';
+import type { RelationProperty } from '../../../relations/RelationProperty';
 import type { QueryBuilder } from '../../QueryBuilder';
 import { INTERNAL_CHILD_QUERY } from '../internalQuery';
 
@@ -38,24 +39,41 @@ class GraphPatchAction extends GraphAction {
   }
 
   _runForNode(builder: QueryBuilder, node: GraphNode): Promise<unknown> | null {
-    const shouldPatch = this.graphOptions.shouldPatch(node, this.graphData);
-    const shouldUpdate = this.graphOptions.shouldUpdate(node, this.graphData);
+    const shouldPatch = this.graphOptions.shouldPatch(node);
+    const shouldUpdate = this.graphOptions.shouldUpdate(node);
+
+    const currentNode = this.currentGraph.nodeForNode(node);
+    // The relation keys that the patch writes, see `setKeyPaths()`.
+    const keyCells: KeyCell[] = [];
 
     // BelongsToOneRelation inserts and relates change the parent object's
     // properties. That's why we handle them here.
-    const changedPropsBecauseOfBelongsToOneInsert = this._handleBelongsToOneInserts(node);
+    const changedPropsBecauseOfBelongsToOneInsert = this._handleBelongsToOneInserts(
+      node,
+      currentNode,
+      keyCells,
+    );
 
     // BelongsToOneRelation deletes and unrelates change the parent object's
     // properties. That's why we handle them here.
-    const changePropsBecauseOfBelongsToOneDelete = this._handleBelongsToOneDeletes(node);
+    const changePropsBecauseOfBelongsToOneDelete = this._handleBelongsToOneDeletes(
+      node,
+      currentNode,
+      keyCells,
+    );
 
     // HasManyRelation and HasOneRelation relates write the related object's
     // foreign keys, also with `noUpdate`.
-    const changedPropsBecauseOfRelate =
-      this.graphOptions.shouldRelate(node, this.graphData) &&
-      node.parentEdge!.relation.isObjectionHasManyRelation
-        ? node.parentEdge!.relation.relatedProp.props
-        : [];
+    const isHasManyRelate =
+      node.action === 'relate' && node.parentEdge!.relation.isObjectionHasManyRelation;
+    const changedPropsBecauseOfRelate = isHasManyRelate
+      ? node.parentEdge!.relation.relatedProp.props
+      : [];
+
+    if (isHasManyRelate) {
+      const { relatedProp } = node.parentEdge!.relation;
+      relatedProp.forEach((index: number) => keyCells.push({ prop: relatedProp, index }));
+    }
 
     const handleUpdate = (): boolean => {
       const { changedProps, unchangedProps } = this._findChanges(node);
@@ -75,10 +93,15 @@ class GraphPatchAction extends GraphAction {
         node.modelClass.getIdPropertyArray(),
       );
 
+      // Keys in json columns that hold nothing else are written as path
+      // updates, which keep the other values of the column (#415).
+      const keyPathColumns = setKeyPaths(node, keyCells, currentNode, propsToUpdate);
+      const columnsToUpdate = difference(propsToUpdate, keyPathColumns);
+
       const update = propsToUpdate.length > 0;
       if (update) {
         // Don't update the fields that we know not to change.
-        node.obj.$omitFromDatabaseJson(difference(allProps, propsToUpdate));
+        node.obj.$omitFromDatabaseJson(difference(allProps, columnsToUpdate));
         node.userData.updated = true;
       }
 
@@ -146,8 +169,11 @@ class GraphPatchAction extends GraphAction {
     });
   }
 
-  _handleBelongsToOneInserts(node: GraphNode): string[] {
-    const currentNode = this.currentGraph.nodeForNode(node);
+  _handleBelongsToOneInserts(
+    node: GraphNode,
+    currentNode: GraphNode | null,
+    keyCells: KeyCell[],
+  ): string[] {
     const updatedProps: string[] = [];
 
     for (const edge of node.edges) {
@@ -155,7 +181,9 @@ class GraphPatchAction extends GraphAction {
         edge.isOwnerNode(node) &&
         edge.relation &&
         edge.relation.isObjectionBelongsToOneRelation &&
-        edge.relation.relatedProp.hasProps(edge.relatedNode.obj)
+        edge.relation.relatedProp.hasProps(edge.relatedNode.obj) &&
+        // Ignored models don't replace the current one (#261).
+        edge.relatedNode.action !== 'ignore'
       ) {
         const { relation } = edge;
 
@@ -166,6 +194,7 @@ class GraphPatchAction extends GraphAction {
           if (currentValue != relatedValue) {
             relation.ownerProp.setProp(node.obj, i, relatedValue);
             updatedProps.push(relation.ownerProp.props[i]);
+            keyCells.push({ prop: relation.ownerProp, index: i });
           }
         });
       }
@@ -174,8 +203,11 @@ class GraphPatchAction extends GraphAction {
     return updatedProps;
   }
 
-  _handleBelongsToOneDeletes(node: GraphNode): string[] {
-    const currentNode = this.currentGraph.nodeForNode(node);
+  _handleBelongsToOneDeletes(
+    node: GraphNode,
+    currentNode: GraphNode | null,
+    keyCells: KeyCell[],
+  ): string[] {
     const updatedProps: string[] = [];
 
     if (!currentNode) {
@@ -187,7 +219,7 @@ class GraphPatchAction extends GraphAction {
         edge.isOwnerNode(currentNode) &&
         edge.relation.isObjectionBelongsToOneRelation &&
         node.obj[edge.relation.name] === null &&
-        this.graphOptions.shouldDeleteOrUnrelate(edge.relatedNode, this.graphData)
+        edge.relatedNode.action !== 'keep'
       ) {
         const { relation } = edge;
 
@@ -197,6 +229,7 @@ class GraphPatchAction extends GraphAction {
           if (currentValue != null) {
             relation.ownerProp.setProp(node.obj, i, null);
             updatedProps.push(relation.ownerProp.props[i]);
+            keyCells.push({ prop: relation.ownerProp, index: i });
           }
         });
       }
@@ -277,6 +310,63 @@ function nonStrictEquals(val1: unknown, val2: unknown): boolean {
   }
 
   return jsonEquals(val1, val2);
+}
+
+// A relation key that a patch writes: the index:th property of `prop`.
+interface KeyCell {
+  prop: RelationProperty;
+  index: number;
+}
+
+// Adds the relation keys of `cells` that are keys at the top level of json
+// columns to `node.obj` as field expressions, like `'data:ownerId'`, where
+// the graph gives their column nothing but these keys, and returns those
+// columns, which the patch leaves out. A relate through such a key wrote the
+// whole column, which lost its other values (#415). The column stays on the
+// model as the graph gave it, also for the hooks, and the field expressions are
+// removed after the write.
+function setKeyPaths(
+  node: GraphNode,
+  cells: KeyCell[],
+  currentNode: GraphNode | null,
+  propsToUpdate: string[],
+): string[] {
+  const columns: string[] = [];
+  const pathCells = cells.filter(({ prop, index }) => prop.isTopLevelJsonKey(index));
+
+  if (pathCells.length === 0) {
+    return columns;
+  }
+
+  const cellsByColumn = groupBy(pathCells, ({ prop, index }) => prop.props[index]);
+
+  cellsByColumn.forEach((columnCells, column) => {
+    if (!propsToUpdate.includes(column)) {
+      return;
+    }
+
+    const keys: Record<string, unknown> = {};
+
+    for (const { prop, index } of columnCells) {
+      prop.setProp(keys, index, prop.getProp(node.obj, index));
+    }
+
+    if (!jsonEquals(node.obj[column], keys[column])) {
+      return;
+    }
+
+    for (const { prop, index } of columnCells) {
+      const value = prop.getProp(node.obj, index);
+
+      if (!currentNode || prop.getProp(currentNode.obj, index) != value) {
+        prop.patch(node.obj, index, value);
+      }
+    }
+
+    columns.push(column);
+  });
+
+  return columns;
 }
 
 export { GraphPatchAction };

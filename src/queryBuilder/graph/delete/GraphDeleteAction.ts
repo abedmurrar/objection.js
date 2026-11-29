@@ -10,11 +10,19 @@ import type { QueryBuilder } from '../../QueryBuilder';
 
 class GraphDeleteAction extends GraphAction {
   declare nodes: GraphNode[];
+  // Whether the parents still reference the nodes. Rows of
+  // BelongsToOneRelations are deleted after their owners were patched to
+  // reference new rows or null, so they can't be found through the relation.
+  declare areReferenced: boolean;
 
-  constructor(graphData: GraphData, { nodes }: { nodes: GraphNode[] }) {
+  constructor(
+    graphData: GraphData,
+    { nodes, areReferenced = true }: { nodes: GraphNode[]; areReferenced?: boolean },
+  ) {
     super(graphData);
     // Nodes to delete.
     this.nodes = nodes;
+    this.areReferenced = areReferenced;
   }
 
   run(builder: QueryBuilder): PromiseLike<unknown> {
@@ -60,7 +68,7 @@ class GraphDeleteAction extends GraphAction {
     relation: GraphRelation,
     nodes: GraphNode[],
   ): boolean {
-    if (!this.graphOptions.shouldUnrelate(nodes[0], this.graphData)) {
+    if (nodes[0].action !== 'unrelate') {
       return false;
     }
 
@@ -120,8 +128,7 @@ class GraphDeleteAction extends GraphAction {
     // one field of the parent node.
     return nodes.filter((node) => {
       return !(
-        this.graphOptions.shouldUnrelate(node, this.graphData) &&
-        node.parentEdge!.relation.isObjectionBelongsToOneRelation
+        node.action === 'unrelate' && node.parentEdge!.relation.isObjectionBelongsToOneRelation
       );
     });
   }
@@ -135,12 +142,14 @@ class GraphDeleteAction extends GraphAction {
       const nodesByParent = groupBy(nodes, getParent);
 
       nodesByParent.forEach((nodes, parentNode) => {
-        const shouldUnrelate = this.graphOptions.shouldUnrelate(nodes[0], this.graphData);
+        const shouldUnrelate = nodes[0].action === 'unrelate';
 
         // Forked, so that the options set below stay on this query.
-        const builder: QueryBuilder = parentNode!.obj
-          .$relatedQuery(relation.name)
-          .childQueryOf(parentBuilder, { fork: true });
+        const builder: QueryBuilder = (
+          this.areReferenced
+            ? parentNode!.obj.$relatedQuery(relation.name)
+            : relation.relatedModelClass.query()
+        ).childQueryOf(parentBuilder, { fork: true });
 
         if (relation.isObjectionManyToManyRelation) {
           // The current graph was fetched through the relations, so the
@@ -152,8 +161,8 @@ class GraphDeleteAction extends GraphAction {
           builder.internalOptions({ skipRelationFilter: true });
         }
 
-        if (!relation.isObjectionBelongsToOneRelation) {
-          // This is useless in case of BelongsToOneRelation.
+        if (!this.areReferenced || !relation.isObjectionBelongsToOneRelation) {
+          // This is useless in case of a referenced BelongsToOneRelation.
           builder.findByIds(nodes.map((node) => node.obj.$id()));
         }
 

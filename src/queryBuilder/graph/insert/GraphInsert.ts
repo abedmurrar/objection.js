@@ -39,7 +39,12 @@ class GraphInsert extends GraphOperation {
       // In case of HasManyRelation the related node depends on the owner node
       // because the related node has the foreign key.
       this._addDependency(edge.relatedNode, edge, dependencies);
-    } else if (edge.relation.isObjectionBelongsToOneRelation) {
+    } else if (
+      edge.relation.isObjectionBelongsToOneRelation &&
+      // Ignored models don't replace the current one, so their keys must not
+      // be copied to the owner either (#261).
+      edge.relatedNode.action !== 'ignore'
+    ) {
       // In case of BelongsToOneRelation the owner node depends on the related
       // node because the owner node has the foreign key.
       this._addDependency(edge.ownerNode, edge, dependencies);
