@@ -25,6 +25,8 @@ interface GraphNode {
   edges: GraphEdge[];
   refEdges: GraphEdge[];
   userData: Record<string, unknown>;
+  // See `GraphData.planActions()`.
+  action: GraphNodeAction | null;
   hasId: boolean;
   uid: unknown;
   parentEdge: GraphEdge | null;
@@ -85,9 +87,6 @@ class GraphData {
   declare nodesBeforePruning: GraphNode[];
   // See `keptNodeForRow()`.
   declare _keptNodesByRowKey: Map<string, GraphNode> | null;
-  // What the graph does with each node of `graph` and `currentGraph`, see
-  // `planActions()`.
-  declare actions: Map<GraphNode, GraphNodeAction>;
 
   constructor({ graph, currentGraph, graphOptions, nodeDbExistence }: GraphDataOptions) {
     this.graph = graph;
@@ -97,7 +96,6 @@ class GraphData {
     this.graphOptions = graphOptions;
     this.nodeDbExistence = nodeDbExistence;
     this._keptNodesByRowKey = null;
-    this.actions = new Map();
   }
 
   // Decides what to do with each node once, before the first write, since the
@@ -106,33 +104,26 @@ class GraphData {
   // Only call this after pruning.
   planActions(): void {
     const { graph, currentGraph, graphOptions } = this;
-    const actions = new Map<GraphNode, GraphNodeAction>();
 
     for (const node of graph.nodes) {
-      actions.set(
-        node,
-        graphOptions.shouldInsert(node, this)
-          ? 'insert'
-          : graphOptions.shouldRelate(node, this)
-            ? 'relate'
-            : graphOptions.shouldPatchOrUpdateIgnoreDisable(node, this)
-              ? 'patch'
-              : 'ignore',
-      );
+      // `shouldPatchOrUpdateIgnoreDisable()` is `shouldRelate()` or having a
+      // current node, and the node isn't related here.
+      node.action = graphOptions.shouldInsert(node, this)
+        ? 'insert'
+        : graphOptions.shouldRelate(node, this)
+          ? 'relate'
+          : currentGraph.nodeForNode(node)
+            ? 'patch'
+            : 'ignore';
     }
 
     for (const currentNode of currentGraph.nodes) {
-      actions.set(
-        currentNode,
-        graphOptions.shouldDelete(currentNode, this)
-          ? 'delete'
-          : graphOptions.shouldUnrelate(currentNode, this)
-            ? 'unrelate'
-            : 'keep',
-      );
+      currentNode.action = graphOptions.shouldDelete(currentNode, this)
+        ? 'delete'
+        : graphOptions.shouldUnrelate(currentNode, this)
+          ? 'unrelate'
+          : 'keep';
     }
-
-    this.actions = actions;
   }
 
   // The node that keeps the row of `currentNode` in another place of the

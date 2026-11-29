@@ -7,7 +7,7 @@ class GraphPatch extends GraphOperation {
     return [
       new GraphPatchAction(this.graphData, {
         nodes: this.graph.nodes.filter((node) => {
-          const action = this.graphData.actions.get(node);
+          const action = node.action;
           // `GraphRelate` relates some rows first.
           return (
             (action === 'relate' && !isRelatedFirst(node, this.graphData)) || action === 'patch'

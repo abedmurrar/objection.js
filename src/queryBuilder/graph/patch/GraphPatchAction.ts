@@ -48,17 +48,24 @@ class GraphPatchAction extends GraphAction {
 
     // BelongsToOneRelation inserts and relates change the parent object's
     // properties. That's why we handle them here.
-    const changedPropsBecauseOfBelongsToOneInsert = this._handleBelongsToOneInserts(node, keyCells);
+    const changedPropsBecauseOfBelongsToOneInsert = this._handleBelongsToOneInserts(
+      node,
+      currentNode,
+      keyCells,
+    );
 
     // BelongsToOneRelation deletes and unrelates change the parent object's
     // properties. That's why we handle them here.
-    const changePropsBecauseOfBelongsToOneDelete = this._handleBelongsToOneDeletes(node, keyCells);
+    const changePropsBecauseOfBelongsToOneDelete = this._handleBelongsToOneDeletes(
+      node,
+      currentNode,
+      keyCells,
+    );
 
     // HasManyRelation and HasOneRelation relates write the related object's
     // foreign keys, also with `noUpdate`.
     const isHasManyRelate =
-      this.graphData.actions.get(node) === 'relate' &&
-      node.parentEdge!.relation.isObjectionHasManyRelation;
+      node.action === 'relate' && node.parentEdge!.relation.isObjectionHasManyRelation;
     const changedPropsBecauseOfRelate = isHasManyRelate
       ? node.parentEdge!.relation.relatedProp.props
       : [];
@@ -162,8 +169,11 @@ class GraphPatchAction extends GraphAction {
     });
   }
 
-  _handleBelongsToOneInserts(node: GraphNode, keyCells: KeyCell[]): string[] {
-    const currentNode = this.currentGraph.nodeForNode(node);
+  _handleBelongsToOneInserts(
+    node: GraphNode,
+    currentNode: GraphNode | null,
+    keyCells: KeyCell[],
+  ): string[] {
     const updatedProps: string[] = [];
 
     for (const edge of node.edges) {
@@ -173,7 +183,7 @@ class GraphPatchAction extends GraphAction {
         edge.relation.isObjectionBelongsToOneRelation &&
         edge.relation.relatedProp.hasProps(edge.relatedNode.obj) &&
         // Ignored models don't replace the current one (#261).
-        this.graphData.actions.get(edge.relatedNode) !== 'ignore'
+        edge.relatedNode.action !== 'ignore'
       ) {
         const { relation } = edge;
 
@@ -193,8 +203,11 @@ class GraphPatchAction extends GraphAction {
     return updatedProps;
   }
 
-  _handleBelongsToOneDeletes(node: GraphNode, keyCells: KeyCell[]): string[] {
-    const currentNode = this.currentGraph.nodeForNode(node);
+  _handleBelongsToOneDeletes(
+    node: GraphNode,
+    currentNode: GraphNode | null,
+    keyCells: KeyCell[],
+  ): string[] {
     const updatedProps: string[] = [];
 
     if (!currentNode) {
@@ -206,7 +219,7 @@ class GraphPatchAction extends GraphAction {
         edge.isOwnerNode(currentNode) &&
         edge.relation.isObjectionBelongsToOneRelation &&
         node.obj[edge.relation.name] === null &&
-        this.graphData.actions.get(edge.relatedNode) !== 'keep'
+        edge.relatedNode.action !== 'keep'
       ) {
         const { relation } = edge;
 

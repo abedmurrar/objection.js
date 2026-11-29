@@ -33,15 +33,20 @@ class GraphRelate extends GraphOperation {
 // into the slot of a HasOneRelation waits for `GraphDelete` to remove the row
 // in it, as the foreign key may be unique.
 function isRelatedFirst(node: GraphNode, graphData: GraphData): boolean {
-  const { currentGraph, actions } = graphData;
+  if (node.action !== 'relate' || node.isReference) {
+    return false;
+  }
+
   const relation = node.parentEdge?.relation;
   const parentNode = node.parentNode;
-  const currentParentNode = parentNode ? currentGraph.nodeForNode(parentNode) : null;
+
+  if (!relation?.isObjectionHasManyRelation || !parentNode) {
+    return false;
+  }
+
+  const currentParentNode = graphData.currentGraph.nodeForNode(parentNode);
 
   return (
-    actions.get(node) === 'relate' &&
-    !node.isReference &&
-    !!relation?.isObjectionHasManyRelation &&
     !!currentParentNode &&
     !(
       relation.isOneToOne() &&
@@ -49,7 +54,7 @@ function isRelatedFirst(node: GraphNode, graphData: GraphData): boolean {
         (edge) =>
           edge.relation === relation &&
           edge.isOwnerNode(currentParentNode) &&
-          actions.get(edge.relatedNode) !== 'keep',
+          edge.relatedNode.action !== 'keep',
       )
     )
   );

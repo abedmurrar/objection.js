@@ -21,7 +21,7 @@ class GraphDelete extends GraphOperation {
       new GraphDeleteAction(this.graphData, {
         nodes: this.currentGraph.nodes.filter(
           (currentNode) =>
-            this.graphData.actions.get(currentNode) !== 'keep' &&
+            currentNode.action !== 'keep' &&
             !!currentNode.parentEdge?.relation.isObjectionBelongsToOneRelation ===
               this.belongsToOne,
         ),
