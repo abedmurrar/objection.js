@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.9.7 (2026-11-29)
+
 ### Security
 
 - Releases are published to npm by GitHub Actions through trusted publishing, with a short-lived token that npm issues for each release run. No npm token is stored in GitHub anymore. See [RELEASING.md](https://github.com/abedmurrar/objection.js/blob/main/RELEASING.md).
