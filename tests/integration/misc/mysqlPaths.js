@@ -482,31 +482,25 @@ module.exports = (session) => {
         expect(ids(rows)).to.eql([1, 2]);
       });
 
-      // Bug on MySQL: the first argument of joinRaw() is raw SQL, but
-      // hasJoinsToTable() in WrapMysqlModifySubqueryTransformation reads its
-      // first word ('join') as the name of the joined table, so the subquery
-      // isn't wrapped and MySQL 8.4 rejects the statement with
+      // The first argument of joinRaw() is raw SQL. Its first word ('join')
+      // was read as the name of the joined table, so the subquery wasn't
+      // wrapped, and MySQL 8.4 rejected the statement with
       // ER_UPDATE_TABLE_USED: "You can't specify target table
-      // 'mysql_paths_items' for update in FROM clause". MariaDB runs it.
-      const itUnlessMySqlJoinRawBug = session.isMariaDb() ? it : it.skip;
+      // 'mysql_paths_items' for update in FROM clause".
+      it('patch() through a subquery with joinRaw() of the table', async () => {
+        const count = await Item.query(knex)
+          .patch({ name: 'patched' })
+          .whereIn(
+            'id',
+            Owner.query()
+              .joinRaw('join mysql_paths_items as i2 on i2.ownerId = mysql_paths_owners.id')
+              .where('mysql_paths_owners.id', 1)
+              .select('i2.id'),
+          );
 
-      itUnlessMySqlJoinRawBug(
-        'patch() through a subquery with joinRaw() of the table',
-        async () => {
-          const count = await Item.query(knex)
-            .patch({ name: 'patched' })
-            .whereIn(
-              'id',
-              Owner.query()
-                .joinRaw('join mysql_paths_items as i2 on i2.ownerId = mysql_paths_owners.id')
-                .where('mysql_paths_owners.id', 1)
-                .select('i2.id'),
-            );
-
-          expect(count).to.equal(2);
-          expect(await patched()).to.eql([1, 2]);
-        },
-      );
+        expect(count).to.equal(2);
+        expect(await patched()).to.eql([1, 2]);
+      });
     });
   });
 };
