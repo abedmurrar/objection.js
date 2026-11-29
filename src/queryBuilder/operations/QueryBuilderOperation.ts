@@ -331,7 +331,7 @@ class QueryBuilderOperation {
     // A clone has the same class, so it has the same hooks, unless they can be
     // assigned to the instance, e.g. by a custom `clone()`.
     const mask = this._hookMask;
-    clone._hookMask = mask >= HOOK_MASK_UNKNOWN ? mask : INSTANCE_HOOK_MASK_UNKNOWN;
+    clone._hookMask = mask >= HOOK_MASK_UNKNOWN ? mask : cloneInstanceHooks(this, clone);
     clone._kindMask = this._kindMask;
     clone.adderHookName = this.adderHookName;
     clone.parentOperation = this.parentOperation;
@@ -417,6 +417,31 @@ Object.defineProperties(QueryBuilderOperation, {
 });
 
 const PHASE_HOOK_NAMES = Object.keys(HookBits) as PhaseHookName[];
+
+// The hooks, and the methods that tell whether an operation has one, that can
+// be assigned to an operation instance.
+const HOOK_PROPERTY_NAMES = new Set<string>(
+  (Object.keys(hookNameToHasMethodName) as HookName[]).flatMap((hookName) => [
+    hookName,
+    hookNameToHasMethodName[hookName],
+  ]),
+);
+HOOK_PROPERTY_NAMES.add('hasHook');
+
+// The hooks assigned to an operation instance, e.g. an `onBuild` that adds a
+// where clause, apply to its clone too. They were lost, so a delete of a custom
+// operation factory could delete rows that its hook left out. Returns the hook
+// mask of the clone, which works out its hooks for itself. Kept out of
+// `clone()`, so that `clone()` stays small enough for V8 to inline.
+function cloneInstanceHooks(source: QueryBuilderOperation, target: QueryBuilderOperation): number {
+  for (const key of Object.keys(source)) {
+    if (HOOK_PROPERTY_NAMES.has(key)) {
+      (target as any)[key] = (source as any)[key];
+    }
+  }
+
+  return INSTANCE_HOOK_MASK_UNKNOWN;
+}
 const BASE = QueryBuilderOperation.prototype;
 
 const HOOK_MASK_UNKNOWN = -1;

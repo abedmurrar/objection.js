@@ -866,6 +866,24 @@ describe('QueryBuilder', () => {
       });
   });
 
+  // The query is cloned when it's executed, and the clone of the operation lost
+  // the hooks assigned to the operation, so the delete left out this filter.
+  it('should keep the hooks assigned to the operation of a custom factory', () => {
+    return QueryBuilder.forClass(TestModel)
+      .deleteOperationFactory((builder) => {
+        const operation = operationBuilder._deleteOperationFactory(builder);
+        operation.onBuild = (builder) => {
+          builder.where('tenant', 7);
+        };
+        return operation;
+      })
+      .delete()
+      .where('a', 1)
+      .then(() => {
+        expect(executedQueries).to.eql(['delete from "Model" where "tenant" = 7 and "a" = 1']);
+      });
+  });
+
   it('should not call custom find implementation defined by findOperationFactory if insert is called', () => {
     return QueryBuilder.forClass(TestModel)
       .findOperationFactory((builder) => {
@@ -1835,7 +1853,7 @@ describe('QueryBuilder', () => {
     expect(() => {
       QueryBuilder.forClass(TestModel).skipUndefined().deleteById(undefined).toKnexQuery();
     }).to.throwException((err) => {
-      expect(err.message).to.equal('undefined was passed to findById');
+      expect(err.message).to.equal('undefined was passed to deleteById');
     });
 
     expect(() => {

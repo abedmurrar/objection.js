@@ -11,6 +11,7 @@ npm run sql-check:upstream                      # compare with objection.js 3.1.
 ```
 
 - `scenarios/mock.js` runs against a mocked knex (`testUtils/mockKnex.js`) that answers queries with canned rows. These scenarios measure only objection: building queries, running them through the operation pipeline, turning rows into models, eager loading, graph inserts and validation.
+  `execute: findById with select` has five classes of operations. V8 keeps a call site fast for up to four kinds of objects, so the shared code that walks the operations of a query gets much slower with five or more, as most real queries have. The other small scenarios have four or fewer, and miss that.
 - `scenarios/sqlite.js` runs the same kind of queries end to end on an in-memory SQLite database, which includes the database's own time.
 
 Every scenario runs in its own process, warms up, and is then timed in samples (`--samples`, `--sample-ms`, `--warmup-ms`). `bench:compare` alternates between the two checkouts for `--rounds` rounds, so changes in machine load affect both alike. A change only counts when it is more than 3 times the spread between rounds.
