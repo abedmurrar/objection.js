@@ -4,7 +4,7 @@ import { createNotModelError } from '../../model/graph/ModelGraphBuilder';
 import { GraphFetcher } from '../graph/GraphFetcher';
 import { GraphInsert } from './insert/GraphInsert';
 import { GraphPatch } from './patch/GraphPatch';
-import { GraphDelete } from './delete/GraphDelete';
+import { GraphDelete, GraphDereferencedBelongsToOneDelete } from './delete/GraphDelete';
 import { GraphRecursiveUpsert } from './recursiveUpsert/GraphRecursiveUpsert';
 import { GraphOptions } from './GraphOptions';
 import { ValidationErrorType } from '../../model/ValidationError';
@@ -353,13 +353,20 @@ function checkForHasManyRelateErrors(graphData: GraphData): void {
   }
 }
 
-// Deletes, then inserts, then patches, then upserts recursively, one action
-// at a time. The actions of every operation are created before the first one
+// Deletes, then inserts, then patches, then deletes the BelongsToOneRelation
+// rows that the patches stopped referencing, then upserts recursively, one
+// action at a time. The actions of every operation are created before the first one
 // runs, so an error in creating them, e.g. for a cycle, writes nothing.
 async function executeOperations(graphData: GraphData, builder: QueryBuilder): Promise<void> {
   const operations = graphData.graphOptions.isInsertOnly()
     ? [GraphInsert]
-    : [GraphDelete, GraphInsert, GraphPatch, GraphRecursiveUpsert];
+    : [
+        GraphDelete,
+        GraphInsert,
+        GraphPatch,
+        GraphDereferencedBelongsToOneDelete,
+        GraphRecursiveUpsert,
+      ];
 
   const operationActions = operations.map((Operation) => new Operation(graphData).createActions());
 

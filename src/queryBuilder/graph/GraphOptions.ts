@@ -129,6 +129,7 @@ class GraphOptions {
   shouldUnrelate(currentNode: GraphNode, graphData: GraphData): boolean {
     return (
       !getNode(currentNode, graphData.graph) &&
+      !hasIgnoredOtherModel(currentNode, graphData) &&
       !this._hasOption(currentNode, NO_UNRELATE) &&
       this.shouldUnrelateIgnoreDisable(currentNode)
     );
@@ -137,8 +138,25 @@ class GraphOptions {
   shouldDelete(currentNode: GraphNode, graphData: GraphData): boolean {
     return (
       !getNode(currentNode, graphData.graph) &&
+      !hasIgnoredOtherModel(currentNode, graphData) &&
       !this._hasOption(currentNode, NO_DELETE) &&
       !this.shouldUnrelateIgnoreDisable(currentNode)
+    );
+  }
+
+  shouldInsertOrRelate(node: GraphNode, graphData: GraphData): boolean {
+    return this.shouldInsert(node, graphData) || this.shouldRelate(node, graphData);
+  }
+
+  // The graph ignores models that it neither inserts, relates nor patches, like
+  // models skipped by \`noInsert\` or \`noRelate\`. Inserted models have ids and
+  // can look like models to relate afterwards, so we check that they were
+  // inserted too.
+  shouldIgnore(node: GraphNode, graphData: GraphData): boolean {
+    return (
+      !node.userData.inserted &&
+      !this.shouldInsertOrRelate(node, graphData) &&
+      !this.shouldPatchOrUpdateIgnoreDisable(node, graphData)
     );
   }
 
@@ -210,6 +228,25 @@ function getCurrentNode(
   }
 
   return graphData.currentGraph.nodeForNode(node);
+}
+
+// An ignored model that isn't the current model of a BelongsToOneRelation
+// doesn't replace it, so we keep the current one instead of removing it as
+// missing (#261).
+function hasIgnoredOtherModel(currentNode: GraphNode, graphData: GraphData): boolean {
+  const relation = currentNode.parentEdge?.relation;
+  const parentNode = getNode(currentNode.parentNode, graphData.graph);
+
+  return (
+    !!relation?.isObjectionBelongsToOneRelation &&
+    !!parentNode &&
+    parentNode.edges.some(
+      (edge) =>
+        edge.relation === relation &&
+        edge.isOwnerNode(parentNode) &&
+        graphData.graphOptions.shouldIgnore(edge.relatedNode, graphData),
+    )
+  );
 }
 
 function getNode(
