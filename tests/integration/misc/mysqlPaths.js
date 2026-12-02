@@ -112,6 +112,18 @@ module.exports = (session) => {
       }
     }
 
+    // A composite id whose missing part has a default, in a table with an
+    // `AUTO_INCREMENT` column that isn't part of the id.
+    class TenantCode extends Model {
+      static get tableName() {
+        return 'mysql_paths_tenant_codes';
+      }
+
+      static get idColumn() {
+        return ['tenant', 'code'];
+      }
+    }
+
     const tables = [
       'mysql_paths_owner_tags',
       'mysql_paths_items',
@@ -119,6 +131,7 @@ module.exports = (session) => {
       'mysql_paths_owners',
       'mysql_paths_tenant_pets',
       'mysql_paths_tenant_owners',
+      'mysql_paths_tenant_codes',
     ];
 
     before(async () => {
@@ -165,6 +178,10 @@ module.exports = (session) => {
         table.integer('ownerTenant');
         table.integer('ownerId').unsigned();
       });
+
+      await knex.raw(
+        "create table mysql_paths_tenant_codes (seq int unsigned not null auto_increment unique, tenant int not null, code varchar(255) not null default 'none', name varchar(255), primary key (tenant, code))",
+      );
     });
 
     after(async () => {
@@ -483,13 +500,9 @@ module.exports = (session) => {
         expect(rows[1].id).to.equal(rows[0].id + 1);
       });
 
-      // BUG: the models don't get the `id` that MySQL generated. The docs of
-      // insert() say the result has "the input properties plus the
-      // identifier", and that MySQL batch inserts compute the ids of the other
-      // rows from the first one. `prepareMySqlBatchInsert()` returns early for
-      // a composite id, so `setMySqlBatchInsertIds()` sets nothing. On
-      // Postgres both models get their ids.
-      it.skip('a batch insert without ids should return the ids of the rows', async () => {
+      // MySQL returns the `id` of the first row only. The others are computed
+      // from it, as for a single id column.
+      it('a batch insert without ids should return the ids of the rows', async () => {
         const owners = await TenantOwner.query(knex).insert([
           { tenant: 1, name: 'a' },
           { tenant: 2, name: 'b' },
@@ -499,14 +512,32 @@ module.exports = (session) => {
         expect(owners.map((it) => it.$id())).to.eql(rows.map((it) => [it.tenant, it.id]));
       });
 
-      // BUG: the same for one row. `InsertOperation.onAfter1()` only sets the
-      // insert id when `$id()` is falsy, and for a composite id it's an array
-      // like `[1, undefined]`.
-      it.skip('an insert of one row without an id should return the id of the row', async () => {
+      it('an insert of one row without an id should return the id of the row', async () => {
         const owner = await TenantOwner.query(knex).insert({ tenant: 1, name: 'a' });
 
         const [row] = await ownerRows();
         expect(owner.$id()).to.eql([1, row.id]);
+      });
+
+      it("an insert should not set the id from an AUTO_INCREMENT column that isn't part of it", async () => {
+        await knex.raw('alter table mysql_paths_tenant_codes auto_increment = 7');
+
+        const one = await TenantCode.query(knex).insert({ tenant: 1, name: 'a' });
+        const many = await TenantCode.query(knex).insert([
+          { tenant: 2, name: 'b' },
+          { tenant: 3, name: 'c' },
+        ]);
+
+        // MySQL returns the value of `seq` as the insert id, which isn't the code.
+        expect(one.code).to.equal(undefined);
+        expect(many.map((it) => it.code)).to.eql([undefined, undefined]);
+        expect(
+          await knex('mysql_paths_tenant_codes').select('seq', 'tenant', 'code').orderBy('seq'),
+        ).to.eql([
+          { seq: 7, tenant: 1, code: 'none' },
+          { seq: 8, tenant: 2, code: 'none' },
+          { seq: 9, tenant: 3, code: 'none' },
+        ]);
       });
 
       it('a graph insert without ids should insert the owners one at a time', async () => {
@@ -533,14 +564,9 @@ module.exports = (session) => {
         ]);
       });
 
-      // BUG: the owners don't get the `id` that MySQL generated, so the pets are
-      // written with `ownerId` NULL and don't belong to their owners. The
-      // insertGraph() docs relate the children to the inserted parents, and
-      // composite keys are "fully supported". The inserts one at a time return
-      // each id (`GraphInsertAction`'s `splitBatch()`), but
-      // `InsertOperation.onAfter1()` doesn't set it, as above. On Postgres the
-      // pets get the ids of their owners.
-      it.skip('a graph insert without ids should relate the pets to their owners', async () => {
+      // Each owner gets the `id` that MySQL generated, so the pets are written
+      // with the ids of their owners.
+      it('a graph insert without ids should relate the pets to their owners', async () => {
         const graph = await TenantOwner.query(knex).insertGraph([
           { tenant: 1, name: 'g1', pets: [{ name: 'p1' }] },
           { tenant: 2, name: 'g2', pets: [{ name: 'p2' }] },
