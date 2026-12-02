@@ -126,55 +126,14 @@ class InsertOperation extends QueryBuilderOperation {
   // Reads the columns and the engine of each table once per knex instance, like
   // `prepareMySqlMerge()`, and returns synchronously after that.
   prepareMySqlCompositeInsertId(builder: QueryBuilder): void | PromiseLike<void> {
-    const modelClass = builder.modelClass();
-    const props = modelClass.getIdPropertyArray();
-    let missing = -1;
-
     this.insertIdProperty = null;
 
     if (builder.has(/onConflict/)) {
       return;
     }
 
-    for (const model of this.models) {
-      for (let i = 0; i < props.length; ++i) {
-        const value = model[props[i]];
-
-        if (value !== undefined && value !== null) {
-          continue;
-        }
-
-        if (missing !== -1 && missing !== i) {
-          return;
-        }
-
-        missing = i;
-      }
-
-      if (missing === -1) {
-        // This model has the whole id. MySQL batch inserts need all models or
-        // none to have one, see `prepareMySqlBatchInsert()`.
-        return;
-      }
-    }
-
-    const column = (modelClass.getIdColumn() as string[])[missing];
-
-    return after(isMySqlAutoIncrement(builder, column), (isAutoIncrement) => {
-      if (!isAutoIncrement) {
-        return;
-      }
-
-      if (this.models.length === 1) {
-        this.insertIdProperty = props[missing];
-        return;
-      }
-
-      return after(isMySqlInnoDb(builder), (isInnoDb) => {
-        if (isInnoDb) {
-          this.insertIdProperty = props[missing];
-        }
-      });
+    return after(findMySqlInsertIdProperty(builder, this.models), (prop) => {
+      this.insertIdProperty = prop;
     });
   }
 
@@ -380,6 +339,67 @@ class InsertOperation extends QueryBuilderOperation {
 
     return clone;
   }
+}
+
+// The id property that MySQL's insert id belongs to, for models with a
+// composite id: the one id column that none of the models has a value for, when
+// it's `AUTO_INCREMENT`. `null` when the models miss different columns, or one
+// of them has the whole id, or the ids of several rows can't be computed from
+// the first one (see `isMySqlInnoDb()`). Graph inserts ask this before they put
+// rows without ids in one insert, see `GraphInsertAction`.
+// Returns synchronously after the first lookup of a table.
+function findMySqlInsertIdProperty(
+  builder: QueryBuilder,
+  models: Model[],
+): string | null | PromiseLike<string | null> {
+  const modelClass = builder.modelClass();
+  const props = modelClass.getIdPropertyArray();
+  let missing = -1;
+
+  for (const model of models) {
+    let missingOfModel = -1;
+
+    for (let i = 0; i < props.length; ++i) {
+      const value = model[props[i]];
+
+      if (value !== undefined && value !== null) {
+        continue;
+      }
+
+      if (missingOfModel !== -1) {
+        return null;
+      }
+
+      missingOfModel = i;
+    }
+
+    // A model with the whole id, or one that misses another column than the
+    // models before it.
+    if (missingOfModel === -1 || (missing !== -1 && missing !== missingOfModel)) {
+      return null;
+    }
+
+    missing = missingOfModel;
+  }
+
+  if (missing === -1) {
+    return null;
+  }
+
+  const prop = props[missing];
+  const column = (modelClass.getIdColumn() as string[])[missing];
+
+  return after(isMySqlAutoIncrement(builder, column), (isAutoIncrement) => {
+    if (!isAutoIncrement) {
+      return null;
+    }
+
+    if (models.length === 1) {
+      return prop;
+    }
+
+    return after(isMySqlInnoDb(builder), (isInnoDb) => (isInnoDb ? prop : null));
+  });
 }
 
 // Whether the column of the builder's table is `AUTO_INCREMENT` on MySQL.
@@ -657,4 +677,4 @@ function callInstanceAfterInsert(builder: QueryBuilder, models: Model[]): unknow
   return mapAfterAllReturn(models, (model: Model) => model.$afterInsert(builder.context()), models);
 }
 
-export { InsertOperation };
+export { InsertOperation, findMySqlInsertIdProperty };
