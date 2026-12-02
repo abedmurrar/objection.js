@@ -34,6 +34,10 @@ class InsertOperation extends QueryBuilderOperation {
   // The id column that `merge()` reads the id of an existing row from on MySQL.
   // See `prepareMySqlMerge()`.
   declare mergeIdColumn: string | null;
+  // The id property that MySQL's insert id belongs to, for a composite id whose
+  // `AUTO_INCREMENT` column is the only one the models don't have a value for.
+  // See `prepareMySqlCompositeInsertId()`.
+  declare insertIdProperty: string | null;
 
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
@@ -44,6 +48,7 @@ class InsertOperation extends QueryBuilderOperation {
     this.autoIncrementIncrement = null;
     this.callInstanceBeforeInsert = true;
     this.mergeIdColumn = null;
+    this.insertIdProperty = null;
   }
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
@@ -72,9 +77,12 @@ class InsertOperation extends QueryBuilderOperation {
         })
       : hooks;
 
-    if (this.models.length > 1 && isMySql(builder.knex())) {
+    if (
+      (this.models.length > 1 || Array.isArray(builder.modelClass().getIdColumn())) &&
+      isMySql(builder.knex())
+    ) {
       return after(
-        after(maybePromise, () => this.prepareMySqlBatchInsert(builder)),
+        after(maybePromise, () => this.prepareMySqlInsertIds(builder)),
         () => result,
       );
     }
@@ -91,6 +99,66 @@ class InsertOperation extends QueryBuilderOperation {
         model.$beforeInsert !== getModel().prototype.$beforeInsert) ||
       hasStaticHook(builder.modelClass(), 'beforeInsert')
     );
+  }
+
+  // MySQL returns insert ids instead of rows. Prepares what's needed to set
+  // them on the models in `onAfter1()`.
+  prepareMySqlInsertIds(builder: QueryBuilder): void | PromiseLike<void> {
+    if (!Array.isArray(builder.modelClass().getIdColumn())) {
+      return this.prepareMySqlBatchInsert(builder);
+    }
+
+    return after(this.prepareMySqlCompositeInsertId(builder), () =>
+      this.models.length > 1 ? this.prepareMySqlBatchInsert(builder) : undefined,
+    );
+  }
+
+  // MySQL returns the value of the `AUTO_INCREMENT` column as the insert id. For
+  // a composite id, that's the id of the models when the `AUTO_INCREMENT` column
+  // is the only id column they don't have a value for, the same one for every
+  // model. Not with `onConflict()`, which may skip or update rows.
+  // Reads the columns of each table once per knex instance, like
+  // `prepareMySqlMerge()`, and returns synchronously after that.
+  prepareMySqlCompositeInsertId(builder: QueryBuilder): void | PromiseLike<void> {
+    const modelClass = builder.modelClass();
+    const props = modelClass.getIdPropertyArray();
+    let missing = -1;
+
+    this.insertIdProperty = null;
+
+    if (builder.has(/onConflict/)) {
+      return;
+    }
+
+    for (const model of this.models) {
+      for (let i = 0; i < props.length; ++i) {
+        const value = model[props[i]];
+
+        if (value !== undefined && value !== null) {
+          continue;
+        }
+
+        if (missing !== -1 && missing !== i) {
+          return;
+        }
+
+        missing = i;
+      }
+
+      if (missing === -1) {
+        // This model has the whole id. MySQL batch inserts need all models or
+        // none to have one, see `prepareMySqlBatchInsert()`.
+        return;
+      }
+    }
+
+    const column = (modelClass.getIdColumn() as string[])[missing];
+
+    return after(isMySqlAutoIncrement(builder, column), (isAutoIncrement) => {
+      if (isAutoIncrement) {
+        this.insertIdProperty = props[missing];
+      }
+    });
   }
 
   // MySQL only returns the id of the first row of a multi-row insert. InnoDB
@@ -112,7 +180,7 @@ class InsertOperation extends QueryBuilderOperation {
       );
     }
 
-    if (Array.isArray(builder.modelClass().getIdColumn())) {
+    if (Array.isArray(builder.modelClass().getIdColumn()) && this.insertIdProperty === null) {
       return;
     }
 
@@ -142,7 +210,7 @@ class InsertOperation extends QueryBuilderOperation {
   // Reads the columns of each table once per knex instance, and returns
   // synchronously after that. Called by `MergeOperation.onBefore2()`, after the
   // `$beforeInsert()` hooks, so that only upserts pay for it.
-  prepareMySqlMerge(builder: QueryBuilder): void | Promise<void> {
+  prepareMySqlMerge(builder: QueryBuilder): void | PromiseLike<void> {
     const idColumn = builder.modelClass().getIdColumn();
     this.mergeIdColumn = null;
 
@@ -150,44 +218,9 @@ class InsertOperation extends QueryBuilderOperation {
       return;
     }
 
-    const knex = builder.knex();
-    // The table in the schema of `withSchema()`, as `columnInfo()` reads it.
-    const schema = (builder.internalOptions() as { schema?: string }).schema;
-    const table = schema ? `${schema}.${builder.tableName()}` : builder.tableName();
-    // The name of the column in the database, after the identifier mapping of
-    // the knex config, like `knexSnakeCaseMappers()`, which `??` applies to the
-    // table name.
-    const wrapIdentifier = knex.client.config.wrapIdentifier;
-    const column =
-      typeof wrapIdentifier === 'function'
-        ? wrapIdentifier(idColumn, (it: string) => it)
-        : idColumn;
-    const key = JSON.stringify([table, column]);
-    let columns = autoIncrementColumns.get(knex.client.config);
-
-    if (columns === undefined) {
-      columns = new Map();
-      autoIncrementColumns.set(knex.client.config, columns);
-    }
-
-    const isAutoIncrement = columns.get(key);
-
-    if (isAutoIncrement !== undefined) {
+    return after(isMySqlAutoIncrement(builder, idColumn), (isAutoIncrement) => {
       this.mergeIdColumn = isAutoIncrement ? idColumn : null;
-      return;
-    }
-
-    return knex
-      .raw('show columns from ?? where `Field` = ? and `Extra` like ?', [
-        table,
-        column,
-        '%auto_increment%',
-      ])
-      .then(([rows]: any) => {
-        const isAutoIncrement = rows.length === 1;
-        columns.set(key, isAutoIncrement);
-        this.mergeIdColumn = isAutoIncrement ? idColumn : null;
-      });
+    });
   }
 
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
@@ -248,6 +281,12 @@ class InsertOperation extends QueryBuilderOperation {
       // named "null" (#2305).
     } else if (ret.length === 1 && this.models.length > 1) {
       this.setMySqlBatchInsertIds(builder, ret[0]);
+    } else if (this.insertIdProperty !== null) {
+      // The insert id of one row with a composite id. `0` means that MySQL
+      // didn't generate one.
+      if (ret[0]) {
+        this.models[0][this.insertIdProperty] = ret[0];
+      }
     } else {
       // If the return value is not an array of objects, we assume it is an array of identifiers.
       for (let i = 0, l = this.models.length; i < l; ++i) {
@@ -273,8 +312,16 @@ class InsertOperation extends QueryBuilderOperation {
       return;
     }
 
+    const prop = this.insertIdProperty;
+
     for (let i = 0, l = this.models.length; i < l; ++i) {
-      this.models[i].$id(addToId(firstId, i * increment));
+      const id = addToId(firstId, i * increment);
+
+      if (prop === null) {
+        this.models[i].$id(id);
+      } else {
+        this.models[i][prop] = id;
+      }
     }
   }
 
@@ -295,9 +342,51 @@ class InsertOperation extends QueryBuilderOperation {
     clone.autoIncrementIncrement = this.autoIncrementIncrement;
     clone.callInstanceBeforeInsert = this.callInstanceBeforeInsert;
     clone.mergeIdColumn = this.mergeIdColumn;
+    clone.insertIdProperty = this.insertIdProperty;
 
     return clone;
   }
+}
+
+// Whether the column of the builder's table is `AUTO_INCREMENT` on MySQL.
+// Reads the columns of each table once per knex instance, and returns
+// synchronously after that.
+function isMySqlAutoIncrement(builder: QueryBuilder, idColumn: string): boolean | Promise<boolean> {
+  const knex = builder.knex();
+  // The table in the schema of `withSchema()`, as `columnInfo()` reads it.
+  const schema = (builder.internalOptions() as { schema?: string }).schema;
+  const table = schema ? `${schema}.${builder.tableName()}` : builder.tableName();
+  // The name of the column in the database, after the identifier mapping of
+  // the knex config, like `knexSnakeCaseMappers()`, which `??` applies to the
+  // table name.
+  const wrapIdentifier = knex.client.config.wrapIdentifier;
+  const column =
+    typeof wrapIdentifier === 'function' ? wrapIdentifier(idColumn, (it: string) => it) : idColumn;
+  const key = JSON.stringify([table, column]);
+  let columns = autoIncrementColumns.get(knex.client.config);
+
+  if (columns === undefined) {
+    columns = new Map();
+    autoIncrementColumns.set(knex.client.config, columns);
+  }
+
+  const isAutoIncrement = columns.get(key);
+
+  if (isAutoIncrement !== undefined) {
+    return isAutoIncrement;
+  }
+
+  return knex
+    .raw('show columns from ?? where `Field` = ? and `Extra` like ?', [
+      table,
+      column,
+      '%auto_increment%',
+    ])
+    .then(([rows]: any) => {
+      const isAutoIncrement = rows.length === 1;
+      columns.set(key, isAutoIncrement);
+      return isAutoIncrement;
+    });
 }
 
 // The id can be a string or a BigInt when the driver is configured to

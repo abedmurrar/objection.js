@@ -15,8 +15,9 @@ type Dependencies = Map<GraphNode, GraphEdge[]>;
 // A MySQL insert of several rows returns the id of the first row only, which
 // gives the ids of the others when none of the rows has one (see
 // `InsertOperation.prepareMySqlBatchInsert()`). So the rows with an id and the
-// ones without are inserted separately. The ids of rows with a composite id
-// can't be computed, so those without one are inserted one at a time.
+// ones without are inserted separately. Rows with a composite id and no id are
+// inserted one at a time: whether their ids can be computed is only known when
+// the insert runs (see `InsertOperation.prepareMySqlCompositeInsertId()`).
 // The ids are checked right before the insert, since the inserts of the
 // nodes they depend on can set them.
 function splitBatch(
