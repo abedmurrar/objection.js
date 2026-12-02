@@ -17,7 +17,10 @@ type Dependencies = Map<GraphNode, GraphEdge[]>;
 // `InsertOperation.prepareMySqlBatchInsert()`). So the rows with an id and the
 // ones without are inserted separately. Rows with a composite id and no id are
 // inserted one at a time: whether their ids can be computed is only known when
-// the insert runs (see `InsertOperation.prepareMySqlCompositeInsertId()`).
+// the insert runs, and MyISAM tables can number the rows of each part of the id
+// from 1, so the ids of a batch aren't consecutive (see
+// `InsertOperation.prepareMySqlCompositeInsertId()`). The id of one row is
+// always returned.
 // The ids are checked right before the insert, since the inserts of the
 // nodes they depend on can set them.
 function splitBatch(
