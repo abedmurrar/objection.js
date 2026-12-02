@@ -7,7 +7,7 @@ import type { GraphData, GraphEdge, GraphNode } from '../GraphData';
 import type { QueryBuilder } from '../../QueryBuilder';
 import type { ManyToManyRelation } from '../../../relations/manyToMany/ManyToManyRelation';
 import type { ModelClass } from '../../QueryBuilderOperationSupport';
-import { InsertOperation } from '../../operations/InsertOperation';
+import { InsertOperation, findMySqlInsertIdProperty } from '../../operations/InsertOperation';
 
 // The edges each node depends on.
 type Dependencies = Map<GraphNode, GraphEdge[]>;
@@ -15,19 +15,19 @@ type Dependencies = Map<GraphNode, GraphEdge[]>;
 // A MySQL insert of several rows returns the id of the first row only, which
 // gives the ids of the others when none of the rows has one (see
 // `InsertOperation.prepareMySqlBatchInsert()`). So the rows with an id and the
-// ones without are inserted separately. Rows with a composite id and no id are
-// inserted one at a time: whether their ids can be computed is only known when
-// the insert runs, and MyISAM tables can number the rows of each part of the id
-// from 1, so the ids of a batch aren't consecutive (see
-// `InsertOperation.prepareMySqlCompositeInsertId()`). The id of one row is
-// always returned.
+// ones without are inserted separately. Rows with a composite id and no id go
+// in one insert when the ids of the insert can be computed: they all miss the
+// same `AUTO_INCREMENT` column, in an InnoDB table (see
+// `findMySqlInsertIdProperty()`). Otherwise they are inserted one at a time,
+// which always returns the id: MyISAM tables can number the rows of each part
+// of the id from 1, so the ids of a batch aren't consecutive.
 // The ids are checked right before the insert, since the inserts of the
 // nodes they depend on can set them.
-function splitBatch(
+async function splitBatch(
   builder: QueryBuilder,
   modelClass: ModelClass,
   nodes: GraphNode[],
-): GraphNode[][] {
+): Promise<GraphNode[][]> {
   if (nodes.length === 1 || !isMySql(builder.unsafeKnex())) {
     return [nodes];
   }
@@ -46,12 +46,19 @@ function splitBatch(
   }
 
   if (withoutId.length !== 0) {
-    if (Array.isArray(modelClass.getIdColumn())) {
+    if (
+      withoutId.length === 1 ||
+      !Array.isArray(modelClass.getIdColumn()) ||
+      (await findMySqlInsertIdProperty(
+        modelClass.query().childQueryOf(builder),
+        withoutId.map((node) => node.obj),
+      )) !== null
+    ) {
+      batches.push(withoutId);
+    } else {
       for (const node of withoutId) {
         batches.push([node]);
       }
-    } else {
-      batches.push(withoutId);
     }
   }
 
@@ -266,7 +273,7 @@ class GraphInsertAction extends GraphAction {
         );
       }
 
-      for (const batch of splitBatch(parentBuilder, modelClass, nodes)) {
+      for (const batch of await splitBatch(parentBuilder, modelClass, nodes)) {
         const query = modelClass
           .query()
           .insert(batch.map((node) => node.obj))

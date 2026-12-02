@@ -583,10 +583,15 @@ module.exports = (session) => {
         });
 
         it('a graph insert should relate the pets to their owners', async () => {
-          const graph = await TenantMyIsam.query(knex).insertGraph([
-            { tenant: 1, name: 'g1', pets: [{ name: 'p1' }] },
-            { tenant: 2, name: 'g2', pets: [{ name: 'p2' }] },
-          ]);
+          const { result: graph, sqls } = await inserts(() =>
+            TenantMyIsam.query(knex).insertGraph([
+              { tenant: 1, name: 'g1', pets: [{ name: 'p1' }] },
+              { tenant: 2, name: 'g2', pets: [{ name: 'p2' }] },
+            ]),
+          );
+
+          // One insert for each owner: the ids of a batch can't be computed.
+          expect(sqls.filter((it) => it.includes('tenant_myisam'))).to.have.length(2);
 
           expect(graph.map((it) => it.$id())).to.eql([
             [1, 1],
@@ -620,7 +625,7 @@ module.exports = (session) => {
         ]);
       });
 
-      it('a graph insert without ids should insert the owners one at a time', async () => {
+      it('a graph insert without ids should insert the owners in one insert', async () => {
         const { sqls } = await inserts(() =>
           TenantOwner.query(knex).insertGraph([
             { tenant: 1, name: 'g1', pets: [{ name: 'p1' }] },
@@ -628,8 +633,8 @@ module.exports = (session) => {
           ]),
         );
 
-        // One insert for each owner, and one for all the pets.
-        expect(sqls.filter((it) => it.includes('tenant_owners'))).to.have.length(2);
+        // One insert for all the owners, and one for all the pets.
+        expect(sqls.filter((it) => it.includes('tenant_owners'))).to.have.length(1);
         expect(sqls.filter((it) => it.includes('tenant_pets'))).to.have.length(1);
 
         const rows = await ownerRows();
@@ -657,6 +662,70 @@ module.exports = (session) => {
         expect(await petRows()).to.eql([
           { name: 'p1', ownerTenant: 1, ownerId: rows[0].id },
           { name: 'p2', ownerTenant: 2, ownerId: rows[1].id },
+        ]);
+      });
+
+      it('a graph insert should batch owners of the same tenant and of other tenants', async () => {
+        const { result: graph, sqls } = await inserts(() =>
+          TenantOwner.query(knex).insertGraph([
+            { tenant: 1, name: 'g1', pets: [{ name: 'p1' }, { name: 'p2' }] },
+            { tenant: 1, name: 'g2', pets: [{ name: 'p3' }] },
+            { tenant: 2, name: 'g3', pets: [{ name: 'p4' }] },
+            { tenant: 3, name: 'g4' },
+          ]),
+        );
+
+        expect(sqls.filter((it) => it.includes('tenant_owners'))).to.have.length(1);
+        expect(sqls.filter((it) => it.includes('tenant_pets'))).to.have.length(1);
+
+        const rows = await ownerRows();
+        expect(rows.map((it) => [it.tenant, it.name])).to.eql([
+          [1, 'g1'],
+          [1, 'g2'],
+          [2, 'g3'],
+          [3, 'g4'],
+        ]);
+        expect(graph.map((it) => it.$id())).to.eql(rows.map((it) => [it.tenant, it.id]));
+        expect(await petRows()).to.eql([
+          { name: 'p1', ownerTenant: 1, ownerId: rows[0].id },
+          { name: 'p2', ownerTenant: 1, ownerId: rows[0].id },
+          { name: 'p3', ownerTenant: 1, ownerId: rows[1].id },
+          { name: 'p4', ownerTenant: 2, ownerId: rows[2].id },
+        ]);
+      });
+
+      it('upsertGraph() should batch the new owners and relate their pets', async () => {
+        const { result: graph, sqls } = await inserts(() =>
+          TenantOwner.query(knex).upsertGraph([
+            { tenant: 1, name: 'u1', pets: [{ name: 'p1' }] },
+            { tenant: 2, name: 'u2', pets: [{ name: 'p2' }] },
+          ]),
+        );
+
+        expect(sqls.filter((it) => it.includes('tenant_owners'))).to.have.length(1);
+
+        const rows = await ownerRows();
+        expect(graph.map((it) => it.$id())).to.eql(rows.map((it) => [it.tenant, it.id]));
+        expect(await petRows()).to.eql([
+          { name: 'p1', ownerTenant: 1, ownerId: rows[0].id },
+          { name: 'p2', ownerTenant: 2, ownerId: rows[1].id },
+        ]);
+      });
+
+      it("a graph insert should insert rows one at a time when the missing id part isn't AUTO_INCREMENT", async () => {
+        const { sqls } = await inserts(() =>
+          TenantCode.query(knex).insertGraph([
+            { tenant: 1, name: 'a' },
+            { tenant: 2, name: 'b' },
+          ]),
+        );
+
+        expect(sqls.filter((it) => it.includes('tenant_codes'))).to.have.length(2);
+        expect(
+          await knex('mysql_paths_tenant_codes').select('tenant', 'code', 'name').orderBy('tenant'),
+        ).to.eql([
+          { tenant: 1, code: 'none', name: 'a' },
+          { tenant: 2, code: 'none', name: 'b' },
         ]);
       });
 
