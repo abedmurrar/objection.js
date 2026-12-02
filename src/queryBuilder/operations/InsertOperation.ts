@@ -292,33 +292,50 @@ class InsertOperation extends QueryBuilderOperation {
           this.models[i].$setDatabaseJson(ret[i]);
         }
       }
-    } else if (builder.modelClass().getIdColumn() === null) {
+    } else {
+      this.setInsertIds(builder, ret as InsertedId[], isOnConflict);
+    }
+
+    return this.models;
+  }
+
+  // MySQL and SQLite return the ids of the inserted rows instead of the rows.
+  // This is kept out of `onAfter1()`: a larger `onAfter1()` made the inserts
+  // that return rows, like postgres batch inserts, run 1% more instructions.
+  setInsertIds(builder: QueryBuilder, ret: InsertedId[], isOnConflict: boolean): void {
+    if (builder.modelClass().getIdColumn() === null) {
       // The insert ids that MySQL and SQLite return belong to no column of a
       // model without an `idColumn`, which `$id()` would set as a property
       // named "null" (#2305).
-    } else if (ret.length === 1 && this.models.length > 1) {
+      return;
+    }
+
+    if (ret.length === 1 && this.models.length > 1) {
       this.setMySqlBatchInsertIds(builder, ret[0]);
-    } else if (this.insertIdProperty !== null) {
+      return;
+    }
+
+    if (this.insertIdProperty !== null) {
       // The insert id of one row with a composite id. `0` means that MySQL
       // didn't generate one.
       if (ret[0]) {
         this.models[0][this.insertIdProperty] = ret[0];
       }
-    } else {
-      // If the return value is not an array of objects, we assume it is an array of identifiers.
-      for (let i = 0, l = this.models.length; i < l; ++i) {
-        const model = this.models[i];
 
-        // Don't set the id if the model already has one. MySQL and Sqlite don't return the correct
-        // primary key value if the id is not generated in db, but given explicitly. With
-        // `onConflict()`, MySQL returns `0` for ignored rows, which is not a valid id.
-        if (!model.$id() && !(isOnConflict && !ret[i])) {
-          model.$id(ret[i]);
-        }
-      }
+      return;
     }
 
-    return this.models;
+    // If the return value is not an array of objects, we assume it is an array of identifiers.
+    for (let i = 0, l = this.models.length; i < l; ++i) {
+      const model = this.models[i];
+
+      // Don't set the id if the model already has one. MySQL and Sqlite don't return the correct
+      // primary key value if the id is not generated in db, but given explicitly. With
+      // `onConflict()`, MySQL returns `0` for ignored rows, which is not a valid id.
+      if (!model.$id() && !(isOnConflict && !ret[i])) {
+        model.$id(ret[i]);
+      }
+    }
   }
 
   setMySqlBatchInsertIds(builder: QueryBuilder, firstId: InsertedId): void {
