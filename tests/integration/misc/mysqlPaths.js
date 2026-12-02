@@ -112,6 +112,31 @@ module.exports = (session) => {
       }
     }
 
+    // A MyISAM table whose `AUTO_INCREMENT` column is the second column of the
+    // primary key: MyISAM numbers the rows of each tenant from 1.
+    class TenantMyIsam extends Model {
+      static get tableName() {
+        return 'mysql_paths_tenant_myisam';
+      }
+
+      static get idColumn() {
+        return ['tenant', 'id'];
+      }
+
+      static get relationMappings() {
+        return {
+          pets: {
+            relation: Model.HasManyRelation,
+            modelClass: TenantPet,
+            join: {
+              from: ['mysql_paths_tenant_myisam.tenant', 'mysql_paths_tenant_myisam.id'],
+              to: ['mysql_paths_tenant_pets.ownerTenant', 'mysql_paths_tenant_pets.ownerId'],
+            },
+          },
+        };
+      }
+    }
+
     // A composite id whose missing part has a default, in a table with an
     // `AUTO_INCREMENT` column that isn't part of the id.
     class TenantCode extends Model {
@@ -132,6 +157,7 @@ module.exports = (session) => {
       'mysql_paths_tenant_pets',
       'mysql_paths_tenant_owners',
       'mysql_paths_tenant_codes',
+      'mysql_paths_tenant_myisam',
     ];
 
     before(async () => {
@@ -178,6 +204,10 @@ module.exports = (session) => {
         table.integer('ownerTenant');
         table.integer('ownerId').unsigned();
       });
+
+      await knex.raw(
+        'create table mysql_paths_tenant_myisam (tenant int not null, id int unsigned not null auto_increment, name varchar(255), primary key (tenant, id)) engine=MyISAM',
+      );
 
       await knex.raw(
         "create table mysql_paths_tenant_codes (seq int unsigned not null auto_increment unique, tenant int not null, code varchar(255) not null default 'none', name varchar(255), primary key (tenant, code))",
@@ -517,6 +547,56 @@ module.exports = (session) => {
 
         const [row] = await ownerRows();
         expect(owner.$id()).to.eql([1, row.id]);
+      });
+
+      describe('on a MyISAM table that numbers the rows of each tenant', () => {
+        const myisamRows = () =>
+          knex('mysql_paths_tenant_myisam')
+            .select('tenant', 'id', 'name')
+            .orderBy(['tenant', 'id']);
+
+        it('an insert of one row should return the id of the row', async () => {
+          const first = await TenantMyIsam.query(knex).insert({ tenant: 1, name: 'a' });
+          const second = await TenantMyIsam.query(knex).insert({ tenant: 1, name: 'b' });
+          const other = await TenantMyIsam.query(knex).insert({ tenant: 2, name: 'c' });
+
+          expect([first.$id(), second.$id(), other.$id()]).to.eql([
+            [1, 1],
+            [1, 2],
+            [2, 1],
+          ]);
+        });
+
+        // The ids of a multi-row insert aren't consecutive, so they can't be
+        // computed from the first one, and none are set.
+        it('a batch insert should not set ids', async () => {
+          const owners = await TenantMyIsam.query(knex).insert([
+            { tenant: 1, name: 'a' },
+            { tenant: 2, name: 'b' },
+          ]);
+
+          expect(owners.map((it) => it.id)).to.eql([undefined, undefined]);
+          expect(await myisamRows()).to.eql([
+            { tenant: 1, id: 1, name: 'a' },
+            { tenant: 2, id: 1, name: 'b' },
+          ]);
+        });
+
+        it('a graph insert should relate the pets to their owners', async () => {
+          const graph = await TenantMyIsam.query(knex).insertGraph([
+            { tenant: 1, name: 'g1', pets: [{ name: 'p1' }] },
+            { tenant: 2, name: 'g2', pets: [{ name: 'p2' }] },
+          ]);
+
+          expect(graph.map((it) => it.$id())).to.eql([
+            [1, 1],
+            [2, 1],
+          ]);
+          expect(await petRows()).to.eql([
+            { name: 'p1', ownerTenant: 1, ownerId: 1 },
+            { name: 'p2', ownerTenant: 2, ownerId: 1 },
+          ]);
+        });
       });
 
       it("an insert should not set the id from an AUTO_INCREMENT column that isn't part of it", async () => {

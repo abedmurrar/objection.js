@@ -20,6 +20,10 @@ const autoIncrementIncrements = new WeakMap<object, number>();
 // like `autoIncrementIncrements`, keyed by the table and the column.
 const autoIncrementColumns = new WeakMap<object, Map<string, boolean>>();
 
+// Whether a table is InnoDB, for each MySQL knex instance like
+// `autoIncrementIncrements`, keyed by the table.
+const innoDbTables = new WeakMap<object, Map<string, boolean>>();
+
 // Base class for all insert operations.
 class InsertOperation extends QueryBuilderOperation {
   // `null` until `onAdd()`, which runs before all the other hooks.
@@ -117,7 +121,9 @@ class InsertOperation extends QueryBuilderOperation {
   // a composite id, that's the id of the models when the `AUTO_INCREMENT` column
   // is the only id column they don't have a value for, the same one for every
   // model. Not with `onConflict()`, which may skip or update rows.
-  // Reads the columns of each table once per knex instance, like
+  // The ids of a multi-row insert are only computed on InnoDB tables, see
+  // `isMySqlInnoDb()`.
+  // Reads the columns and the engine of each table once per knex instance, like
   // `prepareMySqlMerge()`, and returns synchronously after that.
   prepareMySqlCompositeInsertId(builder: QueryBuilder): void | PromiseLike<void> {
     const modelClass = builder.modelClass();
@@ -155,9 +161,20 @@ class InsertOperation extends QueryBuilderOperation {
     const column = (modelClass.getIdColumn() as string[])[missing];
 
     return after(isMySqlAutoIncrement(builder, column), (isAutoIncrement) => {
-      if (isAutoIncrement) {
-        this.insertIdProperty = props[missing];
+      if (!isAutoIncrement) {
+        return;
       }
+
+      if (this.models.length === 1) {
+        this.insertIdProperty = props[missing];
+        return;
+      }
+
+      return after(isMySqlInnoDb(builder), (isInnoDb) => {
+        if (isInnoDb) {
+          this.insertIdProperty = props[missing];
+        }
+      });
     });
   }
 
@@ -387,6 +404,42 @@ function isMySqlAutoIncrement(builder: QueryBuilder, idColumn: string): boolean 
       columns.set(key, isAutoIncrement);
       return isAutoIncrement;
     });
+}
+
+// Whether the builder's table is InnoDB on MySQL. InnoDB numbers the rows of a
+// table in one sequence, so the ids of a multi-row insert are consecutive. MyISAM
+// and MariaDB's Aria can put `AUTO_INCREMENT` on the second column of a key,
+// like `primary key (tenant, id)`, and number the rows of each tenant from 1:
+// the ids of `[{ tenant: 1 }, { tenant: 2 }]` are both 1, and can't be computed
+// from the first one. Reads the engine of each table once per knex instance,
+// and returns synchronously after that.
+function isMySqlInnoDb(builder: QueryBuilder): boolean | Promise<boolean> {
+  const knex = builder.knex();
+  const schema = (builder.internalOptions() as { schema?: string }).schema;
+  const tableName = builder.tableName();
+  const key = schema ? `${schema}.${tableName}` : tableName;
+  let tables = innoDbTables.get(knex.client.config);
+
+  if (tables === undefined) {
+    tables = new Map();
+    innoDbTables.set(knex.client.config, tables);
+  }
+
+  const isInnoDb = tables.get(key);
+
+  if (isInnoDb !== undefined) {
+    return isInnoDb;
+  }
+
+  const query = schema
+    ? knex.raw('show table status from ?? where `Name` = ?', [schema, tableName])
+    : knex.raw('show table status where `Name` = ?', [tableName]);
+
+  return query.then(([rows]: any) => {
+    const isInnoDb = rows.length === 1 && String(rows[0].Engine).toLowerCase() === 'innodb';
+    tables.set(key, isInnoDb);
+    return isInnoDb;
+  });
 }
 
 // The id can be a string or a BigInt when the driver is configured to
