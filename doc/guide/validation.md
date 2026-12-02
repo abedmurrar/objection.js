@@ -89,3 +89,33 @@ try {
 Put rules about the related rows in the related model's schema: graph writes check it for every row they insert or update. A rule about how many related rows there are can't be checked by the validator in a graph write: check it before the query, or in a [transaction](/guide/transactions.html) after it.
 
 This is how objection.js has always worked. It will change in 5.0, so that graph writes validate with the relations like `insert()` does.
+
+### `upsertGraph()` with `update: true`
+
+By default `upsertGraph()` patches the rows it changes, and a patch only validates the properties it's given. With the [`update`](/api/types/#type-upsertgraphoptions) option it updates them instead, and validates each changed row like [update](/api/query-builder/mutate-methods.html#update) does:
+
+- A changed node must give every `required` property.
+- A schema `default` fills in a property that a changed node leaves out, and the update writes it over the value in the database.
+- A node that doesn't differ from the database isn't updated, so it isn't validated either.
+
+```js
+class Person extends Model {
+  static jsonSchema = {
+    type: 'object',
+    required: ['name'],
+    properties: {
+      name: { type: 'string' },
+      status: { type: 'string', default: 'new' },
+    },
+  };
+}
+
+// In the database: { id: 1, name: 'Jennifer', status: 'active' }
+
+await Person.query().upsertGraph({ id: 1, name: 'Jen' }, { update: true });
+// The row is now { id: 1, name: 'Jen', status: 'new' }: the default replaced
+// 'active'. Without `update: true`, the patch would keep 'active'.
+
+await Person.query().upsertGraph({ id: 1, name: 'Jen' }, { update: true });
+// Nothing differs from the database, so nothing is updated or validated.
+```
