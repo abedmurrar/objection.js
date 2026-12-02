@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.9.8 (2026-12-02)
+
 ### Bug fixes
 
 - On MySQL and MariaDB, models with a composite id whose `AUTO_INCREMENT` part the database generated didn't get it back, like `[1, undefined]` for `idColumn = ['tenant', 'id']`, from `insert()` of one row or of several. So `insertGraph()` wrote their children with a NULL foreign key, and they didn't belong to their parents. The insert id is set on that column now, when it's the only id column the models don't have a value for and it's `AUTO_INCREMENT`. The ids of a multi-row insert are computed only on InnoDB tables, since MyISAM and Aria can number the rows of each tenant separately. Postgres and SQLite were correct. See [batch inserts](/fork/mysql.md#batch-inserts).
