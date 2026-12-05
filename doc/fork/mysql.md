@@ -169,10 +169,36 @@ people.map((it) => it.id); // the ids of both rows, like [1, 2]
 
 - **SQLite** gets the ids with `returning()`, which needs SQLite 3.35 or newer.
 - **MySQL** only returns the id of the first row. InnoDB gives the rows of one multi-row insert consecutive ids, `@@auto_increment_increment` apart, so objection computes the rest. It reads `@@auto_increment_increment` once per knex config.
-- On MySQL, set the id on all rows or on none. A batch where only some rows have an id is rejected before anything is inserted: `batch insert on MySQL can't return ids when only some rows have an id. Set the id on all rows or none.`
-- On MySQL, ids aren't set with `onConflict()`, because rows can be skipped or updated.
+- On MySQL, set the id on all rows or on none. A batch where only some rows have an id is rejected before anything is inserted: `batch insert on MySQL can't return ids when only some rows have an id. Set the id on all rows or none.` MariaDB accepts such a batch, see [below](#mariadb-reads-the-ids-it-can-t-compute-with-returning).
+- On MySQL, ids aren't set with `onConflict()`, because rows can be skipped or updated. On MariaDB they are.
 - Composite ids get the generated part too (since 4.9.8). For `idColumn = ['tenant', 'id']` with an `AUTO_INCREMENT` `id`, inserting `{ tenant: 1 }` returns a model with both. MySQL's insert id is set on the one id column that the models don't have a value for, the same one on every row, after the `$beforeInsert()` hooks, and only when that column is `AUTO_INCREMENT`. objection reads the columns of each table once per knex config to check that. The ids of a multi-row insert are computed from the first one only on InnoDB tables: MyISAM and Aria can number the rows of each tenant from 1 when the `AUTO_INCREMENT` column comes second in the key, like `primary key (tenant, id)`, so a batch insert on them returns the models without the generated part. Since 4.9.9, `insertGraph()` and `upsertGraph()` put such rows in one insert too when their ids can be computed (InnoDB, and the same `AUTO_INCREMENT` column missing on every row): 50 owners with `idColumn = ['tenant', 'id']` take 1 insert instead of 50. Otherwise they insert the rows one at a time, so the children get the ids of their parents on every engine.
 - Since 4.1.2, `insertGraph()` and `upsertGraph()` use batch inserts too: they insert the new rows of a table together, up to 100 at a time. Rows with an id and rows without one go in separate inserts.
+
+### MariaDB reads the ids it can't compute with `RETURNING`
+
+MariaDB 10.5 and newer can return the rows of an insert, `INSERT ... RETURNING`, which MySQL can't. Since 4.10.0, objection uses it for the inserts whose ids the insert id doesn't give. It adds `returning` with the id columns, and the columns of `onConflict()`, unless the query has its own `returning()`:
+
+```js
+// insert into `persons` (`firstName`, `id`) values (?, ?), (?, DEFAULT) returning `id`
+const people = await Person.query().insert([{ id: 50, firstName: 'Arnold' }, { firstName: 'Sylvester' }]);
+
+people.map((it) => it.id); // [50, 51]
+```
+
+| Insert of several rows                                                                    | MySQL, and MariaDB with `mysql2`                        | MariaDB with the `mariadb` client                              |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------- |
+| No row has an id                                                                          | ids computed from the first one                         | the same, with no `returning`                                  |
+| Only some rows have an id                                                                 | rejected: `Set the id on all rows or none`              | every row gets its id                                          |
+| With `onConflict().ignore()` or `.merge()`                                                | no ids                                                  | the ids of the rows that were inserted or updated              |
+| A composite id on a MyISAM or Aria table that numbers the rows of each tenant             | no ids, and `insertGraph()` inserts one row per query   | every row gets its id, and `insertGraph()` uses one insert     |
+| A composite id whose missing part isn't `AUTO_INCREMENT`, like a column with a `DEFAULT`  | not set, and `insertGraph()` inserts one row per query  | set, also for an insert of one row                             |
+
+- **It needs knex's `mariadb` client.** knex builds no `returning` clause with the `mysql2` and `mysql` clients, so MariaDB through those behaves like MySQL.
+- **The version must be known to be 10.5 or newer**: from the `version` of the knex config, like `'10.6.0-MariaDB'`, or else from the server once knex has connected. Without a `version`, the first query of a knex instance is built before the connection, so it behaves like MySQL.
+- **Batches whose ids can be computed are unchanged**, and get no `returning` clause. Their ids are the insert id of the driver, which the `mariadb` driver returns as a BigInt unless `insertIdAsNumber` is set. The ids that come from `returning` have the type of the column, as in a select: a number for an `INT` column.
+- **With `onConflict()` and no columns**, like `.onConflict().ignore()`, the rows that come back can only be matched to the models when none was skipped. When some were, the models get no ids, as on MySQL. Pass the unique columns, like `.onConflict('email').ignore()`, and the inserted rows get their ids: MariaDB ignores the columns, objection matches the rows by them.
+- **In the `NO_AUTO_VALUE_ON_ZERO` sql_mode**, a row without an id gets the id 0 when another row of the insert has one, because knex writes `DEFAULT` for it, and that is 0 in this mode. The model gets that 0 back. In MariaDB's default sql_mode it gets the next id.
+- The rows are matched to the models by id for a single numeric id column, and by position otherwise. MariaDB returns them in the order of the insert.
 
 ## Many-to-many writes
 

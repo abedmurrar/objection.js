@@ -2,7 +2,7 @@ import { GraphAction } from '../GraphAction';
 import { groupBy, chunk, get, set } from '../../../utils/objectUtils';
 import { ModelGraphEdge } from '../../../model/graph/ModelGraphEdge';
 import * as promiseUtils from '../../../utils/promiseUtils';
-import { isMySql } from '../../../utils/knexUtils';
+import { isMySql, mariaDbReturnsInsertedRows } from '../../../utils/knexUtils';
 import type { GraphData, GraphEdge, GraphNode } from '../GraphData';
 import type { QueryBuilder } from '../../QueryBuilder';
 import type { ManyToManyRelation } from '../../../relations/manyToMany/ManyToManyRelation';
@@ -23,12 +23,18 @@ type Dependencies = Map<GraphNode, GraphEdge[]>;
 // of the id from 1, so the ids of a batch aren't consecutive.
 // The ids are checked right before the insert, since the inserts of the
 // nodes they depend on can set them.
+// Nothing is split when the insert returns its rows, see
+// `mariaDbReturnsInsertedRows()`.
+function splitsInserts(knex: unknown): boolean {
+  return isMySql(knex) && !mariaDbReturnsInsertedRows(knex);
+}
+
 async function splitBatch(
   builder: QueryBuilder,
   modelClass: ModelClass,
   nodes: GraphNode[],
 ): Promise<GraphNode[][]> {
-  if (nodes.length === 1 || !isMySql(builder.unsafeKnex())) {
+  if (nodes.length === 1 || !splitsInserts(builder.unsafeKnex())) {
     return [nodes];
   }
 
@@ -262,7 +268,7 @@ class GraphInsertAction extends GraphAction {
       // The rows are split by whether they have an id, which the
       // `$beforeInsert()` hooks can set. So on MySQL the hooks run before the
       // split, and not again in the inserts.
-      const splits = nodes.length > 1 && isMySql(parentBuilder.unsafeKnex());
+      const splits = nodes.length > 1 && splitsInserts(parentBuilder.unsafeKnex());
 
       if (splits) {
         const context = parentBuilder.context();
