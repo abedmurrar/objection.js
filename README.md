@@ -94,6 +94,7 @@ Then read the [breaking changes](https://abedmurrar.github.io/objection.js/fork/
 - **[The documentation site](https://abedmurrar.github.io/objection.js/)**: the guide and the API reference for everything else (models, relations, queries, eager loading, graphs, transactions and validation), which come from objection.js.
 - [Changelog](https://abedmurrar.github.io/objection.js/release-notes/changelog) and [migration guide](https://abedmurrar.github.io/objection.js/release-notes/migration).
 - [Contributing](https://abedmurrar.github.io/objection.js/guide/contributing).
+- [Roadmap](https://github.com/abedmurrar/objection.js/blob/main/ROADMAP.md): the planned features, optimizations, fixes and breaking changes.
 
 ## The approach
 
