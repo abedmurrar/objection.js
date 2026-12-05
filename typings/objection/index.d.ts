@@ -2559,6 +2559,11 @@ declare namespace Objection {
   export interface InsertGraphOptions {
     relate?: boolean | string[];
     allowRefs?: boolean;
+    /**
+     * How many rows of a table one insert statement writes. The default is 100
+     * on postgres, MySQL and MariaDB, and 1 on the other databases.
+     */
+    insertBatchSize?: number;
   }
 
   // The result of a graph insert or upsert has the relations of the input graph.
@@ -2587,6 +2592,11 @@ declare namespace Objection {
     noRelate?: boolean | string[];
     noUnrelate?: boolean | string[];
     allowRefs?: boolean;
+    /**
+     * How many rows of a table one insert statement writes. The default is 100
+     * on postgres, MySQL and MariaDB, and 1 on the other databases.
+     */
+    insertBatchSize?: number;
     /**
      * Which existing rows the graph fetches before it's compared with them:
      * `'OnlyNeeded'` (the default) fetches the columns that the graph has,

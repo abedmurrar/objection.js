@@ -52,7 +52,15 @@ class GraphAction {
     return GraphAction.getConcurrency(builder, nodes);
   }
 
+  // The `insertBatchSize` option, or else 100 rows on the databases whose graph
+  // inserts are batched by default.
   _getBatchSize(builder: QueryBuilder): number {
+    const batchSize = this.graphOptions.insertBatchSize();
+
+    if (batchSize !== undefined) {
+      return batchSize;
+    }
+
     const knex = builder.unsafeKnex();
 
     if (isPostgres(knex)) {

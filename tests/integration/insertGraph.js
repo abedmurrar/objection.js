@@ -809,6 +809,119 @@ module.exports = (session) => {
     describe('batch inserts', () => {
       beforeEach(() => session.populate([]));
 
+      describe('the insertBatchSize option', () => {
+        // The insert statements into `table` that `run()` sends.
+        async function insertsInto(table, run) {
+          const sqls = [];
+          const onQuery = (query) => {
+            if (new RegExp(`^insert (ignore )?into [\`"]${table}[\`"]`, 'i').test(query.sql)) {
+              sqls.push(query.sql);
+            }
+          };
+
+          session.knex.on('query', onQuery);
+          try {
+            await run();
+            return sqls.length;
+          } finally {
+            session.knex.removeListener('query', onQuery);
+          }
+        }
+
+        const graph = (count) => ({
+          model1Prop1: 'root',
+          model1Relation2: Array.from({ length: count }, (_, i) => ({ model2Prop1: `child ${i}` })),
+        });
+
+        const batchesByDefault = session.isMySql() || session.isPostgres();
+
+        it('should insert 100 rows per statement by default on MySQL and PostgreSQL', async () => {
+          const count = await insertsInto('model2', () => Model1.query().insertGraph(graph(250)));
+
+          expect(count).to.equal(batchesByDefault ? 3 : 250);
+        });
+
+        it('should insert that many rows per statement', async () => {
+          expect(
+            await insertsInto('model2', () =>
+              Model1.query().insertGraph(graph(250), { insertBatchSize: 1000 }),
+            ),
+          ).to.equal(1);
+
+          expect(
+            await insertsInto('model2', () =>
+              Model1.query().insertGraph(graph(250), { insertBatchSize: 50 }),
+            ),
+          ).to.equal(5);
+
+          expect(
+            await insertsInto('model2', () =>
+              Model1.query().insertGraph(graph(3), { insertBatchSize: 1 }),
+            ),
+          ).to.equal(3);
+        });
+
+        it('should give every row its id and its parent', async () => {
+          const root = await Model1.query().insertGraph(graph(250), { insertBatchSize: 1000 });
+          const rows = await Model2.query().where('model1_id', root.id).orderBy('id_col');
+
+          expect(rows).to.have.length(250);
+          expect(
+            root.model1Relation2
+              .map((it) => [it.idCol, it.model2Prop1])
+              .sort((a, b) => a[0] - b[0]),
+          ).to.eql(rows.map((it) => [it.idCol, it.model2Prop1]));
+        });
+
+        it('should apply to the join rows of a many-to-many relation', async () => {
+          const manyToMany = {
+            model1Prop1: 'root',
+            model1Relation3: Array.from({ length: 150 }, (_, i) => ({
+              model2Prop1: `related ${i}`,
+            })),
+          };
+
+          const count = await insertsInto('Model1Model2', () =>
+            Model1.query().insertGraph(manyToMany, { insertBatchSize: 1000 }),
+          );
+
+          expect(count).to.equal(1);
+          expect(await session.knex('Model1Model2').count({ count: '*' }).first()).to.eql({
+            count: session.isPostgres() ? '150' : 150,
+          });
+        });
+
+        it('should apply to the inserts of upsertGraph()', async () => {
+          const root = await Model1.query().insert({ model1Prop1: 'root' });
+
+          const count = await insertsInto('model2', () =>
+            Model1.query().upsertGraph(
+              { id: root.id, model1Relation2: graph(250).model1Relation2 },
+              { insertBatchSize: 125 },
+            ),
+          );
+
+          expect(count).to.equal(2);
+          expect(await Model2.query().where('model1_id', root.id).resultSize()).to.equal(250);
+        });
+
+        for (const value of [0, -1, 1.5, '10', null, Number.NaN, Number.POSITIVE_INFINITY]) {
+          it(`should reject ${typeof value === 'string' ? `'${value}'` : value}`, async () => {
+            const error = await Model1.query()
+              .insertGraph(graph(2), { insertBatchSize: value })
+              .then(
+                () => null,
+                (err) => err,
+              );
+
+            expect(error.message).to.equal(
+              `expected insertBatchSize option value "${value}" to be a positive integer`,
+            );
+            expect(await Model1.query().resultSize()).to.equal(0);
+          });
+        }
+      });
+
       it('should insert the rows of each table in one query on MySQL and PostgreSQL, with the right keys', async () => {
         const queries = [];
         const onQuery = (query) => queries.push(query.sql);

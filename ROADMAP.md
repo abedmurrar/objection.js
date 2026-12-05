@@ -43,7 +43,6 @@ So there is no hot spot of our own left in small queries. The large gain that re
 | --- | --- | --- | --- | --- |
 | 1 | `[ ]` **SQL compile cache** for plain query shapes (`findById()`, `deleteById()`, one-table finds, patches by id). Alpha, opt-in. | large | measured: SQL building is 35% of `findById()` | Needs a go-ahead, see [Decisions](#decisions-needed). Values never go in the cache key. Only plain shapes: no static hooks, `onBuild`, modifiers, eager loading, joins or `withSchema()`. The cached SQL runs through a small runner of our own, so knex's query events, timeouts and transaction checks have to be kept. |
 | 2 | `[ ]` **Rerun the comparison with other ORMs** on real MySQL. The published numbers are from 4.7.0: `findById()` took 164 µs against 120 µs for knex and 97 µs for kysely. | small | measured on 4.7.0 | Docs only. Since then `deleteById()` runs 21% fewer instructions. Shows where we stand before and after item 1. |
-| 3 | `[ ]` **A batch size option for graph inserts.** `insertGraph()` and `upsertGraph()` insert at most 100 rows per statement, a fixed number. An option lets large imports use fewer round trips. | small | idea | A minor release. The limit of bindings per statement of each database caps it. |
 | 4 | `[ ]` **Parse JSON columns once.** When the driver already parsed a JSON column, or the model is read again, skip the second parse. | medium | idea, from [dito #205](https://github.com/ditojs/objection/issues/205) | Changes what a string in a JSON column becomes, so it may belong in 5.0. Measure first. |
 | 5 | `[ ]` **Eager loading with a limit per parent** (`limitPerParent`): the first N children of every parent in one query, with a window function, instead of all children. | medium | idea, in dito | The window ordering helper it needs is already in `src/queryBuilder/operations/windowOrder.ts`. |
 | 6 | `[ ]` **Large eager loads**: profile `withGraphFetched()` of 10,000 parents with two levels, for memory and time. | medium | idea | The benchmark for it is skipped today (`tests/integration/withGraph.js`, "big data"). |
@@ -132,10 +131,9 @@ These wait for the owner:
 What gets picked next, across the sections, when nothing else is asked for:
 
 1. Merge the two pull requests in review when their CI is clean.
-2. Optimization 3, the batch size option: small and independent.
-3. Optimization 2, the ORM comparison on real MySQL: it sets the baseline.
-4. Optimization 1, the SQL compile cache, once it has a go-ahead.
-5. Fixes 1 and 2, the graph write order and the extra `$beforeUpdate()`.
-6. Feature 4, `RETURNING` for updates and deletes on MariaDB.
-7. Tests and tooling 1, the skipped tests.
-8. The rest of the fixes, then feature 1, strict graph mode.
+2. Optimization 2, the ORM comparison on real MySQL: it sets the baseline.
+3. Optimization 1, the SQL compile cache, once it has a go-ahead.
+4. Fixes 1 and 2, the graph write order and the extra `$beforeUpdate()`.
+5. Feature 4, `RETURNING` for updates and deletes on MariaDB.
+6. Tests and tooling 1, the skipped tests.
+7. The rest of the fixes, then feature 1, strict graph mode.
