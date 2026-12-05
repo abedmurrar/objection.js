@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.9.9 (2026-12-05)
+
 ### Performance
 
 - On MySQL and MariaDB, `insertGraph()` and `upsertGraph()` inserted the rows that have a composite id with a generated part, like `idColumn = ['tenant', 'id']` with an `AUTO_INCREMENT` `id`, one query per row. They insert the rows of a table together now, as for single id columns: a graph of 50 such rows takes 1 insert instead of 50. This applies when every row misses the same `AUTO_INCREMENT` id column and the table is InnoDB, since 4.9.8 computes the ids of such a batch. Other tables, like MyISAM ones that number the rows of each tenant separately, still get one insert per row. See [batch inserts](/fork/mysql.md#batch-inserts).
