@@ -23,18 +23,17 @@ type Dependencies = Map<GraphNode, GraphEdge[]>;
 // of the id from 1, so the ids of a batch aren't consecutive.
 // The ids are checked right before the insert, since the inserts of the
 // nodes they depend on can set them.
-// Nothing is split when the insert returns its rows, see
-// `mariaDbReturnsInsertedRows()`.
-function splitsInserts(knex: unknown): boolean {
-  return isMySql(knex) && !mariaDbReturnsInsertedRows(knex);
-}
-
+// When the insert can return its rows (see `mariaDbReturnsInsertedRows()`), the
+// rows with a composite id and no id go in one insert whenever they miss the
+// same id columns. The rows with an id stay in their own insert there too: in
+// one insert, knex writes DEFAULT for the missing ids, which is 0 and not the
+// next id in the NO_AUTO_VALUE_ON_ZERO sql_mode.
 async function splitBatch(
   builder: QueryBuilder,
   modelClass: ModelClass,
   nodes: GraphNode[],
 ): Promise<GraphNode[][]> {
-  if (nodes.length === 1 || !splitsInserts(builder.unsafeKnex())) {
+  if (nodes.length === 1 || !isMySql(builder.unsafeKnex())) {
     return [nodes];
   }
 
@@ -55,6 +54,8 @@ async function splitBatch(
     if (
       withoutId.length === 1 ||
       !Array.isArray(modelClass.getIdColumn()) ||
+      (mariaDbReturnsInsertedRows(builder.unsafeKnex()) &&
+        missSameIdProps(modelClass, withoutId)) ||
       (await findMySqlInsertIdProperty(
         modelClass.query().childQueryOf(builder),
         withoutId.map((node) => node.obj),
@@ -69,6 +70,16 @@ async function splitBatch(
   }
 
   return batches;
+}
+
+// Whether every node has no value for the same id properties as the others.
+function missSameIdProps(modelClass: ModelClass, nodes: GraphNode[]): boolean {
+  const isMissing = (node: GraphNode, prop: string): boolean =>
+    node.obj[prop] === undefined || node.obj[prop] === null;
+
+  return modelClass
+    .getIdPropertyArray()
+    .every((prop) => nodes.every((node) => isMissing(node, prop) === isMissing(nodes[0], prop)));
 }
 
 /**
@@ -268,7 +279,7 @@ class GraphInsertAction extends GraphAction {
       // The rows are split by whether they have an id, which the
       // `$beforeInsert()` hooks can set. So on MySQL the hooks run before the
       // split, and not again in the inserts.
-      const splits = nodes.length > 1 && splitsInserts(parentBuilder.unsafeKnex());
+      const splits = nodes.length > 1 && isMySql(parentBuilder.unsafeKnex());
 
       if (splits) {
         const context = parentBuilder.context();
