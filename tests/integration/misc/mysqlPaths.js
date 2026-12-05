@@ -280,6 +280,31 @@ module.exports = (session) => {
 
     const ids = (rows) => rows.map((it) => it.id);
 
+    // Whether the inserts whose ids can't be had from the insert id read their
+    // rows back with a `returning` clause: knex's mariadb client, whose test
+    // sessions run MariaDB 10.6 and 11.4.
+    const returnsRows = knex.client.driverName === 'mariadb';
+
+    // The SQL of the inserts into `table` that `run()` sends through `db`.
+    async function insertsInto(table, run, db = knex) {
+      const sqls = [];
+      const onQuery = (query) => {
+        if (
+          query.sql.startsWith(`insert into \`${table}\``) ||
+          query.sql.startsWith(`insert ignore into \`${table}\``)
+        ) {
+          sqls.push(query.sql);
+        }
+      };
+
+      db.on('query', onQuery);
+      try {
+        return { result: await run(), sqls };
+      } finally {
+        db.removeListener('query', onQuery);
+      }
+    }
+
     // The mariadb driver returns JSON as text, mysql2 parses it.
     const json = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
 
@@ -487,6 +512,228 @@ module.exports = (session) => {
           }
         });
       }
+
+      const itemRows = (uniqs) =>
+        knex('mysql_paths_items').select('id', 'uniq').whereIn('uniq', uniqs).orderBy('uniq');
+
+      if (returnsRows) {
+        // The test sessions set the sql_mode to NO_AUTO_VALUE_ON_ZERO, in which
+        // the DEFAULT that knex writes for the missing id of a row, when other
+        // rows of the insert have one, is 0 and not the next id. So the batches
+        // that mix them use connections with the sql_mode of the server.
+        let plainKnex;
+
+        before(() => {
+          plainKnex = require('knex')({ ...session.opt.knexConfig, pool: { min: 0, max: 2 } });
+        });
+
+        after(() => plainKnex.destroy());
+
+        it('should return the ids of a batch in which only some rows have an id', async () => {
+          const { result: items, sqls } = await insertsInto(
+            'mysql_paths_items',
+            () =>
+              Item.query(plainKnex).insert([
+                { id: 1000, uniq: 'x' },
+                { uniq: 'y' },
+                { id: 2000, uniq: 'z' },
+                { uniq: 'zz' },
+              ]),
+            plainKnex,
+          );
+
+          expect(sqls).to.have.length(1);
+          expect(sqls[0]).to.match(/ returning `id`$/);
+          expect(ids(items)).to.eql([1000, 1001, 2000, 2001]);
+          expect(await itemRows(['x', 'y', 'z', 'zz'])).to.eql([
+            { id: 1000, uniq: 'x' },
+            { id: 1001, uniq: 'y' },
+            { id: 2000, uniq: 'z' },
+            { id: 2001, uniq: 'zz' },
+          ]);
+        });
+
+        it('should return the ids of such a batch in a transaction', async () => {
+          const items = await Item.transaction(plainKnex, (trx) =>
+            Item.query(trx).insert([{ id: 3000, uniq: 'x' }, { uniq: 'y' }]),
+          );
+
+          expect(ids(items)).to.eql([3000, 3001]);
+        });
+
+        it('should return the id 0 of a row without one in the NO_AUTO_VALUE_ON_ZERO sql_mode', async () => {
+          const items = await Item.query(knex).insert([{ id: 7000, uniq: 'x' }, { uniq: 'y' }]);
+
+          expect(ids(items)).to.eql([7000, 0]);
+          expect(await itemRows(['x', 'y'])).to.eql([
+            { id: 7000, uniq: 'x' },
+            { id: 0, uniq: 'y' },
+          ]);
+        });
+
+        it('should not add a returning clause to a batch whose ids can be computed', async () => {
+          const { result: items, sqls } = await insertsInto('mysql_paths_items', () =>
+            Item.query(knex).insert([{ uniq: 'x' }, { uniq: 'y' }]),
+          );
+
+          expect(sqls).to.have.length(1);
+          expect(sqls[0]).to.not.contain('returning');
+          expect(await itemRows(['x', 'y'])).to.eql([
+            { id: items[0].id, uniq: 'x' },
+            { id: items[1].id, uniq: 'y' },
+          ]);
+        });
+
+        it('should return the ids of the rows that onConflict().ignore() inserts', async () => {
+          const { result: items, sqls } = await insertsInto('mysql_paths_items', () =>
+            Item.query(knex)
+              .insert([{ uniq: 'x' }, { uniq: 'a' }, { uniq: 'y' }])
+              .onConflict('uniq')
+              .ignore(),
+          );
+
+          expect(sqls).to.have.length(1);
+          expect(sqls[0]).to.match(/ returning `id`, `uniq`$/);
+
+          const rows = await itemRows(['x', 'y']);
+          expect(rows).to.have.length(2);
+          // The row with `uniq` 'a' exists, and is ignored.
+          expect(ids(items)).to.eql([rows[0].id, undefined, rows[1].id]);
+        });
+
+        it('should return the ids of onConflict().ignore() without columns when no row is ignored', async () => {
+          const items = await Item.query(knex)
+            .insert([{ uniq: 'x' }, { uniq: 'y' }])
+            .onConflict()
+            .ignore();
+
+          expect(ids(items)).to.eql(ids(await itemRows(['x', 'y'])));
+        });
+
+        it('should set no ids when the rows of onConflict().ignore() without columns cannot be matched', async () => {
+          const items = await Item.query(knex)
+            .insert([{ uniq: 'a' }, { uniq: 'x' }])
+            .onConflict()
+            .ignore();
+
+          expect(ids(items)).to.eql([undefined, undefined]);
+          expect(await itemRows(['x'])).to.have.length(1);
+        });
+
+        it('should return the ids of the rows that onConflict().merge() inserts and updates', async () => {
+          const items = await Item.query(knex)
+            .insert([
+              { uniq: 'a', name: 'merged' },
+              { uniq: 'x', name: 'new' },
+            ])
+            .onConflict('uniq')
+            .merge();
+
+          const rows = await knex('mysql_paths_items')
+            .select('id', 'name')
+            .whereIn('uniq', ['a', 'x'])
+            .orderBy('uniq');
+
+          expect(rows.map((it) => it.name)).to.eql(['merged', 'new']);
+          expect(rows[0].id).to.equal(1);
+          expect(ids(items)).to.eql(ids(rows));
+        });
+
+        it('insertGraph() should insert parents with and without ids in one insert', async () => {
+          const { result: graph, sqls } = await insertsInto(
+            'mysql_paths_owners',
+            () =>
+              Owner.query(plainKnex).insertGraph([
+                { id: 500, name: 'g1', items: [{ uniq: 'x' }] },
+                { name: 'g2', items: [{ uniq: 'y' }] },
+              ]),
+            plainKnex,
+          );
+
+          expect(sqls).to.have.length(1);
+          expect(ids(graph)).to.eql([500, 501]);
+          expect(
+            await knex('mysql_paths_items')
+              .select('uniq', 'ownerId')
+              .whereIn('uniq', ['x', 'y'])
+              .orderBy('uniq'),
+          ).to.eql([
+            { uniq: 'x', ownerId: 500 },
+            { uniq: 'y', ownerId: 501 },
+          ]);
+        });
+
+        describe('the server version', () => {
+          const knexWith = (config) =>
+            require('knex')({ ...session.opt.knexConfig, pool: { min: 0, max: 1 }, ...config });
+
+          it('should not add a returning clause before MariaDB 10.5', async () => {
+            const oldKnex = knexWith({ version: '10.4.0-MariaDB' });
+
+            try {
+              const error = await Item.query(oldKnex)
+                .insert([{ id: 4000, uniq: 'x' }, { uniq: 'y' }])
+                .then(
+                  () => null,
+                  (err) => err,
+                );
+
+              expect(error.message).to.contain('Set the id on all rows or none');
+              expect(await itemRows(['x', 'y'])).to.eql([]);
+            } finally {
+              await oldKnex.destroy();
+            }
+          });
+
+          it('should be learned from the server without a version in the knex config', async () => {
+            const learningKnex = knexWith({ version: undefined });
+            const insert = (db, id, uniqs) =>
+              Item.query(db).insert([{ id, uniq: uniqs[0] }, { uniq: uniqs[1] }]);
+
+            try {
+              // The SQL of the first query is built before knex connects.
+              const error = await insert(learningKnex, 8000, ['x', 'y']).then(
+                () => null,
+                (err) => err,
+              );
+              expect(error.message).to.contain('Set the id on all rows or none');
+
+              await learningKnex.raw('select 1');
+
+              expect(ids(await insert(learningKnex, 8000, ['x', 'y']))).to.eql([8000, 8001]);
+              // The client of a transaction doesn't know the server.
+              const items = await Item.transaction(learningKnex, (trx) =>
+                insert(trx, 9000, ['z', 'zz']),
+              );
+              expect(ids(items)).to.eql([9000, 9001]);
+            } finally {
+              await learningKnex.destroy();
+            }
+          });
+        });
+      } else {
+        it('should reject a batch in which only some rows have an id', async () => {
+          const error = await Item.query(knex)
+            .insert([{ id: 1000, uniq: 'x' }, { uniq: 'y' }])
+            .then(
+              () => null,
+              (err) => err,
+            );
+
+          expect(error.message).to.contain('Set the id on all rows or none');
+          expect(await itemRows(['x', 'y'])).to.eql([]);
+        });
+
+        it('should set no ids on a batch with onConflict()', async () => {
+          const items = await Item.query(knex)
+            .insert([{ uniq: 'x' }, { uniq: 'a' }, { uniq: 'y' }])
+            .onConflict('uniq')
+            .ignore();
+
+          expect(ids(items)).to.eql([undefined, undefined, undefined]);
+          expect(await itemRows(['x', 'y'])).to.have.length(2);
+        });
+      }
     });
 
     describe('composite ids that the database generates', () => {
@@ -568,14 +815,15 @@ module.exports = (session) => {
         });
 
         // The ids of a multi-row insert aren't consecutive, so they can't be
-        // computed from the first one, and none are set.
-        it('a batch insert should not set ids', async () => {
+        // computed from the first one. They are set when the insert returns its
+        // rows, and none are set otherwise.
+        it('a batch insert should set the ids only when it returns its rows', async () => {
           const owners = await TenantMyIsam.query(knex).insert([
             { tenant: 1, name: 'a' },
             { tenant: 2, name: 'b' },
           ]);
 
-          expect(owners.map((it) => it.id)).to.eql([undefined, undefined]);
+          expect(owners.map((it) => it.id)).to.eql(returnsRows ? [1, 1] : [undefined, undefined]);
           expect(await myisamRows()).to.eql([
             { tenant: 1, id: 1, name: 'a' },
             { tenant: 2, id: 1, name: 'b' },
@@ -590,8 +838,11 @@ module.exports = (session) => {
             ]),
           );
 
-          // One insert for each owner: the ids of a batch can't be computed.
-          expect(sqls.filter((it) => it.includes('tenant_myisam'))).to.have.length(2);
+          // One insert for each owner when the ids of a batch can't be computed,
+          // and one for all of them when the insert returns its rows.
+          expect(sqls.filter((it) => it.includes('tenant_myisam'))).to.have.length(
+            returnsRows ? 1 : 2,
+          );
 
           expect(graph.map((it) => it.$id())).to.eql([
             [1, 1],
@@ -614,8 +865,10 @@ module.exports = (session) => {
         ]);
 
         // MySQL returns the value of `seq` as the insert id, which isn't the code.
-        expect(one.code).to.equal(undefined);
-        expect(many.map((it) => it.code)).to.eql([undefined, undefined]);
+        // An insert that returns its rows reads the code that the database set.
+        const code = returnsRows ? 'none' : undefined;
+        expect(one.code).to.equal(code);
+        expect(many.map((it) => it.code)).to.eql([code, code]);
         expect(
           await knex('mysql_paths_tenant_codes').select('seq', 'tenant', 'code').orderBy('seq'),
         ).to.eql([
@@ -720,7 +973,9 @@ module.exports = (session) => {
           ]),
         );
 
-        expect(sqls.filter((it) => it.includes('tenant_codes'))).to.have.length(2);
+        expect(sqls.filter((it) => it.includes('tenant_codes'))).to.have.length(
+          returnsRows ? 1 : 2,
+        );
         expect(
           await knex('mysql_paths_tenant_codes').select('tenant', 'code', 'name').orderBy('tenant'),
         ).to.eql([
