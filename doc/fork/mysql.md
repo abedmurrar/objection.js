@@ -174,6 +174,21 @@ people.map((it) => it.id); // the ids of both rows, like [1, 2]
 - Composite ids get the generated part too (since 4.9.8). For `idColumn = ['tenant', 'id']` with an `AUTO_INCREMENT` `id`, inserting `{ tenant: 1 }` returns a model with both. MySQL's insert id is set on the one id column that the models don't have a value for, the same one on every row, after the `$beforeInsert()` hooks, and only when that column is `AUTO_INCREMENT`. objection reads the columns of each table once per knex config to check that. The ids of a multi-row insert are computed from the first one only on InnoDB tables: MyISAM and Aria can number the rows of each tenant from 1 when the `AUTO_INCREMENT` column comes second in the key, like `primary key (tenant, id)`, so a batch insert on them returns the models without the generated part. Since 4.9.9, `insertGraph()` and `upsertGraph()` put such rows in one insert too when their ids can be computed (InnoDB, and the same `AUTO_INCREMENT` column missing on every row): 50 owners with `idColumn = ['tenant', 'id']` take 1 insert instead of 50. Otherwise they insert the rows one at a time, so the children get the ids of their parents on every engine.
 - Since 4.1.2, `insertGraph()` and `upsertGraph()` use batch inserts too: they insert the new rows of a table together, up to 100 at a time. Rows with an id and rows without one go in separate inserts.
 
+### The batch size of graph inserts
+
+Since 4.11.0, the `insertBatchSize` option of `insertGraph()` and `upsertGraph()` sets how many rows of a table one insert statement writes:
+
+```js
+// 10,000 persons: 10 inserts instead of 100.
+await Person.query().insertGraph(people, { insertBatchSize: 1000 });
+```
+
+- The default stays 100 on postgres, MySQL and MariaDB, and 1 on the other databases.
+- It applies to the rows of every table of the graph, and to the join rows of many-to-many relations.
+- On SQLite it turns batching on: `{ insertBatchSize: 100 }` inserts 250 rows in 3 statements instead of 250. That needs SQLite 3.35 or newer, as for `insert([...])`.
+- It must be a positive integer. `1` inserts one row per statement.
+- objection doesn't check the limits of the database. Postgres allows 65,535 bindings per statement, so the rows times the columns of a row must stay under that. MySQL and MariaDB limit the size of a statement with `max_allowed_packet`. SQLite allows 32,766 bindings.
+
 ## Many-to-many writes
 
 `unrelate()` and patches with join table extras only modify the join rows that match the filters (since 4.1.4). The join rows are filtered by a subquery for each join row, which MySQL and MariaDB run in the same single statement as postgres:
