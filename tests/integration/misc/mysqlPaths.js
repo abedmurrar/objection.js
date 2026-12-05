@@ -639,18 +639,17 @@ module.exports = (session) => {
           expect(ids(items)).to.eql(ids(rows));
         });
 
-        it('insertGraph() should insert parents with and without ids in one insert', async () => {
-          const { result: graph, sqls } = await insertsInto(
-            'mysql_paths_owners',
-            () =>
-              Owner.query(plainKnex).insertGraph([
-                { id: 500, name: 'g1', items: [{ uniq: 'x' }] },
-                { name: 'g2', items: [{ uniq: 'y' }] },
-              ]),
-            plainKnex,
+        it('insertGraph() should insert the parents with an id apart from the ones without', async () => {
+          const { result: graph, sqls } = await insertsInto('mysql_paths_owners', () =>
+            Owner.query(knex).insertGraph([
+              { id: 500, name: 'g1', items: [{ uniq: 'x' }] },
+              { name: 'g2', items: [{ uniq: 'y' }] },
+            ]),
           );
 
-          expect(sqls).to.have.length(1);
+          // Also in the NO_AUTO_VALUE_ON_ZERO sql_mode of the test sessions.
+          expect(sqls).to.have.length(2);
+          expect(sqls.join()).to.not.contain('returning');
           expect(ids(graph)).to.eql([500, 501]);
           expect(
             await knex('mysql_paths_items')
