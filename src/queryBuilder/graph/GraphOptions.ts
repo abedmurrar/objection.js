@@ -15,6 +15,7 @@ const UNRELATE = 'unrelate';
 const INSERT_MISSING = 'insertMissing';
 const FETCH_STRATEGY = 'fetchStrategy';
 const ALLOW_REFS = 'allowRefs';
+const INSERT_BATCH_SIZE = 'insertBatchSize';
 
 const FetchStrategy = {
   OnlyIdentifiers: 'OnlyIdentifiers',
@@ -44,6 +45,14 @@ function assertOptionValues(options: GraphOptionsInput): void {
         `expected ${optionName} option value "${option}" to be an instance of boolean or array of strings`,
       );
     }
+  }
+
+  const batchSize = options[INSERT_BATCH_SIZE];
+
+  if (batchSize !== undefined && !(Number.isSafeInteger(batchSize) && (batchSize as number) > 0)) {
+    throw new Error(
+      `expected ${INSERT_BATCH_SIZE} option value "${batchSize}" to be a positive integer`,
+    );
   }
 }
 
@@ -187,6 +196,12 @@ class GraphOptions {
 
   shouldDeleteOrUnrelate(currentNode: GraphNode, graphData: GraphData): boolean {
     return this.shouldDelete(currentNode, graphData) || this.shouldUnrelate(currentNode, graphData);
+  }
+
+  // How many rows of a table one insert statement of the graph writes, or
+  // `undefined` for the default of the database, see `GraphAction`.
+  insertBatchSize(): number | undefined {
+    return this.options[INSERT_BATCH_SIZE] as number | undefined;
   }
 
   allowRefs(): boolean {

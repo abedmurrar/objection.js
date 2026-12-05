@@ -90,6 +90,7 @@ In TypeScript, the types of the relation properties are inferred from the mappin
 | noUnrelate    | boolean<br>string[] | If `true`, no unrelate operations are performed. Unrelate operations can be disabled for a subset of relations of the graph by providing a list of relation expressions. See the examples [here](/guide/query-examples.html#graph-upserts).                                                                                                                                                                       |
 | allowRefs     | boolean             | This needs to be `true` if you want to use `#ref` in your graphs. See [this section](/guide/query-examples.html#graph-inserts) for `#ref` usage examples.                                                                                                                                                                                                                                                         |
 | fetchStrategy | string              | Which existing rows the graph fetches to compare itself with: `'OnlyNeeded'` (the default) fetches the columns that the graph has, `'OnlyIdentifiers'` only the ids and the relation columns, and `'Everything'` all of them. |
+| insertBatchSize | integer | How many rows of a table one insert statement writes. The default is 100 on postgres, MySQL and MariaDB, and 1 on the other databases. See [the batch size of graph inserts](/fork/mysql.md#the-batch-size-of-graph-inserts). |
 
 ## `type` InsertGraphOptions
 
@@ -97,6 +98,7 @@ In TypeScript, the types of the relation properties are inferred from the mappin
 | --------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | relate    | boolean<br>string[] | If `true`, models with an `id` are related instead of inserted. Relate functionality can be enabled for a subset of relations of the graph by providing a list of relation expressions. See the examples [here](/guide/query-examples.html#graph-inserts). |
 | allowRefs | boolean             | This needs to be `true` if you want to use `#ref` in your graphs. See [this section](/guide/query-examples.html#graph-inserts) for `#ref` usage examples.                                                                                                  |
+| insertBatchSize | integer | How many rows of a table one insert statement writes. The default is 100 on postgres, MySQL and MariaDB, and 1 on the other databases. See [the batch size of graph inserts](/fork/mysql.md#the-batch-size-of-graph-inserts). |
 
 ## `type` FetchGraphOptions
 

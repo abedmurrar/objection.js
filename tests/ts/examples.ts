@@ -624,6 +624,10 @@ const rowsInsertGraph2: PromiseLike<Person[]> = qb.insertGraph([
   },
 ]);
 const rowsInsertGraph3: PromiseLike<Person> = qb.insertGraph({}, { relate: true });
+const rowsInsertGraphBatchSize: PromiseLike<Person> = qb.insertGraph({}, { insertBatchSize: 1000 });
+const rowsUpsertGraphBatchSize: PromiseLike<Person> = qb.upsertGraph({}, { insertBatchSize: 1000 });
+// @ts-expect-error the batch size is a number
+qb.insertGraph({}, { insertBatchSize: '1000' });
 const rowsUpdated: PromiseLike<number> = qb.update({});
 const rowsPatched: PromiseLike<number> = qb.patch({});
 const rowsDeleted: PromiseLike<number> = qb.delete();
