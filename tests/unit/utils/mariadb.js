@@ -4,6 +4,7 @@ const { Model, ref, val, fn } = require('../../../');
 const {
   isMariaDb,
   getMariaDbVersion,
+  mariaDbReturnsInsertedRows,
   isMySqlServerUnknown,
   learnMySqlServer,
 } = require('../../../lib/utils/knexUtils');
@@ -46,6 +47,57 @@ describe('MariaDB', () => {
       // knex's transaction clients inherit from the client.
       const trx = { client: Object.create(mariadb.client) };
       expect(isMariaDb(trx)).to.equal(true);
+    });
+  });
+
+  describe('inserts that return their rows', () => {
+    const returns = (config) => mariaDbReturnsInsertedRows(Knex(config));
+
+    it('should need the mariadb client and MariaDB 10.5 or newer', () => {
+      expect(mariaDbReturnsInsertedRows(mariadb106)).to.equal(true);
+      expect(returns({ client: 'mariadb', version: '10.5.0-MariaDB' })).to.equal(true);
+      expect(returns({ client: 'mariadb', version: '11.4.2-MariaDB' })).to.equal(true);
+      expect(returns({ client: 'mariadb', version: '10.4.34-MariaDB' })).to.equal(false);
+      expect(returns({ client: 'mariadb', version: '8.4.0' })).to.equal(false);
+    });
+
+    it("should not be used with knex's mysql2 client, which builds no returning clause", () => {
+      expect(mariaDbReturnsInsertedRows(mysql2OnMariaDb)).to.equal(false);
+      expect(mariaDbReturnsInsertedRows(mysql)).to.equal(false);
+      expect(returns({ client: 'pg' })).to.equal(false);
+      expect(returns({ client: 'sqlite3', useNullAsDefault: true })).to.equal(false);
+    });
+
+    it('should wait for the version of the server without one in the knex config', () => {
+      const config = { client: 'mariadb' };
+      const client = { dialect: 'mysql', driverName: 'mariadb', config };
+      const knex = { client };
+
+      expect(mariaDbReturnsInsertedRows(mariadb)).to.equal(false);
+      expect(mariaDbReturnsInsertedRows(knex)).to.equal(false);
+
+      // knex sets these when it connects for the first time.
+      client.isMariaDB = true;
+      client.version = '10.6.28';
+      expect(mariaDbReturnsInsertedRows(knex)).to.equal(true);
+
+      // The clients of its transactions share the config only.
+      const trx = {
+        client: { dialect: 'mysql', driverName: 'mariadb', config, transacting: true },
+      };
+      expect(mariaDbReturnsInsertedRows(trx)).to.equal(true);
+    });
+
+    it('should not be used when the mariadb client is connected to MySQL', () => {
+      const client = {
+        dialect: 'mysql',
+        driverName: 'mariadb',
+        config: { client: 'mariadb' },
+        isMariaDB: false,
+        version: '8.4.0',
+      };
+
+      expect(mariaDbReturnsInsertedRows({ client })).to.equal(false);
     });
   });
 
