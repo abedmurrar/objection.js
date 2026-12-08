@@ -1,6 +1,6 @@
 # Roadmap
 
-What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Written on 2026-12-05, for 4.9.8.
+What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Written on 2026-12-05, updated for 4.9.9.
 
 What already shipped is in the [changelog](doc/release-notes/changelog.md).
 
@@ -21,10 +21,7 @@ How to read the marks:
 
 ## In review
 
-| Item | Release | Pull request |
-| --- | --- | --- |
-| `[~]` `insertGraph()` and `upsertGraph()` insert rows with a composite id together on MySQL: 50 owners take 1 insert instead of 50 | 4.9.9 | [#111](https://github.com/abedmurrar/objection.js/pull/111) |
-| `[~]` MariaDB reads the ids it can't compute with `INSERT ... RETURNING`: batches where only some rows have an id, batches with `onConflict()`, composite ids on MyISAM and Aria | 4.10.0 | [#112](https://github.com/abedmurrar/objection.js/pull/112) |
+Nothing at the moment.
 
 ## Optimizations
 
@@ -130,10 +127,9 @@ These wait for the owner:
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-1. Merge the two pull requests in review when their CI is clean.
-2. Optimization 2, the ORM comparison on real MySQL: it sets the baseline.
-3. Optimization 1, the SQL compile cache, once it has a go-ahead.
-4. Fixes 1 and 2, the graph write order and the extra `$beforeUpdate()`.
-5. Feature 4, `RETURNING` for updates and deletes on MariaDB.
-6. Tests and tooling 1, the skipped tests.
-7. The rest of the fixes, then feature 1, strict graph mode.
+1. Optimization 2, the ORM comparison on real MySQL: it sets the baseline.
+2. Optimization 1, the SQL compile cache, once it has a go-ahead.
+3. Fixes 1 and 2, the graph write order and the extra `$beforeUpdate()`.
+4. Feature 4, `RETURNING` for updates and deletes on MariaDB.
+5. Tests and tooling 1, the skipped tests.
+6. The rest of the fixes, then feature 1, strict graph mode.

@@ -24,7 +24,7 @@ features:
     details: 13% to 19% less of objection's own work per query than objection.js 3.1.5, toJSON() 44% less, validation 55% less, a validated insert in a new transaction 91% less. Same SQL, same results.
     link: /fork/performance
   - title: MySQL and MariaDB, not just postgres
-    details: JSON field expressions, the whereJson* methods, batch inserts, graph inserts with a batch size you choose (insertBatchSize), and an fn.* helper for every MySQL 8.4 function. MariaDB 10.6 and 11.4 are tested in CI.
+    details: JSON field expressions, the whereJson* methods, batch inserts (with INSERT ... RETURNING on MariaDB where the ids can't be computed), graph inserts with a batch size you choose (insertBatchSize), and an fn.* helper for every MySQL 8.4 function. MariaDB 10.6 and 11.4 are tested in CI.
     link: /fork/mysql
   - title: Large results without the memory
     details: for await (const person of Person.query().stream()) yields the models one at a time as the database sends the rows, so memory stays flat however many rows a query finds.
