@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.11.0 (2026-12-08)
+
 ### Features
 
 - `insertGraph()` and `upsertGraph()` take an `insertBatchSize` option: how many rows of a table one insert statement writes. It was fixed at 100 on postgres, MySQL and MariaDB, and 1 on SQLite, which stay the defaults. With `{ insertBatchSize: 1000 }`, a graph of 10,000 rows of a table takes 10 inserts instead of 100, and on SQLite the option turns batching on. See [the batch size of graph inserts](/fork/mysql.md#the-batch-size-of-graph-inserts).
