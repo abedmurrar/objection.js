@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.10.0 (2026-12-08)
+
 ### Features
 
 - On MariaDB 10.5 and newer with knex's `mariadb` client, the inserts of several rows whose ids can't be computed from the insert id read them with `INSERT ... RETURNING`. So these get the ids of their rows now: a batch where only some rows have an id, which was rejected with `Set the id on all rows or none`; a batch with `onConflict().ignore()` or `.merge()`, which returned no ids; and composite ids on MyISAM and Aria tables that number the rows of each tenant, or whose missing part is a column with a default, which returned models without that part. `insertGraph()` and `upsertGraph()` insert the rows of a table with such composite ids together, instead of one query per row. Batches whose ids can be computed are unchanged, and so are MySQL, and MariaDB through `mysql2`, where knex builds no `returning` clause. See [MariaDB reads the ids it can't compute with `RETURNING`](/fork/mysql.md#mariadb-reads-the-ids-it-can-t-compute-with-returning).
