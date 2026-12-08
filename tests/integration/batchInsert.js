@@ -69,18 +69,44 @@ module.exports = (session) => {
       );
     });
 
-    if (session.isMySql()) {
-      it('should fail before inserting if only some rows have an id', async () => {
-        const err = await Model1.query()
-          .insert([{ id: 10, model1Prop1: 'a' }, { model1Prop1: 'b' }])
-          .catch((err) => err);
+    // MariaDB with knex's mariadb client reads the ids that can't be computed
+    // with a `returning` clause, see tests/integration/misc/mysqlPaths.js.
+    const returnsRows = session.isMySql() && session.knex.client.driverName === 'mariadb';
 
-        expect(err.message).to.equal(
-          `batch insert on MySQL can't return ids when only some rows have an id. Set the id on all rows or none.`,
-        );
+    if (returnsRows) {
+      it('should set the ids of the inserted rows with onConflict()', async () => {
+        const inserted = await Model1.query()
+          .insert([{ model1Prop1: 'a' }, { model1Prop1: 'b' }])
+          .onConflict('id')
+          .ignore();
 
-        expect(await Model1.query().resultSize()).to.equal(1);
+        await expectIdsToMatchRows(inserted);
       });
+    }
+
+    if (session.isMySql()) {
+      if (!returnsRows) {
+        it('should fail before inserting if only some rows have an id', async () => {
+          const err = await Model1.query()
+            .insert([{ id: 10, model1Prop1: 'a' }, { model1Prop1: 'b' }])
+            .catch((err) => err);
+
+          expect(err.message).to.equal(
+            `batch insert on MySQL can't return ids when only some rows have an id. Set the id on all rows or none.`,
+          );
+
+          expect(await Model1.query().resultSize()).to.equal(1);
+        });
+
+        it('should not set ids with onConflict()', async () => {
+          const inserted = await Model1.query()
+            .insert([{ model1Prop1: 'a' }, { model1Prop1: 'b' }])
+            .onConflict('id')
+            .ignore();
+
+          expect(inserted.map((it) => it.id)).to.eql([undefined, undefined]);
+        });
+      }
 
       it('should use auto_increment_increment', async () => {
         const knex = require('knex')({
@@ -106,15 +132,6 @@ module.exports = (session) => {
         } finally {
           await knex.destroy();
         }
-      });
-
-      it('should not set ids with onConflict()', async () => {
-        const inserted = await Model1.query()
-          .insert([{ model1Prop1: 'a' }, { model1Prop1: 'b' }])
-          .onConflict('id')
-          .ignore();
-
-        expect(inserted.map((it) => it.id)).to.eql([undefined, undefined]);
       });
     }
 

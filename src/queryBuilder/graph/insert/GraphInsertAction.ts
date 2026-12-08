@@ -2,7 +2,7 @@ import { GraphAction } from '../GraphAction';
 import { groupBy, chunk, get, set } from '../../../utils/objectUtils';
 import { ModelGraphEdge } from '../../../model/graph/ModelGraphEdge';
 import * as promiseUtils from '../../../utils/promiseUtils';
-import { isMySql } from '../../../utils/knexUtils';
+import { isMySql, mariaDbReturnsInsertedRows } from '../../../utils/knexUtils';
 import type { GraphData, GraphEdge, GraphNode } from '../GraphData';
 import type { QueryBuilder } from '../../QueryBuilder';
 import type { ManyToManyRelation } from '../../../relations/manyToMany/ManyToManyRelation';
@@ -23,6 +23,11 @@ type Dependencies = Map<GraphNode, GraphEdge[]>;
 // of the id from 1, so the ids of a batch aren't consecutive.
 // The ids are checked right before the insert, since the inserts of the
 // nodes they depend on can set them.
+// When the insert can return its rows (see `mariaDbReturnsInsertedRows()`), the
+// rows with a composite id and no id go in one insert whenever they miss the
+// same id columns. The rows with an id stay in their own insert there too: in
+// one insert, knex writes DEFAULT for the missing ids, which is 0 and not the
+// next id in the NO_AUTO_VALUE_ON_ZERO sql_mode.
 async function splitBatch(
   builder: QueryBuilder,
   modelClass: ModelClass,
@@ -49,6 +54,8 @@ async function splitBatch(
     if (
       withoutId.length === 1 ||
       !Array.isArray(modelClass.getIdColumn()) ||
+      (mariaDbReturnsInsertedRows(builder.unsafeKnex()) &&
+        missSameIdProps(modelClass, withoutId)) ||
       (await findMySqlInsertIdProperty(
         modelClass.query().childQueryOf(builder),
         withoutId.map((node) => node.obj),
@@ -63,6 +70,16 @@ async function splitBatch(
   }
 
   return batches;
+}
+
+// Whether every node has no value for the same id properties as the others.
+function missSameIdProps(modelClass: ModelClass, nodes: GraphNode[]): boolean {
+  const isMissing = (node: GraphNode, prop: string): boolean =>
+    node.obj[prop] === undefined || node.obj[prop] === null;
+
+  return modelClass
+    .getIdPropertyArray()
+    .every((prop) => nodes.every((node) => isMissing(node, prop) === isMissing(nodes[0], prop)));
 }
 
 /**

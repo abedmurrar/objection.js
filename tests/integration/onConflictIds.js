@@ -239,7 +239,14 @@ module.exports = (session) => {
             .onConflict('key')
             .merge();
 
-          expect(items.map((it) => it.id)).to.eql([undefined, undefined]);
+          // MariaDB with knex's mariadb client reads the ids of a multi-row
+          // merge with a `returning` clause.
+          if (knex.client.driverName === 'mariadb') {
+            const rows = await knex('upsert_items').select('id').orderBy('key');
+            expect(items.map((it) => it.id)).to.eql(rows.map((it) => it.id));
+          } else {
+            expect(items.map((it) => it.id)).to.eql([undefined, undefined]);
+          }
 
           const ignored = await BoundItem.query()
             .insert({ key: 'a', name: 'apple' })

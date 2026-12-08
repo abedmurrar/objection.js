@@ -109,6 +109,46 @@ function getMariaDbVersion(knex: unknown): [number, number] | null {
   return match ? [Number(match[1]), Number(match[2])] : null;
 }
 
+// Whether an insert can read the rows it wrote back with a `returning` clause
+// on the mysql dialect: knex's `mariadb` client builds the clause for MariaDB
+// 10.5 and newer. Its mysql and mysql2 clients never build it, and MySQL has no
+// such clause.
+// The version must be known: knex builds the clause for an unknown version too,
+// which an older server rejects. It comes from the `version` of the knex config,
+// or else from the server once knex has connected. That is remembered for the
+// transactions of the knex, whose clients don't know the server.
+function mariaDbReturnsInsertedRows(knex: unknown): boolean {
+  if (!isMySql(knex)) {
+    return false;
+  }
+
+  // isMySql() returned true, so the client exists.
+  const client = (knex as KnexLike).client!;
+
+  if (client.driverName !== 'mariadb') {
+    return false;
+  }
+
+  let version = configVersion(client);
+
+  if (version === '') {
+    version = serverVersion(client);
+
+    if (version !== '' && client.config && !servers.has(client.config)) {
+      servers.set(client.config, { mariaDb: true, version });
+    }
+  }
+
+  const match = /^(\d+)\.(\d+)/.exec(version);
+
+  if (match === null) {
+    return false;
+  }
+
+  const major = Number(match[1]);
+  return major > 10 || (major === 10 && Number(match[2]) >= 5);
+}
+
 function configVersion(client: KnexClientLike): string {
   const version = client.config && client.config.version;
   return typeof version === 'string' ? version : '';
@@ -291,6 +331,7 @@ export {
   isMySql,
   isMariaDb,
   getMariaDbVersion,
+  mariaDbReturnsInsertedRows,
   isMySqlServerUnknown,
   learnMySqlServer,
   isSqlite,
