@@ -4,7 +4,7 @@ import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { callStaticBeforeHook, callStaticAfterHook, hasStaticHook } from '../StaticHookArguments';
 import { getModel } from '../../model/getModel';
 import { after, mapAfterAllReturn } from '../../utils/promiseUtils';
-import { isSqlite, isMySql } from '../../utils/knexUtils';
+import { getDialect, isSqlite, isMySql, mariaDbReturnsInsertedRows } from '../../utils/knexUtils';
 import { isObject, isString } from '../../utils/objectUtils';
 import type { KnexBuilder, Model, ModelOptions, OperationOptions, QueryBuilder } from './types';
 import { removeOverriddenValues } from '../../model/modelQueryProps';
@@ -42,6 +42,9 @@ class InsertOperation extends QueryBuilderOperation {
   // `AUTO_INCREMENT` column is the only one the models don't have a value for.
   // See `prepareMySqlCompositeInsertId()`.
   declare insertIdProperty: string | null;
+  // Whether a MariaDB insert reads its rows back with a `returning` clause, for
+  // the ids that the insert id can't give. See `prepareMySqlInsertIds()`.
+  declare returnsRows: boolean;
 
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
@@ -53,6 +56,7 @@ class InsertOperation extends QueryBuilderOperation {
     this.callInstanceBeforeInsert = true;
     this.mergeIdColumn = null;
     this.insertIdProperty = null;
+    this.returnsRows = false;
   }
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
@@ -107,14 +111,34 @@ class InsertOperation extends QueryBuilderOperation {
 
   // MySQL returns insert ids instead of rows. Prepares what's needed to set
   // them on the models in `onAfter1()`.
+  //
+  // MariaDB can return the rows of an insert, see `mariaDbReturnsInsertedRows()`.
+  // That's used where the ids can't be had from the insert id: `returnsRows` is
+  // set, and `onBuildKnex()` adds the `returning` clause. The other inserts keep
+  // the insert id, which the driver can return as another type than the id
+  // column of a row (a BigInt by default).
   prepareMySqlInsertIds(builder: QueryBuilder): void | PromiseLike<void> {
+    this.returnsRows = false;
+
     if (!Array.isArray(builder.modelClass().getIdColumn())) {
       return this.prepareMySqlBatchInsert(builder);
     }
 
-    return after(this.prepareMySqlCompositeInsertId(builder), () =>
-      this.models.length > 1 ? this.prepareMySqlBatchInsert(builder) : undefined,
-    );
+    return after(this.prepareMySqlCompositeInsertId(builder), () => {
+      // The insert id isn't the missing part of the id: with `onConflict()`,
+      // or it's no `AUTO_INCREMENT` column, or the models miss different parts,
+      // or the table numbers the rows of a multi-row insert in several sequences.
+      if (
+        this.insertIdProperty === null &&
+        !this.models.every((model) => model.$hasId()) &&
+        mariaDbReturnsInsertedRows(builder.knex())
+      ) {
+        this.returnsRows = true;
+        return;
+      }
+
+      return this.models.length > 1 ? this.prepareMySqlBatchInsert(builder) : undefined;
+    });
   }
 
   // MySQL returns the value of the `AUTO_INCREMENT` column as the insert id. For
@@ -147,6 +171,13 @@ class InsertOperation extends QueryBuilderOperation {
     const withId = this.models.filter((model) => model.$hasId()).length;
 
     if (withId === this.models.length) {
+      return;
+    }
+
+    // The ids can't be computed when only some rows have one, and `onConflict()`
+    // may skip or update rows.
+    if ((withId > 0 || builder.has(/onConflict/)) && mariaDbReturnsInsertedRows(builder.knex())) {
+      this.returnsRows = true;
       return;
     }
 
@@ -202,11 +233,12 @@ class InsertOperation extends QueryBuilderOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     const knex = builder.knex();
     // SQLite only returns the id of the last row of an insert without a
-    // `returning` clause. That isn't needed if every row has an id.
-    const returnsIds =
-      !isMySql(knex) &&
-      (!isSqlite(knex) ||
-        (this.models.length > 1 && !this.models.every((model) => model.$hasId())));
+    // `returning` clause. That isn't needed if every row has an id. MySQL has
+    // no `returning` clause. MariaDB has one, see `prepareMySqlInsertIds()`.
+    const returnsIds = isMySql(knex)
+      ? this.returnsRows
+      : !isSqlite(knex) ||
+        (this.models.length > 1 && !this.models.every((model) => model.$hasId()));
 
     if (!builder.has(/returning/)) {
       if (returnsIds) {
@@ -241,9 +273,16 @@ class InsertOperation extends QueryBuilderOperation {
         // With `onConflict()`, ignored rows (and rows not updated because of a
         // `where` clause after `merge()`) are not returned, so the returned rows
         // can't be merged to the models based on their position.
-        mergeMatchingRows(builder, this.models, ret as Record<string, unknown>[]);
-      } else if (isSqlite(builder.knex()) && this.models.length > 1 && !isOnConflict) {
-        mergeSqliteRows(builder, this.models, ret as Record<string, unknown>[]);
+        mergeMatchingRows(
+          builder,
+          this.models,
+          ret as Record<string, unknown>[],
+          // Without a `returning` clause of the user, a MariaDB insert that can't
+          // match its rows leaves the models without ids, as before it read them.
+          isMySql(builder.knex()) && !builder.has(/returning/),
+        );
+      } else if (this.models.length > 1 && !isOnConflict && mergesRowsById(builder)) {
+        mergeRowsById(builder, this.models, ret as Record<string, unknown>[]);
       } else {
         // If the user specified a `returning` clause the result may be an array of objects.
         // Merge all values of the objects to our models.
@@ -336,6 +375,7 @@ class InsertOperation extends QueryBuilderOperation {
     clone.callInstanceBeforeInsert = this.callInstanceBeforeInsert;
     clone.mergeIdColumn = this.mergeIdColumn;
     clone.insertIdProperty = this.insertIdProperty;
+    clone.returnsRows = this.returnsRows;
 
     return clone;
   }
@@ -491,13 +531,20 @@ function addToId(id: InsertedId, amount: number): InsertedId {
   }
 }
 
-// SQLite doesn't guarantee the order of the rows that `returning` returns.
-// The rows of an insert are inserted in the order of the input though, and the
-// rows without an id get increasing ids. So the rows of the models with an id
-// are matched by that id, and the other rows, ordered by their ids, are merged
-// into the models without an id in their order. Without a single numeric id
-// column, the rows are merged by position.
-function mergeSqliteRows(
+// SQLite and MariaDB return the rows of an insert in the order of the input,
+// but don't promise to.
+function mergesRowsById(builder: QueryBuilder): boolean {
+  const dialect = getDialect(builder.knex());
+  return dialect === 'sqlite3' || dialect === 'mysql' || dialect === 'mysql2';
+}
+
+// SQLite and MariaDB don't guarantee the order of the rows that `returning`
+// returns. The rows of an insert are inserted in the order of the input though,
+// and the rows without an id get increasing ids. So the rows of the models with
+// an id are matched by that id, and the other rows, ordered by their ids, are
+// merged into the models without an id in their order. Without a single numeric
+// id column, the rows are merged by position.
+function mergeRowsById(
   builder: QueryBuilder,
   models: Model[],
   rows: Record<string, unknown>[],
@@ -584,10 +631,12 @@ function getConflictColumns(builder: QueryBuilder): string[] {
 
 // Merges the rows returned by an insert with `onConflict()` into the models with
 // matching key values. Models whose rows were not returned are left untouched.
+// Rows that can't be matched throw, or are skipped when `skipUnmatched` is set.
 function mergeMatchingRows(
   builder: QueryBuilder,
   models: Model[],
   rows: Record<string, unknown>[],
+  skipUnmatched: boolean,
 ): void {
   const jsons = models.map((model) => model.$toDatabaseJson(builder) as Record<string, unknown>);
   const idColumns = builder.modelClass().getIdColumnArray();
@@ -607,6 +656,10 @@ function mergeMatchingRows(
   });
 
   if (!keyColumns) {
+    if (skipUnmatched) {
+      return;
+    }
+
     throw createMatchError();
   }
 
@@ -630,6 +683,10 @@ function mergeMatchingRows(
     const index = indices ? indices.shift() : undefined;
 
     if (index === undefined) {
+      if (skipUnmatched) {
+        continue;
+      }
+
       throw createMatchError();
     }
 

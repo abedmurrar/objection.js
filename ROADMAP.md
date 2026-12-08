@@ -1,6 +1,6 @@
 # Roadmap
 
-What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Written on 2026-12-05, for 4.9.8.
+What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Written on 2026-12-05, updated for 4.9.9.
 
 What already shipped is in the [changelog](doc/release-notes/changelog.md).
 
@@ -23,7 +23,6 @@ How to read the marks:
 
 | Item | Release | Pull request |
 | --- | --- | --- |
-| `[~]` `insertGraph()` and `upsertGraph()` insert rows with a composite id together on MySQL: 50 owners take 1 insert instead of 50 | 4.9.9 | [#111](https://github.com/abedmurrar/objection.js/pull/111) |
 | `[~]` MariaDB reads the ids it can't compute with `INSERT ... RETURNING`: batches where only some rows have an id, batches with `onConflict()`, composite ids on MyISAM and Aria | 4.10.0 | [#112](https://github.com/abedmurrar/objection.js/pull/112) |
 
 ## Optimizations
@@ -131,7 +130,7 @@ These wait for the owner:
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-1. Merge the two pull requests in review when their CI is clean.
+1. Merge the pull request in review when its CI is clean.
 2. Optimization 3, the batch size option: small and independent.
 3. Optimization 2, the ORM comparison on real MySQL: it sets the baseline.
 4. Optimization 1, the SQL compile cache, once it has a go-ahead.
