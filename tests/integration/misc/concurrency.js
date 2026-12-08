@@ -3,8 +3,7 @@ const mockKnexFactory = require('../../../testUtils/mockKnex');
 const { Model, snakeCaseMappers } = require('../../../');
 
 module.exports = (session) => {
-  // TODO: Skipped for now for because a change in knex broke mockKnexFactory.
-  describe.skip('Model.concurrency', () => {
+  describe('Model.concurrency', () => {
     let knex;
     const models = {};
     let runningQueries = [];

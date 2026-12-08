@@ -193,7 +193,10 @@ module.exports = (session) => {
       });
 
       if (session.isPostgres()) {
-        // TODO: Enable and fix after -> is used as a separator.
+        // `snakeCaseMappers()` maps the keys of the JSON path too, so this writes
+        // `city_coordinates.latitude_coordinate`. With `preserveJsonKeys: true`
+        // it writes the keys as given, which the tests of that option cover.
+        // Enable this when the option becomes the default, in 5.0 (see ROADMAP.md).
         it.skip('update with json references', () => {
           return Person.query(session.knex)
             .where('first_name', 'Matti')
