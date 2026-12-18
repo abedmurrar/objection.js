@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.11.1 (2026-12-18)
+
 ### Fixes
 
 - The warning for a duplicate relation in a relation expression, like `[a, a.b]`, said it "will cause an error in objection 2.0". It now says it will throw in 5.0, where this fork plans the change (see the roadmap), and drops "You should".
