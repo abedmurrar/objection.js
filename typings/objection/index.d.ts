@@ -4007,7 +4007,7 @@ declare namespace Objection {
      * class: `withGraphJoined()` calls it for the related models of this
      * class, and in both `withGraphJoined()` and `withGraphFetched()` the
      * related models it returns, e.g. filtered ones, are what end up in the
-     * graph. Defaults to `false`; it will be `true` in 5.0.
+     * graph. Defaults to `true` since 5.0.
      */
     static useAfterFindInGraphs: boolean;
     static cloneObjectAttributes: boolean;

@@ -423,14 +423,12 @@ See these sections for more information:
 
 ##### With eager loading
 
-The relations that `withGraphFetched()` loads run a query of their own, so the hook of the related model class is called for them. But the related models are assigned to their owners before the hook runs, so what the hook returns, for example filtered models, doesn't end up in the graph. `withGraphJoined()` doesn't call the hooks of the related model classes at all.
+`withGraphJoined()` calls the hook of a related model class for the joined relations of the class, and the models that the hook returns, for example filtered ones, are what `withGraphJoined()` and `withGraphFetched()` put in the graph. Use it when `afterFind()` filters out models that the user may not see.
 
-With [useAfterFindInGraphs](/api/model/static-properties.html#static-useafterfindingraphs) set on the related model class, both do: `withGraphJoined()` calls the hook for the joined relations of the class, and the models that the hook returns are what both put in the graph. Use it when `afterFind()` filters out models that the user may not see.
+This is the default since 5.0, through [useAfterFindInGraphs](/api/model/static-properties.html#static-useafterfindingraphs). With `useAfterFindInGraphs = false` on the related model class, as in 4.x, `withGraphFetched()` assigns the related models to their owners before the hook runs, so what the hook returns doesn't end up in the graph, and `withGraphJoined()` doesn't call the hook.
 
 ```js
 class Pet extends Model {
-  static useAfterFindInGraphs = true;
-
   // Pets of other tenants are filtered out, also in `withGraphFetched('pets')`
   // and `withGraphJoined('pets')`.
   static afterFind({ result, context }) {
