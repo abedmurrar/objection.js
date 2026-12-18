@@ -75,3 +75,13 @@ dito fixes whose bug doesn't reproduce in this fork, found by a test or by readi
 | `castText()` of a JSON value on MySQL (the fork returns `JSON_UNQUOTE` without a cast). | [c5f5d4e6](https://github.com/ditojs/objection/commit/c5f5d4e6) |
 | `upsertGraph()` doesn't look up the row of a model whose id is a `#ref{}`. | [99c9f38e](https://github.com/ditojs/objection/commit/99c9f38e) |
 | `upsertGraph()` clears only the key columns of unrelated rows that aren't part of their id, when keys share columns with ids (#561). The case with a `#unrelate` marker doesn't apply: the fork has no graph markers. | [a23234d8](https://github.com/ditojs/objection/commit/a23234d8) |
+| Two owners that swap their `HasOneRelation` rows under `unrelate`, also with a unique key and with the key inside a JSON column (#489). | [bf9e2ff2](https://github.com/ditojs/objection/commit/bf9e2ff2) |
+
+## Not ported yet
+
+| Change in dito | Why | Commits |
+| --- | --- | --- |
+| `upsertGraph()` takes the keys it writes for a row that is in several places of the graph from what all of those places share, with about 60 new tests of moved rows. | It's a rewrite of dito's graph key code, which the fork doesn't share line for line. It belongs to fix 1 of the [roadmap](https://github.com/abedmurrar/objection.js/blob/main/ROADMAP.md), the graph write order, and will be ported with it, test by test. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) |
+| `upsertGraph()` relates a `BelongsToOneRelation` model by a key other than its id (#473). | A new feature, not a fix. | [a0acb2a8](https://github.com/ditojs/objection/commit/a0acb2a8) |
+| Strict graph mode (#429). | Feature 1 of the roadmap, after the graph write order. | [43318c5c](https://github.com/ditojs/objection/commit/43318c5c) to [45535d09](https://github.com/ditojs/objection/commit/45535d09) |
+
