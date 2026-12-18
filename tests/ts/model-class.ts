@@ -80,12 +80,11 @@ import { expectType } from './_utils/expect';
   expectType<typeof NotFoundError>()(Person.NotFoundError);
   expectType<typeof ModifierNotFoundError>()(Person.ModifierNotFoundError);
 
-  try {
-    await Person.query().modify('noSuchModifier');
-  } catch (err) {
-    if (err instanceof ModifierNotFoundError) {
-      const modifierName: unknown = err.modifierName;
-    }
+  // `modify()` doesn't take an unknown modifier name in the types, so the
+  // error is checked as an app would get it, as `unknown`.
+  const modifierErr: unknown = new Person.ModifierNotFoundError('noSuchModifier');
+  if (modifierErr instanceof ModifierNotFoundError) {
+    const modifierName: unknown = modifierErr.modifierName;
   }
   expectType<typeof ValidationError>()(Model.ValidationError);
   const notFound = new Person.NotFoundError({ modelClass: Person });

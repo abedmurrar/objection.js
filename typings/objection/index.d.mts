@@ -360,6 +360,7 @@ export import ValidationErrorItem = objection.ValidationErrorItem;
 export import ErrorHash = objection.ErrorHash;
 export import CreateValidationErrorArgs = objection.CreateValidationErrorArgs;
 export import NotFoundError = objection.NotFoundError;
+export import ModifierNotFoundError = objection.ModifierNotFoundError;
 export import CreateNotFoundErrorArgs = objection.CreateNotFoundErrorArgs;
 export import TableMetadata = objection.TableMetadata;
 export import TableMetadataOptions = objection.TableMetadataOptions;
