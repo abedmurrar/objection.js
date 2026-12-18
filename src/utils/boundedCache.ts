@@ -57,7 +57,13 @@ function memoizeBounded<O>(func: (input: string) => O): (input: string) => O {
     if (output === undefined) {
       output = func(input);
 
-      if (cache.size < MAX_ENTRIES && chars + input.length <= MAX_CHARS) {
+      // knex's `wrapIdentifier` passes `undefined` for a missing name, like an
+      // empty constraint name, which isn't cached.
+      if (
+        typeof input === 'string' &&
+        cache.size < MAX_ENTRIES &&
+        chars + input.length <= MAX_CHARS
+      ) {
         cache.set(input, output);
         chars += input.length;
       }

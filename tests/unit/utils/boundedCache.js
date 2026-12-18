@@ -91,6 +91,18 @@ describe('memoizeBounded', () => {
     expect(calls).to.equal(2);
   });
 
+  it('should pass a value that is not a string through without caching it', () => {
+    let calls = 0;
+    const name = memoizeBounded((str) => {
+      calls++;
+      return String(str);
+    });
+
+    expect(name(undefined)).to.equal('undefined');
+    expect(name(undefined)).to.equal('undefined');
+    expect(calls).to.equal(2);
+  });
+
   it('should keep snakeCaseMappers() working past the bound', () => {
     const { format, parse } = snakeCaseMappers();
 
