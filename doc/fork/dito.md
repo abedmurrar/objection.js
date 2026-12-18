@@ -57,3 +57,18 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.9.3   | `asFindQuery()` ignores the value the query was resolved with, like the result of `cancelQuery()`. | [a7f584ad](https://github.com/ditojs/objection/commit/a7f584ad) |
 | 4.11.2  | A `__proto__` key in the JSON of a model, as `JSON.parse()` makes from a request body, replaced the model's prototype in `fromJson()`, `$setJson()`, `$set()` and `fromDatabaseJson()`. It's skipped. | [71e49760](https://github.com/ditojs/objection/commit/71e49760) (Swaraj Nandedkar), [a486b350](https://github.com/ditojs/objection/commit/a486b350) |
 | 4.11.3  | TypeScript: `ModelClass.transaction()` takes `undefined` as the transaction, like `Model.transaction()`. | [a1d2848b](https://github.com/ditojs/objection/commit/a1d2848b) |
+| 4.11.4  | A `#ref` at the root of `insertGraph()` or `upsertGraph()`, which has no relation to put its model in, failed with a `TypeError`. It throws a `ValidationError` of type `InvalidGraph`. | [6fac6dda](https://github.com/ditojs/objection/commit/6fac6dda) |
+
+## Checked, already fixed here
+
+dito fixes whose bug doesn't reproduce in this fork, found by a test or by reading the code. Where a test was written, it stays as a guard.
+
+| Change in dito | Commit |
+| --- | --- |
+| A `first()` added to `asFindQuery()` in a static hook resolves to one model. The fork already did; the test is in `tests/integration/misc/asFindQueryFirst.js`. | [2fd2232c](https://github.com/ditojs/objection/commit/2fd2232c) |
+| `upsertGraph()` checks its query calls before `onBuild()` (dito #563). | [46e65e83](https://github.com/ditojs/objection/commit/46e65e83) |
+| The joins of `joinRelated()` are kept in relation writes. | [ee490e7f](https://github.com/ditojs/objection/commit/ee490e7f) |
+| A rejection of an earlier hook is handled. | [36b4133a](https://github.com/ditojs/objection/commit/36b4133a) |
+| Shared key columns in `unrelate()`. | [f6b100c4](https://github.com/ditojs/objection/commit/f6b100c4) |
+| Patching a field of a `NULL` JSON column (the fork uses `COALESCE`). | [1ece4459](https://github.com/ditojs/objection/commit/1ece4459) |
+| `castText()` of a JSON value on MySQL (the fork returns `JSON_UNQUOTE` without a cast). | [c5f5d4e6](https://github.com/ditojs/objection/commit/c5f5d4e6) |
