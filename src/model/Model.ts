@@ -377,11 +377,9 @@ class Model {
       filterConstructor = null;
     }
 
-    return (this.constructor as ModelClass).traverseAsync(
-      filterConstructor as TraverseFilter,
-      this,
-      callback,
-    );
+    return (this.constructor as ModelClass)
+      .traverseAsync(filterConstructor as TraverseFilter, this, callback)
+      .then(() => this);
   }
 
   $omitFromJson(): string[] | undefined;
@@ -872,12 +870,15 @@ class Model {
     });
 
     // The traversers have all been called above, so a concurrency limit here
-    // would limit nothing.
-    return Promise.all(promises);
+    // would limit nothing. Resolves nothing, as the typings say: before 5.0 it
+    // resolved what the traversers returned.
+    return Promise.all(promises).then(resolveNothing);
   }
 }
 
 type ModelClass = typeof Model;
+
+function resolveNothing(): void {}
 
 Object.defineProperties(Model, {
   isObjectionModelClass: {

@@ -929,7 +929,7 @@ Shortcut for [Model.traverse(filterConstructor, this, callback)](/api/model/stat
 person.$traverseAsync(filterConstructor, callback);
 ```
 
-Shortcut for [Model.traverseAsync(filterConstructor, this, callback)](/api/model/static-methods.html#static-traverseasync).
+Shortcut for [Model.traverseAsync(filterConstructor, this, callback)](/api/model/static-methods.html#static-traverseasync). Resolves the model itself, like `$traverse()` returns it.
 
 ## $knex()
 
