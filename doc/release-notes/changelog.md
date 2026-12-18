@@ -4,6 +4,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Breaking changes
+
+See [Migration from 4.x to 5.0](/release-notes/migration.md#migration-from-4-x-to-5-0).
+
+- `snakeCaseMappers()` keeps the JSON keys of field expressions as written: `preserveJsonKeys` defaults to `true`. `patch({ 'jsonData:someKey': 1 })` writes the key `someKey`, which `ref('jsonData:someKey')` reads, instead of `some_key`. `snakeCaseMappers({ preserveJsonKeys: false })` keeps the 4.x behaviour. The snakeCase test of a patch with a JSON reference, skipped since the fork started, runs again.
+
 ## 4.11.0 (2026-12-08)
 
 ### Features

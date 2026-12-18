@@ -1,3 +1,9 @@
+# Migration from 4.x to 5.0
+
+5.0 turns on by default what 4.x had behind options, and turns warnings of 4.x into errors. Each change below says how to keep the 4.x behaviour where that's possible.
+
+- `snakeCaseMappers()` keeps the JSON keys of field expressions as written. `patch({ 'jsonData:someKey': 1 })` writes the key `someKey` of the `json_data` column, the key that `ref('jsonData:someKey')` reads. 4.x wrote `some_key`. To keep that, pass `snakeCaseMappers({ preserveJsonKeys: false })`. Rows written by 4.x with converted keys keep them, so reading them back needs the converted key, or a migration that renames the keys. See [JSON keys in field expressions](/recipes/snake-case-to-camel-case-conversion.md#json-keys-in-field-expressions).
+
 # Migration from objection 3.x to 4.0
 
 This section covers the upgrade from objection.js 3.1.5 to `@abedmurrar/objection` 4.0. The [TypeScript](/fork/typescript.md) page has more examples of the new types.

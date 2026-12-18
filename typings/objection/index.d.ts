@@ -3743,7 +3743,7 @@ declare namespace Objection {
     /**
      * Only convert the column part of field expressions used as property
      * names, like `'jsonColumn:someKey'`, and keep their JSON keys as written.
-     * `false` by default, which converts the JSON keys too.
+     * `true` by default since 5.0. `false` converts the JSON keys too.
      */
     preserveJsonKeys?: boolean;
   }
