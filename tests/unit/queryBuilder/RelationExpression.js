@@ -1184,6 +1184,22 @@ describe('RelationExpression', () => {
       }
     });
 
+    it('warn that a duplicate relation will throw in 5.0', () => {
+      const warn = console.warn;
+      const warnings = [];
+      console.warn = (msg) => warnings.push(msg);
+
+      try {
+        RelationExpression.create('[dupWarn, dupWarn.b]');
+      } finally {
+        console.warn = warn;
+      }
+
+      expect(warnings).to.eql([
+        'Duplicate relation "dupWarn" in a relation expression. Use "a.[b, c]" instead of "[a.b, a.c]". This will throw an error in 5.0.',
+      ]);
+    });
+
     it('are applied once when the same string is parsed again', () => {
       RelationExpression.create('c(f, f)');
       expect(RelationExpression.create('c(f, f)').toString()).to.equal('c(f)');
