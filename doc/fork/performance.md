@@ -65,27 +65,27 @@ The scenarios that are dominated by rows, graphs and validation are unchanged by
 
 ## Compared with other ORMs
 
-`bench/orms` runs the same scenarios on a real MySQL 8.4 through the mysql2 driver with this fork, objection 3.1.5 and 4.4.2, raw knex, kysely, drizzle-orm, sequelize, typeorm and mikro-orm, each with its own API. These are the results of 4.7.0 (2026-11-17), on Linux with Node.js 24.17 and MySQL 8.4 in Docker, median time per operation of 3 rounds, all from one run on a quiet machine. The other contenders are the same versions as in the previous run, of 4.2.5:
+`bench/orms` runs the same scenarios on a real MySQL 8.4 through the mysql2 driver with this fork, objection 3.1.5 and 4.4.2, raw knex, kysely, drizzle-orm, sequelize, typeorm and mikro-orm, each with its own API. These are the results of 4.11.0 (2026-12-19), on Linux with Node.js 24.17 and MySQL 8.4.13 in Docker, median time per operation of 3 rounds, all from one run on a quiet machine. The other contenders are the same versions as in the runs of 4.2.5 and 4.7.0:
 
-| Scenario                        | This fork | objection 3.1.5 | objection 4.4.2 | Fastest other ORM     | knex (no ORM) | kysely   |
-| ------------------------------- | --------: | --------------: | --------------: | --------------------- | ------------: | -------: |
-| Find by id                      |  164.4 µs |        178.8 µs |        205.3 µs | typeorm, 179.6 µs     |      120.4 µs |  96.9 µs |
-| Find 100 rows                   |  248.6 µs |        269.6 µs |        339.5 µs | drizzle-orm, 317.2 µs |      205.5 µs | 183.3 µs |
-| Find 1000 rows                  |  720.7 µs |        740.9 µs |         1.13 ms | typeorm, 1.16 ms      |      544.0 µs | 509.9 µs |
-| Delete by id                    |  156.9 µs |        167.2 µs |        193.0 µs | drizzle-orm, 130.0 µs |      111.4 µs |  94.8 µs |
-| Eager loading, separate queries |   2.70 ms |         2.68 ms |         3.46 ms | drizzle-orm, 3.31 ms  |       1.99 ms |  1.93 ms |
-| Eager loading, one query        |   2.29 ms |         2.62 ms |         3.21 ms | typeorm, 2.97 ms      |       1.62 ms | 103.4 ms |
-| Batch insert of 100 rows        |   4.24 ms |    not on MySQL |    not on MySQL | mikro-orm, 4.14 ms    |       3.97 ms |  3.93 ms |
-| Nested insert                   |   4.28 ms |         4.70 ms |         5.19 ms | drizzle-orm, 4.14 ms  |       4.04 ms |  4.01 ms |
-| `upsertGraph()` in a transaction |   6.22 ms |         6.25 ms |         7.23 ms | none has one          |               |          |
+| Scenario                         | This fork | objection 3.1.5 | objection 4.4.2 | Fastest other ORM     | knex (no ORM) |   kysely |
+| -------------------------------- | --------: | --------------: | --------------: | --------------------- | ------------: | -------: |
+| Find by id                       |  166.6 µs |        191.0 µs |        211.7 µs | typeorm, 176.4 µs     |      137.1 µs | 111.7 µs |
+| Find 100 rows                    |  261.0 µs |        295.8 µs |        355.3 µs | drizzle-orm, 333.7 µs |      214.4 µs | 199.3 µs |
+| Find 1000 rows                   |  724.5 µs |        780.2 µs |         1.16 ms | typeorm, 1.17 ms      |      526.6 µs | 510.0 µs |
+| Delete by id                     |  166.9 µs |        189.2 µs |        211.4 µs | drizzle-orm, 141.3 µs |      129.8 µs | 103.8 µs |
+| Eager loading, separate queries  |   2.96 ms |         3.14 ms |         3.78 ms | drizzle-orm, 3.45 ms  |       2.27 ms |  2.12 ms |
+| Eager loading, one query         |   2.41 ms |         2.68 ms |         3.35 ms | typeorm, 2.98 ms      |       1.62 ms | 106.7 ms |
+| Batch insert of 100 rows         |   4.47 ms |    not on MySQL |    not on MySQL | mikro-orm, 4.47 ms    |       4.34 ms |  4.29 ms |
+| Nested insert                    |   4.43 ms |         4.85 ms |         5.40 ms | drizzle-orm, 4.28 ms  |       4.19 ms |  4.07 ms |
+| `upsertGraph()` in a transaction |   6.38 ms |         6.33 ms |         7.38 ms | none has one          |               |          |
 
-The nested insert is a person with 2 pets with 2 toys each, in a transaction. kysely's eager loading in one query builds the graph from JSON aggregates, which is slow on MySQL. The eager loading with separate queries of this fork and of objection 3.1.5 were within their spread in this run (±2.0% and ±6.2%); a rerun of that scenario with 5 rounds put the fork 3% ahead, at 2.81 ms against 2.90 ms.
+The nested insert is a person with 2 pets with 2 toys each, in a transaction. kysely's eager loading in one query builds the graph from JSON aggregates, which is slow on MySQL.
 
-Compared with the run of 4.2.5, the fork found a row by id 8% faster (164.4 µs against 178.2 µs) and deleted one 7% faster (156.9 µs against 169.2 µs), and the nested insert took 8% less (4.28 ms against 4.64 ms). The other scenarios were within 2% of that run.
+Compared with objection.js 3.1.5 in the same run, the fork took 13% less time to find a row by id (166.6 µs against 191.0 µs), 12% less to find 100 rows and to delete a row by id, 7% less to find 1000 rows, 6% less for eager loading with separate queries and 10% less with one query, and 9% less for the nested insert. `upsertGraph()` in a transaction was within the spread of both (6.38 ms ±2.1% against 6.33 ms ±1.2%). In the run of 4.7.0 the fork was 8% faster at a find by id and level at eager loading with separate queries. The times of the two runs can't be compared directly: knex alone took 14% longer to find a row by id in this run (137.1 µs against 120.4 µs) and 17% longer to delete one (129.8 µs against 111.4 µs), and 3% less time to find 1000 rows, so the machine wasn't in the same state.
 
-Among the ORMs, the fork was the fastest at finding rows and at eager loading, with separate queries or with one. drizzle-orm (130.0 µs), typeorm (150.5 µs) and sequelize (154.2 µs) deleted a row by id faster, drizzle-orm was faster at the nested insert, and mikro-orm at the batch insert. Inserts and updates of single rows and transactions take mostly MySQL's commit to disk, about 3 to 4 ms here, and all contenders were within 11% of each other there.
+Among the ORMs, the fork was the fastest at finding rows and at eager loading, with separate queries or with one. drizzle-orm (141.3 µs) and typeorm (163.9 µs) deleted a row by id faster, drizzle-orm (4.28 ms) and mikro-orm (4.41 ms) were faster at the nested insert, by less than the spread, and mikro-orm took the same time at the batch insert. Inserts and updates of single rows and transactions take mostly MySQL's commit to disk, about 3 to 4 ms here, and the contenders were within 11% of each other there, except drizzle-orm's update by id, which took 8% less time than knex's (3.48 ms against 3.78 ms; the fork took 3.94 ms).
 
-knex and kysely, which are query builders and don't create models, are faster than every ORM at the small queries. The fork builds on knex, so knex's own work per query is part of every query: a find by id took 44 µs more than knex and 68 µs more than kysely. kysely also uses mysql2's connection pool, but that explains only a part of its lead over knex (kysely took 20% less time at a find by id in this run): with mysql2's pool, the fork found a row by id 10% faster, and rows of 100 and 1000 no faster. See [mysql2's own connection pool](./mysql.md#mysql2-s-own-connection-pool). Times on a database depend on the machine and on what else runs on it; run the benchmark on your own setup before relying on these numbers.
+knex and kysely, which are query builders and don't create models, are faster than every ORM at the small queries. The fork builds on knex, so knex's own work per query is part of every query: a find by id took 30 µs more than knex and 55 µs more than kysely. kysely also uses mysql2's connection pool, but that explains only a part of its lead over knex (kysely took 19% less time at a find by id in this run): with mysql2's pool, the fork found a row by id 10% faster, and rows of 100 and 1000 no faster. See [mysql2's own connection pool](./mysql.md#mysql2-s-own-connection-pool). Times on a database depend on the machine and on what else runs on it; run the benchmark on your own setup before relying on these numbers.
 
 ## The TypeScript build
 
