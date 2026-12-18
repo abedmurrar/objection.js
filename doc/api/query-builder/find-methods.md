@@ -1213,7 +1213,7 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#avg)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#returning)
 
-MySQL has no `returning()`. knex ignores it there with a warning.
+MySQL has no `returning()`. knex leaves it out there with a warning, and the query returns what it would without it, like the number of updated rows. MariaDB with knex's `mariadb` client has it for inserts and deletes on 10.5 and newer, and for updates on 13 and newer, but not for updates and deletes with a join. See [`RETURNING` on MariaDB](/fork/mysql.md#returning-on-mariadb).
 
 knex's options come after the columns, like `returning('*', { includeTriggerModifications: true })` for MSSQL. The columns can be a readonly array.
 

@@ -413,7 +413,7 @@ What breaks or changes, checked with knex 3.3.0 and mysql2 3.24:
 
 ## MariaDB
 
-The MySQL features work on MariaDB too. They are tested on MariaDB 10.6 and 11.4.
+The MySQL features work on MariaDB too. They are tested on MariaDB 10.6, 11.4 and 13.1.
 
 ### Connecting
 
@@ -474,5 +474,30 @@ These throw an error that says so, instead of sending SQL that MariaDB rejects:
 - More than 2 arguments to `fn.regexpInstr()` and `fn.regexpSubstr()`, and more than 3 to `fn.regexpReplace()`.
 - The `returning` option of `fn.jsonValue()`.
 - `whereJsonOverlaps()` and `whereJsonNotOverlaps()` when the `version` in the knex config, or the version of the server with the `mysql2` driver and no `version`, is older than 10.9, which added `JSON_OVERLAPS()`.
+
+### `RETURNING` on MariaDB
+
+With knex's `mariadb` client, `returning()` works on MariaDB as on postgres where MariaDB has it: the query returns the rows as models instead of a count. MySQL has no `RETURNING`.
+
+| Query                                           | MariaDB        | MySQL, and MariaDB with `mysql2` |
+| ----------------------------------------------- | -------------- | -------------------------------- |
+| `insert()`                                      | 10.5 and newer | no                               |
+| `delete()`, `deleteById()`, `$query().delete()` | 10.5 and newer | no                               |
+| `patch()`, `update()`, `$query().patch()`       | 13 and newer   | no                               |
+| An update or delete with a join                 | no             | no                               |
+
+```js
+// delete from `persons` where `id` = ? returning *
+const deleted = await Person.query().deleteById(1).returning('*');
+
+// On MariaDB 13 and newer:
+// update `persons` set `firstName` = ? where `id` = ? returning *
+const jenn = await Person.query().patch({ firstName: 'Jenn' }).where('id', 2).returning('*').first();
+```
+
+- **Where there's no `RETURNING`, knex leaves it out** and logs `.returning() is not supported for ... and will not have any effect.` The query returns what it would without it: the number of updated or deleted rows, and the models for an insert.
+- **An update returns the new values** of the rows, like postgres.
+- **knex decides from the server version**, from the `version` of the knex config, or else from the server when it connects. It builds the SQL of an update or delete after it has connected, so this also works for the first query of a knex without a `version`. The inserts of [the previous section](#mariadb-reads-the-ids-it-can-t-compute-with-returning) are decided earlier, by objection, so for them the first query needs the `version`.
+- `updateAndFetch()`, `patchAndFetchById()` and the other `*AndFetch()` methods still run a select after the update, on every database.
 
 `fn.jsonOverlaps()`, `fn.jsonSchemaValid()`, `fn.randomBytes()`, `fn.formatPicoTime()` and the extra arguments of `fn.aesEncrypt()` and `fn.aesDecrypt()` work on MariaDB 11.4, but not on 10.6. Ranking window functions like `fn.rank()` need an `orderBy` in `over()` on MariaDB.

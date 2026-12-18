@@ -78,8 +78,6 @@ Known and left as they are, the same as upstream:
 | 1 | `[ ]` **Strict graph mode** for `insertGraph()` and `upsertGraph()`: the graph may only write what the options allow, and anything else throws instead of being ignored. | large, in phases | idea, in dito ([#429](https://github.com/ditojs/objection/issues/429)) | Opt-in in 4.x. After fixes 1 and 2, which touch the same code. |
 | 2 | `[ ]` **`#unrelate` and `#delete` markers** in an upsert graph: say per row what happens to it, instead of by the options for the whole graph. | medium | idea, in dito | |
 | 3 | `[ ]` **`joinRelated()` with a modifier on the `ON` clause**, so a left join can filter the related rows without dropping the parents. | medium | idea, in dito | |
-| 4 | `[ ]` **`UPDATE ... RETURNING` and `DELETE ... RETURNING` on MariaDB**, as for inserts in 4.10.0. | small | knex builds it: deletes on 10.5 or newer, updates on 13 or newer | Makes `returning()` on these work on MariaDB as on postgres. |
-| 5 | `[ ]` **Graph fuzz tests with more shapes**: hooks that set columns, and models with a custom query builder. | medium | part of the 2026-11-18 test plan | Tests only. The 2026-11-18 test campaign found eleven bugs, fixed in 4.7.2. |
 
 ## Typings
 
@@ -130,5 +128,4 @@ What gets picked next, across the sections, when nothing else is asked for:
 1. Optimization 2, the ORM comparison on real MySQL: it sets the baseline.
 2. Optimization 1, the SQL compile cache, once it has a go-ahead.
 3. Fixes 1 and 2, the graph write order and the extra `$beforeUpdate()`.
-4. Feature 4, `RETURNING` for updates and deletes on MariaDB.
-5. The rest of the fixes, then feature 1, strict graph mode.
+4. The rest of the fixes, then feature 1, strict graph mode.

@@ -38,3 +38,15 @@ services:
       interval: 2s
       timeout: 5s
       retries: 30
+  mariadb13:
+    image: 'mariadb:13.1'
+    container_name: 'objection_mariadb13'
+    ports:
+      - '3309:3306'
+    environment:
+      - 'MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=yes'
+    healthcheck:
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+      interval: 2s
+      timeout: 5s
+      retries: 30

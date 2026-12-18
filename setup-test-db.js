@@ -7,10 +7,11 @@ const DATABASES = (process.env.DATABASES && process.env.DATABASES.split(',')) ||
   'mysql',
   'mariadb10',
   'mariadb11',
+  'mariadb13',
 ];
 
 // The MariaDB versions, on the ports of docker-compose.yml.
-const MARIADB_PORTS = { mariadb10: 3307, mariadb11: 3308 };
+const MARIADB_PORTS = { mariadb10: 3307, mariadb11: 3308, mariadb13: 3309 };
 
 async function setup() {
   if (DATABASES.includes('postgres')) {
