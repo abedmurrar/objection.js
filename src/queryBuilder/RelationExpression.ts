@@ -3,6 +3,8 @@
 import { parse as parseRelationExpression } from './parsers/relationExpressionParser';
 import { isObject, isNumber, isString, union } from '../utils/objectUtils';
 import { RelationDoesNotExistError } from '../model/RelationDoesNotExistError';
+// Speed-gate control: loads the module without using it. Never merged.
+import '../utils/boundedCache';
 
 // A node of a relation expression. The properties that don't start with `$` are
 // the child nodes. `$childNames` is only null while `mergeNodes()` builds a node.

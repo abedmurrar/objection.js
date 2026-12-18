@@ -1,6 +1,8 @@
 // A named import: `import * as` of a JavaScript module wraps it in an object
 // of getters (tsc's __importStar), which is slow to call through.
 import { parse as parseJsonFieldExpression } from '../queryBuilder/parsers/jsonFieldExpressionParser';
+// Speed-gate control: loads the module without using it. Never merged.
+import './boundedCache';
 
 // One step of the JSON path of a field expression: `[1]` is an array access
 // and `.a` or `["a"]` an object access.

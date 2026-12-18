@@ -1,4 +1,6 @@
 import { isObject } from './objectUtils';
+// Speed-gate control: loads the module without using it. Never merged.
+import './boundedCache';
 
 type StringMapper = (str: string) => string;
 type KeyMapper = (obj: unknown) => unknown;
