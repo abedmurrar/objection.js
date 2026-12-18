@@ -352,16 +352,6 @@ class QueryBuilder extends QueryBuilderBase {
     }
   }
 
-  graphModifiersAtPath(): object[] {
-    const eagerOp = this.findOperation(EagerOperation);
-
-    if (eagerOp && !eagerOp.expression.isEmpty) {
-      return eagerOp.modifiersAtPath.map((it: object) => Object.assign({}, it));
-    } else {
-      return [];
-    }
-  }
-
   modifyGraph(path: unknown, modifier: unknown): this {
     const eagerOp = ensureEagerOperation(this);
     eagerOp.modifiersAtPath.push({ path, modifier });
@@ -1424,7 +1414,7 @@ function isWriteOperation(op: Operation): boolean {
 // Returns the eager operation, whose class depends on the algorithm.
 function ensureEagerOperation(builder: QueryBuilder, algorithm: unknown = null): EagerOperation {
   const modelClass = builder.modelClass();
-  const defaultGraphOptions = modelClass.getDefaultGraphOptions();
+  const defaultGraphOptions = modelClass.defaultGraphOptions;
   const eagerOp = builder.findOperation(EagerOperation);
 
   if (algorithm) {

@@ -6,6 +6,13 @@
 - The static `afterFind()` hook of a related model class decides what eager loading puts in the graph: `useAfterFindInGraphs` defaults to `true`. `withGraphJoined()` calls the hook for the models it joins, and the models the hook returns are what `withGraphJoined()` and `withGraphFetched()` assign. In 4.x, `withGraphFetched()` assigned the models before the hook ran, so the hook could not filter them, and `withGraphJoined()` didn't call it. A hook that only works on the results of `query()`, or returns something other than models, needs `static useAfterFindInGraphs = false` on its class, which keeps 4.x. A `runAfter()` in a modifier of `withGraphFetched()` decides what goes in the graph the same way, so one that returns something other than the related models, like their names, throws and needs the same. Relations whose class has no `afterFind()` and whose query has no `runAfter()` work as in 4.x. See [afterFind() with eager loading](/api/model/static-methods.html#with-eager-loading).
 - On MySQL, `delete()` with both `orderBy()` and `limit()` throws `orderBy() can't be used in a delete query with limit() on MySQL`. knex leaves the order out of deletes, so the limit deleted any of the matching rows; 4.x warned. Select the ids of the rows first and delete them with `whereIn()`, as in [Deletes with a limit](/fork/knex.md#deletes-with-a-limit).
 - `Model.traverseAsync()` resolves `undefined`, as its typings always said, and `$traverseAsync()` resolves the model. Both resolved an array of what the callbacks returned. Code that read that array can collect the values in the callback instead.
+- Public but undocumented methods are removed. Use what each line says instead:
+  - `QueryBuilder.toSql()`: `toKnexQuery().toString()`, or `toKnexQuery().toSQL()` for the SQL and its bindings.
+  - `QueryBuilder.findLastOperation()`: `forEachOperation()`, keeping the last operation it calls back with.
+  - `QueryBuilder.graphModifiersAtPath()`: no replacement.
+  - The static `AllSelector`, `OnSelector` and `OrderBySelector` getters of `QueryBuilder`: `true`, `/^(on|orOn|andOn)/` and `/orderBy/`.
+  - `hasHook()` and `hasOnAdd()` of query builder operations: no replacement. Operations still declare their hooks with `hasOnBuild()` and the other `has*()` methods.
+  - `Model.getDefaultGraphOptions()`, `getRelatedFindQueryMutates()` and `getRelatedInsertQueryMutates()`: the static properties `defaultGraphOptions`, `relatedFindQueryMutates` and `relatedInsertQueryMutates`.
 
 # Migration from objection 3.x to 4.0
 

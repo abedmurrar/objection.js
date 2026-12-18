@@ -298,17 +298,11 @@ function knexIdentifierMapping(colToProp: Record<string, string>): KnexMappers {
   });
 }
 
-const camelCaseKeys = keyMapper(memoize(camelCase));
-const snakeCaseKeys = keyMapper(memoize(snakeCase));
-
 export {
   snakeCase,
   camelCase,
   snakeCaseMappers,
   knexSnakeCaseMappers,
-  knexIdentifierMappers,
   knexIdentifierMapping,
-  camelCaseKeys,
-  snakeCaseKeys,
   getKeyMapper,
 };

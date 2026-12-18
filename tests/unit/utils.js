@@ -1,13 +1,7 @@
 const { setTimeout: sleep } = require('node:timers/promises');
 const expect = require('expect.js');
 
-const {
-  snakeCase,
-  camelCase,
-  snakeCaseKeys,
-  camelCaseKeys,
-  snakeCaseMappers,
-} = require('../../lib/utils/identifierMapping');
+const { snakeCase, camelCase, snakeCaseMappers } = require('../../lib/utils/identifierMapping');
 
 const { compose, mixin } = require('../../lib/utils/mixin');
 const { map } = require('../../lib/utils/promiseUtils');
@@ -190,10 +184,11 @@ describe('utils', () => {
 
         it(`${camel} --> ${snake} --> ${backToCamel}`, () => {
           expect(snakeCase(camel)).to.equal(snake);
-          expect(snakeCaseKeys({ [camel]: 'foo' })).to.eql({ [snake]: 'foo' });
+          const { format, parse } = snakeCaseMappers();
+          expect(format({ [camel]: 'foo' })).to.eql({ [snake]: 'foo' });
 
           expect(camelCase(snakeCase(camel))).to.equal(backToCamel);
-          expect(camelCaseKeys(snakeCaseKeys({ [camel]: 'foo' }))).to.eql({ [backToCamel]: 'foo' });
+          expect(parse(format({ [camel]: 'foo' }))).to.eql({ [backToCamel]: 'foo' });
         });
       }
 

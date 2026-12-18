@@ -660,18 +660,6 @@ class Model {
     return cachedGet(this, '$$virtualAttributes', getVirtualAttributes);
   }
 
-  static getDefaultGraphOptions(): Record<string, unknown> | null {
-    return this.defaultGraphOptions;
-  }
-
-  static getRelatedFindQueryMutates(): boolean {
-    return this.relatedFindQueryMutates;
-  }
-
-  static getRelatedInsertQueryMutates(): boolean {
-    return this.relatedInsertQueryMutates;
-  }
-
   static query(trx?: Knex | null): QueryBuilder {
     const query = this.QueryBuilder.forClass(this).transacting(trx);
     this.onCreateQuery(query);
@@ -1024,7 +1012,7 @@ function relatedQuery(
 
       const operation = relation.find(builder, owner);
 
-      operation.assignResultToOwner = modelClass.getRelatedFindQueryMutates();
+      operation.assignResultToOwner = modelClass.relatedFindQueryMutates;
       operation.alwaysReturnArray = alwaysReturnArray;
       operation.alias = isSubQuery ? relation.name : null;
 
@@ -1034,7 +1022,7 @@ function relatedQuery(
       const owner = writeOperationOwner(builder, 'insert');
       const operation = relation.insert(builder, owner) as Operation;
 
-      operation.assignResultToOwner = modelClass.getRelatedInsertQueryMutates();
+      operation.assignResultToOwner = modelClass.relatedInsertQueryMutates;
       return operation;
     })
     .updateOperationFactory((builder) => {

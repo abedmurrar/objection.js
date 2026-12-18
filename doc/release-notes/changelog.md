@@ -12,6 +12,7 @@ See [Migration from 4.x to 5.0](/release-notes/migration.md#migration-from-4-x-t
 - The static `afterFind()` hook of a related model class decides what `withGraphJoined()` and `withGraphFetched()` put in the graph: `useAfterFindInGraphs` defaults to `true`. `static useAfterFindInGraphs = false` keeps the 4.x behaviour. Relations whose class has no `afterFind()` and whose query has no `runAfter()` keep the faster path of 4.x.
 - MySQL: `delete().orderBy().limit()` throws instead of warning. knex leaves the order out of MySQL deletes, so the limit deleted any of the matching rows.
 - `Model.traverseAsync()` resolves `undefined` and `$traverseAsync()` resolves the model, as the typings say. Both resolved an array of what the callbacks returned.
+- Public but undocumented methods are removed: `QueryBuilder.toSql()`, `findLastOperation()` and `graphModifiersAtPath()`, the static `AllSelector`, `OnSelector` and `OrderBySelector` getters of `QueryBuilder`, `hasHook()` and `hasOnAdd()` of operations, and `Model.getDefaultGraphOptions()`, `getRelatedFindQueryMutates()` and `getRelatedInsertQueryMutates()`. The migration guide says what to use instead.
 
 ## 4.11.0 (2026-12-08)
 

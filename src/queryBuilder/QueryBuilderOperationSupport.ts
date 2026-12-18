@@ -46,10 +46,8 @@ interface ActiveOperation {
   hookName: HookName;
 }
 
-const AllSelector = () => true;
 const SelectSelector =
   /^(select|columns|column|distinct|count|countDistinct|min|max|sum|sumDistinct|avg|avgDistinct)$/;
-const OnSelector = /^(on|orOn|andOn)/;
 const OrderBySelector = /orderBy/;
 // The `joinRelated()` family are operations named `joinRelation`,
 // `leftJoinRelation`, and so on.
@@ -106,10 +104,6 @@ class QueryBuilderOperationSupport {
     return new this(modelClass);
   }
 
-  static get AllSelector(): () => boolean {
-    return AllSelector;
-  }
-
   static get QueryBuilderContext(): typeof QueryBuilderContextBase {
     return QueryBuilderContextBase;
   }
@@ -126,20 +120,12 @@ class QueryBuilderOperationSupport {
     return WhereSelector;
   }
 
-  static get OnSelector(): RegExp {
-    return OnSelector;
-  }
-
   static get JoinSelector(): RegExp {
     return JoinSelector;
   }
 
   static get FromSelector(): RegExp {
     return FromSelector;
-  }
-
-  static get OrderBySelector(): RegExp {
-    return OrderBySelector;
   }
 
   modelClass(): ModelClass {
@@ -459,20 +445,6 @@ class QueryBuilderOperationSupport {
     return op;
   }
 
-  findLastOperation<T extends Operation>(
-    operationSelector: abstract new (...args: any[]) => T,
-  ): T | null;
-  findLastOperation(operationSelector: OperationSelector): Operation | null;
-  findLastOperation(operationSelector: OperationSelector): Operation | null {
-    let op: Operation | null = null;
-
-    this.forEachOperation(operationSelector, (it) => {
-      op = it;
-    });
-
-    return op;
-  }
-
   everyOperation(operationSelector: OperationSelector): boolean {
     let every = true;
 
@@ -783,10 +755,6 @@ class QueryBuilderOperationSupport {
 
   toString(): string {
     return this.toKnexQuery().toString();
-  }
-
-  toSql(): string {
-    return this.toString();
   }
 
   skipUndefined(): this {
