@@ -18,6 +18,14 @@ See [Migration from 4.x to 5.0](/release-notes/migration.md#migration-from-4-x-t
 
 - `ModifierNotFoundError` is exported, typed and documented, to check with `instanceof`. It's also `Model.ModifierNotFoundError`, as before.
 
+### Fixes
+
+- The warning for a duplicate relation in a relation expression, like `[a, a.b]`, said it "will cause an error in objection 2.0". It now says it will throw in 5.0, where this fork plans the change (see the roadmap), and drops "You should".
+
+### Tests and docs
+
+- `returning()` on deletes and updates works on MariaDB with knex's `mariadb` client, and is now tested and documented: deletes return the deleted rows as models on MariaDB 10.5 and newer, and updates return the updated rows, with their new values, on MariaDB 13 and newer. knex builds the clause; where MariaDB has no `RETURNING` (older versions, MySQL, the `mysql2` client, updates and deletes with a join), knex leaves it out with a warning and the query returns the count. MariaDB 13.1 joins the tested versions, in `docker-compose.yml` and CI. See [`RETURNING` on MariaDB](/fork/mysql.md#returning-on-mariadb).
+
 ## 4.11.0 (2026-12-08)
 
 ### Features

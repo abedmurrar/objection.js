@@ -1016,6 +1016,117 @@ module.exports = (session) => {
       });
     });
 
+    describe('returning() on updates and deletes', () => {
+      // knex's `mariadb` client adds `returning` to deletes on MariaDB 10.5 and
+      // newer, and to updates on MariaDB 13 and newer. Without it (MySQL, the
+      // mysql2 client, updates before MariaDB 13, deletes with a join) knex
+      // leaves `returning` out with a warning, and the query returns the count.
+      const version = getMariaDbVersion(knex);
+      const deletesReturn = returnsRows;
+      const updatesReturn = returnsRows && version !== null && version[0] >= 13;
+      const warnings = [];
+      let warnKnex;
+
+      before(() => {
+        warnKnex = require('knex')({
+          ...session.opt.knexConfig,
+          log: { warn: (msg) => warnings.push(msg) },
+        });
+      });
+
+      beforeEach(() => {
+        warnings.length = 0;
+      });
+
+      after(() => warnKnex.destroy());
+
+      const owners = () => knex('mysql_paths_owners').select('id', 'name').orderBy('id');
+
+      // The rows a query returns, or its count, and whether knex warned.
+      const expectReturned = (result, returns, rows) => {
+        if (returns) {
+          const models = Array.isArray(result) ? result : [result];
+          expect(models.every((it) => it instanceof Owner)).to.equal(true);
+          expect(models.map((it) => ({ ...it }))).to.eql(rows);
+          expect(warnings).to.eql([]);
+        } else {
+          expect(result).to.equal(rows.length);
+          expect(warnings).to.have.length(1);
+          expect(warnings[0]).to.contain('.returning() is not supported');
+        }
+      };
+
+      it('delete() should return the deleted rows', async () => {
+        const result = await Owner.query(warnKnex).delete().where('id', 1).returning('*');
+
+        expectReturned(result, deletesReturn, [{ id: 1, name: 'o1' }]);
+        expect(await owners()).to.eql([{ id: 2, name: 'o2' }]);
+      });
+
+      it('deleteById() should return the deleted row', async () => {
+        const result = await Owner.query(warnKnex).deleteById(2).returning(['id', 'name']);
+
+        expectReturned(result, deletesReturn, [{ id: 2, name: 'o2' }]);
+        expect(await owners()).to.eql([{ id: 1, name: 'o1' }]);
+      });
+
+      it('$query().delete() should return the deleted row', async () => {
+        const owner = await Owner.query(knex).findById(1);
+        const result = await owner.$query(warnKnex).delete().returning('*');
+
+        expectReturned(result, deletesReturn, [{ id: 1, name: 'o1' }]);
+      });
+
+      it('a delete with a join should return the count', async () => {
+        const result = await Owner.query(warnKnex)
+          .delete()
+          .joinRaw('join mysql_paths_owners as other on other.id = mysql_paths_owners.id')
+          .where('mysql_paths_owners.id', 1)
+          .returning('*');
+
+        expectReturned(result, false, [{ id: 1, name: 'o1' }]);
+        expect(await owners()).to.eql([{ id: 2, name: 'o2' }]);
+      });
+
+      it('patch() should return the patched rows with their new values', async () => {
+        const result = await Owner.query(warnKnex)
+          .patch({ name: 'patched' })
+          .whereIn('id', [1, 2])
+          .orderBy('id')
+          .returning('*');
+
+        expectReturned(result, updatesReturn, [
+          { id: 1, name: 'patched' },
+          { id: 2, name: 'patched' },
+        ]);
+        expect(await owners()).to.eql([
+          { id: 1, name: 'patched' },
+          { id: 2, name: 'patched' },
+        ]);
+      });
+
+      it('patch().first() should return the patched row', async () => {
+        const result = await Owner.query(warnKnex)
+          .patch({ name: 'first' })
+          .where('id', 2)
+          .returning('*')
+          .first();
+
+        expectReturned(result, updatesReturn, [{ id: 2, name: 'first' }]);
+      });
+
+      it('$query().update() should return the updated row', async () => {
+        const owner = await Owner.query(knex).findById(1);
+        const result = await owner.$query(warnKnex).update({ name: 'updated' }).returning('*');
+
+        expectReturned(result, updatesReturn, [{ id: 1, name: 'updated' }]);
+        expect(await owners()).to.eql([
+          { id: 1, name: 'updated' },
+          { id: 2, name: 'o2' },
+        ]);
+      });
+    });
+
     describe('writes with a subquery that reads the written table', () => {
       // MySQL rejects these unless the subquery is wrapped in a derived table.
       // MariaDB runs them as they are.

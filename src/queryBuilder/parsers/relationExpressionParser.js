@@ -996,10 +996,10 @@ function peg$parse(input, options) {
   function assertDuplicateRelation(node, expr) {
     if (expr.$name in node) {
       console.warn(
-        `Duplicate relation "${expr.$name}" in a relation expression. You should use "a.[b, c]" instead of "[a.b, a.c]". This will cause an error in objection 2.0`,
+        `Duplicate relation "${expr.$name}" in a relation expression. Use "a.[b, c]" instead of "[a.b, a.c]". This will throw an error in 5.0.`,
       );
 
-      // TODO: enable for v2.0.
+      // TODO: throw in 5.0 (see ROADMAP.md).
       // const err = new Error();
       // err.duplicateRelationName = expr.$name;
       // throw err;

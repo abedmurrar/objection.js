@@ -571,7 +571,7 @@ queryBuilder = queryBuilder.deleteById(id);
 
 Deletes an item by id.
 
-The return value of the query will be the number of deleted rows. if you're using Postgres and want to get the deleted rows, _take a look at [this recipe](/recipes/returning-tricks.html)_.
+The return value of the query will be the number of deleted rows. If you're using Postgres, or MariaDB 10.5 or newer with knex's `mariadb` client, and want to get the deleted rows, _take a look at [this recipe](/recipes/returning-tricks.html)_.
 
 ##### Arguments
 

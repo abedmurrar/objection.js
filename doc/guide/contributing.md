@@ -59,7 +59,7 @@ You can run the tests on a subset of databases by setting the `DATABASES` env va
 DATABASES=sqlite3 npm test
 ```
 
-The names are `sqlite3`, `mysql`, `mariadb10`, `mariadb11` and `postgres`. `mariadb10-mysql2` runs the tests with the `mysql2` driver on MariaDB 10.6, without a `version` in the knex config. It only runs when `DATABASES` names it.
+The names are `sqlite3`, `mysql`, `mariadb10`, `mariadb11`, `mariadb13` and `postgres`. `mariadb10-mysql2` runs the tests with the `mysql2` driver on MariaDB 10.6, without a `version` in the knex config. It only runs when `DATABASES` names it.
 
 `tests/integration/misc/graphFuzz.js` writes random graphs with `insertGraph()` and `upsertGraph()` and checks the database after each one, also through models whose `$beforeInsert()`, `$beforeUpdate()` and static `beforeInsert()` and `beforeUpdate()` hooks set columns, and through a custom query builder that hides rows from every find query and overrides `findById()`. It runs 50 graphs per property (20 on SQLite). `GRAPH_FUZZ_RUNS=1000` runs more, and `GRAPH_FUZZ_SEED` changes the seed. A failure prints the seed and the smallest graph that fails.
 
