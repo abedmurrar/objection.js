@@ -184,7 +184,8 @@ describe('utils', () => {
 
         it(`${camel} --> ${snake} --> ${backToCamel}`, () => {
           expect(snakeCase(camel)).to.equal(snake);
-          const { format, parse } = snakeCaseMappers();
+          // Every part of a key, also after a `:`, as the old `snakeCaseKeys()`.
+          const { format, parse } = snakeCaseMappers({ preserveJsonKeys: false });
           expect(format({ [camel]: 'foo' })).to.eql({ [snake]: 'foo' });
 
           expect(camelCase(snakeCase(camel))).to.equal(backToCamel);
