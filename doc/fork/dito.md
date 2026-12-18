@@ -55,3 +55,4 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.9.3   | On MySQL, `limit()`, `offset()` and `orderBy()` of such patches pick the related rows, also by columns of the join table, and only their join rows are patched. | [800a142d](https://github.com/ditojs/objection/commit/800a142d), [5be57306](https://github.com/ditojs/objection/commit/5be57306) |
 | 4.9.3   | `asFindQuery()` of `patchAndFetchById()` keeps the filters that many-to-many patches move into a subquery. | [7dce6831](https://github.com/ditojs/objection/commit/7dce6831) |
 | 4.9.3   | `asFindQuery()` ignores the value the query was resolved with, like the result of `cancelQuery()`. | [a7f584ad](https://github.com/ditojs/objection/commit/a7f584ad) |
+| 4.11.4  | TypeScript: `ModelClass.transaction()` takes `undefined` as the transaction, like `Model.transaction()`. | [a1d2848b](https://github.com/ditojs/objection/commit/a1d2848b) |

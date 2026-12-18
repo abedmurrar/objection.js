@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- TypeScript: `transaction(trxOrKnex, callback)` of a `ModelClass<M>`, like the one `query.modelClass()` returns, takes `undefined` as the transaction, as the static `Model.transaction()` already did. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.11.1 (2026-12-18)
 
 ### Fixes
