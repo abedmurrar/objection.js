@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- Security: a `__proto__` key in the JSON given to a model, which `JSON.parse()` makes from a request body like `{"__proto__": {"isAdmin": true}}`, replaced the model's prototype in `fromJson()`, `$setJson()`, `$set()` and `fromDatabaseJson()`, also of related models in a graph. The model stopped being a model, and inherited the sender's values. It also let such a value satisfy a `required` property in validation when the JSON had a query property like `raw()`. The key is skipped now. `Object.prototype` itself wasn't changed. Fixes the bug found by Swaraj Nandedkar in [ditojs/objection](/fork/dito.md) [#592](https://github.com/ditojs/objection/pull/592).
+
 ## 4.11.1 (2026-12-18)
 
 ### Fixes
