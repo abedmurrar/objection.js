@@ -17,6 +17,7 @@ describe('main module', () => {
       require('../lib/model/ValidationError').ValidationError,
     );
     expect(objection.NotFoundError).to.equal(require('../lib/model/NotFoundError').NotFoundError);
+    expect(objection.ModifierNotFoundError).to.equal(objection.Model.ModifierNotFoundError);
     expect(objection.Relation).to.equal(require('../lib/relations/Relation').Relation);
     expect(objection.HasManyRelation).to.equal(
       require('../lib/relations/hasMany/HasManyRelation').HasManyRelation,

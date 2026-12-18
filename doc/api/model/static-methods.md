@@ -780,7 +780,7 @@ class BaseModel extends Model {
 
 This method is called when an unknown modifier is used somewhere.
 
-By default, the static `modifierNotFound()` hook throws a `ModifierNotFoundError` error. If a model class overrides the hook, it can decide to handle the modifer through the passed `builder` instance, or call the hook's definition in the super class to still throw the error.
+By default, the static `modifierNotFound()` hook throws a [ModifierNotFoundError](/api/types/#class-modifiernotfounderror). If a model class overrides the hook, it can decide to handle the modifer through the passed `builder` instance, or call the hook's definition in the super class to still throw the error.
 
 ##### Arguments
 

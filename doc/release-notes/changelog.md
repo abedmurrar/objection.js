@@ -14,6 +14,10 @@ See [Migration from 4.x to 5.0](/release-notes/migration.md#migration-from-4-x-t
 - `Model.traverseAsync()` resolves `undefined` and `$traverseAsync()` resolves the model, as the typings say. Both resolved an array of what the callbacks returned.
 - Public but undocumented methods are removed: `QueryBuilder.toSql()`, `findLastOperation()` and `graphModifiersAtPath()`, the static `AllSelector`, `OnSelector` and `OrderBySelector` getters of `QueryBuilder`, `hasHook()` and `hasOnAdd()` of operations, and `Model.getDefaultGraphOptions()`, `getRelatedFindQueryMutates()` and `getRelatedInsertQueryMutates()`. The migration guide says what to use instead.
 
+### Features
+
+- `ModifierNotFoundError` is exported, typed and documented, to check with `instanceof`. It's also `Model.ModifierNotFoundError`, as before.
+
 ## 4.11.0 (2026-12-08)
 
 ### Features

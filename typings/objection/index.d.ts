@@ -3819,6 +3819,18 @@ declare namespace Objection {
     modelClass: ModelClass<Model>;
   }
 
+  /**
+   * Thrown by the static `modifierNotFound()` hook when a modifier name isn't
+   * one of the model's `modifiers`. Also available as
+   * `Model.ModifierNotFoundError`.
+   */
+  export class ModifierNotFoundError extends Error {
+    constructor(modifierName: unknown);
+
+    /** The modifier that wasn't found. */
+    modifierName: unknown;
+  }
+
   export interface CreateNotFoundErrorArgs {
     statusCode?: number;
     message?: string;
@@ -3885,6 +3897,7 @@ declare namespace Objection {
     concurrency: number | (() => number) | null;
     ValidationError: typeof ValidationError;
     NotFoundError: typeof NotFoundError;
+    ModifierNotFoundError: typeof ModifierNotFoundError;
     modifiers: Modifiers;
     columnNameMappers: ColumnNameMappers;
 
@@ -4019,6 +4032,7 @@ declare namespace Objection {
     static concurrency: number | (() => number) | null;
     static ValidationError: typeof ValidationError;
     static NotFoundError: typeof NotFoundError;
+    static ModifierNotFoundError: typeof ModifierNotFoundError;
     static modifiers: Modifiers;
     static columnNameMappers: ColumnNameMappers;
 

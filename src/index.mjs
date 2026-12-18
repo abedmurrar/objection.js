@@ -12,6 +12,7 @@ export const {
   RelationExpression,
   ValidationError,
   NotFoundError,
+  ModifierNotFoundError,
   AjvValidator,
   Validator,
   Relation,

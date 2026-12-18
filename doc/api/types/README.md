@@ -476,6 +476,26 @@ You can replace this error by overriding [Model.createNotFoundError()](/api/mode
 
 See the [error handling recipe](/recipes/error-handling.html) for more info.
 
+## `class` ModifierNotFoundError
+
+```js
+const { ModifierNotFoundError } = require('objection');
+```
+
+Thrown by the static [modifierNotFound()](/api/model/static-methods.html#static-modifiernotfound) hook when a query uses a modifier that isn't in the model's [modifiers](/api/model/static-properties.html#static-modifiers). `modifierName` is the modifier that wasn't found. It's also `Model.ModifierNotFoundError`.
+
+In `withGraphFetched()`, `withGraphJoined()` and `joinRelated()`, an unknown modifier throws a [ValidationError](#class-validationerror) of type `RelationExpression` instead, as the modifier comes from a relation expression.
+
+```js
+try {
+  await Person.query().modify('noSuchModifier');
+} catch (err) {
+  if (err instanceof ModifierNotFoundError) {
+    err.modifierName; // 'noSuchModifier'
+  }
+}
+```
+
 ## `class` Relation
 
 `Relation` is a parsed and normalized instance of a [RelationMapping](/api/types/#type-relationmapping). `Relation`s can be accessed using the [getRelations](/api/model/static-methods.html#static-getrelations) method.

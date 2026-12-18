@@ -4,6 +4,7 @@ import type { ModelClass } from '../../';
 import {
   Model,
   type NotFoundError,
+  ModifierNotFoundError,
   QueryBuilder,
   QueryBuilderBase,
   QueryBuilderOperation,
@@ -77,6 +78,15 @@ import { expectType } from './_utils/expect';
   expectType<Knex>()(Person.query().knex());
 
   expectType<typeof NotFoundError>()(Person.NotFoundError);
+  expectType<typeof ModifierNotFoundError>()(Person.ModifierNotFoundError);
+
+  try {
+    await Person.query().modify('noSuchModifier');
+  } catch (err) {
+    if (err instanceof ModifierNotFoundError) {
+      const modifierName: unknown = err.modifierName;
+    }
+  }
   expectType<typeof ValidationError>()(Model.ValidationError);
   const notFound = new Person.NotFoundError({ modelClass: Person });
   const isValidation: boolean = notFound instanceof Model.ValidationError;

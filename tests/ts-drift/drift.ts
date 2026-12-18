@@ -58,7 +58,6 @@ type InternalModelMembers =
 
 type InternalModelStatics =
   | 'JoinEagerAlgorithm'
-  | 'ModifierNotFoundError'
   | 'NaiveEagerAlgorithm'
   | 'WhereInEagerAlgorithm'
   | 'defaultFindOptions'
