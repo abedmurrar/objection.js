@@ -21,6 +21,14 @@ See [Migration from 4.x to 5.0](/release-notes/migration.md#migration-from-4-x-t
 
 - `ModifierNotFoundError` is exported, typed and documented, to check with `instanceof`. It's also `Model.ModifierNotFoundError`, as before.
 
+## 4.11.2 (2026-12-18)
+
+### Fixes
+
+- Security: a `__proto__` key in the JSON given to a model, which `JSON.parse()` makes from a request body like `{"__proto__": {"isAdmin": true}}`, replaced the model's prototype in `fromJson()`, `$setJson()`, `$set()` and `fromDatabaseJson()`, also of related models in a graph. The model stopped being a model, and inherited the sender's values. It also let such a value satisfy a `required` property in validation when the JSON had a query property like `raw()`. The key is skipped now. `Object.prototype` itself wasn't changed. Fixes the bug found by Swaraj Nandedkar in [ditojs/objection](/fork/dito.md) [#592](https://github.com/ditojs/objection/pull/592).
+
+## 4.11.1 (2026-12-18)
+
 ### Fixes
 
 - The warning for a duplicate relation in a relation expression, like `[a, a.b]`, said it "will cause an error in objection 2.0". It now says it will throw in 5.0, where this fork plans the change (see the roadmap), and drops "You should".
