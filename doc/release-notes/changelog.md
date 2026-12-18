@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- Security: the caches of parsed relation expressions, of field expressions and of the `snakeCaseMappers()` and `knexSnakeCaseMappers()` conversions had no bound. Apps that pass a relation expression from a query string to `withGraphFetched()` or `allowGraph()`, or write models with keys from a request body (`'data:a'` is a field expression, and the mappers convert every key), kept every new string a client sent in memory, so a client could make the process run out of memory. Each cache now stops adding entries at 10,000 of them, or when their keys add up to 1,000,000 characters, and keeps what it has. Long expressions are still cached while they fit. Fixes the bug found by Swaraj Nandedkar in [ditojs/objection](/fork/dito.md) [#2817](https://github.com/Vincit/objection.js/pull/2817).
+
 ## 4.11.1 (2026-12-18)
 
 ### Fixes

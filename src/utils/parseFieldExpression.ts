@@ -1,6 +1,7 @@
 // A named import: `import * as` of a JavaScript module wraps it in an object
 // of getters (tsc's __importStar), which is slow to call through.
 import { parse as parseJsonFieldExpression } from '../queryBuilder/parsers/jsonFieldExpressionParser';
+import { BoundedCache } from './boundedCache';
 
 // One step of the JSON path of a field expression: `[1]` is an array access
 // and `.a` or `["a"]` an object access.
@@ -26,7 +27,8 @@ interface ParserOutput {
   table?: string | null;
 }
 
-const cache = new Map<string, ParsedFieldExpression>();
+// Field expressions can come from the keys of a patch, so the cache is bounded.
+const cache = new BoundedCache<ParsedFieldExpression>();
 
 function parseFieldExpression(expr: string): ParsedFieldExpression {
   let parsedExpr = cache.get(expr);

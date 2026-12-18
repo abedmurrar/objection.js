@@ -1,4 +1,5 @@
 import { isObject } from './objectUtils';
+import { memoizeBounded } from './boundedCache';
 
 type StringMapper = (str: string) => string;
 type KeyMapper = (obj: unknown) => unknown;
@@ -31,21 +32,9 @@ interface KnexMappers {
   postProcessResponse(result: unknown): unknown;
 }
 
-// Super fast memoize for single argument functions.
-function memoize<I, O>(func: (input: I) => O): (input: I) => O {
-  const cache = new Map<I, O>();
-
-  return (input) => {
-    let output = cache.get(input);
-
-    if (output === undefined) {
-      output = func(input);
-      cache.set(input, output);
-    }
-
-    return output;
-  };
-}
+// The mappers convert property names, which can come from the keys of a
+// request body, so their caches are bounded.
+const memoize = memoizeBounded;
 
 // camelCase to snake_case converter that also works with non-ascii characters
 // This is needed especially so that aliases containing the `:` character,
