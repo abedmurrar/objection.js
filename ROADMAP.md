@@ -1,6 +1,6 @@
 # Roadmap
 
-What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Written on 2026-12-05, updated for 4.9.9.
+What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Written on 2026-12-05, updated for 4.11.0.
 
 What already shipped is in the [changelog](doc/release-notes/changelog.md).
 
@@ -96,9 +96,8 @@ The type of `toJSON()` is in [5.0](#50-breaking-changes).
 
 | # | Item | Size | Notes |
 | --- | --- | --- | --- |
-| 1 | `[ ]` **Go through the 4 skipped tests** and enable or delete each: a required property given as a query property (`tests/integration/update.js`, probably fixed by 4.8.2), the error for a duplicate relation (`withGraph.js`), an update with JSON references under `snakeCaseMappers()` on postgres (`snakeCase.js`), and `Model.concurrency` (`misc/concurrency.js`). | small | |
-| 2 | `[ ]` **Pin the Postgres image.** `docker-compose.yml` uses `postgres` without a version, so the tested version changes without notice. | small | Needs a go-ahead on the version. |
-| 3 | `[ ]` **Delete the `NPM_TOKEN` secret** in GitHub and set npm's publishing access to "Require two-factor authentication and disallow bypass 2fa tokens". Releases use trusted publishing since 4.9.7. | small | The owner's step, in the GitHub and npm settings. |
+| 1 | `[ ]` **Pin the Postgres image.** `docker-compose.yml` uses `postgres` without a version, so the tested version changes without notice. | small | Needs a go-ahead on the version. |
+| 2 | `[ ]` **Delete the `NPM_TOKEN` secret** in GitHub and set npm's publishing access to "Require two-factor authentication and disallow bypass 2fa tokens". Releases use trusted publishing since 4.9.7. | small | The owner's step, in the GitHub and npm settings. |
 
 ## 5.0: breaking changes
 
@@ -107,13 +106,14 @@ Collected until there are enough for a major release. Each needs a migration not
 | # | Item | Why it breaks |
 | --- | --- | --- |
 | 1 | `[ ]` **Graph writes validate with relations.** Today `insertGraph()` and `upsertGraph()` validate a copy of each model without its relations, and `insert()` validates with them. Promised for 5.0 in the validation guide. | Validators that look at relations start to see them in graph writes. |
-| 2 | `[ ]` **`snakeCaseMappers({ preserveJsonKeys })` defaults to `true`**, so the keys inside JSON columns are left alone. | Apps whose JSON columns have snake_case keys written through field expressions. |
+| 2 | `[ ]` **`snakeCaseMappers({ preserveJsonKeys })` defaults to `true`**, so the keys inside JSON columns are left alone. Enable the skipped test "update with json references" in `tests/integration/snakeCase.js` with it. | Apps whose JSON columns have snake_case keys written through field expressions. |
 | 3 | `[ ]` **The type of `toJSON()`** becomes a recursive JSON type: related models are plain objects, and `this.toJSON().name` works inside a model's own methods. ([Vincit #2380](https://github.com/Vincit/objection.js/issues/2380), [#1861](https://github.com/Vincit/objection.js/issues/1861)) | Code that passes `toJSON()` where a `ModelObject<T>` is expected stops compiling. |
 | 4 | `[ ]` **Strict graph mode becomes the default.** | Graphs that relied on ignored nodes throw. |
 | 5 | `[ ]` **Remove public but undocumented code**: `QueryBuilder.graphModifiersAtPath`, `toSql` and `findLastOperation`; the `AllSelector`, `OnSelector` and `OrderBySelector` getters; `QueryBuilderOperation.hasHook` and `hasOnAdd`; the `camelCaseKeys`, `snakeCaseKeys` and `knexIdentifierMappers` exports; `Model.getDefaultGraphOptions`, `getRelatedFindQueryMutates` and `getRelatedInsertQueryMutates`. | Code that calls them. |
 | 6 | `[ ]` **`traverseAsync()` resolves nothing**, as its typings say. Today it resolves an array. | JavaScript callers that read the array. |
 | 7 | `[ ]` **`Model.ModifierNotFoundError`** becomes a documented, typed class to check with `instanceof`. | Additive, but it changes what the drift check treats as internal. |
-| 8 | `[ ]` **Fixes that change SQL or parsed values**, if they can't be made opt-in: parsing JSON columns once (optimization 4), grouped `findById()` conditions (fix 5). | The generated SQL or the returned values change. |
+| 8 | `[ ]` **A duplicate relation in a relation expression throws**, like `[a, a.b]` where `a.b` belongs inside `a.[b]`. Today the parser only prints a `console.warn`, which still says it "will cause an error in objection 2.0"; the code that throws is there but commented out (`src/queryBuilder/parsers/relationExpressionParser.pegjs`). Enable the skipped test in `tests/integration/withGraph.js` with it. | Expressions that load with a warning today fail with a `ValidationError`. |
+| 9 | `[ ]` **Fixes that change SQL or parsed values**, if they can't be made opt-in: parsing JSON columns once (optimization 4), grouped `findById()` conditions (fix 5). | The generated SQL or the returned values change. |
 
 ## Decisions needed
 
@@ -131,5 +131,4 @@ What gets picked next, across the sections, when nothing else is asked for:
 2. Optimization 1, the SQL compile cache, once it has a go-ahead.
 3. Fixes 1 and 2, the graph write order and the extra `$beforeUpdate()`.
 4. Feature 4, `RETURNING` for updates and deletes on MariaDB.
-5. Tests and tooling 1, the skipped tests.
-6. The rest of the fixes, then feature 1, strict graph mode.
+5. The rest of the fixes, then feature 1, strict graph mode.
