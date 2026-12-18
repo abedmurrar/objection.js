@@ -1,12 +1,10 @@
 {
   function assertDuplicateRelation(node, expr) {
+    // `[a, a.b]` or `[a.b, a.c]`, where `a.[b, c]` was meant. Warned in 4.x.
     if (expr.$name in node) {
-      console.warn(`Duplicate relation "${expr.$name}" in a relation expression. Use "a.[b, c]" instead of "[a.b, a.c]". This will throw an error in 5.0.`);
-
-      // TODO: throw in 5.0 (see ROADMAP.md).
-      // const err = new Error();
-      // err.duplicateRelationName = expr.$name;
-      // throw err;
+      const err = new Error();
+      err.duplicateRelationName = expr.$name;
+      throw err;
     }
   }
 

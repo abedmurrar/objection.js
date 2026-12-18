@@ -1283,14 +1283,15 @@ module.exports = (session) => {
       });
     }
 
-    // A duplicate relation only logs a warning today. Throwing is a breaking
-    // change, kept for 5.0 (see ROADMAP.md).
-    it.skip('should fail with a clear error when a duplicate relation is detected', () => {
+    // A duplicate relation throws since 5.0, and logged a warning in 4.x.
+    it('should fail with a clear error when a duplicate relation is detected', () => {
       expect(() => {
         Model1.query().withGraphFetched('[model1Relation1, model1Relation1.model1Relation2]');
       }).to.throwException((err) => {
+        expect(err).to.be.a(ValidationError);
+        expect(err.type).to.equal('RelationExpression');
         expect(err.message).to.equal(
-          `Duplicate relation name "model1Relation1" in relation expression "[model1Relation1, model1Relation1.model1Relation2]". Use "a.[b, c]" instead of "[a.b, a.c]".`,
+          'Duplicate relation name "model1Relation1" in relation expression "[model1Relation1, model1Relation1.model1Relation2]". For example, use "model1Relation1.[foo, bar]" instead of "[model1Relation1.foo, model1Relation1.bar]".',
         );
       });
     });
