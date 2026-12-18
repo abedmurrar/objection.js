@@ -20,6 +20,7 @@ import { FindOperation, callInstanceAfterFind } from './operations/FindOperation
 import { RelationFindOperation } from '../relations/RelationFindOperation';
 import { hasStaticHook } from './StaticHookArguments';
 import { isTracing, traceQuery, startStreamTrace, finishStreamTrace } from './tracing';
+import { buildCachedKnexQuery } from './sqlCache';
 import type { StreamTrace } from './tracing';
 import { DeleteOperation } from './operations/DeleteOperation';
 import { UpdateOperation } from './operations/UpdateOperation';
@@ -1933,7 +1934,9 @@ function buildAndExecute(builder: QueryBuilder): unknown {
 }
 
 async function runKnexQuery(builder: QueryBuilder): Promise<unknown> {
-  const knexQuery = buildKnexQuery(builder);
+  const knexQuery = builder.modelClass().useSqlCache
+    ? buildCachedKnexQuery(builder, buildKnexQuery)
+    : buildKnexQuery(builder);
 
   // The knex query builder is a thenable: awaiting it runs the query.
   let result: unknown = isTracing()

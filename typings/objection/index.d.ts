@@ -3881,6 +3881,7 @@ declare namespace Objection {
     relatedInsertQueryMutates: boolean;
     useLimitInFirst: boolean;
     useAfterFindInGraphs: boolean;
+    useSqlCache: boolean;
     cloneObjectAttributes: boolean;
     concurrency: number | (() => number) | null;
     ValidationError: typeof ValidationError;
@@ -4010,6 +4011,11 @@ declare namespace Objection {
      * graph. Defaults to `false`; it will be `true` in 5.0.
      */
     static useAfterFindInGraphs: boolean;
+    /**
+     * Caches the compiled SQL of plain queries, like `findById()`, by their
+     * shape, and runs it with the new values. Alpha. Defaults to `false`.
+     */
+    static useSqlCache: boolean;
     static cloneObjectAttributes: boolean;
     /**
      * How many queries graph operations and eager loading run at a time. The

@@ -34,12 +34,10 @@ The goal is the fastest ORM on Node.js. Where the time of a small query goes tod
 | 11% | `JSON.parse` of the two JSON columns of the row |
 | 20% | the benchmark harness, Node.js, garbage collection |
 
-So there is no hot spot of our own left in small queries. The large gain that remains is not building the same SQL again.
+So there is no hot spot of our own left in small queries. The large gain that remained was not building the same SQL again, which `static useSqlCache` (alpha, 4.12.0) does for plain queries; see [the SQL cache](doc/fork/performance.md#the-sql-cache).
 
 | # | Item | Size | Checked | Notes |
 | --- | --- | --- | --- | --- |
-| 1 | `[ ]` **SQL compile cache** for plain query shapes (`findById()`, `deleteById()`, one-table finds, patches by id). Alpha, opt-in. | large | measured: SQL building is 35% of `findById()` | Needs a go-ahead, see [Decisions](#decisions-needed). Values never go in the cache key. Only plain shapes: no static hooks, `onBuild`, modifiers, eager loading, joins or `withSchema()`. The cached SQL runs through a small runner of our own, so knex's query events, timeouts and transaction checks have to be kept. |
-| 2 | `[ ]` **Rerun the comparison with other ORMs** on real MySQL. The published numbers are from 4.7.0: `findById()` took 164 µs against 120 µs for knex and 97 µs for kysely. | small | measured on 4.7.0 | Docs only. Since then `deleteById()` runs 21% fewer instructions. Shows where we stand before and after item 1. |
 | 4 | `[ ]` **Parse JSON columns once.** When the driver already parsed a JSON column, or the model is read again, skip the second parse. | medium | idea, from [dito #205](https://github.com/ditojs/objection/issues/205) | Changes what a string in a JSON column becomes, so it may belong in 5.0. Measure first. |
 | 5 | `[ ]` **Eager loading with a limit per parent** (`limitPerParent`): the first N children of every parent in one query, with a window function, instead of all children. | medium | idea, in dito | The window ordering helper it needs is already in `src/queryBuilder/operations/windowOrder.ts`. |
 | 6 | `[ ]` **Large eager loads**: profile `withGraphFetched()` of 10,000 parents with two levels, for memory and time. | medium | idea | The benchmark for it is skipped today (`tests/integration/withGraph.js`, "big data"). |
@@ -117,15 +115,12 @@ Collected until there are enough for a major release. Each needs a migration not
 
 These wait for the owner:
 
-1. **The SQL compile cache**: go ahead with the alpha, or not.
-2. **5.0**: when to start it, and which of the items above go in.
-3. **The Postgres version** to pin in CI.
+1. **The Postgres version** to pin in CI.
 
 ## Order of work
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-1. Optimization 2, the ORM comparison on real MySQL: it sets the baseline.
-2. Optimization 1, the SQL compile cache, once it has a go-ahead.
-3. Fixes 1 and 2, the graph write order and the extra `$beforeUpdate()`.
-4. The rest of the fixes, then feature 1, strict graph mode.
+1. Fixes 1 and 2, the graph write order and the extra `$beforeUpdate()`.
+2. The rest of the fixes, then feature 1, strict graph mode.
+3. The SQL cache out of alpha: patches by id, and more databases measured.

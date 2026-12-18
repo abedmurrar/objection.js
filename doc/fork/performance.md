@@ -63,6 +63,19 @@ Measured as the CPU instructions per operation (`bench/count.js`), which unlike 
 
 The scenarios that are dominated by rows, graphs and validation are unchanged by it. On a real MySQL, the batched graph inserts of 4.1.2 made a nested `insertGraph()` (a person with 2 pets with 2 toys each, in a transaction) go from 29% slower than objection.js 3.1.5 to 16% faster: it runs 5 queries instead of 9.
 
+## The SQL cache
+
+`static useSqlCache = true` on a model class (alpha, off by default) caches the compiled SQL of its plain queries by their shape, and runs a query of a known shape with its new values, without building and compiling it in knex again. A shape is what the query does without its values: `findById(1)` and `findById(2)` have the same shape. Only `findById()`, `where()` of a column with a plain value, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()` and `delete()` are cached, and the first run of each shape checks that knex bound exactly the values the cache read. See [useSqlCache](/api/model/static-properties.md#static-usesqlcache) for what is cached and what isn't.
+
+On MySQL 8.4 through mysql2, with one connection, the median of 7 rounds of 3000 queries each, measured against knex building the same query:
+
+| Query                                       | knex     | Without the cache  | With the cache     | Less in all |
+| ------------------------------------------- | -------: | -----------------: | -----------------: | ----------: |
+| `findById()`                                | 99.6 µs  | 103.7 µs (+4.1 µs) | 100.8 µs (+1.2 µs) |          3% |
+| `where()`, `orderBy()`, `limit()` of 10 rows | 111.3 µs | 124.9 µs (+13.6 µs) | 117.7 µs (+6.5 µs) |          6% |
+
+With the cache, a `findById()` takes 1.2 µs more than knex instead of 4.1 µs, 72% less; the find of 10 rows takes 53% less on top of knex. A first run of the same benchmark gave 4% and 7% less in all. The time of a query on a real database is mostly the round trip, so the cache matters most for many small queries.
+
 ## Compared with other ORMs
 
 `bench/orms` runs the same scenarios on a real MySQL 8.4 through the mysql2 driver with this fork, objection 3.1.5 and 4.4.2, raw knex, kysely, drizzle-orm, sequelize, typeorm and mikro-orm, each with its own API. These are the results of 4.11.0 (2026-12-19), on Linux with Node.js 24.17 and MySQL 8.4.13 in Docker, median time per operation of 3 rounds, all from one run on a quiet machine. The other contenders are the same versions as in the runs of 4.2.5 and 4.7.0:
