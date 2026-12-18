@@ -58,6 +58,7 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.11.2  | A `__proto__` key in the JSON of a model, as `JSON.parse()` makes from a request body, replaced the model's prototype in `fromJson()`, `$setJson()`, `$set()` and `fromDatabaseJson()`. It's skipped. | [71e49760](https://github.com/ditojs/objection/commit/71e49760) (Swaraj Nandedkar), [a486b350](https://github.com/ditojs/objection/commit/a486b350) |
 | 4.11.3  | TypeScript: `ModelClass.transaction()` takes `undefined` as the transaction, like `Model.transaction()`. | [a1d2848b](https://github.com/ditojs/objection/commit/a1d2848b) |
 | 4.11.4  | A `#ref` at the root of `insertGraph()` or `upsertGraph()`, which has no relation to put its model in, failed with a `TypeError`. It throws a `ValidationError` of type `InvalidGraph`. | [6fac6dda](https://github.com/ditojs/objection/commit/6fac6dda) |
+| 4.11.5  | With knex's `better-sqlite3` client, database errors weren't wrapped in the db-errors classes, like `UniqueViolationError`. The fork wraps them itself, since it uses the `db-errors` package and dito its own copy. | [93e87c0d](https://github.com/ditojs/objection/commit/93e87c0d), [bb52509d](https://github.com/ditojs/objection/commit/bb52509d) |
 
 ## Checked, already fixed here
 
@@ -72,3 +73,5 @@ dito fixes whose bug doesn't reproduce in this fork, found by a test or by readi
 | Shared key columns in `unrelate()`. | [f6b100c4](https://github.com/ditojs/objection/commit/f6b100c4) |
 | Patching a field of a `NULL` JSON column (the fork uses `COALESCE`). | [1ece4459](https://github.com/ditojs/objection/commit/1ece4459) |
 | `castText()` of a JSON value on MySQL (the fork returns `JSON_UNQUOTE` without a cast). | [c5f5d4e6](https://github.com/ditojs/objection/commit/c5f5d4e6) |
+| `upsertGraph()` doesn't look up the row of a model whose id is a `#ref{}`. | [99c9f38e](https://github.com/ditojs/objection/commit/99c9f38e) |
+| `upsertGraph()` clears only the key columns of unrelated rows that aren't part of their id, when keys share columns with ids (#561). The case with a `#unrelate` marker doesn't apply: the fork has no graph markers. | [a23234d8](https://github.com/ditojs/objection/commit/a23234d8) |
