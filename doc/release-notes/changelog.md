@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.11.4 (2026-12-18)
+
 ### Fixes
 
 - A `#ref` at the root of `insertGraph()` or `upsertGraph()`, like `[{ '#id': 'a' }, { '#ref': 'a' }]`, failed with "Cannot read properties of null". It throws a `ValidationError` of type `InvalidGraph` that names the reference, before any query runs. Ported from [ditojs/objection](/fork/dito.md).
