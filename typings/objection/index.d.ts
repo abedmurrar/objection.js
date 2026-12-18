@@ -1549,6 +1549,32 @@ declare namespace Objection {
   type ModelObject<T extends Model> = Pick<T, DataPropertyNames<T>>;
 
   /**
+   * What `toJSON()` and `$toJson()` return for a model `T`: a plain object
+   * with the data properties of the model, where related models are plain
+   * objects too, recursively. The methods of the model are typed `never`
+   * instead of left out, so that `this.toJSON().name` works inside the model's
+   * own methods.
+   */
+  type ModelJson<T> = {
+    [K in keyof T]: K extends 'QueryBuilderType' | `~${string}`
+      ? never
+      : T[K] extends Function
+        ? never
+        : ModelJsonValue<T[K]>;
+  };
+
+  /**
+   * The JSON of a property value: models become `ModelJson`.
+   */
+  type ModelJsonValue<V> = V extends Model
+    ? ModelJson<V>
+    : V extends ReadonlyArray<infer I>
+      ? I extends Model
+        ? ModelJson<I>[]
+        : V
+      : V;
+
+  /**
    * Any object that has some of the properties of model class T match this type.
    */
   type PartialModelObject<T extends Model> = {
@@ -4199,8 +4225,8 @@ declare namespace Objection {
     $afterDelete(queryContext: QueryContext): Promise<any> | void;
 
     $toDatabaseJson(): Pojo;
-    $toJson(opt?: ToJsonOptions): ModelObject<this>;
-    toJSON(opt?: ToJsonOptions): ModelObject<this>;
+    $toJson(opt?: ToJsonOptions): ModelJson<this>;
+    toJSON(opt?: ToJsonOptions): ModelJson<this>;
 
     $setJson(json: object, opt?: ModelOptions): this;
     $setDatabaseJson(json: object): this;
