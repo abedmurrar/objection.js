@@ -38,6 +38,11 @@ module.exports = (session) => {
       static get tableName() {
         return 'sql_cache_items';
       }
+
+      // Set here, since OBJECTION_TEST_SQL_CACHE turns it on for every model.
+      static get useSqlCache() {
+        return false;
+      }
     }
 
     before(async () => {
