@@ -101,6 +101,71 @@ describe('wrapDbError', () => {
     expect(wrapped.constructor.name).to.equal('ConstraintViolationError');
   });
 
+  // The errors of MySQL 8.4 with knex's `mysql2` client and of MariaDB 11.4
+  // with its `mariadb` client, as they are, without their stack.
+  describe('MySQL and MariaDB errors of SQLSTATE 23000', () => {
+    function mysql2Error(sql, code, errno, sqlMessage) {
+      return Object.assign(new Error(`${sql} - ${sqlMessage}`), {
+        code,
+        errno,
+        sqlState: '23000',
+        sqlMessage,
+        sql,
+      });
+    }
+
+    function mariadbError(sql, code, errno, sqlMessage) {
+      const err = new Error(
+        `${sql} - (conn:5, no: ${errno}, SQLState: 23000) ${sqlMessage}\nsql: ${sql} - parameters:[]`,
+      );
+
+      return Object.assign(err, {
+        name: 'SqlError',
+        sqlMessage,
+        text: sqlMessage,
+        sql,
+        fatal: false,
+        errno,
+        sqlState: '23000',
+        code,
+      });
+    }
+
+    const sql = 'select name from a join b on a.id = b.id';
+
+    it("should wrap an ambiguous column as a DBError, not a constraint's error", () => {
+      for (const nativeError of [
+        mysql2Error(sql, 'ER_NON_UNIQ_ERROR', 1052, "Column 'name' in field list is ambiguous"),
+        mariadbError(sql, 'ER_NON_UNIQ_ERROR', 1052, "Column 'name' in SELECT is ambiguous"),
+      ]) {
+        const wrapped = wrapDbError(nativeError);
+
+        expect(wrapped.constructor.name).to.equal('DBError');
+        expect(wrapped.client).to.equal('mysql');
+        expect(wrapped.nativeError).to.equal(nativeError);
+        expect(wrapped.message).to.equal(nativeError.message);
+      }
+    });
+
+    it('should keep the errors of constraints', () => {
+      const insert = 'insert into a (id) values (1)';
+
+      for (const make of [mysql2Error, mariadbError]) {
+        const unique = wrapDbError(
+          make(insert, 'ER_DUP_ENTRY', 1062, "Duplicate entry '1' for key 'a.a_id_unique'"),
+        );
+        expect(unique.constructor.name).to.equal('UniqueViolationError');
+        expect(unique.constraint).to.equal('a.a_id_unique');
+
+        const notNull = wrapDbError(
+          make(insert, 'ER_BAD_NULL_ERROR', 1048, "Column 'name' cannot be null"),
+        );
+        expect(notNull.constructor.name).to.equal('NotNullViolationError');
+        expect(notNull.column).to.equal('name');
+      }
+    });
+  });
+
   it('should leave errors that are not from a database as they are', () => {
     const err = new TypeError('x is not a function');
     expect(wrapDbError(err)).to.equal(err);

@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- An ambiguous column name on MySQL and MariaDB, like `select('name')` with a join of two tables that have a `name`, is a `DBError`, not a `ConstraintViolationError`. Both databases report it with SQLSTATE 23000, the class of constraint violations, and db-errors wraps every error of that class as one. Code that answers a `ConstraintViolationError`, e.g. with HTTP 409, took a mistake in the query for a conflict in the data.
+
 ## 4.14.1 (2026-12-19)
 
 ### Performance

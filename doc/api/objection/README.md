@@ -1025,7 +1025,7 @@ On MySQL and MariaDB the `constraint` of a unique violation is the name of the u
 const { ConstraintViolationError } = require('objection');
 ```
 
-The [ConstraintViolationError](https://github.com/Vincit/db-errors#constraintviolationerror) from [db-errors](https://github.com/Vincit/db-errors) library.
+The [ConstraintViolationError](https://github.com/Vincit/db-errors#constraintviolationerror) from [db-errors](https://github.com/Vincit/db-errors) library. MySQL and MariaDB report an ambiguous column name with the SQLSTATE of constraint violations; it is a `DBError` here, as on the other databases.
 
 ## UniqueViolationError
 

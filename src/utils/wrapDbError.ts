@@ -14,6 +14,8 @@ type DbErrorClass = new (args: Record<string, unknown>) => Error;
 
 type SqliteError = Error & { code: string };
 
+type MySqlError = Error & { code: string; errno: number };
+
 // Wraps an error that knex threw in the matching db-errors class.
 //
 // db-errors recognizes the errors of knex's `sqlite3` client by their `errno`
@@ -23,12 +25,29 @@ type SqliteError = Error & { code: string };
 // `SQLITE_CONSTRAINT_UNIQUE`. Those are wrapped here, with the same fields.
 // ditojs/objection fixes the same in its copy of db-errors: 93e87c0d and
 // bb52509d by Jürg Lehni.
+//
+// db-errors makes every error of SQLSTATE class 23 a ConstraintViolationError.
+// MySQL and MariaDB also give that class to an ambiguous column name (1052,
+// `ER_NON_UNIQ_ERROR`), a mistake in the query, not a constraint that the data
+// failed. It is wrapped here as the DBError that the other databases give.
 function wrapDbError(err: unknown): unknown {
   if (isBetterSqliteError(err)) {
     return wrapBetterSqliteError(err);
   }
 
+  if (isMySqlAmbiguousColumnError(err)) {
+    return new (DBError as unknown as DbErrorClass)({ nativeError: err, client: 'mysql' });
+  }
+
   return wrapError(err as Error);
+}
+
+function isMySqlAmbiguousColumnError(err: unknown): err is MySqlError {
+  return (
+    err instanceof Error &&
+    (err as MySqlError).code === 'ER_NON_UNIQ_ERROR' &&
+    (err as MySqlError).errno === 1052
+  );
 }
 
 function isBetterSqliteError(err: unknown): err is SqliteError {

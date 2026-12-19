@@ -9,7 +9,7 @@ Objection throws four kinds of errors:
 2. [NotFoundError](/api/types/#class-notfounderror) when [throwIfNotFound](/api/query-builder/other-methods.html#throwifnotfound) was called for a query and no
    results were found.
 
-3. Database errors as defined by the [db-errors library](https://github.com/Vincit/db-errors). You can access the error classes through objection. See the example. The errors of knex's `sqlite3` and `better-sqlite3` clients are wrapped in the same classes, with the same `table`, `columns` and `column`.
+3. Database errors as defined by the [db-errors library](https://github.com/Vincit/db-errors). You can access the error classes through objection. See the example. The errors of knex's `sqlite3` and `better-sqlite3` clients are wrapped in the same classes, with the same `table`, `columns` and `column`. An ambiguous column name is a `DBError` on every database, although MySQL and MariaDB report it with the SQLSTATE of constraint violations.
 
 4. A basic JavaScript `Error` when a programming or logic error is detected. In these cases there is nothing the users
    can do and the only correct way to handle the error is to send a 500 response to the user and to fix the program.
