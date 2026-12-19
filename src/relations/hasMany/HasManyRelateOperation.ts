@@ -34,7 +34,7 @@ class HasManyRelateOperation extends RelateOperation {
     const query = this.relation.relatedModelClass.query().childQueryOf(builder).patch(patch);
 
     copyRelatedFilters(builder, query, this.relation);
-    withWhereScope(query, () => query.findByIds(this.ids));
+    query.findByIds(this.ids);
     withWhereScope(query, () => query.modify(this.relation.modify));
 
     return query;

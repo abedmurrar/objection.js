@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import { withWhereScope, effectiveWhereScope, hasWhereAncestor } from './whereScopes';
+import { effectiveWhereScope, hasWhereAncestor } from './whereScopes';
 import { wrapDbError } from '../utils/wrapDbError';
 
 import { raw } from './RawBuilder';
@@ -1255,7 +1255,7 @@ class QueryBuilder extends QueryBuilderBase {
       this._forError = new Error('undefined was passed to deleteById');
     }
 
-    return withWhereScope(this, () => this.findById(id)).delete();
+    return this.findById(id).delete();
   }
 
   findById(...args: unknown[]): this {

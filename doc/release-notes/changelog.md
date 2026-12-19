@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Breaking changes
+
+- `findById()` and `findByIds()` keep their id condition in its own group, so `orWhere()` can't widen it: `findById(1).orWhere(b)` is `id = 1 and (b)`, where 4.x built `id = 1 or b`. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #271](https://github.com/ditojs/objection/issues/271)).
+
 ## 5.0.0-beta.0 (2026-12-19)
 
 ### Breaking changes

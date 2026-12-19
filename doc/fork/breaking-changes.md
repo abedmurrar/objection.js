@@ -55,15 +55,12 @@ delete from "pets" where "pets"."ownerId" in (1) and "a" = 1 or "b" = 2
 delete from "pets" where ("a" = 1 or "b" = 2) and "pets"."ownerId" in (1)
 ```
 
-Clauses from each source are now wrapped in parentheses whenever a query mixes them. A find puts the owner condition first: `select "pets".* from "pets" where "pets"."ownerId" in (1) and ("a" = 1 or "b" = 2)`. This covers `$relatedQuery()`, the relation `filter`/`modify`, `joinTableModify`, `relate()`, `unrelate()`, `$query()`, `deleteById()`, `patchAndFetchById()`, `updateAndFetchById()` and subqueries of the static `relatedQuery()`. Queries without objection-generated clauses produce the same SQL as before. A `findById()` you call yourself isn't grouped, so `findById(1).orWhere(...)` still means "id = 1 or ...":
+Clauses from each source are now wrapped in parentheses whenever a query mixes them. A find puts the owner condition first: `select "pets".* from "pets" where "pets"."ownerId" in (1) and ("a" = 1 or "b" = 2)`. This covers `$relatedQuery()`, the relation `filter`/`modify`, `joinTableModify`, `relate()`, `unrelate()`, `$query()`, `deleteById()`, `patchAndFetchById()`, `updateAndFetchById()` and subqueries of the static `relatedQuery()`. Queries without objection-generated clauses produce the same SQL as before. Since 5.0, a `findById()` or `findByIds()` you call yourself is grouped too. In 4.x, `findById(1).orWhere(...)` still meant "id = 1 or ...":
 
 ```js
 await Person.query().findById(1).orWhere('b', 2);
-// select "persons".* from "persons" where "persons"."id" = 1 or "b" = 2
-
-// deleteById() adds the id condition itself, so it is grouped.
-await Person.query().deleteById(1).orWhere('b', 2);
-// delete from "persons" where "persons"."id" = 1 and ("b" = 2)
+// 5.0: select "persons".* from "persons" where "persons"."id" = 1 and ("b" = 2)
+// 4.x: select "persons".* from "persons" where "persons"."id" = 1 or "b" = 2
 ```
 
 ## `for()` is checked

@@ -60,6 +60,7 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.11.4  | A `#ref` at the root of `insertGraph()` or `upsertGraph()`, which has no relation to put its model in, failed with a `TypeError`. It throws a `ValidationError` of type `InvalidGraph`. | [6fac6dda](https://github.com/ditojs/objection/commit/6fac6dda) |
 | 4.11.5  | With knex's `better-sqlite3` client, database errors weren't wrapped in the db-errors classes, like `UniqueViolationError`. The fork wraps them itself, since it uses the `db-errors` package and dito its own copy. | [93e87c0d](https://github.com/ditojs/objection/commit/93e87c0d), [bb52509d](https://github.com/ditojs/objection/commit/bb52509d) |
 | 4.11.6  | The caches of parsed relation and field expressions and of the snake_case mappers are bounded, since those can come from a query string or the keys of a request body. This fork's code differs: it bounds the characters of the cached keys instead of refusing keys over 512 characters, so long expressions an app uses stay cached. | [138b9527](https://github.com/ditojs/objection/commit/138b9527) (Swaraj Nandedkar), [ec4f2c1e](https://github.com/ditojs/objection/commit/ec4f2c1e), [0fee5ea5](https://github.com/ditojs/objection/commit/0fee5ea5) |
+| 5.0.0   | `findById()` and `findByIds()` keep their id condition in its own where group, so `orWhere()` can't widen it. Breaking, so it's in 5.0, as in dito's 4.0. | [759d6843](https://github.com/ditojs/objection/commit/759d6843) |
 
 ## Checked, already fixed here
 

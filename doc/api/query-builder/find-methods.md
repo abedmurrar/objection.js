@@ -40,7 +40,15 @@ await Person.query()
   .patch({ firstName: 'Jennifer' });
 ```
 
-The id condition isn't wrapped in parentheses, so `findById(1).orWhere('b', 2)` finds the rows where `id = 1 or b = 2`. Methods that add the id condition themselves, like `deleteById()`, wrap the other conditions. See [Breaking changes](/fork/breaking-changes.md#orwhere-no-longer-escapes-the-conditions-objection-adds).
+The other `where` clauses of the query can't widen the id condition, not even `orWhere`: they are wrapped in parentheses when they need to be. See [Breaking changes](/fork/breaking-changes.md#orwhere-no-longer-escapes-the-conditions-objection-adds).
+
+```js
+// where "persons"."id" = 1 and ("firstName" = 'Jennifer' or "lastName" = 'Aniston')
+await Person.query()
+  .findById(1)
+  .where('firstName', 'Jennifer')
+  .orWhere('lastName', 'Aniston');
+```
 
 ## findByIds()
 
@@ -48,7 +56,7 @@ The id condition isn't wrapped in parentheses, so `findById(1).orWhere('b', 2)` 
 queryBuilder = queryBuilder.findByIds(ids);
 ```
 
-Finds a list of items. The order of the returned items is not guaranteed to be the same as the order of the inputs.
+Finds a list of items. The order of the returned items is not guaranteed to be the same as the order of the inputs. Like [findById](#findbyid), its id condition can't be widened by `orWhere`.
 
 ##### Arguments
 

@@ -8,6 +8,9 @@ class FindByIdOperation extends QueryBuilderOperation {
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
     this.id = this.opt.id;
+    // Keep the id condition in its own where scope, so that it applies to
+    // whatever the user adds, `orWhere()` included. See `whereScopes.ts`.
+    this.whereScope = {};
   }
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
