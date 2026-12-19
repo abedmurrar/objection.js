@@ -4,11 +4,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- `upsertGraph()` gives the related rows of every place of a row the same key. With `[{ id: 3, code: 'x' }, { id: 3, notes: [{ name: 'nn' }] }]`, the new note got the old code, or a foreign key error, since the second place leaves the code out and the first patched it later. The note now gets `'x'`, after the patch. A place that changes a key is patched before the writes of the other places that read it. When both places patch the row, the second writes the same code again. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.23 (2026-12-19)
 
 ### Fixes
 
-- `upsertGraph()` gives the related rows of every place of a row the same key. With `[{ id: 3, code: 'x' }, { id: 3, notes: [{ name: 'nn' }] }]`, the new note got the old code, or a foreign key error, since the second place leaves the code out and the first patched it later. The note now gets `'x'`, after the patch. A place that changes a key is patched before the writes of the other places that read it. When both places patch the row, the second writes the same code again. Ported from [ditojs/objection](/fork/dito.md).
 - `upsertGraph()` with `unrelate` swaps the rows of two `HasOneRelation` slots whose keys the schema or the database requires. The rows left their slots by setting their keys to null, which failed the schema's `ownerId: { type: 'integer' }`, or a `NOT NULL` column. The key is now cleared without validation, as the row's relate gives it the new key right after, and not at all where the column doesn't allow null. Ported from [ditojs/objection](/fork/dito.md).
 - `upsertGraph()` on MySQL and MariaDB, outside a transaction, writes the rows that move between `HasOneRelation` slots one at a time. Two of them, written at once on two connections, could deadlock on the locks of a unique key: 2 of 25 swaps did in the tests.
 
