@@ -133,3 +133,4 @@ function renameRelationExpressionNode(
 }
 
 export { JoinRelatedOperation };
+export type { JoinRelatedOptions };
