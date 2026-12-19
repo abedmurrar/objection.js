@@ -75,6 +75,7 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.12.15 | The nested `upsertGraph()` calls below related models keep the rows that the rest of the graph places. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.16 | `upsertGraph()` removes what the relation of one place of a repeated row leaves out, in any order of the places. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.17 | `upsertGraph()` keeps a row under the parent that it names when that parent's relation leaves it out. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
+| 4.12.22 | `upsertGraph()` relates the rows of a model's `HasManyRelation` by the key that its `BelongsToOneRelation` relates. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 
 ## Checked, already fixed here
 
