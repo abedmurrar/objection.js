@@ -295,21 +295,6 @@ async function askMySqlServer(knex: KnexLike): Promise<void> {
   servers.set(config, { mariaDb: /mariadb/i.test(versionString), version: versionString });
 }
 
-// Whether the driver returns the values of JSON columns parsed: the Postgres
-// drivers for `json` and `jsonb` columns, mysql2 for MySQL's `JSON` columns,
-// and the mariadb driver for MariaDB's (its `autoJsonMap`). mysql2 returns
-// MariaDB's as text: there, `JSON` is an alias of `LONGTEXT`.
-function driverParsesJson(knex: unknown): boolean {
-  if (isPostgres(knex)) {
-    return true;
-  } else if (!isMySql(knex)) {
-    return false;
-  }
-
-  const client = (knex as KnexLike).client!;
-  return client.driverName === 'mariadb' || (client.driverName === 'mysql2' && !isMariaDb(knex));
-}
-
 function isSqlite(knex: unknown): boolean {
   return getDialect(knex) === 'sqlite3';
 }
@@ -348,7 +333,6 @@ export {
   getMariaDbVersion,
   mariaDbReturnsInsertedRows,
   isMySqlServerUnknown,
-  driverParsesJson,
   learnMySqlServer,
   isSqlite,
   isMsSql,

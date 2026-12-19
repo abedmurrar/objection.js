@@ -1,5 +1,5 @@
 import { getKeyMapper } from '../utils/identifierMapping';
-import { isJsonText, tryParseJson } from './modelJsonAttributes';
+import { tryParseJson } from './modelJsonAttributes';
 import type { Model, ModelClass } from './Model';
 
 // How the rows of a query become models of a class that keeps the default
@@ -159,7 +159,7 @@ function copyDatabaseRow(
     const attr = jsonAttributes[i];
     const value = row[attr];
 
-    if (typeof value === 'string' && isJsonText(model.constructor as ModelClass, attr)) {
+    if (typeof value === 'string') {
       row[attr] = parseJsonValue(value);
     }
   }
@@ -188,11 +188,7 @@ function mapDatabaseRow(
     const prop = mapKey(key);
     const value = row[key];
 
-    if (
-      jsonAttributes !== null &&
-      jsonAttributes.has(prop) &&
-      isJsonText(model.constructor as ModelClass, prop)
-    ) {
+    if (jsonAttributes !== null && jsonAttributes.has(prop)) {
       model[prop] = parseJsonValue(value);
     } else {
       model[prop] = value;

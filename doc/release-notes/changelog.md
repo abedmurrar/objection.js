@@ -6,7 +6,6 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Breaking changes
 
-- A string in a JSON column, like `'123'`, is read as that string when the property's schema allows strings. On Postgres, on MySQL with mysql2 and on MariaDB with the mariadb driver, 4.x parsed it a second time, into `123`, and saving the model wrote the number back. Fixes the bug reported in [dito #205](https://github.com/ditojs/objection/issues/205). See the [migration guide](/release-notes/migration.md).
 - `skipUndefined()` is removed, as its deprecation said. An `undefined` argument to a query builder method always throws, and the error no longer says to call `skipUndefined()`. See the [migration guide](/release-notes/migration.md).
 
 ## 5.0.0-beta.1 (2026-12-19)

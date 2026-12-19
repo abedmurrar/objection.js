@@ -55,7 +55,6 @@ import { FromOperation } from './operations/FromOperation';
 import { KnexOperation } from './operations/KnexOperation';
 
 import { createModelsFromDatabaseRows } from '../model/modelDatabaseRows';
-import { readDatabaseRows } from '../model/modelJsonAttributes';
 import type { KnexLike, ModelClass, Operation } from './QueryBuilderOperationSupport';
 import type { FindOptions } from './operations/types';
 import { HookBits, QueryBuilderOperation } from './operations/QueryBuilderOperation';
@@ -2313,10 +2312,6 @@ function createModels(result: unknown, builder: QueryBuilder): unknown {
     return result;
   }
 
-  return readDatabaseRows(builder.unsafeKnex(), createModelsOf, result, builder);
-}
-
-function createModelsOf(result: object, builder: QueryBuilder): unknown {
   const modelClass = builder.resultModelClass();
 
   if (Array.isArray(result)) {
