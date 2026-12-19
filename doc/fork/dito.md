@@ -70,6 +70,7 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.12.10 | With `pickJsonSchemaProperties`, field expressions are picked by their json column, inherited props aren't picked, and `upsertGraph()` fetches the json column of field expressions (#204). | [4de76639](https://github.com/ditojs/objection/commit/4de76639) |
 | 4.12.11 | `upsertGraph()` with `unrelate` moves a has-many row to a new owner without unrelating it first, so `NOT NULL` keys work. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.14 | The nested `upsertGraph()` calls below related models keep the rows that the rest of the graph places. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
+| 4.12.17 | `upsertGraph()` keeps a row under the parent that it names when that parent's relation leaves it out. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 
 ## Checked, already fixed here
 
