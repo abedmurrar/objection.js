@@ -434,7 +434,8 @@ function checkForHasManyRelateErrors(graphData: GraphData): void {
 // operation are created before the first one runs, so an error in creating
 // them, e.g. for a cycle, writes nothing.
 // The places of a row give their related rows the same keys: the value that a
-// place which writes the key gives, else the stored one. A place under
+// place which writes the key gives, by patching the row or by relating it to an
+// owner of a HasManyRelation, else the stored one. A place under
 // `noUpdate` writes none of its own columns, so with
 // `{ id: 1, code: 'zz', badges: [{ name: 'nb' }] }` the new badge gets the code
 // that person 1 has, not `'zz'`. A place that leaves the key out, like
@@ -502,16 +503,26 @@ function isWritten(graphData: GraphData, node: GraphNode): boolean {
   return graphData.graphOptions.shouldPatch(node) || graphData.graphOptions.shouldUpdate(node);
 }
 
-// The value of the key that another place of the row of `node` writes.
+// The value of the key that another place of the row of `node` writes: by
+// patching it, or by relating the row to an owner of a HasManyRelation or a
+// HasOneRelation, which writes the owner's key to the row's foreign key.
 function writtenValueOf(
   graphData: GraphData,
   node: GraphNode,
   prop: RelationProperty,
   i: number,
 ): unknown {
-  for (const place of graphData.patchPlacesOfRow(node)) {
+  for (const place of graphData.keptPlacesOfRow(node)) {
+    if (place === node || place.isReference || place.isDbReference) {
+      continue;
+    }
+
     const value =
-      place !== node && isWritten(graphData, place) ? prop.getProp(place.obj, i) : undefined;
+      place.action === 'relate'
+        ? relatedValueOf(graphData, place, prop.props[i])
+        : place.action === 'patch' && isWritten(graphData, place)
+          ? prop.getProp(place.obj, i)
+          : undefined;
 
     if (value !== undefined) {
       return value;
@@ -519,6 +530,35 @@ function writtenValueOf(
   }
 
   return undefined;
+}
+
+// The value that relating `place` to its parent writes to its prop `name`, if
+// the relation is a HasManyRelation or a HasOneRelation whose foreign key has
+// it, and the parent's key is known before the writes: with pets that relate
+// to persons by `ownerId`, `{ id: 2, pets: [{ id: 1 }] }` writes 2 to pet 1's
+// `ownerId`, which the `siblings` of pet 1 read in its other places.
+function relatedValueOf(graphData: GraphData, place: GraphNode, name: string): unknown {
+  const relation = place.parentEdge?.relation;
+  const parentNode = place.parentNode;
+
+  if (!relation?.isObjectionHasManyRelation || !parentNode || parentNode.isReference) {
+    return undefined;
+  }
+
+  const index = relation.relatedProp.props.indexOf(name);
+
+  if (index === -1) {
+    return undefined;
+  }
+
+  const value = relation.ownerProp.getProp(parentNode.obj, index);
+
+  if (value !== undefined || parentNode.action === 'insert') {
+    return value;
+  }
+
+  const currentParentNode = graphData.currentGraph.nodeForNode(parentNode);
+  return currentParentNode ? relation.ownerProp.getProp(currentParentNode.obj, index) : undefined;
 }
 
 // The key of `node` that the related rows of `edge` read: not the foreign keys
@@ -536,24 +576,29 @@ function readKeyOf(edge: GraphEdge, node: GraphNode): RelationProperty | null {
 }
 
 // The writes from the inserts on, with the inserts that wait for the moves of
-// `GraphPatch` or `GraphRecursiveUpsert` after them, see `findLateInserts()`.
+// `GraphPatch` or `GraphRecursiveUpsert` after them, and the relates that wait
+// for these inserts, see `findLateInserts()`.
 function writesFromInserts(graphData: GraphData): GraphOperation[] {
-  const { lateNodes, afterNestedUpserts } = findLateInserts(graphData);
-  const patch = new GraphPatch(graphData);
+  const { lateNodes, afterNestedUpserts, hasLateRelates } = findLateInserts(graphData);
   const rest = [
     new GraphDelete(graphData, { belongsToOne: true }),
     new GraphRecursiveUpsert(graphData),
   ];
 
   if (lateNodes.size === 0) {
-    return [new GraphInsert(graphData), patch, ...rest];
+    return [new GraphInsert(graphData), new GraphPatch(graphData), ...rest];
   }
 
-  const lateInsert = new GraphInsert(graphData, { lateNodes, late: true });
+  const patch = new GraphPatch(graphData, { lateNodes });
+  const late: GraphOperation[] = [new GraphInsert(graphData, { lateNodes, late: true })];
+
+  if (hasLateRelates) {
+    late.push(new GraphPatch(graphData, { lateNodes, late: true }));
+  }
 
   return afterNestedUpserts
-    ? [new GraphInsert(graphData, { lateNodes }), patch, ...rest, lateInsert]
-    : [new GraphInsert(graphData, { lateNodes }), patch, lateInsert, ...rest];
+    ? [new GraphInsert(graphData, { lateNodes }), patch, ...rest, ...late]
+    : [new GraphInsert(graphData, { lateNodes }), patch, ...late, ...rest];
 }
 
 async function executeOperations(graphData: GraphData, builder: QueryBuilder): Promise<void> {
