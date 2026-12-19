@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` with a row in several places, like the same root twice in an array, `[{ id: 1, pets: [{ id: 4 }] }, { id: 1, name: 'a' }]`, removes the rows that the relation of one place leaves out, whatever the order of the places. Before, it only did when the place with the relation came last, and otherwise kept the left-out pets, or the replaced `BelongsToOneRelation` row. Ported from [ditojs/objection](/fork/dito.md).
 
+## 4.12.12 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` moves the current row of a `HasOneRelation` out of its slot before it relates another row into the slot, when the graph relates the current row to another owner, existing or new. Before, both relates ran at the same time, or the new row came first, so a unique foreign key failed. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.11 (2026-12-19)
 
 ### Fixes

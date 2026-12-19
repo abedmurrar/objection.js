@@ -253,6 +253,49 @@ module.exports = (session) => {
 
         expect(await selectPets()).to.eql([{ id: 2, name: 'b', ownerId: 1 }]);
       });
+
+      // From the tests of ditojs/objection 90869e85.
+      it('should move the current row to another owner before relating its replacement', async () => {
+        await createTables({ uniqueOwner: true });
+        await insertPeople([
+          { id: 1, name: 'a', ownerId: 1 },
+          { id: 2, name: 'b', ownerId: null },
+        ]);
+
+        await Person.query().upsertGraph(
+          [
+            { id: 1, onePet: { id: 2 } },
+            { id: 2, onePet: { id: 1 } },
+          ],
+          { relate: true },
+        );
+
+        expect(await selectPets()).to.eql([
+          { id: 1, name: 'a', ownerId: 2 },
+          { id: 2, name: 'b', ownerId: 1 },
+        ]);
+      });
+
+      it('should move the current row to a new owner before relating its replacement', async () => {
+        await createTables({ uniqueOwner: true });
+        await insertPeople([
+          { id: 1, name: 'a', ownerId: 1 },
+          { id: 2, name: 'b', ownerId: 2 },
+        ]);
+
+        await Person.query().upsertGraph(
+          [
+            { id: 1, onePet: { id: 2 } },
+            { id: 3, onePet: { id: 1 } },
+          ],
+          { relate: true, insertMissing: true },
+        );
+
+        expect(await selectPets()).to.eql([
+          { id: 1, name: 'a', ownerId: 3 },
+          { id: 2, name: 'b', ownerId: 1 },
+        ]);
+      });
     });
 
     describe('unique key with the foreign key of a HasManyRelation', () => {
