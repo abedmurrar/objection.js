@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.12.2 (2026-12-19)
+
 ### Fixes
 
 - `upsertGraph()` no longer throws a `NotFoundError` for the models below a model that the graph relates, like the reviews of a movie related to a person with `relate: ['movies']`. They're upserted against the current relations of the related model, and only those not related to it there still throw. Ported from [ditojs/objection](/fork/dito.md) ([dito #220](https://github.com/ditojs/objection/issues/220)).
