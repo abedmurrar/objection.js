@@ -282,11 +282,9 @@ function mapColumn(
   }
 }
 
-// `writeDatabaseRow()` without the columns in `skip`, parsing the JSON
-// attributes in `jsonAttributes`.
+// `writeDatabaseRow()` without the columns in `skip`.
 function writeDatabaseRowWithout(
   writer: DatabaseRowWriter,
-  jsonAttributes: Set<string> | null,
   model: Model,
   row: Record<string, unknown>,
   ownKeysOnly: boolean,
@@ -295,7 +293,7 @@ function writeDatabaseRowWithout(
   if (ownKeysOnly) {
     for (const key in row) {
       if (!skip.has(key)) {
-        writeColumn(writer, jsonAttributes, model, key, row[key]);
+        writeColumn(writer, model, key, row[key]);
       }
     }
 
@@ -308,27 +306,43 @@ function writeDatabaseRowWithout(
     const key = keys[i];
 
     if (!skip.has(key)) {
-      writeColumn(writer, jsonAttributes, model, key, row[key]);
+      writeColumn(writer, model, key, row[key]);
     }
   }
 
   return model;
 }
 
-function writeColumn(
-  writer: DatabaseRowWriter,
-  jsonAttributes: Set<string> | null,
-  model: Model,
-  key: string,
-  value: unknown,
-): void {
+function writeColumn(writer: DatabaseRowWriter, model: Model, key: string, value: unknown): void {
   if (writer.mapKey !== null) {
-    mapColumn(jsonAttributes, writer.mapKey, model, key, value);
-  } else if (jsonAttributes !== null && jsonAttributes.has(key)) {
+    mapColumn(writer.jsonAttributes, writer.mapKey, model, key, value);
+  } else if (writer.jsonAttributes !== null && writer.jsonAttributes.has(key)) {
     model[key] = parseJsonValue(value);
   } else {
     model[key] = value;
   }
+}
+
+// `writer` with the JSON attributes of a driver that returns JSON columns
+// parsed as its JSON attributes, so that the rows of such a driver are copied
+// by the same code: see `getParsedJsonAttributes()`.
+const parsedJsonWriters = new WeakMap<DatabaseRowWriter, DatabaseRowWriter>();
+
+function parsedJsonWriterOf(writer: DatabaseRowWriter): DatabaseRowWriter {
+  let parsedJsonWriter = parsedJsonWriters.get(writer);
+
+  if (parsedJsonWriter === undefined) {
+    parsedJsonWriter = {
+      mapKey: writer.mapKey,
+      jsonAttributes: writer.parsedJsonAttributes,
+      jsonAttributeList: writer.parsedJsonAttributeList,
+      parsedJsonAttributes: writer.parsedJsonAttributes,
+      parsedJsonAttributeList: writer.parsedJsonAttributeList,
+    };
+    parsedJsonWriters.set(writer, parsedJsonWriter);
+  }
+
+  return parsedJsonWriter;
 }
 
 // The rows of a query as models of `modelClass`, in place, without the
@@ -362,18 +376,17 @@ function createModelsFromDatabaseRowsWithout(
 
   const ownKeysOnly = readsOwnKeysOnly(rows);
   // The lists differ only if a JSON attribute allows strings.
-  const jsonAttributes =
+  const rowWriter =
     writer.parsedJsonAttributeList !== writer.jsonAttributeList && driverParsesJson(knex)
-      ? writer.parsedJsonAttributes
-      : writer.jsonAttributes;
+      ? parsedJsonWriterOf(writer)
+      : writer;
 
   for (let i = 0, l = rows.length; i < l; ++i) {
     const row = rows[i];
 
     rows[i] = isRow(row)
       ? writeDatabaseRowWithout(
-          writer,
-          jsonAttributes,
+          rowWriter,
           new modelClass(),
           row as Record<string, unknown>,
           ownKeysOnly,

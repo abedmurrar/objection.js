@@ -1,6 +1,7 @@
 import { asArray, flatten, isString } from '../utils/objectUtils';
 import { driverParsesJson } from '../utils/knexUtils';
 import { isQueryProp } from './modelQueryProps';
+import { defineNonEnumerableProperty } from './modelUtils';
 import type { JsonSchema, ModelClass, ModelJson } from './Model';
 
 // Whether the rows being read come from a driver that returns JSON columns
@@ -110,28 +111,36 @@ function getJsonAttributes(modelClass: ModelClass): string[] {
   return jsonAttributes;
 }
 
-const jsonStringAttributes = new WeakMap<ModelClass, Set<string>>();
+// The lists below are cached in hidden properties of the class, like
+// `$$jsonAttributes`, not in a `WeakMap`: every transaction binds new classes
+// (see `bindKnex()`), and a `WeakMap` entry for each of them cost 9% of a
+// validated insert in a transaction. A bound class copies them from the class
+// it's bound from if that class has them, with its schema (see
+// `staticHiddenProps`). A class has its own, as its schema can depend on its
+// knex.
+interface JsonAttributeCaches {
+  $$jsonStringAttributes?: Set<string>;
+  $$parsedJsonAttributes?: string[];
+}
 
 // The JSON attributes whose schema allows strings.
 function getJsonStringAttributes(modelClass: ModelClass): Set<string> {
-  let attrs = jsonStringAttributes.get(modelClass);
+  const caches = modelClass as ModelClass & JsonAttributeCaches;
 
-  if (attrs === undefined) {
-    const props: Record<string, JsonSchema> = modelClass.getJsonSchema()?.properties || {};
-
-    attrs = new Set(
-      modelClass
-        .getJsonAttributes()
-        .filter((attr) => props[attr] && schemaTypes(props[attr]).indexOf('string') !== -1),
-    );
-
-    jsonStringAttributes.set(modelClass, attrs);
+  if (Object.hasOwn(modelClass, '$$jsonStringAttributes')) {
+    return caches.$$jsonStringAttributes!;
   }
 
+  const props: Record<string, JsonSchema> = modelClass.getJsonSchema()?.properties || {};
+  const attrs = new Set(
+    modelClass
+      .getJsonAttributes()
+      .filter((attr) => props[attr] && schemaTypes(props[attr]).indexOf('string') !== -1),
+  );
+
+  defineNonEnumerableProperty(modelClass, '$$jsonStringAttributes', attrs);
   return attrs;
 }
-
-const parsedJsonAttributes = new WeakMap<ModelClass, string[]>();
 
 // The JSON attributes to parse in the rows of a driver that returns JSON
 // columns parsed: those whose schema doesn't allow strings. A string from such
@@ -139,29 +148,21 @@ const parsedJsonAttributes = new WeakMap<ModelClass, string[]>();
 // whose schema doesn't allow strings, like a `text` column that holds objects,
 // is parsed with every driver.
 function getParsedJsonAttributes(modelClass: ModelClass): string[] {
-  let attrs = parsedJsonAttributes.get(modelClass);
+  const caches = modelClass as ModelClass & JsonAttributeCaches;
 
-  if (attrs === undefined) {
-    const jsonAttributes = modelClass.getJsonAttributes();
-    const stringAttributes = getJsonStringAttributes(modelClass);
-
-    attrs =
-      stringAttributes.size === 0
-        ? jsonAttributes
-        : jsonAttributes.filter((attr) => !stringAttributes.has(attr));
-
-    parsedJsonAttributes.set(modelClass, attrs);
+  if (Object.hasOwn(modelClass, '$$parsedJsonAttributes')) {
+    return caches.$$parsedJsonAttributes!;
   }
 
-  return attrs;
-}
+  const jsonAttributes = modelClass.getJsonAttributes();
+  const stringAttributes = getJsonStringAttributes(modelClass);
+  const attrs =
+    stringAttributes.size === 0
+      ? jsonAttributes
+      : jsonAttributes.filter((attr) => !stringAttributes.has(attr));
 
-// Gives `boundModelClass`, a class that `bindKnex()` binds from `modelClass`,
-// the lists of `modelClass`, whose schema it shares: every transaction binds
-// new classes, which computed them again for each operation.
-function shareJsonAttributeCaches(modelClass: ModelClass, boundModelClass: ModelClass): void {
-  jsonStringAttributes.set(boundModelClass, getJsonStringAttributes(modelClass));
-  parsedJsonAttributes.set(boundModelClass, getParsedJsonAttributes(modelClass));
+  defineNonEnumerableProperty(modelClass, '$$parsedJsonAttributes', attrs);
+  return attrs;
 }
 
 // The types of a property of a JSON schema, with those of its `anyOf` or
@@ -189,7 +190,6 @@ function tryParseJson(maybeJsonStr: string): unknown {
 }
 
 export {
-  shareJsonAttributeCaches,
   parseJsonAttributes,
   formatJsonAttributes,
   getJsonAttributes,

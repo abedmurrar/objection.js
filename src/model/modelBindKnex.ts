@@ -1,7 +1,6 @@
 import { inheritModel } from './inheritModel';
 import { staticHiddenProps } from './modelUtils';
 import { defineNonEnumerableProperty } from './modelUtils';
-import { shareJsonAttributeCaches } from './modelJsonAttributes';
 import type { Knex } from 'knex';
 import type { ModelClass } from './Model';
 import type { Relation } from '../relations/Relation';
@@ -49,10 +48,6 @@ function copyHiddenProperties(modelClass: ModelClass, BoundModelClass: ModelClas
   if (!Object.hasOwn(modelClass, '$$validator')) {
     modelClass.getValidator();
   }
-
-  // Before the copy below, which then shares the `$$jsonAttributes` that the
-  // lists of JSON attributes are computed from.
-  shareJsonAttributeCaches(modelClass, BoundModelClass);
 
   for (const prop of staticHiddenProps) {
     // $$relations is bound separately, see `bindRelations()`.
