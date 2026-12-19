@@ -45,6 +45,11 @@ module.exports = (session) => {
         { id: 1, name: 'p1' },
         { id: 2, name: 'p2' },
       ]);
+
+      // The rows above have their ids, which don't move the sequence.
+      if (session.isPostgres()) {
+        await knex.raw(`select setval('"ref_existing_person_id_seq"', 1000)`);
+      }
     });
 
     const getPerson = (id) => knex('ref_existing_person').where('id', id).first();
