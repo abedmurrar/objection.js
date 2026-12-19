@@ -163,9 +163,12 @@ class GraphOptions {
       !getNode(currentNode, graphData.graph) &&
       !hasIgnoredOtherModel(currentNode, graphData) &&
       !this._hasOption(currentNode, NO_UNRELATE) &&
-      (this.shouldUnrelateIgnoreDisable(currentNode) ||
-        // The unrelate replaces a delete, so `noDelete` disables it too.
-        (!this._hasOption(currentNode, NO_DELETE) && shouldUnrelateKeptRow(currentNode, graphData)))
+      (this.shouldUnrelateIgnoreDisable(currentNode)
+        ? // The row of a HasOneRelation is still unrelated, which frees its
+          // slot when the foreign key is unique.
+          !isMovedByRelate(currentNode, graphData) || currentNode.parentEdge!.relation.isOneToOne()
+        : // The unrelate replaces a delete, so `noDelete` disables it too.
+          !this._hasOption(currentNode, NO_DELETE) && shouldUnrelateKeptRow(currentNode, graphData))
     );
   }
 
@@ -271,17 +274,24 @@ function getCurrentNode(
 }
 
 // A row that the graph keeps in another place is unrelated here instead of
-// being deleted, unless it's a has-many row that the graph relates through the
-// same relation: that relate moves it by overwriting the foreign key, which
-// may not be nullable.
+// being deleted, unless the graph moves it there by a relate.
 function shouldUnrelateKeptRow(currentNode: GraphNode, graphData: GraphData): boolean {
-  const keptNode = graphData.keptNodeForRow(currentNode);
+  return !!graphData.keptNodeForRow(currentNode) && !isMovedByRelate(currentNode, graphData);
+}
+
+// Whether the graph moves the has-many row of `currentNode` to another owner by
+// relating it through the same relation. That relate overwrites the foreign
+// key, so the row isn't unrelated first, also with the `unrelate` option: the
+// key may not be nullable (dito 90869e85).
+function isMovedByRelate(currentNode: GraphNode, graphData: GraphData): boolean {
   const relation = currentNode.parentEdge?.relation;
 
-  return (
-    !!keptNode &&
-    !(relation?.isObjectionHasManyRelation && keptNode.parentEdge?.relation === relation)
-  );
+  if (!relation?.isObjectionHasManyRelation) {
+    return false;
+  }
+
+  const keptNode = graphData.keptNodeForRow(currentNode);
+  return keptNode?.parentEdge?.relation === relation;
 }
 
 // An ignored model that isn't the current model of a BelongsToOneRelation

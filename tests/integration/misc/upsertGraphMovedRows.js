@@ -66,5 +66,35 @@ module.exports = (session) => {
 
       expect(await knex('moved_rows_pet')).to.eql([{ id: 1, ownerId: 2 }]);
     });
+
+    // From the tests of ditojs/objection 90869e85.
+    it('should move the row without unrelating it first with the unrelate option', async () => {
+      await Owner.query(knex).upsertGraph(
+        [
+          { id: 1, pets: [] },
+          { id: 2, pets: [{ id: 1 }] },
+        ],
+        { relate: true, unrelate: true },
+      );
+
+      expect(await knex('moved_rows_pet')).to.eql([{ id: 1, ownerId: 2 }]);
+    });
+
+    it('should move the row to a new owner without unrelating it first', async () => {
+      await Owner.query(knex).upsertGraph(
+        [
+          { id: 1, pets: [] },
+          { id: 3, pets: [{ id: 1 }] },
+        ],
+        { relate: true, unrelate: true, insertMissing: true },
+      );
+
+      expect(await knex('moved_rows_owner').orderBy('id')).to.eql([
+        { id: 1 },
+        { id: 2 },
+        { id: 3 },
+      ]);
+      expect(await knex('moved_rows_pet')).to.eql([{ id: 1, ownerId: 3 }]);
+    });
   });
 };
