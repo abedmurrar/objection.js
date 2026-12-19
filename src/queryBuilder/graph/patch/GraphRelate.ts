@@ -2,7 +2,7 @@ import { GraphOperation } from '../GraphOperation';
 import { ModelGraphEdge } from '../../../model/graph/ModelGraphEdge';
 import { GraphPatchAction } from './GraphPatchAction';
 import { isPatchedFirst } from './GraphKeyPatch';
-import type { GraphData, GraphNode } from '../GraphData';
+import type { GraphData, GraphNode, GraphRelation } from '../GraphData';
 
 // Relates the rows that move to existing owners of HasManyRelations and
 // HasOneRelations before `GraphDelete` runs, as they may still sit below rows
@@ -40,10 +40,11 @@ function hasPropertyReferences(node: GraphNode): boolean {
 }
 
 // `#ref` nodes wait for the inserts, as their ids may come from them, and so do
-// rows with `#ref{}` values, which the inserts resolve. A relate
-// into the slot of a HasOneRelation waits for `GraphDelete` to remove the row
-// in it, as the foreign key may be unique. A relate to an owner whose key
-// `GraphKeyPatch` changes waits for that patch.
+// rows with `#ref{}` values, which the inserts resolve. A relate into the slot
+// of a HasOneRelation waits for the row in it to leave, as the foreign key may
+// be unique: for `GraphDelete` to remove it, or for `GraphPatch` to move it to
+// another owner. A relate to an owner whose key `GraphKeyPatch` changes waits
+// for that patch.
 function isRelatedFirst(node: GraphNode, graphData: GraphData): boolean {
   if (node.action !== 'relate' || node.isReference || hasPropertyReferences(node)) {
     return false;
@@ -66,14 +67,29 @@ function isRelatedFirst(node: GraphNode, graphData: GraphData): boolean {
     !!currentParentNode &&
     !(
       relation.isOneToOne() &&
-      currentParentNode.edges.some(
-        (edge) =>
-          edge.relation === relation &&
-          edge.isOwnerNode(currentParentNode) &&
-          edge.relatedNode.action !== 'keep',
-      )
+      slotRowsOf(currentParentNode, relation).some((slotRow) => leavesSlot(slotRow, graphData))
     )
   );
 }
 
-export { GraphRelate, isRelatedFirst };
+// Whether the current row in a slot leaves it: deleted, unrelated, or related
+// to another owner (dito 90869e85).
+function leavesSlot(slotRow: GraphNode, graphData: GraphData): boolean {
+  return slotRow.action !== 'keep' || graphData.keptNodeForRow(slotRow)?.action === 'relate';
+}
+
+// The current rows in the slot of `relation`, a HasOneRelation, of
+// `currentParentNode`.
+function slotRowsOf(currentParentNode: GraphNode, relation: GraphRelation): GraphNode[] {
+  const rows: GraphNode[] = [];
+
+  for (const edge of currentParentNode.edges) {
+    if (edge.relation === relation && edge.isOwnerNode(currentParentNode)) {
+      rows.push(edge.relatedNode);
+    }
+  }
+
+  return rows;
+}
+
+export { GraphRelate, isRelatedFirst, slotRowsOf };
