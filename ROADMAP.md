@@ -83,7 +83,6 @@ The public types are hand-written in `typings/`, with a check that fails when th
 
 | # | Item | Size | Notes |
 | --- | --- | --- | --- |
-| 1 | `[ ]` Replace the operations' local `ChildExpression` and `RelationExpressionPojo` types with the builders' exported `RelationExpression` and `RelationNode`. | small | Internal, no release needed. |
 | 2 | `[ ]` Find out why the drift check missed the typing bugs that 4.8.3 fixed, and extend it. | small | Tests only. |
 
 The type of `toJSON()` is in [5.0](#50-breaking-changes).
@@ -92,8 +91,7 @@ The type of `toJSON()` is in [5.0](#50-breaking-changes).
 
 | # | Item | Size | Notes |
 | --- | --- | --- | --- |
-| 1 | `[ ]` **Pin the Postgres image.** `docker-compose.yml` uses `postgres` without a version, so the tested version changes without notice. | small | Needs a go-ahead on the version. |
-| 2 | `[ ]` **Set npm's publishing access** to "Require two-factor authentication and disallow bypass 2fa tokens". Releases use trusted publishing since 4.9.7, and the `NPM_TOKEN` secret is deleted. | small | The owner's step, in the npm settings. |
+| 1 | `[ ]` **Set npm's publishing access** to "Require two-factor authentication and disallow bypass 2fa tokens". Releases use trusted publishing since 4.9.7, and the `NPM_TOKEN` secret is deleted. | small | The owner's step, in the npm settings. |
 
 ## 5.0: breaking changes
 
@@ -111,12 +109,6 @@ Collected until there are enough for a major release. Each needs a migration not
 | 8 | `[~]` **A duplicate relation in a relation expression throws**, like `[a, a.b]` where `a.b` belongs inside `a.[b]`. Today the parser only prints a `console.warn`, which still says it "will cause an error in objection 2.0"; the code that throws is there but commented out (`src/queryBuilder/parsers/relationExpressionParser.pegjs`). Enable the skipped test in `tests/integration/withGraph.js` with it. | Expressions that load with a warning today fail with a `ValidationError`. |
 | 9 | `[ ]` **Fixes that change SQL or parsed values**, if they can't be made opt-in: parsing JSON columns once (optimization 4), grouped `findById()` conditions (fix 5). | The generated SQL or the returned values change. |
 | 10 | `[ ]` **`insertGraph()` throws for new models below related models**, a `ValidationError` of type `InvalidGraph` naming their data path. 4.x drops them with a warning. Models with ids below related models are still ignored. (dito 198925df, [dito #217](https://github.com/ditojs/objection/issues/217)) | Graphs that relied on the dropped models throw. |
-
-## Decisions needed
-
-These wait for the owner:
-
-1. **The Postgres version** to pin in CI.
 
 ## Order of work
 
