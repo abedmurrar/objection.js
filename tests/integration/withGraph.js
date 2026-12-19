@@ -2075,7 +2075,8 @@ module.exports = (session) => {
             expect(err.type).to.equal('RelationExpression');
             expect(err.modelClass).to.equal(Model1);
             expect(err.message).to.equal(
-              'identifier model1Relation1:model1Relation1:model1Relation1:model1Relation1:id is over 63 characters long and would be truncated by the database engine.',
+              'identifier model1Relation1:model1Relation1:model1Relation1:model1Relation1:id is over 63 characters long and would be truncated by the database engine. ' +
+                'Pass `{ minimize: true }` as the options of `withGraphJoined()` to use short aliases.',
             );
             done();
           })

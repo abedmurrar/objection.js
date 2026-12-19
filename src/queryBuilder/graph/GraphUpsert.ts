@@ -5,6 +5,7 @@ import { GraphFetcher } from '../graph/GraphFetcher';
 import { GraphInsert } from './insert/GraphInsert';
 import { GraphPatch } from './patch/GraphPatch';
 import { GraphDelete } from './delete/GraphDelete';
+import { GraphKeyPatch } from './patch/GraphKeyPatch';
 import { GraphRelate } from './patch/GraphRelate';
 import { GraphRecursiveUpsert } from './recursiveUpsert/GraphRecursiveUpsert';
 import { GraphOptions } from './GraphOptions';
@@ -370,7 +371,8 @@ function checkForHasManyRelateErrors(graphData: GraphData): void {
 }
 
 // Relates the rows that move to existing owners, deletes the rows that aren't
-// rows of BelongsToOneRelations, inserts, patches, deletes the rows of
+// rows of BelongsToOneRelations, patches the rows whose keys other writes read,
+// inserts, patches the other rows, deletes the rows of
 // BelongsToOneRelations that the patches stopped referencing, then upserts
 // recursively, one action at a time (#212, #214). The actions of every
 // operation are created before the first one runs, so an error in creating
@@ -381,6 +383,7 @@ async function executeOperations(graphData: GraphData, builder: QueryBuilder): P
     : [
         new GraphRelate(graphData),
         new GraphDelete(graphData, { belongsToOne: false }),
+        new GraphKeyPatch(graphData),
         new GraphInsert(graphData),
         new GraphPatch(graphData),
         new GraphDelete(graphData, { belongsToOne: true }),

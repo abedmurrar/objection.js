@@ -1,0 +1,221 @@
+const expect = require('expect.js');
+const { Model } = require('../../../');
+
+// upsertGraph() patches a key that the graph changes before the writes that read
+// it: the rows inserted by it, the join rows and the `#ref{}` values that copy
+// it. They ran first, so their foreign keys failed (dito #428, #491). From the
+// tests of ditojs/objection 5f9bdc4e and dedb4582.
+module.exports = (session) => {
+  describe('upsertGraph() writes a changed key before the rows that read it', () => {
+    const knex = session.knex;
+    let Person;
+    let Badge;
+    let Pet;
+
+    const tables = ['kgo_award', 'kgo_badge', 'kgo_pet', 'kgo_person'];
+
+    async function dropTables() {
+      for (const table of tables) {
+        await knex.schema.dropTableIfExists(table);
+      }
+    }
+
+    before(async () => {
+      await dropTables();
+
+      await knex.schema.createTable('kgo_person', (table) => {
+        table.increments('id').primary();
+        table.string('name');
+        table.string('code').unique();
+        table.integer('parentId');
+        table.string('mentorCode');
+      });
+      await knex.schema.alterTable('kgo_person', (table) => {
+        table.foreign('mentorCode').references('kgo_person.code');
+      });
+      await knex.schema.createTable('kgo_badge', (table) => {
+        table.increments('id').primary();
+        table.string('name');
+        table.string('personCode').references('kgo_person.code').onUpdate('CASCADE');
+      });
+      await knex.schema.createTable('kgo_award', (table) => {
+        table.string('personCode').references('kgo_person.code').onUpdate('CASCADE');
+        table.integer('badgeId');
+      });
+      await knex.schema.createTable('kgo_pet', (table) => {
+        table.increments('id').primary();
+        table.string('name');
+        table.integer('ownerId');
+      });
+
+      Badge = class Badge extends Model {
+        static tableName = 'kgo_badge';
+      };
+
+      Pet = class Pet extends Model {
+        static tableName = 'kgo_pet';
+
+        static relationMappings = () => ({
+          siblings: {
+            relation: Model.HasManyRelation,
+            modelClass: Pet,
+            join: { from: 'kgo_pet.ownerId', to: 'kgo_pet.ownerId' },
+          },
+        });
+      };
+
+      Person = class Person extends Model {
+        static tableName = 'kgo_person';
+
+        static relationMappings = () => ({
+          children: {
+            relation: Model.HasManyRelation,
+            modelClass: Person,
+            join: { from: 'kgo_person.id', to: 'kgo_person.parentId' },
+          },
+          badges: {
+            relation: Model.HasManyRelation,
+            modelClass: Badge,
+            join: { from: 'kgo_person.code', to: 'kgo_badge.personCode' },
+          },
+          firstBadge: {
+            relation: Model.HasOneRelation,
+            modelClass: Badge,
+            join: { from: 'kgo_person.code', to: 'kgo_badge.personCode' },
+          },
+          awards: {
+            relation: Model.ManyToManyRelation,
+            modelClass: Badge,
+            join: {
+              from: 'kgo_person.code',
+              through: { from: 'kgo_award.personCode', to: 'kgo_award.badgeId' },
+              to: 'kgo_badge.id',
+            },
+          },
+        });
+      };
+
+      for (const modelClass of [Person, Badge, Pet]) {
+        modelClass.knex(knex);
+      }
+    });
+
+    after(dropTables);
+
+    beforeEach(async () => {
+      await knex('kgo_award').delete();
+      await knex('kgo_badge').delete();
+      await knex('kgo_pet').delete();
+      // MySQL checks the foreign key of `mentorCode` row by row while deleting.
+      await knex('kgo_person').update({ mentorCode: null });
+      await knex('kgo_person').delete();
+
+      await knex('kgo_person').insert([
+        { id: 1, name: 'p1', code: 'c1', parentId: 99 },
+        { id: 2, name: 'p2', code: 'c2' },
+        { id: 3, name: 'p3', code: 'c3' },
+        { id: 99, name: 'root', code: 'c99' },
+      ]);
+      await knex('kgo_badge').insert([
+        { id: 300, name: 'b1', personCode: 'c1' },
+        { id: 301, name: 'b2', personCode: 'c2' },
+      ]);
+      await knex('kgo_pet').insert([
+        { id: 10, name: 'Fluffy', ownerId: 1 },
+        { id: 11, name: 'Rex', ownerId: 2 },
+        { id: 12, name: 'Tom', ownerId: 1 },
+        { id: 13, name: 'Kit', ownerId: 3 },
+      ]);
+
+      // The rows above have their ids, which don't move the sequences.
+      if (session.isPostgres()) {
+        for (const table of ['kgo_person', 'kgo_badge', 'kgo_pet']) {
+          await knex.raw(`select setval('"${table}_id_seq"', 1000)`);
+        }
+      }
+    });
+
+    function selectBadges() {
+      return knex('kgo_badge').select('id', 'name', 'personCode').orderBy('id');
+    }
+
+    function newBadge(badges) {
+      return badges.filter((it) => it.name === 'nb').map((it) => it.personCode);
+    }
+
+    it('should patch the key before inserting the rows that relate by it', async () => {
+      await Person.query().upsertGraph({
+        id: 1,
+        code: 'x',
+        badges: [{ id: 300 }, { name: 'nb' }],
+      });
+
+      const badges = await selectBadges();
+      expect(badges.map((it) => [it.name, it.personCode])).to.eql([
+        ['b1', 'x'],
+        ['b2', 'c2'],
+        ['nb', 'x'],
+      ]);
+    });
+
+    it('should patch the key before inserting a row into a HasOneRelation by it', async () => {
+      await Person.query().upsertGraph({ id: 3, code: 'x', firstBadge: { name: 'nb' } });
+
+      expect(newBadge(await selectBadges())).to.eql(['x']);
+    });
+
+    it('should patch the key before inserting the join rows that read it', async () => {
+      await Person.query().upsertGraph(
+        { id: 3, code: 'x', awards: [{ name: 'nb' }, { id: 300 }] },
+        { relate: true },
+      );
+
+      const awards = await knex('kgo_award').select('personCode', 'badgeId').orderBy('badgeId');
+      expect(awards.map((it) => it.personCode)).to.eql(['x', 'x']);
+      expect(awards[0].badgeId).to.equal(300);
+    });
+
+    it('should patch the key before inserting a row whose #ref{} copies it (#491)', async () => {
+      await Person.query().upsertGraph(
+        [
+          { id: 3, code: 'x', '#id': 'p' },
+          { id: 1, children: [{ name: 'np', mentorCode: '#ref{p.code}' }] },
+        ],
+        { allowRefs: true },
+      );
+
+      expect(await knex('kgo_person').select('name', 'mentorCode').where('name', 'np')).to.eql([
+        { name: 'np', mentorCode: 'x' },
+      ]);
+    });
+
+    it('should patch the key before patching a row whose #ref{} copies it (#491)', async () => {
+      await Person.query().upsertGraph(
+        [
+          { id: 2, mentorCode: '#ref{p.code}' },
+          { id: 3, code: 'x', '#id': 'p' },
+        ],
+        { allowRefs: true },
+      );
+
+      expect(await knex('kgo_person').select('id', 'mentorCode').where('id', 2)).to.eql([
+        { id: 2, mentorCode: 'x' },
+      ]);
+    });
+
+    // The rows that a relation leaves out are found by the current key of their
+    // owner, so the key is patched after they're deleted.
+    it('should delete the rows that a relation leaves out at the key before it changes', async () => {
+      await Pet.query().upsertGraph(
+        { id: 10, ownerId: 2, siblings: [{ id: 10 }, { id: 11 }] },
+        { relate: true },
+      );
+
+      expect(await knex('kgo_pet').select('id', 'ownerId').orderBy('id')).to.eql([
+        { id: 10, ownerId: 2 },
+        { id: 11, ownerId: 2 },
+        { id: 13, ownerId: 3 },
+      ]);
+    });
+  });
+};

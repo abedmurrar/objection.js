@@ -8,6 +8,18 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - Fetching a relation logs a warning, once, when owner models are missing its join property, as nothing is fetched for them. A relation mapping with a misspelled owner column, like `from: 'meal.MealTypeId'`, gave `null` or `[]` without a word. ([Vincit #2280](https://github.com/Vincit/objection.js/issues/2280))
 
+## 4.12.4 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` patches a key that the graph changes before the writes that read it. A person whose `code` changed was patched after the inserts of its badges with the new `code`, the join rows of its many-to-many relations and the `#ref{}` values that copy it, so their foreign keys failed. See [the order of the writes](/guide/query-examples.md#the-order-of-the-writes). Ported from [ditojs/objection](/fork/dito.md) ([dito #428](https://github.com/ditojs/objection/issues/428), [#491](https://github.com/ditojs/objection/issues/491)).
+
+## 4.12.3 (2026-12-19)
+
+### Fixes
+
+- The error that `withGraphJoined()` throws for an alias over 63 characters says how to avoid it: pass `{ minimize: true }` as its options for short aliases. Postgres would cut such an alias, and MySQL rejects it. ([Vincit #2242](https://github.com/Vincit/objection.js/issues/2242))
+
 ## 4.12.2 (2026-12-19)
 
 ### Fixes
