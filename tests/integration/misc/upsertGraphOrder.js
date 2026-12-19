@@ -533,6 +533,54 @@ module.exports = (session) => {
 
         expect(error).to.be.a(UniqueViolationError);
       });
+
+      // Pet 1 moves to person 2, which moves to org 2 first. Rows below a
+      // related row are written by a nested upsert, after the other writes, so
+      // the new pet 3 goes into person 1's slot after it (dito #398).
+      for (const [title, people1, people2, expectedPets] of [
+        [
+          'should insert a row into a slot whose row moves below a moved row',
+          [{ id: 1, onePet: { id: 3, name: 'c' } }],
+          [{ id: 2, onePet: { id: 1 } }],
+          [
+            { id: 1, ownerId: 2 },
+            { id: 3, ownerId: 1 },
+          ],
+        ],
+        [
+          'should insert a row into a slot whose row moves below a moved row, next to a new owner',
+          [{ id: 1, onePet: { id: 3, name: 'c' } }],
+          [
+            { id: 2, onePet: { id: 1 } },
+            { id: 3, onePet: { id: 2 } },
+          ],
+          [
+            { id: 1, ownerId: 2 },
+            { id: 2, ownerId: 3 },
+            { id: 3, ownerId: 1 },
+          ],
+        ],
+      ]) {
+        it(title, async () => {
+          await createTables({ uniqueOwner: true });
+          await insertPeople([
+            { id: 1, name: 'a', ownerId: 1 },
+            { id: 2, name: 'b', ownerId: 2 },
+          ]);
+          await knex('graph_order_org').insert({ id: 2 });
+
+          await Org.query().upsertGraph(
+            [
+              { id: 1, people: people1 },
+              { id: 2, people: people2 },
+            ],
+            { relate: true, insertMissing: true },
+          );
+
+          const pets = await knex('graph_order_pet').select('id', 'ownerId').orderBy('id');
+          expect(pets.filter((pet) => pet.ownerId !== null)).to.eql(expectedPets);
+        });
+      }
     });
 
     describe('unique key with the foreign key of a HasManyRelation', () => {
