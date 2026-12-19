@@ -72,6 +72,7 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.12.12 | `upsertGraph()` moves the current row of a `HasOneRelation` slot to its new owner before relating another row into the slot. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.13 | `upsertGraph()` patches a key that a `#ref{}` to an existing model gives before inserting the rows that read it (#491). | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.14 | `upsertGraph()` patches a key before the writes that read it through a `#ref` model of the row (#491). | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
+| 4.12.15 | The nested `upsertGraph()` calls below related models keep the rows that the rest of the graph places. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.18 | `upsertGraph()` relates new rows by the stored key of a row that `noUpdate` doesn't write. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 
 ## Checked, already fixed here
