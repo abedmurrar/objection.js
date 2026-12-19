@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Performance
+
+- The rows of a query are copied to their models without an `Object.keys()` array for each row, using `for...in` on plain rows. Loading `[pets.toys, movies]` for 10,000 people allocated 377 MB for five loads instead of 430 MB, on a mocked database. Rows with another prototype, like the `mysql` driver's, and all rows while `Object.prototype` has an enumerable property, are copied as before, so inherited properties never become properties of the models.
+
 ## 4.14.1 (2026-12-19)
 
 ### Performance
