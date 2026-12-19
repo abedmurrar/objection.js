@@ -83,14 +83,7 @@ class ManyToManyFindOperation extends RelationFindOperation {
       keys[i] = isRowObject(row) ? ownerKeyOf(row, aliases) : undefined;
     }
 
-    if (
-      !createModelsFromDatabaseRowsWithout(
-        builder.resultModelClass(),
-        rows,
-        new Set(aliases),
-        builder.unsafeKnex(),
-      )
-    ) {
+    if (!createModelsFromDatabaseRowsWithout(builder.resultModelClass(), rows, new Set(aliases))) {
       return rows;
     }
 

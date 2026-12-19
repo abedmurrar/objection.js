@@ -1,5 +1,4 @@
 import { getKeyMapper } from '../utils/identifierMapping';
-import { driverParsesJson } from '../utils/knexUtils';
 import { getParsedJsonAttributes, readsParsedJson, tryParseJson } from './modelJsonAttributes';
 import type { Model, ModelClass } from './Model';
 
@@ -282,11 +281,9 @@ function mapColumn(
   }
 }
 
-// `writeDatabaseRow()` without the columns in `skip`, parsing the JSON
-// attributes in `jsonAttributes`.
+// `writeDatabaseRow()` without the columns in `skip`.
 function writeDatabaseRowWithout(
   writer: DatabaseRowWriter,
-  jsonAttributes: Set<string> | null,
   model: Model,
   row: Record<string, unknown>,
   ownKeysOnly: boolean,
@@ -295,7 +292,7 @@ function writeDatabaseRowWithout(
   if (ownKeysOnly) {
     for (const key in row) {
       if (!skip.has(key)) {
-        writeColumn(writer, jsonAttributes, model, key, row[key]);
+        writeColumn(writer, model, key, row[key]);
       }
     }
 
@@ -308,23 +305,17 @@ function writeDatabaseRowWithout(
     const key = keys[i];
 
     if (!skip.has(key)) {
-      writeColumn(writer, jsonAttributes, model, key, row[key]);
+      writeColumn(writer, model, key, row[key]);
     }
   }
 
   return model;
 }
 
-function writeColumn(
-  writer: DatabaseRowWriter,
-  jsonAttributes: Set<string> | null,
-  model: Model,
-  key: string,
-  value: unknown,
-): void {
+function writeColumn(writer: DatabaseRowWriter, model: Model, key: string, value: unknown): void {
   if (writer.mapKey !== null) {
-    mapColumn(jsonAttributes, writer.mapKey, model, key, value);
-  } else if (jsonAttributes !== null && jsonAttributes.has(key)) {
+    mapColumn(writer.jsonAttributes, writer.mapKey, model, key, value);
+  } else if (writer.jsonAttributes !== null && writer.jsonAttributes.has(key)) {
     model[key] = parseJsonValue(value);
   } else {
     model[key] = value;
@@ -336,14 +327,11 @@ function writeColumn(
 // ManyToManyRelation selects only to find the owners of its rows: deleting
 // them from the models afterwards turned the models into slow dictionaries.
 // Returns false, and changes nothing, if `modelClass` has no writer because it
-// overrides the methods that read rows. `knex` is the query's, whose driver
-// tells which JSON attributes to parse, see `readsParsedJson()`: this runs in
-// `onRawResult()`, before the query reads its rows.
+// overrides the methods that read rows.
 function createModelsFromDatabaseRowsWithout(
   modelClass: ModelClass,
   rows: unknown[],
   skip: Set<string>,
-  knex: unknown,
 ): boolean {
   let writer = cachedDatabaseRowWriter(modelClass);
 
@@ -361,11 +349,6 @@ function createModelsFromDatabaseRowsWithout(
   }
 
   const ownKeysOnly = readsOwnKeysOnly(rows);
-  // The lists differ only if a JSON attribute allows strings.
-  const jsonAttributes =
-    writer.parsedJsonAttributeList !== writer.jsonAttributeList && driverParsesJson(knex)
-      ? writer.parsedJsonAttributes
-      : writer.jsonAttributes;
 
   for (let i = 0, l = rows.length; i < l; ++i) {
     const row = rows[i];
@@ -373,7 +356,6 @@ function createModelsFromDatabaseRowsWithout(
     rows[i] = isRow(row)
       ? writeDatabaseRowWithout(
           writer,
-          jsonAttributes,
           new modelClass(),
           row as Record<string, unknown>,
           ownKeysOnly,
