@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - The `on` option of `joinRelated()` and its variants adds conditions to the `ON` clause of a joined table, by the table's alias: `leftJoinRelated('pets', { on: { pets: (join) => join.on('pets.age', '>', 'persons.age') } })` keeps every person and joins only their older pets. A modifier can't compare the related table with its owner, since it filters it in a subquery of its own. The conditions go in parentheses after the keys of the relation, so an `orOn()` can't join the rows of other owners. A key that names no joined table throws. See [Conditions on the join](/api/query-builder/join-methods.md#conditions-on-the-join).
 
+## 4.14.0 (2026-12-19)
+
+### Features
+
+- `limitPerParent(n)` keeps the first `n` related rows of each owner, in the order of the query, in a query of a relation: a modifier of `withGraphFetched()`, `$relatedQuery()` or `relatedQuery().for()`. `limit(n)` limits the rows of all owners together. The database numbers the rows of each owner with `row_number()`, so the other rows aren't loaded: the 3 largest of 500 items for each of 100 owners took 52 ms instead of 95 ms on MySQL 8.4, and 49 ms instead of 149 ms on Postgres. See [limitPerParent()](/api/query-builder/find-methods.md#limitperparent).
+
 ## 4.13.1 (2026-12-19)
 
 ### Fixes
