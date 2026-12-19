@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- `upsertGraph()` moves the current row of a `HasOneRelation` out of its slot before it relates another row into the slot, when the graph relates the current row to another owner, existing or new. Before, both relates ran at the same time, or the new row came first, so a unique foreign key failed. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.10 (2026-12-19)
 
 ### Fixes
