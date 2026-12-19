@@ -1,4 +1,5 @@
 import { GraphOperation } from '../GraphOperation';
+import { ModelGraphEdge } from '../../../model/graph/ModelGraphEdge';
 import { GraphPatchAction } from './GraphPatchAction';
 import { isPatchedFirst } from './GraphKeyPatch';
 import type { GraphData, GraphNode } from '../GraphData';
@@ -30,12 +31,21 @@ class GraphRelate extends GraphOperation {
   }
 }
 
-// `#ref` nodes wait for the inserts, as their ids may come from them. A relate
+// Whether `node` has `#ref{}` values, which are resolved by the inserts, so a
+// relate before them would write the `#ref{}` strings (dito #356).
+function hasPropertyReferences(node: GraphNode): boolean {
+  return node.refEdges.some(
+    (edge) => edge.refType === ModelGraphEdge.ReferenceType.Property && edge.isOwnerNode(node),
+  );
+}
+
+// `#ref` nodes wait for the inserts, as their ids may come from them, and so do
+// rows with `#ref{}` values, which the inserts resolve. A relate
 // into the slot of a HasOneRelation waits for `GraphDelete` to remove the row
 // in it, as the foreign key may be unique. A relate to an owner whose key
 // `GraphKeyPatch` changes waits for that patch.
 function isRelatedFirst(node: GraphNode, graphData: GraphData): boolean {
-  if (node.action !== 'relate' || node.isReference) {
+  if (node.action !== 'relate' || node.isReference || hasPropertyReferences(node)) {
     return false;
   }
 

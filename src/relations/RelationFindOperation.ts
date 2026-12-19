@@ -1,6 +1,7 @@
 import { FindOperation } from '../queryBuilder/operations/FindOperation';
 import { RangeOperation } from '../queryBuilder/operations/RangeOperation';
 import { asArray } from '../utils/objectUtils';
+import { deprecate } from '../utils/deprecate';
 import type {
   Relation,
   RelationModel,
@@ -59,6 +60,15 @@ class RelationFindOperation extends FindOperation {
   }
 
   onAfter2(_: RelationQueryBuilder, related: RelationModel[]): RelationModel[] {
+    if (this.owner.isModels && !this.assignResultToOwner) {
+      // Assigning to the owners checks the owners that get nothing.
+      for (const owner of this.owner.modelArray) {
+        if (this.warnOnMissingOwnerProp(owner)) {
+          break;
+        }
+      }
+    }
+
     if (this.assignResultToOwner && this.owner.isModels) {
       if (this.assignAfterHooks) {
         // Read the owner keys now, before the join columns that were only
@@ -72,6 +82,29 @@ class RelationFindOperation extends FindOperation {
     }
 
     return related;
+  }
+
+  // An owner model without the join property gets nothing, silently (Vincit
+  // #2280): the relation mapping names a column that the owner table doesn't
+  // have, or the owners were fetched without it. A warning is logged once.
+  // Returns true if the owner is missing it.
+  warnOnMissingOwnerProp(owner: RelationModel): boolean {
+    const { ownerProp } = this.relation;
+
+    for (let c = 0, lc = ownerProp.size; c < lc; ++c) {
+      if (ownerProp.getProp(owner, c) === undefined) {
+        deprecate(
+          `Fetching relation "${this.relation.name}" of ${this.relation.ownerModelClass.name}: ` +
+            `some owner models are missing the join property "${ownerProp.propDescription(c)}", ` +
+            'so nothing is fetched for them. Check that the relation mapping names a column of ' +
+            'the owner table, and that the owner models were fetched with it.',
+        );
+
+        return true;
+      }
+    }
+
+    return false;
   }
 
   // Assigns what the query returns to the owners, after the `afterFind()` hooks
@@ -118,8 +151,14 @@ class RelationFindOperation extends FindOperation {
       }
     }
 
+    let checkOwnerProps = true;
+
     for (const owner of this.owner.modelArray) {
       const related = relatedByOwnerKey.get(this.relation.ownerProp.propKey(owner));
+
+      if (related === undefined && checkOwnerProps && this.warnOnMissingOwnerProp(owner)) {
+        checkOwnerProps = false;
+      }
 
       if (isOneToOne) {
         owner[this.relationProperty] = (related && related[0]) || null;

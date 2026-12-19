@@ -40,7 +40,18 @@ jobs:
           fi
           case "$version" in
             *-*) echo "dist-tag=next" >> "$GITHUB_OUTPUT"; echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
-            *) echo "dist-tag=latest" >> "$GITHUB_OUTPUT"; echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+            *)
+              # Release runs can finish out of order. A version older than npm's
+              # `latest` is published under `previous`, so that `latest` never
+              # goes back.
+              latest="$(npm view "$(node -p "require('./package.json').name")" dist-tags.latest 2>/dev/null || true)"
+              if [ -n "$latest" ] && node -e 'const p = (v) => v.split(".").map(Number); const [a, b] = [p(process.argv[1]), p(process.argv[2])]; process.exit((a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) < 0 ? 0 : 1)' "$version" "$latest"; then
+                echo "$version is older than latest $latest, so it's published as previous."
+                echo "dist-tag=previous" >> "$GITHUB_OUTPUT"
+              else
+                echo "dist-tag=latest" >> "$GITHUB_OUTPUT"
+              fi
+              echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
           esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

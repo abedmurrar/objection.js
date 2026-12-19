@@ -1103,6 +1103,8 @@ await Person.query().insertGraph(
 );
 ```
 
+`insertGraph` doesn't insert, update or relate anything below the related models, and new models below them are dropped. A warning is logged when that happens, and objection 5.0 will throw an error instead. New models below models that aren't related because of the `noRelate` option are dropped too. Use [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) to modify the relations of related models.
+
 If you need to mix inserts and relates inside a single relation, you can use the special property `#dbRef`
 
 ```js
@@ -1157,7 +1159,7 @@ It's also really easy to create a server that doesn't work well with multiple us
 
 [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) decides what to do with each model before the first write, and writes in this order:
 
-1. Relate the rows that move to existing owners of a `HasManyRelation` or `HasOneRelation`, by patching their foreign keys.
+1. Relate the rows that move to existing owners of a `HasManyRelation` or `HasOneRelation`, by patching their foreign keys. Rows with `#ref{}` values wait for step 4, as the inserts resolve them.
 2. Delete or unrelate the removed rows that reference their owners: the rows of `HasManyRelation`s and `HasOneRelation`s, and the join rows of many-to-many relations.
 3. Patch or update the changed rows whose keys other writes read: the key that related rows or join rows store, or that a `#ref{}` copies. A row waits for step 5 instead if its own patch reads a row that the graph inserts, or changes a foreign key to another row.
 4. Insert the new rows, and the join rows of many-to-many inserts and relates.

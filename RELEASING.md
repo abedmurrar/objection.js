@@ -44,6 +44,6 @@ The `release` workflow then publishes with a short-lived token that npm issues f
    git push origin main --follow-tags
    ```
 
-4. The `release` workflow runs all tests (SQLite, Postgres, MySQL 8.4 and MariaDB 10.6, 11.4 and 13.1, on Node.js 24 and 26), checks that the tag matches `package.json`, publishes to npm with provenance under the dist-tag from the table above, and creates the GitHub release.
+4. The `release` workflow runs all tests (SQLite, Postgres, MySQL 8.4 and MariaDB 10.6, 11.4 and 13.1, on Node.js 24 and 26), checks that the tag matches `package.json`, publishes to npm with provenance under the dist-tag from the table above, and creates the GitHub release. Release runs can finish out of order when several tags are pushed close together. A release older than npm's `latest` is published under the `previous` dist-tag, so that `latest` never goes back. The trusted publisher can't change dist-tags afterwards.
 
 If the workflow fails before publishing, fix the problem on `main`, delete the tag (`git push origin :refs/tags/v<version>` and `git tag -d v<version>`), and release the next version. A published version can't be republished.

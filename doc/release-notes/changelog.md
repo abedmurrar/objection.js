@@ -9,6 +9,36 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - With `pickJsonSchemaProperties`, a patch of a field expression like `'meta:color'` is picked by its json column. Before, it was dropped, so the patch failed with knex's "Empty .update() call" error. Props that a model inherits, like `toString`, are no longer picked either. Ported from [ditojs/objection](/fork/dito.md) ([dito #204](https://github.com/ditojs/objection/issues/204)).
 - `upsertGraph()` with a field expression like `'meta:color'` fetches the current rows with the `meta` column. Before, it selected a column named `meta:color`, which failed.
 
+## 4.12.9 (2026-12-19)
+
+### Fixes
+
+- `insertGraph()` logs a warning, once, when it drops new models below a model that it relates, like a new pet below a person related with `relate: true`. `insertGraph()` never writes below related models: insert them with a separate query, or use `upsertGraph()`. 5.0 will throw instead. Ported from [ditojs/objection](/fork/dito.md) ([dito #217](https://github.com/ditojs/objection/issues/217)).
+
+## 4.12.8 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` sets the foreign key of a model that a `#ref` relates into a `HasManyRelation` or `HasOneRelation`. Before, the row was left without it, and the id of the owner could be cleared, so its join rows failed with a `NotNullViolationError`. Ported from [ditojs/objection](/fork/dito.md) ([dito #311](https://github.com/ditojs/objection/issues/311)).
+
+## 4.12.7 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` resolves a `#ref{}` to a prop of an existing model after the graph fills that prop in, like `#ref{a.bossId}` when the graph gives `a` a new boss. Before, it read the old value. A row that moves to another owner and has `#ref{}` values is no longer written with the `#ref{}` strings themselves. Ported from [ditojs/objection](/fork/dito.md) ([dito #356](https://github.com/ditojs/objection/issues/356)).
+
+## 4.12.6 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` tells apart string ids that contain dots. A root model with the id `'a.files.k_1'` was taken for file 1 of folder `'a'`, so `upsertGraph()` wrote the file's columns into the folder's row. `withGraphJoined()` already kept such ids apart. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.12.5 (2026-12-19)
+
+### Fixes
+
+- Fetching a relation logs a warning, once, when owner models are missing its join property, as nothing is fetched for them. A relation mapping with a misspelled owner column, like `from: 'meal.MealTypeId'`, gave `null` or `[]` without a word. ([Vincit #2280](https://github.com/Vincit/objection.js/issues/2280))
+
 ## 4.12.4 (2026-12-19)
 
 ### Fixes

@@ -92,26 +92,37 @@ function missSameIdProps(modelClass: ModelClass, nodes: GraphNode[]): boolean {
  */
 class GraphInsertAction extends GraphAction {
   declare nodes: GraphNode[];
+  declare refNodes: GraphNode[];
   declare dependencies: Dependencies;
 
   constructor(
     graphData: GraphData,
-    { nodes, dependencies }: { nodes: GraphNode[]; dependencies: Dependencies },
+    {
+      nodes,
+      refNodes,
+      dependencies,
+    }: { nodes: GraphNode[]; refNodes: GraphNode[]; dependencies: Dependencies },
   ) {
     super(graphData);
 
-    // Nodes to insert.
+    // Nodes to insert, and `#ref` nodes to resolve once they are inserted.
     this.nodes = nodes;
+    this.refNodes = refNodes;
     this.dependencies = dependencies;
   }
 
-  run(builder: QueryBuilder): PromiseLike<unknown> {
+  async run(builder: QueryBuilder): Promise<unknown> {
     const batches = this._createInsertBatches(builder);
     const concurrency = this._getConcurrency(builder, this.nodes);
 
-    return promiseUtils.map(batches, (batch: GraphNode[]) => this._insertBatch(builder, batch), {
-      concurrency,
-    });
+    const result = await promiseUtils.map(
+      batches,
+      (batch: GraphNode[]) => this._insertBatch(builder, batch),
+      { concurrency },
+    );
+
+    this._resolveDependencies(this.refNodes);
+    return result;
   }
 
   _createInsertBatches(builder: QueryBuilder): GraphNode[][] {
@@ -131,7 +142,6 @@ class GraphInsertAction extends GraphAction {
   async _insertBatch(parentBuilder: QueryBuilder, nodes: GraphNode[]): Promise<void> {
     await this._beforeInsert(nodes);
     await this._insert(parentBuilder, nodes);
-    await this._afterInsert(nodes);
   }
 
   _beforeInsert(nodes: GraphNode[]): Promise<void> {
@@ -160,6 +170,8 @@ class GraphInsertAction extends GraphAction {
   _resolveDependency(dependencyNode: GraphNode, edge: GraphEdge): void {
     if (edge.type === ModelGraphEdge.Type.Relation && !edge.relation.joinTable) {
       this._resolveRelationDependency(dependencyNode, edge);
+    } else if (edge.refType === ModelGraphEdge.ReferenceType.Object) {
+      this._resolveReferences(edge.getOtherNode(dependencyNode));
     } else if (edge.refType === ModelGraphEdge.ReferenceType.Property) {
       this._resolvePropertyReferenceNode(dependencyNode, edge);
     }
@@ -320,14 +332,6 @@ class GraphInsertAction extends GraphAction {
         }
       }),
     );
-  }
-
-  _afterInsert(nodes: GraphNode[]): void {
-    for (const node of nodes) {
-      for (const refNode of node.referencingNodes) {
-        this._resolveDependency(refNode, refNode.parentEdge!);
-      }
-    }
   }
 }
 
