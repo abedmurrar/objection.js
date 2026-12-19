@@ -1,3 +1,4 @@
+import { ModelGraphEdge } from '../../model/graph/ModelGraphEdge';
 import { getRowKey } from './GraphData';
 import type { GraphData, GraphNode } from './GraphData';
 import type { RelationProperty } from '../../relations/RelationProperty';
@@ -321,12 +322,36 @@ function isKeptInPlace(currentNode: GraphNode, graphData: GraphData): boolean {
   const parentNode = currentNode.parentNode;
   const keptParentNode = keptNode?.parentNode;
 
-  return (
-    !!keptNode &&
-    !!parentNode &&
-    !!keptParentNode &&
+  if (!keptNode || !parentNode) {
+    return false;
+  }
+
+  if (
+    keptParentNode &&
     keptNode.parentEdge?.relation === currentNode.parentEdge?.relation &&
     getRowKey(keptParentNode) === getRowKey(parentNode)
+  ) {
+    return true;
+  }
+
+  // The row may name the owner itself, through a BelongsToOneRelation on the
+  // same key, like a person whose `parent` is the person whose `children`
+  // leave it out: `{ id: 2, parent: { id: 1, children: [] } }`.
+  const relation = currentNode.parentEdge!.relation;
+
+  if (!relation.isObjectionHasManyRelation) {
+    return false;
+  }
+
+  const parentRowKey = getRowKey(parentNode);
+
+  return keptNode.edges.some(
+    (edge) =>
+      edge.type === ModelGraphEdge.Type.Relation &&
+      edge.relation.isObjectionBelongsToOneRelation &&
+      edge.isOwnerNode(keptNode) &&
+      isSameKey(edge.relation.ownerProp, relation.relatedProp) &&
+      getRowKey(edge.relatedNode) === parentRowKey,
   );
 }
 
