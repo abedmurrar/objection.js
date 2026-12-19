@@ -24,14 +24,6 @@ function readDatabaseRows<A, B, T>(knex: unknown, read: (a: A, b: B) => T, a: A,
   }
 }
 
-// Whether the string `value` of the JSON attribute `attr` is the JSON text of
-// the value, to parse: unless the driver parsed the column already, and the
-// schema of the attribute allows strings. A column whose schema doesn't allow
-// strings, like a `text` column that holds objects, is parsed with every driver.
-function isJsonText(modelClass: ModelClass, attr: string): boolean {
-  return !readingParsedJson || !getJsonStringAttributes(modelClass).has(attr);
-}
-
 // Whether the rows being read come from a driver that returns JSON columns
 // parsed. The callers that read many rows of a class ask once, and parse the
 // JSON attributes their class gives for that driver.
@@ -48,7 +40,9 @@ function readsJsonStrings(modelClass: ModelClass): boolean {
 }
 
 function parseJsonAttributes(json: ModelJson, modelClass: ModelClass): ModelJson {
-  const jsonAttr = modelClass.getJsonAttributes();
+  const jsonAttr = readingParsedJson
+    ? getParsedJsonAttributes(modelClass)
+    : modelClass.getJsonAttributes();
 
   if (jsonAttr.length) {
     // JSON attributes may be returned as strings depending on the database and
@@ -57,7 +51,7 @@ function parseJsonAttributes(json: ModelJson, modelClass: ModelClass): ModelJson
       const attr = jsonAttr[i];
       const value = json[attr];
 
-      if (isString(value) && isJsonText(modelClass, attr)) {
+      if (isString(value)) {
         const parsed = tryParseJson(value as string);
 
         // tryParseJson returns undefined if parsing failed.
@@ -135,6 +129,31 @@ function getJsonStringAttributes(modelClass: ModelClass): Set<string> {
   return attrs;
 }
 
+const parsedJsonAttributes = new WeakMap<ModelClass, string[]>();
+
+// The JSON attributes to parse in the rows of a driver that returns JSON
+// columns parsed: those whose schema doesn't allow strings. A string from such
+// a driver is the string the column holds, so `'123'` stays a string. A column
+// whose schema doesn't allow strings, like a `text` column that holds objects,
+// is parsed with every driver.
+function getParsedJsonAttributes(modelClass: ModelClass): string[] {
+  let attrs = parsedJsonAttributes.get(modelClass);
+
+  if (attrs === undefined) {
+    const jsonAttributes = modelClass.getJsonAttributes();
+    const stringAttributes = getJsonStringAttributes(modelClass);
+
+    attrs =
+      stringAttributes.size === 0
+        ? jsonAttributes
+        : jsonAttributes.filter((attr) => !stringAttributes.has(attr));
+
+    parsedJsonAttributes.set(modelClass, attrs);
+  }
+
+  return attrs;
+}
+
 // The types of a property of a JSON schema, with those of its `anyOf` or
 // `oneOf`.
 function schemaTypes(prop: JsonSchema): unknown[] {
@@ -164,7 +183,7 @@ export {
   formatJsonAttributes,
   getJsonAttributes,
   getJsonStringAttributes,
-  isJsonText,
+  getParsedJsonAttributes,
   readDatabaseRows,
   readsParsedJson,
   readsJsonStrings,

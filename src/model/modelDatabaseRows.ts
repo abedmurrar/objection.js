@@ -1,5 +1,5 @@
 import { getKeyMapper } from '../utils/identifierMapping';
-import { getJsonStringAttributes, readsParsedJson, tryParseJson } from './modelJsonAttributes';
+import { getParsedJsonAttributes, readsParsedJson, tryParseJson } from './modelJsonAttributes';
 import type { Model, ModelClass } from './Model';
 
 // How the rows of a query become models of a class that keeps the default
@@ -14,7 +14,7 @@ interface DatabaseRowWriter {
   jsonAttributeList: string[];
   // The JSON attributes to parse in the rows of a driver that returns JSON
   // columns parsed: those whose schema doesn't allow strings, see
-  // `isJsonText()`.
+  // `getParsedJsonAttributes()`.
   parsedJsonAttributes: Set<string> | null;
   parsedJsonAttributeList: string[];
 }
@@ -99,15 +99,13 @@ function createDatabaseRowWriter(modelClass: ModelClass, model: Model): Database
 
   const jsonAttributes = getJsonAttributeSet(modelClass);
   const jsonAttributeList = modelClass.getJsonAttributes();
-  const stringAttributes = getJsonStringAttributes(modelClass);
-  let parsedJsonAttributes = jsonAttributes;
-  let parsedJsonAttributeList = jsonAttributeList;
-
-  if (stringAttributes.size !== 0) {
-    parsedJsonAttributeList = jsonAttributeList.filter((attr) => !stringAttributes.has(attr));
-    parsedJsonAttributes =
-      parsedJsonAttributeList.length === 0 ? null : new Set(parsedJsonAttributeList);
-  }
+  const parsedJsonAttributeList = getParsedJsonAttributes(modelClass);
+  const parsedJsonAttributes =
+    parsedJsonAttributeList === jsonAttributeList
+      ? jsonAttributes
+      : parsedJsonAttributeList.length === 0
+        ? null
+        : new Set(parsedJsonAttributeList);
 
   return {
     mapKey,
