@@ -25,14 +25,11 @@ class GraphKeyPatch extends GraphOperation {
   }
 }
 
+// Runs for every node of the graph, in `GraphRelate`, `GraphPatch` and here,
+// so the cheap tests come first, and the props are tested as the edges are
+// read, without collecting them.
 function isPatchedFirst(node: GraphNode, graphData: GraphData): boolean {
-  const { graphOptions } = graphData;
-
-  if (
-    node.action !== 'patch' ||
-    node.isReference ||
-    !(graphOptions.shouldPatch(node) || graphOptions.shouldUpdate(node))
-  ) {
+  if (node.action !== 'patch' || node.isReference || node.edges.length === 0) {
     return false;
   }
 
@@ -43,15 +40,9 @@ function isPatchedFirst(node: GraphNode, graphData: GraphData): boolean {
   }
 
   const idProps = node.modelClass.getIdPropertyArray();
-  const changes = (prop: string): boolean =>
-    !idProps.includes(prop) &&
-    node.obj[prop] !== undefined &&
-    !jsonEquals(node.obj[prop], currentNode.obj[prop]);
-
-  // The props of this row that other writes read, and the props of this row
-  // that read other rows.
-  const readByOthers: string[] = [];
-  const readFromOthers: string[] = [];
+  // Whether it changes a prop that other writes read. A change of a prop that
+  // reads another row makes it wait, so that returns false at once.
+  let changesReadByOthers = false;
 
   for (const edge of node.edges) {
     const isOwner = edge.isOwnerNode(node);
@@ -62,8 +53,17 @@ function isPatchedFirst(node: GraphNode, graphData: GraphData): boolean {
         return false;
       }
 
-      if (edge.refType === ModelGraphEdge.ReferenceType.Property && edge.refRelatedDataPath) {
-        readByOthers.push(String(edge.refRelatedDataPath[0]));
+      if (
+        !changesReadByOthers &&
+        edge.refType === ModelGraphEdge.ReferenceType.Property &&
+        edge.refRelatedDataPath
+      ) {
+        changesReadByOthers = changesProp(
+          node,
+          currentNode,
+          idProps,
+          String(edge.refRelatedDataPath[0]),
+        );
       }
 
       continue;
@@ -77,18 +77,55 @@ function isPatchedFirst(node: GraphNode, graphData: GraphData): boolean {
           return false;
         }
 
-        readFromOthers.push(...relation.ownerProp.props);
-      } else {
-        readByOthers.push(...relation.ownerProp.props);
+        if (changesProps(node, currentNode, idProps, relation.ownerProp.props)) {
+          return false;
+        }
+      } else if (!changesReadByOthers) {
+        changesReadByOthers = changesProps(node, currentNode, idProps, relation.ownerProp.props);
       }
     } else if (relation.isObjectionHasManyRelation) {
-      readFromOthers.push(...relation.relatedProp.props);
-    } else {
-      readByOthers.push(...relation.relatedProp.props);
+      if (changesProps(node, currentNode, idProps, relation.relatedProp.props)) {
+        return false;
+      }
+    } else if (!changesReadByOthers) {
+      changesReadByOthers = changesProps(node, currentNode, idProps, relation.relatedProp.props);
     }
   }
 
-  return readByOthers.some(changes) && !readFromOthers.some(changes);
+  if (!changesReadByOthers) {
+    return false;
+  }
+
+  const { graphOptions } = graphData;
+  return graphOptions.shouldPatch(node) || graphOptions.shouldUpdate(node);
+}
+
+function changesProps(
+  node: GraphNode,
+  currentNode: GraphNode,
+  idProps: string[],
+  props: string[],
+): boolean {
+  for (let i = 0, l = props.length; i < l; ++i) {
+    if (changesProp(node, currentNode, idProps, props[i])) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function changesProp(
+  node: GraphNode,
+  currentNode: GraphNode,
+  idProps: string[],
+  prop: string,
+): boolean {
+  return (
+    !idProps.includes(prop) &&
+    node.obj[prop] !== undefined &&
+    !jsonEquals(node.obj[prop], currentNode.obj[prop])
+  );
 }
 
 export { GraphKeyPatch, isPatchedFirst };
