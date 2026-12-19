@@ -4,6 +4,7 @@ import { isQueryProp } from '../../../model/modelQueryProps';
 import { GraphAction } from '../GraphAction';
 import { isInternalProp } from '../../../utils/internalPropUtils';
 import { difference, groupBy, isObject, jsonEquals } from '../../../utils/objectUtils';
+import { isMySql } from '../../../utils/knexUtils';
 import * as promiseUtils from '../../../utils/promiseUtils';
 import type { GraphData, GraphNode } from '../GraphData';
 import type { RelationProperty } from '../../../relations/RelationProperty';
@@ -31,6 +32,12 @@ function isWritten(obj: GraphNode['obj'], props: string[]): boolean {
   }
 }
 
+// Whether `node` is the row of a HasOneRelation, whose key may be unique.
+function isSlotNode(node: GraphNode): boolean {
+  const relation = node.parentEdge?.relation;
+  return !!relation?.isObjectionHasManyRelation && relation.isOneToOne();
+}
+
 class GraphPatchAction extends GraphAction {
   declare nodes: GraphNode[];
 
@@ -47,12 +54,23 @@ class GraphPatchAction extends GraphAction {
       this.nodes.map((node) => [node, node.obj.$omitFromDatabaseJson()] as const),
     );
 
+    // On MySQL and MariaDB, the rows of two HasOneRelations that took each
+    // other's slots at once, on two connections, deadlocked on the locks of
+    // the unique key (in one of five swaps). These rows are written one at a
+    // time, next to the others.
+    const slotNodes = isMySql(builder.unsafeKnex()) ? this.nodes.filter(isSlotNode) : [];
+    const otherNodes =
+      slotNodes.length === 0 ? this.nodes : this.nodes.filter((node) => !isSlotNode(node));
+
     try {
-      return await promiseUtils.map(
-        this.nodes,
-        (node: GraphNode) => this._runForNode(builder, node),
-        { concurrency: this._getConcurrency(builder, this.nodes) },
-      );
+      return await Promise.all([
+        promiseUtils.map(otherNodes, (node: GraphNode) => this._runForNode(builder, node), {
+          concurrency: this._getConcurrency(builder, otherNodes),
+        }),
+        promiseUtils.map(slotNodes, (node: GraphNode) => this._runForNode(builder, node), {
+          concurrency: 1,
+        }),
+      ]);
     } finally {
       for (const [node, props] of omittedProps) {
         restoreOmitFromDatabaseJson(node.obj, props);

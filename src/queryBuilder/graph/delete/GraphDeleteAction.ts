@@ -5,6 +5,8 @@ import { isMySql } from '../../../utils/knexUtils';
 import { hasStaticHook } from '../../StaticHookArguments';
 import { withWhereScope } from '../../whereScopes';
 import { isSimpleFilterArg } from '../../../relations/manyToMany/ManyToManyModifyMixin';
+import { unrelateKeyIndexes } from '../../../relations/unrelateKeys';
+import { isMovedByRelate } from '../GraphOptions';
 import type { GraphData, GraphNode, GraphRelation } from '../GraphData';
 import type { QueryBuilder } from '../../QueryBuilder';
 
@@ -25,8 +27,78 @@ class GraphDeleteAction extends GraphAction {
     this.areReferenced = areReferenced;
   }
 
-  run(builder: QueryBuilder): PromiseLike<unknown> {
-    const nodesTodelete = this._filterOutBelongsToOneRelationUnrelates(this.nodes);
+  async run(builder: QueryBuilder): Promise<unknown> {
+    const nodes = this._filterOutBelongsToOneRelationUnrelates(this.nodes);
+    const slotNodes = nodes.filter((node) => this._leavesSlot(node));
+
+    if (slotNodes.length === 0) {
+      return this._delete(builder, nodes);
+    }
+
+    await this._clearSlots(builder, slotNodes);
+    return this._delete(
+      builder,
+      nodes.filter((node) => !slotNodes.includes(node)),
+    );
+  }
+
+  // Whether `node` is the row of a HasOneRelation that the graph moves to
+  // another owner, which `unrelate` takes out of its slot first, in case the
+  // key is unique, see `_clearSlots()`.
+  _leavesSlot(node: GraphNode): boolean {
+    const relation = node.parentEdge!.relation;
+
+    return (
+      node.action === 'unrelate' &&
+      !!relation.isObjectionHasManyRelation &&
+      relation.isOneToOne() &&
+      relation.relatedProp.props.every((_, i) => relation.relatedProp.isColumn(i)) &&
+      isMovedByRelate(node, this.graphData)
+    );
+  }
+
+  // The rows that leave slots clear their keys, without validation, as their
+  // own writes give them new keys right after: a schema that requires the key
+  // doesn't fail. Keys that the database requires aren't cleared, and the rows
+  // move with their own writes (dito 90869e85).
+  async _clearSlots(builder: QueryBuilder, nodes: GraphNode[]): Promise<void> {
+    const nodesByRelation = groupBy(nodes, getRelation);
+
+    for (const [relation, nodes] of nodesByRelation) {
+      const { relatedModelClass, relatedProp, ownerProp } = relation;
+
+      for (const node of nodes) {
+        node.userData.deleted = true;
+      }
+
+      if (!(await isNullable(builder, relation))) {
+        continue;
+      }
+
+      const patch = {};
+
+      for (const i of unrelateKeyIndexes(relation, relatedProp, relatedModelClass)) {
+        relatedProp.patch(patch, i, null);
+      }
+
+      // One query, by the ids of the rows and the keys of their owners, as two
+      // at once could deadlock on the unique key on MySQL, like the moves.
+      const idProp = relatedModelClass.getIdRelationProperty();
+      const query = relatedModelClass.query().childQueryOf(builder);
+
+      await query
+        .patch(relatedModelClass.fromJson(patch, { patch: true, skipValidation: true }))
+        .whereInComposite(
+          [...idProp.refs(query), ...relatedProp.refs(query)],
+          nodes.map((node) => [
+            ...idProp.getProps(node.obj)!,
+            ...ownerProp.getProps(node.parentNode!.obj)!,
+          ]),
+        );
+    }
+  }
+
+  _delete(builder: QueryBuilder, nodesTodelete: GraphNode[]): PromiseLike<unknown> {
     const series: QueryBuilder[][] = [];
 
     if (isMySql(builder.unsafeKnex())) {
@@ -197,6 +269,13 @@ function executeInSeries(builders: QueryBuilder[]): PromiseLike<unknown> {
     (promise, builder) => promise.then(() => builder.execute()),
     Promise.resolve(),
   );
+}
+
+// Whether the database allows null in the key columns of the rows of
+// `relation`.
+async function isNullable(builder: QueryBuilder, relation: GraphRelation): Promise<boolean> {
+  const columnInfo = await relation.relatedModelClass.query().childQueryOf(builder).columnInfo();
+  return relation.relatedProp.cols.every((column: string) => columnInfo[column]?.nullable);
 }
 
 function getRelation(node: GraphNode): GraphRelation {

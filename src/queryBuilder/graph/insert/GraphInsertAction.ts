@@ -194,7 +194,12 @@ class GraphInsertAction extends GraphAction {
     this._resolveReferences(dependencyNode);
 
     targetProp.forEach((i: number) => {
-      targetProp.setProp(dependentNode.obj, i, sourceProp.getProp(dependencyNode.obj, i));
+      // A `#ref{}` that the model gives for the key wins over the key of the
+      // relation, and its own reference edge resolves it. Overwriting it made
+      // that resolve crash, as in 3.x (Vincit#1378, dito 90869e85).
+      if (!hasPropertyReferenceAt(dependentNode, targetProp.props[i])) {
+        targetProp.setProp(dependentNode.obj, i, sourceProp.getProp(dependencyNode.obj, i));
+      }
     });
   }
 
@@ -337,6 +342,17 @@ class GraphInsertAction extends GraphAction {
 
 function getModelClass(node: GraphNode): ModelClass {
   return node.modelClass;
+}
+
+// Whether `node` gives `prop` with a `#ref{}` of its own.
+function hasPropertyReferenceAt(node: GraphNode, prop: string): boolean {
+  return node.edges.some(
+    (edge) =>
+      edge.refType === ModelGraphEdge.ReferenceType.Property &&
+      edge.isOwnerNode(node) &&
+      edge.refOwnerDataPath?.length === 1 &&
+      edge.refOwnerDataPath[0] === prop,
+  );
 }
 
 export { GraphInsertAction };
