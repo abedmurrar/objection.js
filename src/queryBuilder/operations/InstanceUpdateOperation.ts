@@ -1,4 +1,3 @@
-import { withWhereScope } from '../whereScopes';
 import { UpdateOperation } from './UpdateOperation';
 import { InstanceFindOperation } from './InstanceFindOperation';
 import { assertHasId } from '../../utils/assert';
@@ -31,7 +30,7 @@ class InstanceUpdateOperation extends UpdateOperation {
     super.onBuild(builder);
 
     assertHasId(this.instance);
-    withWhereScope(builder, () => builder.findById(this.instance.$id()));
+    builder.findById(this.instance.$id());
   }
 
   async onAfter2(builder: QueryBuilder, result: unknown): Promise<unknown> {

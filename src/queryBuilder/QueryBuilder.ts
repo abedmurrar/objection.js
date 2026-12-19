@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import { withWhereScope, effectiveWhereScope, hasWhereAncestor } from './whereScopes';
+import { effectiveWhereScope, hasWhereAncestor } from './whereScopes';
 import { wrapDbError } from '../utils/wrapDbError';
 
 import { raw } from './RawBuilder';
@@ -55,6 +55,7 @@ import { FromOperation } from './operations/FromOperation';
 import { KnexOperation } from './operations/KnexOperation';
 
 import { createModelsFromDatabaseRows } from '../model/modelDatabaseRows';
+import { readDatabaseRows } from '../model/modelJsonAttributes';
 import type { KnexLike, ModelClass, Operation } from './QueryBuilderOperationSupport';
 import type { FindOptions } from './operations/types';
 import { HookBits, QueryBuilderOperation } from './operations/QueryBuilderOperation';
@@ -351,16 +352,6 @@ class QueryBuilder extends QueryBuilderBase {
       return eagerOp.expression.toPojo();
     } else {
       return null;
-    }
-  }
-
-  graphModifiersAtPath(): object[] {
-    const eagerOp = this.findOperation(EagerOperation);
-
-    if (eagerOp && !eagerOp.expression.isEmpty) {
-      return eagerOp.modifiersAtPath.map((it: object) => Object.assign({}, it));
-    } else {
-      return [];
     }
   }
 
@@ -1266,8 +1257,7 @@ class QueryBuilder extends QueryBuilderBase {
   deleteById(id: unknown): this {
     // `findById()`, so that a custom query builder's `findById()` applies.
     // The id is checked before any hook, like a static `beforeDelete`, runs.
-    // Also with `skipUndefined()`: the id is the only condition, so leaving it
-    // out would delete every row.
+    // The id is the only condition, so leaving it out would delete every row.
     // The error is kept and thrown when the query is executed or built, before
     // any hook, like the errors of `for()`. A `runBefore()` that checked it was
     // a fifth operation class in the query, which made it twice as slow.
@@ -1275,7 +1265,7 @@ class QueryBuilder extends QueryBuilderBase {
       this._forError = new Error('undefined was passed to deleteById');
     }
 
-    return withWhereScope(this, () => this.findById(id)).delete();
+    return this.findById(id).delete();
   }
 
   findById(...args: unknown[]): this {
@@ -1435,7 +1425,7 @@ function isWriteOperation(op: Operation): boolean {
 // Returns the eager operation, whose class depends on the algorithm.
 function ensureEagerOperation(builder: QueryBuilder, algorithm: unknown = null): EagerOperation {
   const modelClass = builder.modelClass();
-  const defaultGraphOptions = modelClass.getDefaultGraphOptions();
+  const defaultGraphOptions = modelClass.defaultGraphOptions;
   const eagerOp = builder.findOperation(EagerOperation);
 
   if (algorithm) {
@@ -2318,11 +2308,16 @@ function createModels(result: unknown, builder: QueryBuilder): unknown {
     return null;
   }
 
-  if (builder.isInsert()) {
+  if (builder.isInsert() || typeof result !== 'object') {
     // results are applied to input models in `InsertOperation.onAfter1` instead.
+    // A result that isn't an object, like the count of a delete, has no rows.
     return result;
   }
 
+  return readDatabaseRows(builder.unsafeKnex(), createModelsOf, result, builder);
+}
+
+function createModelsOf(result: object, builder: QueryBuilder): unknown {
   const modelClass = builder.resultModelClass();
 
   if (Array.isArray(result)) {

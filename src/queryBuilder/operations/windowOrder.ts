@@ -32,7 +32,7 @@ function getWindowOrder(builder: QueryBuilder, table: string): WindowOrderItem[]
       : column;
   };
 
-  builder.forEachOperation(builder.constructor.OrderBySelector, (op) => {
+  builder.forEachOperation(/orderBy/, (op) => {
     const args = (op as unknown as { getKnexArgs(builder: QueryBuilder): any[] }).getKnexArgs(
       builder,
     );

@@ -139,12 +139,12 @@ The option is off by default, since turning it on renames the columns that had t
 
 ## JSON keys in field expressions
 
-A [field expression](/api/types/#type-fieldexpression) used as a property name, like `patch({ 'jsonData:someKey': 1 })`, is converted as a whole by `snakeCaseMappers`, so the patch writes the key `some_key` while `ref('json_data:someKey')` reads `someKey`. With `preserveJsonKeys: true` only the column part is converted, and the JSON keys stay as written:
+A [field expression](/api/types/#type-fieldexpression) used as a property name, like `patch({ 'jsonData:someKey': 1 })`, has only its column part converted by `snakeCaseMappers`, and its JSON keys stay as written, so the patch writes the key `someKey` that `ref('json_data:someKey')` reads:
 
 ```js
 class Person extends Model {
   static get columnNameMappers() {
-    return snakeCaseMappers({ preserveJsonKeys: true });
+    return snakeCaseMappers();
   }
 }
 
@@ -152,4 +152,4 @@ class Person extends Model {
 await Person.query().patch({ 'jsonData:someKey': 1 }).where('id', 1);
 ```
 
-The option is off by default in 4.x, since turning it on changes where existing apps write, and will be on in 5.0.
+This is the default since 5.0. In 4.x it needed `preserveJsonKeys: true`, and without it the JSON keys were converted too, so the patch wrote the key `some_key`. `snakeCaseMappers({ preserveJsonKeys: false })` keeps that behaviour.

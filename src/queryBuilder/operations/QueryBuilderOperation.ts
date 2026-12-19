@@ -16,8 +16,9 @@ export type HookName =
   | 'onAfter3'
   | 'onError';
 
+// The methods that tell whether an operation has a hook. `onAdd` is called for
+// every operation.
 const hookNameToHasMethodName = {
-  onAdd: 'hasOnAdd',
   onBefore1: 'hasOnBefore1',
   onBefore2: 'hasOnBefore2',
   onBefore3: 'hasOnBefore3',
@@ -106,10 +107,6 @@ class QueryBuilderOperation {
     return this instanceof OperationClass;
   }
 
-  hasHook(hookName: HookName): boolean {
-    return this[hookNameToHasMethodName[hookName]]();
-  }
-
   // The `HookBits` of the hooks this operation has. Worked out on the first
   // call: an operation's hooks are set when it is created or cloned, before it
   // takes part in a query.
@@ -130,9 +127,6 @@ class QueryBuilderOperation {
   // This method must be synchronous.
   // This method should never call any methods that add operations to the builder.
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
-    return true;
-  }
-  hasOnAdd(): boolean {
     return true;
   }
 
@@ -421,12 +415,11 @@ const PHASE_HOOK_NAMES = Object.keys(HookBits) as PhaseHookName[];
 // The hooks, and the methods that tell whether an operation has one, that can
 // be assigned to an operation instance.
 const HOOK_PROPERTY_NAMES = new Set<string>(
-  (Object.keys(hookNameToHasMethodName) as HookName[]).flatMap((hookName) => [
-    hookName,
-    hookNameToHasMethodName[hookName],
-  ]),
+  (Object.keys(hookNameToHasMethodName) as (keyof typeof hookNameToHasMethodName)[]).flatMap(
+    (hookName) => [hookName, hookNameToHasMethodName[hookName]],
+  ),
 );
-HOOK_PROPERTY_NAMES.add('hasHook');
+HOOK_PROPERTY_NAMES.add('onAdd');
 
 // The hooks assigned to an operation instance, e.g. an `onBuild` that adds a
 // where clause, apply to its clone too. They were lost, so a delete of a custom
@@ -473,8 +466,7 @@ function decidesOwnHooks(op: QueryBuilderOperation): boolean {
     op.hasOnAfter1 !== BASE.hasOnAfter1 ||
     op.hasOnAfter2 !== BASE.hasOnAfter2 ||
     op.hasOnAfter3 !== BASE.hasOnAfter3 ||
-    op.hasOnError !== BASE.hasOnError ||
-    op.hasHook !== BASE.hasHook
+    op.hasOnError !== BASE.hasOnError
   );
 }
 
@@ -485,7 +477,7 @@ function computeHookMask(op: QueryBuilderOperation): number {
     let mask = 0;
 
     for (const hookName of PHASE_HOOK_NAMES) {
-      if (op.hasHook(hookName)) {
+      if (op[hookNameToHasMethodName[hookName]]()) {
         mask |= HookBits[hookName];
       }
     }

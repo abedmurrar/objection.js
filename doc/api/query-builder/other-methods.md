@@ -818,32 +818,6 @@ Gets the Model subclass this builder is bound to.
 | -------------------- | ------------------------------------------- |
 | [Model](/api/model/) | The Model subclass this builder is bound to |
 
-## skipUndefined()
-
-```js
-queryBuilder = queryBuilder.skipUndefined();
-```
-
-If this method is called for a builder then undefined values passed to the query builder methods don't cause an exception but are ignored instead.
-
-An undefined id passed to [findById](/api/query-builder/find-methods.html#findbyid), [deleteById](/api/query-builder/mutate-methods.html#deletebyid), [patchAndFetchById](/api/query-builder/mutate-methods.html#patchandfetchbyid) or [updateAndFetchById](/api/query-builder/mutate-methods.html#updateandfetchbyid) is still an error: the id is the only condition of these methods, and leaving it out would find, update or delete every row.
-
-For example the following query will return all `Person` rows if `req.query.firstName` is `undefined`.
-
-##### Return value
-
-| Type                                | Description                       |
-| ----------------------------------- | --------------------------------- |
-| [QueryBuilder](/api/query-builder/) | `this` query builder for chaining |
-
-##### Examples
-
-```js
-Person.query()
-  .skipUndefined()
-  .where('firstName', req.query.firstName);
-```
-
 ## transacting()
 
 ```js

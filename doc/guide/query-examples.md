@@ -1116,7 +1116,7 @@ await Person.query().insertGraph(
 );
 ```
 
-`insertGraph` doesn't insert, update or relate anything below the related models, and new models below them are dropped. A warning is logged when that happens, and objection 5.0 will throw an error instead. New models below models that aren't related because of the `noRelate` option are dropped too. Use [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) to modify the relations of related models.
+`insertGraph` doesn't insert, update or relate anything below the related models, and new models below them throw a `ValidationError` of type `InvalidGraph`, which names the data path of the first one. Before 5.0, they were dropped with a warning. Models with ids below related models are taken as fetched models with their relations loaded, and are left alone. New models below models that aren't related because of the `noRelate` option are dropped. Use [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) to modify the relations of related models.
 
 If you need to mix inserts and relates inside a single relation, you can use the special property `#dbRef`
 

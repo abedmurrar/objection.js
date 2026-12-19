@@ -14,6 +14,7 @@ interface SnakeCaseOptions {
 
 interface SnakeCaseMappersOptions extends SnakeCaseOptions {
   // Only map the column part of field expressions like `jsonColumn:someKey`.
+  // Defaults to true since 5.0.
   preserveJsonKeys?: boolean;
 }
 
@@ -215,10 +216,11 @@ function mapFirstPart(mapper: StringMapper, separator: string): StringMapper {
 }
 
 // Keys with a `:` in the data of a patch or an update, like `'meta:a.b'`, are
-// field expressions that write into a JSON column. With `preserveJsonKeys`,
-// only the column part of a field expression is converted, `jsonColumn:someKey` to `json_column:someKey`, so that a patch
-// writes the JSON key that reads with `ref('jsonColumn:someKey')` find.
-// Without it, the JSON keys are converted too, as in objection 3.
+// field expressions that write into a JSON column. Only the column part of a
+// field expression is converted, `jsonColumn:someKey` to `json_column:someKey`,
+// so that a patch writes the JSON key that reads with `ref('jsonColumn:someKey')`
+// find. With `preserveJsonKeys: false`, the JSON keys are converted too, as in
+// objection 3 and 4.
 function snakeCaseMappers(opt: SnakeCaseMappersOptions = {}): {
   parse: KeyMapper;
   format: KeyMapper;
@@ -229,7 +231,7 @@ function snakeCaseMappers(opt: SnakeCaseMappersOptions = {}): {
     parse: keyMapper(memoize((str) => camelCase(str, opt))),
     format: keyMapper(
       formatColumn,
-      opt.preserveJsonKeys ? memoize(mapFirstPart(formatColumn, ':')) : null,
+      opt.preserveJsonKeys !== false ? memoize(mapFirstPart(formatColumn, ':')) : null,
     ),
   };
 }
@@ -285,9 +287,6 @@ function knexIdentifierMapping(colToProp: Record<string, string>): KnexMappers {
   });
 }
 
-const camelCaseKeys = keyMapper(memoize(camelCase));
-const snakeCaseKeys = keyMapper(memoize(snakeCase));
-
 export type { SnakeCaseOptions, SnakeCaseMappersOptions };
 
 export {
@@ -295,9 +294,6 @@ export {
   camelCase,
   snakeCaseMappers,
   knexSnakeCaseMappers,
-  knexIdentifierMappers,
   knexIdentifierMapping,
-  camelCaseKeys,
-  snakeCaseKeys,
   getKeyMapper,
 };

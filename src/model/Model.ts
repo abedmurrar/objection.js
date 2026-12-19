@@ -175,7 +175,7 @@ class Model {
   declare static useLimitInFirst: boolean;
   // Calls the static `afterFind()` hook of the class for the models that
   // `withGraphJoined()` fetches, and assigns what the hook returns in
-  // `withGraphJoined()` and `withGraphFetched()`. Off by default in 4.x.
+  // `withGraphJoined()` and `withGraphFetched()`. On by default since 5.0.
   declare static useAfterFindInGraphs: boolean;
   // Caches the compiled SQL of plain queries by their shape, see
   // `queryBuilder/sqlCache.ts`. Alpha, off by default.
@@ -380,11 +380,9 @@ class Model {
       filterConstructor = null;
     }
 
-    return (this.constructor as ModelClass).traverseAsync(
-      filterConstructor as TraverseFilter,
-      this,
-      callback,
-    );
+    return (this.constructor as ModelClass)
+      .traverseAsync(filterConstructor as TraverseFilter, this, callback)
+      .then(() => this);
   }
 
   $omitFromJson(): string[] | undefined;
@@ -665,18 +663,6 @@ class Model {
     return cachedGet(this, '$$virtualAttributes', getVirtualAttributes);
   }
 
-  static getDefaultGraphOptions(): Record<string, unknown> | null {
-    return this.defaultGraphOptions;
-  }
-
-  static getRelatedFindQueryMutates(): boolean {
-    return this.relatedFindQueryMutates;
-  }
-
-  static getRelatedInsertQueryMutates(): boolean {
-    return this.relatedInsertQueryMutates;
-  }
-
   static query(trx?: Knex | null): QueryBuilder {
     const query = this.QueryBuilder.forClass(this).transacting(trx);
     this.onCreateQuery(query);
@@ -875,12 +861,15 @@ class Model {
     });
 
     // The traversers have all been called above, so a concurrency limit here
-    // would limit nothing.
-    return Promise.all(promises);
+    // would limit nothing. Resolves nothing, as the typings say: before 5.0 it
+    // resolved what the traversers returned.
+    return Promise.all(promises).then(resolveNothing);
   }
 }
 
 type ModelClass = typeof Model;
+
+function resolveNothing(): void {}
 
 Object.defineProperties(Model, {
   isObjectionModelClass: {
@@ -950,7 +939,7 @@ Model.defaultGraphOptions = null;
 Model.defaultFindOptions = Object.freeze({});
 Model.modifiers = null;
 Model.useLimitInFirst = false;
-Model.useAfterFindInGraphs = false;
+Model.useAfterFindInGraphs = true;
 Model.useSqlCache = false;
 Model.columnNameMappers = null;
 Model.relatedFindQueryMutates = false;
@@ -1027,7 +1016,7 @@ function relatedQuery(
 
       const operation = relation.find(builder, owner);
 
-      operation.assignResultToOwner = modelClass.getRelatedFindQueryMutates();
+      operation.assignResultToOwner = modelClass.relatedFindQueryMutates;
       operation.alwaysReturnArray = alwaysReturnArray;
       operation.alias = isSubQuery ? relation.name : null;
 
@@ -1037,7 +1026,7 @@ function relatedQuery(
       const owner = writeOperationOwner(builder, 'insert');
       const operation = relation.insert(builder, owner) as Operation;
 
-      operation.assignResultToOwner = modelClass.getRelatedInsertQueryMutates();
+      operation.assignResultToOwner = modelClass.relatedInsertQueryMutates;
       return operation;
     })
     .updateOperationFactory((builder) => {

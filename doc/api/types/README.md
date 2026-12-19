@@ -476,6 +476,26 @@ You can replace this error by overriding [Model.createNotFoundError()](/api/mode
 
 See the [error handling recipe](/recipes/error-handling.html) for more info.
 
+## `class` ModifierNotFoundError
+
+```js
+const { ModifierNotFoundError } = require('objection');
+```
+
+Thrown by the static [modifierNotFound()](/api/model/static-methods.html#static-modifiernotfound) hook when a query uses a modifier that isn't in the model's [modifiers](/api/model/static-properties.html#static-modifiers). `modifierName` is the modifier that wasn't found. It's also `Model.ModifierNotFoundError`.
+
+In `withGraphFetched()`, `withGraphJoined()` and `joinRelated()`, an unknown modifier throws a [ValidationError](#class-validationerror) of type `RelationExpression` instead, as the modifier comes from a relation expression.
+
+```js
+try {
+  await Person.query().modify('noSuchModifier');
+} catch (err) {
+  if (err instanceof ModifierNotFoundError) {
+    err.modifierName; // 'noSuchModifier'
+  }
+}
+```
+
 ## `class` Relation
 
 `Relation` is a parsed and normalized instance of a [RelationMapping](/api/types/#type-relationmapping). `Relation`s can be accessed using the [getRelations](/api/model/static-methods.html#static-getrelations) method.
@@ -865,6 +885,7 @@ These types only exist in the typings. Import them from `'objection'` like the c
 | `QueryBuilderState`, `DefaultQueryBuilderState<M, R>` | The type-level state of a query builder. Custom query builders take it as their third type parameter. See [Custom query builders need one declaration](/fork/typescript.html#custom-query-builders-need-one-declaration). |
 | `ModelProps<M>`, `ModelRelations<M>`         | The names of the properties of model `M` that aren't relations, and the names of the relation properties. See [`ModelProps` and `ModelRelations`](/fork/typescript.html#modelprops-and-modelrelations-recognize-more-relation-types). |
 | `ModelObject<M>`, `PartialModelObject<M>`, `PartialModelGraph<M>` | A POJO with the data properties of model `M`, one with some of them (the input of `insert()` and `patch()`), and a graph of them (the input of `insertGraph()` and `upsertGraph()`).                         |
+| `ModelJson<M>`                               | What `toJSON()` and `$toJson()` of model `M` return: its data properties, with related models as plain objects too, recursively. It also works for `this` in a model's own methods: `this.toJSON().name`. Since 5.0; before, `toJSON()` returned `ModelObject<M>`. |
 | `JoinBuilder`                                | The builder passed to join callbacks. Every column can be a `ref()` or `Model.ref()`. See [Join callbacks are typed as `JoinBuilder`](/fork/typescript.html#join-callbacks-are-typed-as-joinbuilder).                           |
 | `ReferenceBuilder<T>`, `FunctionBuilder<T>`, `CaseBuilder<T>` | The builders of `ref()`, `fn()` and `fn.case()`. `T` is the type of the value, which the [expression methods](/api/objection/#expressions) check values against. See [Typed `fn` and `ref`](/fork/typescript.html#typed-fn-and-ref). |
 | `RelationMappings`, `RelationMappingsThunk`  | The type of `relationMappings`. Annotating `relationMappings` with them turns off the inference of the relation types.                                                                                                          |

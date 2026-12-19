@@ -1805,17 +1805,13 @@ describe('QueryBuilder', () => {
     expect(() => {
       QueryBuilder.forClass(TestModel).where('id', undefined).toKnexQuery();
     }).to.throwException((err) => {
-      expect(err.message).to.equal(
-        "undefined passed as argument #1 for 'where' operation. Call skipUndefined() method to ignore the undefined values.",
-      );
+      expect(err.message).to.equal("undefined passed as argument #1 for 'where' operation");
     });
 
     expect(() => {
       QueryBuilder.forClass(TestModel).orWhere('id', '<', undefined).toKnexQuery();
     }).to.throwException((err) => {
-      expect(err.message).to.equal(
-        "undefined passed as argument #2 for 'orWhere' operation. Call skipUndefined() method to ignore the undefined values.",
-      );
+      expect(err.message).to.equal("undefined passed as argument #2 for 'orWhere' operation");
     });
 
     expect(() => {
@@ -1830,47 +1826,19 @@ describe('QueryBuilder', () => {
       QueryBuilder.forClass(TestModel).delete().whereIn('id', [1, undefined, 3]).toKnexQuery();
     }).to.throwException((err) => {
       expect(err.message).to.equal(
-        "undefined passed as an item in argument #1 for 'whereIn' operation. Call skipUndefined() method to ignore the undefined values.",
+        "undefined passed as an item in argument #1 for 'whereIn' operation",
       );
     });
   });
 
-  it('undefined values as query builder method arguments should be ignored if `skipUndefined` is called', () => {
+  it('an undefined id of deleteById() should raise an exception', () => {
+    // The id is the only condition of deleteById(), so leaving it out would
+    // delete every row.
     expect(() => {
-      QueryBuilder.forClass(TestModel).skipUndefined().where('id', undefined).toKnexQuery();
-    }).to.not.throwException();
-
-    expect(() => {
-      QueryBuilder.forClass(TestModel).skipUndefined().orWhere('id', '<', undefined).toKnexQuery();
-    }).to.not.throwException();
-
-    expect(() => {
-      QueryBuilder.forClass(TestModel).skipUndefined().orWhere('id', undefined, 10).toKnexQuery();
-    }).to.not.throwException();
-
-    // The id is the only condition of deleteById(), so skipUndefined() doesn't
-    // leave it out: that would delete every row.
-    expect(() => {
-      QueryBuilder.forClass(TestModel).skipUndefined().deleteById(undefined).toKnexQuery();
+      QueryBuilder.forClass(TestModel).deleteById(undefined).toKnexQuery();
     }).to.throwException((err) => {
       expect(err.message).to.equal('undefined was passed to deleteById');
     });
-
-    expect(() => {
-      QueryBuilder.forClass(TestModel)
-        .skipUndefined()
-        .delete()
-        .whereIn('id', undefined)
-        .toKnexQuery();
-    }).to.not.throwException();
-
-    expect(() => {
-      QueryBuilder.forClass(TestModel)
-        .skipUndefined()
-        .delete()
-        .whereIn('id', [1, undefined, 3])
-        .toKnexQuery();
-    }).to.not.throwException();
   });
 
   it('all query builder methods should work if model is not bound to a knex, when the query is', () => {

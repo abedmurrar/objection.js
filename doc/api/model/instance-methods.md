@@ -929,7 +929,7 @@ Shortcut for [Model.traverse(filterConstructor, this, callback)](/api/model/stat
 person.$traverseAsync(filterConstructor, callback);
 ```
 
-Shortcut for [Model.traverseAsync(filterConstructor, this, callback)](/api/model/static-methods.html#static-traverseasync).
+Shortcut for [Model.traverseAsync(filterConstructor, this, callback)](/api/model/static-methods.html#static-traverseasync). Resolves the model itself, like `$traverse()` returns it.
 
 ## $knex()
 
@@ -1036,7 +1036,7 @@ Validates the model instance.
 Calls [\$beforeValidate](/api/model/instance-methods.html#beforevalidate) and [\$afterValidate](/api/model/instance-methods.html#aftervalidate) methods. This method is called automatically from [fromJson](/api/model/static-methods.html#static-fromjson) and [\$setJson](/api/model/instance-methods.html#setjson) methods. This method can also be
 called explicitly when needed.
 
-Without the `json` argument, the model is validated without its relation properties. This is how [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) validate each model. See [validation in graph writes](/guide/validation.html#validation-in-graph-writes).
+Without the `json` argument, the model is validated with the relations it has loaded, as they are. This is how [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) validate each model. Before 5.0 the relations were left out. See [validation in graph writes](/guide/validation.html#validation-in-graph-writes).
 
 ##### Arguments
 

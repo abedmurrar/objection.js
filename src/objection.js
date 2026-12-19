@@ -16,6 +16,7 @@ const { QueryBuilderOperation } = require('./queryBuilder/operations/QueryBuilde
 const { RelationExpression } = require('./queryBuilder/RelationExpression');
 const { ValidationError } = require('./model/ValidationError');
 const { NotFoundError } = require('./model/NotFoundError');
+const { ModifierNotFoundError } = require('./model/ModifierNotFoundError');
 const { AjvValidator } = require('./model/AjvValidator');
 const { Validator } = require('./model/Validator');
 const { Relation } = require('./relations/Relation');
@@ -53,6 +54,7 @@ module.exports = {
   RelationExpression,
   ValidationError,
   NotFoundError,
+  ModifierNotFoundError,
   AjvValidator,
   Validator,
   Relation,

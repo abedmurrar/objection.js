@@ -46,9 +46,10 @@ class ObjectionToKnexConvertingOperation extends QueryBuilderOperation {
     return convertArgs(this.name, builder, this.args as unknown[]);
   }
 
-  onAdd(builder: QueryBuilder, args: ArrayLike<unknown>): boolean {
+  onAdd(_builder: QueryBuilder, args: ArrayLike<unknown>): boolean {
     this.args = Array.from(args);
-    return shouldBeAdded(this.name, builder, this.args);
+    assertNoUndefinedArgs(this.name, this.args);
+    return true;
   }
 
   clone(): this {
@@ -58,36 +59,24 @@ class ObjectionToKnexConvertingOperation extends QueryBuilderOperation {
   }
 }
 
-function shouldBeAdded(opName: string | null, builder: QueryBuilder, args: unknown[]): boolean {
-  const skipUndefined = builder.internalOptions().skipUndefined;
-
+// An undefined argument is a mistake, like an unset variable: leaving the
+// condition out would match more rows than meant.
+function assertNoUndefinedArgs(opName: string | null, args: unknown[]): void {
   for (let i = 0, l = args.length; i < l; ++i) {
-    const arg = args[i];
-
-    if (isUndefined(arg)) {
-      if (skipUndefined) {
-        return false;
-      } else {
-        throw new Error(
-          `undefined passed as argument #${i} for '${opName}' operation. Call skipUndefined() method to ignore the undefined values.`,
-        );
-      }
+    if (isUndefined(args[i])) {
+      throw new Error(`undefined passed as argument #${i} for '${opName}' operation`);
     }
   }
-
-  return true;
 }
 
 function convertArgs(opName: string | null, builder: QueryBuilder, args: unknown[]): unknown[] {
-  const skipUndefined = builder.internalOptions().skipUndefined;
-
   return args.map((arg, i) => {
     if (hasToKnexRawMethod(arg)) {
       return convertToKnexRaw(arg, builder);
     } else if (isObjectionQueryBuilderBase(arg)) {
       return convertQueryBuilderBase(arg, builder);
     } else if (isArray(arg)) {
-      return convertArray(arg, builder, i, opName, skipUndefined);
+      return convertArray(arg, builder, i, opName);
     } else if (isModelClass(arg)) {
       // Model classes can be used in place of their table names, for example
       // `join(Pet, ...)`. They are functions, so this check must come first.
@@ -97,7 +86,7 @@ function convertArgs(opName: string | null, builder: QueryBuilder, args: unknown
     } else if (isModel(arg)) {
       return convertModel(arg as { $toDatabaseJson(): unknown });
     } else if (isPlainObject(arg)) {
-      return convertPlainObject(arg, builder, i, opName, skipUndefined);
+      return convertPlainObject(arg, builder, i, opName);
     } else {
       return arg;
     }
@@ -140,21 +129,16 @@ function convertArray(
   builder: QueryBuilder,
   i: number,
   opName: string | null,
-  skipUndefined: boolean,
 ): unknown[] {
   return arr.map((item) => {
     if (item === undefined) {
-      if (!skipUndefined) {
-        throw new Error(
-          `undefined passed as an item in argument #${i} for '${opName}' operation. Call skipUndefined() method to ignore the undefined values.`,
-        );
-      }
+      throw new Error(`undefined passed as an item in argument #${i} for '${opName}' operation`);
     } else if (opName === 'orderBy' && isObject(item)) {
       // knex's `orderBy()` only reads `{ column, order, nulls }` objects from
       // an array, so a ref, a raw or a query builder is put in one, and the
       // properties of the object are converted (#2252).
       const obj = isPlainObject(item) ? (item as Record<string, unknown>) : { column: item };
-      return convertPlainObject(obj, builder, i, opName, skipUndefined);
+      return convertPlainObject(obj, builder, i, opName);
     } else if (hasToKnexRawMethod(item)) {
       return convertToKnexRaw(item, builder);
     } else if (isObjectionQueryBuilderBase(item)) {
@@ -222,17 +206,12 @@ function convertPlainObject(
   builder: QueryBuilder,
   i: number,
   opName: string | null,
-  skipUndefined: boolean,
 ): Record<string, unknown> {
   return Object.keys(obj).reduce((out: Record<string, unknown>, key) => {
     const item = obj[key];
 
     if (item === undefined) {
-      if (!skipUndefined) {
-        throw new Error(
-          `undefined passed as a property in argument #${i} for '${opName}' operation. Call skipUndefined() method to ignore the undefined values.`,
-        );
-      }
+      throw new Error(`undefined passed as a property in argument #${i} for '${opName}' operation`);
     } else if (hasToKnexRawMethod(item)) {
       out[key] = convertToKnexRaw(item, builder);
     } else if (isObjectionQueryBuilderBase(item)) {

@@ -1,5 +1,4 @@
 class InternalOptions {
-  declare skipUndefined: boolean;
   declare keepImplicitJoinProps: boolean;
   declare returnImmediatelyValue: unknown;
   declare isInternalQuery: boolean;
@@ -10,7 +9,6 @@ class InternalOptions {
   declare schema: string | undefined;
 
   constructor() {
-    this.skipUndefined = false;
     this.keepImplicitJoinProps = false;
     this.returnImmediatelyValue = undefined;
     this.isInternalQuery = false;
@@ -22,7 +20,6 @@ class InternalOptions {
   clone(): this {
     const copy = new (this.constructor as new () => this)();
 
-    copy.skipUndefined = this.skipUndefined;
     copy.keepImplicitJoinProps = this.keepImplicitJoinProps;
     copy.returnImmediatelyValue = this.returnImmediatelyValue;
     copy.isInternalQuery = this.isInternalQuery;
