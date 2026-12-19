@@ -82,6 +82,11 @@ function isRelatedFirst(node: GraphNode, graphData: GraphData): boolean {
     return false;
   }
 
+  // A row that another place inserts is related once it's inserted.
+  if (!graphData.nodeDbExistence.doesNodeExistInDb(node)) {
+    return false;
+  }
+
   const relation = node.parentEdge?.relation;
   const parentNode = node.parentNode;
 

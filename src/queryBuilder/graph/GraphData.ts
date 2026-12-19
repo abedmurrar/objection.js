@@ -85,9 +85,9 @@ class GraphData {
   // no operations, or that a recursive `upsertGraph()` writes. References into
   // those branches are resolved with these.
   declare nodesBeforePruning: GraphNode[];
-  // See `keptNodeForRow()` and `placedNodeForRow()`.
-  declare _keptNodesByRowKey: Map<string, GraphNode> | null;
-  declare _placedNodesByRowKey: Map<string, GraphNode> | null;
+  // See `keptNodesForRow()` and `placedNodesForRow()`.
+  declare _keptNodesByRowKey: Map<string, GraphNode[]> | null;
+  declare _placedNodesByRowKey: Map<string, GraphNode[]> | null;
 
   constructor({ graph, currentGraph, graphOptions, nodeDbExistence }: GraphDataOptions) {
     this.graph = graph;
@@ -135,58 +135,49 @@ class GraphData {
   }
 
   // The node that keeps the row of `currentNode` in another place of the
-  // graph, by relating or patching it there, or by upserting it below a related
-  // node, or `null`. Such a row must not be deleted where the graph leaves it
-  // out (#214). Only call this after pruning.
+  // graph, the last of `keptNodesForRow()`, or `null`.
   keptNodeForRow(currentNode: GraphNode): GraphNode | null {
-    if (this._keptNodesByRowKey === null) {
-      const keptNodes = new Map<string, GraphNode>();
+    return this.keptNodesForRow(currentNode).at(-1) ?? null;
+  }
 
-      // It's called while the nodes of the current graph are planned, after
-      // those of the graph: the nodes of the graph have their actions, and the
-      // pruned ones don't.
-      for (const node of this.nodesBeforePruning) {
-        if (node.hasId && isKeptNode(node)) {
-          keptNodes.set(getRowKey(node), node);
-        }
-      }
-
-      this._keptNodesByRowKey = keptNodes;
-    }
+  // The nodes that keep the row of `currentNode` in other places of the graph,
+  // by relating or patching it there, or by upserting it below a related node.
+  // Such a row must not be deleted where the graph leaves it out (#214). Only
+  // call this after pruning.
+  keptNodesForRow(currentNode: GraphNode): GraphNode[] {
+    // It's called while the nodes of the current graph are planned, after
+    // those of the graph: the nodes of the graph have their actions, and the
+    // pruned ones don't.
+    this._keptNodesByRowKey ??= groupByRowKey(
+      this.nodesBeforePruning,
+      (node) => node.hasId && isKeptNode(node),
+    );
 
     return (
-      this._keptNodesByRowKey.get(getRowKey(currentNode)) ||
-      this.graphOptions.outerGraphData?.placedNodeForRow(currentNode) ||
-      null
+      this._keptNodesByRowKey.get(getRowKey(currentNode)) ??
+      this.graphOptions.outerGraphData?.placedNodesForRow(currentNode) ??
+      NO_NODES
     );
   }
 
   // For the recursive `upsertGraph()` calls below related nodes, which run
-  // after this graph's writes: the node that this graph, or a graph that it is
+  // after this graph's writes: the nodes that this graph, or a graph that it is
   // a recursive call of, places the row of `currentNode` with, by inserting,
   // relating or patching it, or by upserting it below a related node. Such a
-  // row is kept like those of `keptNodeForRow()`: the recursive call only sees
+  // row is kept like those of `keptNodesForRow()`: the recursive call only sees
   // its own graph, and deleted a row that this graph had just inserted or moved
   // there, e.g. a new pet that a moved pet's `siblings` leave out (dito
   // 90869e85).
-  placedNodeForRow(currentNode: GraphNode): GraphNode | null {
-    if (this._placedNodesByRowKey === null) {
-      const placedNodes = new Map<string, GraphNode>();
-
-      for (const node of this.nodesBeforePruning) {
-        // Inserted nodes have their ids by now.
-        if ((node.action === 'insert' || isKeptNode(node)) && node.obj.$hasId()) {
-          placedNodes.set(getRowKey(node), node);
-        }
-      }
-
-      this._placedNodesByRowKey = placedNodes;
-    }
+  placedNodesForRow(currentNode: GraphNode): GraphNode[] | undefined {
+    // Inserted nodes have their ids by now.
+    this._placedNodesByRowKey ??= groupByRowKey(
+      this.nodesBeforePruning,
+      (node) => (node.action === 'insert' || isKeptNode(node)) && node.obj.$hasId(),
+    );
 
     return (
-      this._placedNodesByRowKey.get(getRowKey(currentNode)) ||
-      this.graphOptions.outerGraphData?.placedNodeForRow(currentNode) ||
-      null
+      this._placedNodesByRowKey.get(getRowKey(currentNode)) ??
+      this.graphOptions.outerGraphData?.placedNodesForRow(currentNode)
     );
   }
 }
@@ -212,6 +203,30 @@ function isUpsertedBelowRelatedNode(node: GraphNode): boolean {
   return parentNode.action !== null
     ? parentNode.action === 'relate'
     : isUpsertedBelowRelatedNode(parentNode);
+}
+
+const NO_NODES: GraphNode[] = [];
+
+function groupByRowKey(
+  nodes: GraphNode[],
+  filter: (node: GraphNode) => boolean,
+): Map<string, GraphNode[]> {
+  const groups = new Map<string, GraphNode[]>();
+
+  for (const node of nodes) {
+    if (filter(node)) {
+      const key = getRowKey(node);
+      const group = groups.get(key);
+
+      if (group) {
+        group.push(node);
+      } else {
+        groups.set(key, [node]);
+      }
+    }
+  }
+
+  return groups;
 }
 
 function getRowKey(node: GraphNode): string {
