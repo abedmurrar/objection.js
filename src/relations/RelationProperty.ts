@@ -74,6 +74,11 @@ class RelationProperty {
     );
   }
 
+  // Whether the index:th property is a column, not a key in a json column.
+  isColumn(index: number): boolean {
+    return this._refs[index].isPlainColumnRef;
+  }
+
   // Whether the index:th property is a key at the top level of a json column,
   // like `data:ownerId`.
   isTopLevelJsonKey(index: number): boolean {

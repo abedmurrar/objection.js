@@ -4,9 +4,18 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
-### Features
+## 4.12.23 (2026-12-19)
 
-- `useSqlCache` (alpha) caches `patch()` and `update()` of plain values, like `Person.query().patch({ name }).findById(id)` and `person.$query().patch({ age })`, after the `$beforeUpdate()` hooks. A patch with `null`, `raw()` or a field expression is built as usual.
+### Fixes
+
+- `upsertGraph()` with `unrelate` swaps the rows of two `HasOneRelation` slots whose keys the schema or the database requires. The rows left their slots by setting their keys to null, which failed the schema's `ownerId: { type: 'integer' }`, or a `NOT NULL` column. The key is now cleared without validation, as the row's relate gives it the new key right after, and not at all where the column doesn't allow null. Ported from [ditojs/objection](/fork/dito.md).
+- `upsertGraph()` on MySQL and MariaDB, outside a transaction, writes the rows that move between `HasOneRelation` slots one at a time. Two of them, written at once on two connections, could deadlock on the locks of a unique key: 2 of 25 swaps did in the tests.
+
+## 4.12.22 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` inserts a row into the slot of a `HasOneRelation` after the current row of the slot moves to an owner that the graph inserts. With person 3 new, `[{ id: 1, onePet: { id: 3, name: 'c' } }, { id: 3, onePet: { id: 1 } }]` inserted pet 3 while pet 1 still held person 1's slot, which failed on a unique `ownerId`. Pet 3, and new rows that read its keys, are now inserted after the move. If a relate or patch reads them, the order stays as before. Ported from [ditojs/objection](/fork/dito.md).
 
 ## 4.12.21 (2026-12-19)
 
