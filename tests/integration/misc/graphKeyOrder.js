@@ -126,6 +126,13 @@ module.exports = (session) => {
         { id: 12, name: 'Tom', ownerId: 1 },
         { id: 13, name: 'Kit', ownerId: 3 },
       ]);
+
+      // The rows above have their ids, which don't move the sequences.
+      if (session.isPostgres()) {
+        for (const table of ['kgo_person', 'kgo_badge', 'kgo_pet']) {
+          await knex.raw(`select setval('"${table}_id_seq"', 1000)`);
+        }
+      }
     });
 
     function selectBadges() {
