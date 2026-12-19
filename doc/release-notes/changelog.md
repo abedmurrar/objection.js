@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` relates new rows by the stored key of a row that `noUpdate` doesn't write. With `{ id: 1, code: 'x', badges: [{ name: 'nb' }] }` and `noUpdate`, the new badge got `personCode: 'x'`, a code that no person has, or a foreign key error. It now gets person 1's stored code, which the returned graph shows too. Ported from [ditojs/objection](/fork/dito.md).
 
+## 4.12.16 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` with a row in several places, like the same root twice in an array, `[{ id: 1, pets: [{ id: 4 }] }, { id: 1, name: 'a' }]`, removes the rows that the relation of one place leaves out, whatever the order of the places. Before, it only did when the place with the relation came last, and otherwise kept the left-out pets, or the replaced `BelongsToOneRelation` row. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.15 (2026-12-19)
 
 ### Fixes

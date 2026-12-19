@@ -14,7 +14,7 @@ import { RelationExpression } from '../RelationExpression';
 import { deprecate } from '../../utils/deprecate';
 import { GraphNodeDbExistence } from './GraphNodeDbExistence';
 import { GraphData } from './GraphData';
-import { uniqBy, asArray, isObject } from '../../utils/objectUtils';
+import { uniqBy, asArray, isObject, groupBy } from '../../utils/objectUtils';
 import type { Graph, GraphEdge, GraphModel, GraphNode } from './GraphData';
 import type { GraphOptionsInput } from './GraphOptions';
 import type { QueryBuilder } from '../QueryBuilder';
@@ -203,9 +203,12 @@ function pruneDeletedBranches(graphData: GraphData): void {
   const deleteNodes = currentGraph.nodes.filter((currentNode) => !graph.nodeForNode(currentNode));
   const roots = findRoots(deleteNodes);
 
-  // Don't delete relations the current graph doesn't even mention.
-  // So if the parent node doesn't even have the relation, it's not
-  // supposed to be deleted.
+  // Don't delete relations the graph doesn't even mention. So if no place of
+  // the parent row has the relation, it's not supposed to be deleted. A row
+  // may have several places, like `[{ id: 1, pets: [] }, { id: 1, name: 'a' }]`,
+  // and `nodeForNode()` only finds one of them (dito 90869e85).
+  let nodesByIdPathKey: Map<string | null, GraphNode[]> | null = null;
+
   const rootsNotInRelation = roots.filter((deleteRoot) => {
     if (!deleteRoot.parentNode) {
       return false;
@@ -218,7 +221,14 @@ function pruneDeletedBranches(graphData: GraphData): void {
       return false;
     }
 
-    return parentNode.obj[relation.name] === undefined;
+    if (parentNode.obj[relation.name] !== undefined) {
+      return false;
+    }
+
+    nodesByIdPathKey ??= groupBy(graph.nodes, (node: GraphNode) => node.idPathKey);
+    const parentNodes = nodesByIdPathKey.get(parentNode.idPathKey) ?? [];
+
+    return parentNodes.every((node) => node.obj[relation.name] === undefined);
   });
 
   removeBranchesFromGraph(roots, currentGraph);
