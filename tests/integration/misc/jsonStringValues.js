@@ -162,6 +162,15 @@ module.exports = (session) => {
       expect(rows.map((row) => row.id)).to.eql(values.map((_, i) => i + 1));
     });
 
+    // A transaction binds new classes, which share the lists of JSON
+    // attributes of the class they're bound from.
+    it('should read the values in a transaction as they were written', async () => {
+      const posts = await Post.transaction((trx) => Post.query(trx).orderBy('id'));
+
+      expect(posts.map((post) => post.meta)).to.eql(values);
+      expect(posts.map((post) => post.notes)).to.eql(values.map((_, i) => ({ i })));
+    });
+
     it('should write back the value it read unchanged', async () => {
       const post = await Post.query().findById(1);
       await post.$query().patch({ meta: post.meta });

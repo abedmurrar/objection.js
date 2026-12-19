@@ -156,6 +156,14 @@ function getParsedJsonAttributes(modelClass: ModelClass): string[] {
   return attrs;
 }
 
+// Gives `boundModelClass`, a class that `bindKnex()` binds from `modelClass`,
+// the lists of `modelClass`, whose schema it shares: every transaction binds
+// new classes, which computed them again for each operation.
+function shareJsonAttributeCaches(modelClass: ModelClass, boundModelClass: ModelClass): void {
+  jsonStringAttributes.set(boundModelClass, getJsonStringAttributes(modelClass));
+  parsedJsonAttributes.set(boundModelClass, getParsedJsonAttributes(modelClass));
+}
+
 // The types of a property of a JSON schema, with those of its `anyOf` or
 // `oneOf`.
 function schemaTypes(prop: JsonSchema): unknown[] {
@@ -181,6 +189,7 @@ function tryParseJson(maybeJsonStr: string): unknown {
 }
 
 export {
+  shareJsonAttributeCaches,
   parseJsonAttributes,
   formatJsonAttributes,
   getJsonAttributes,
