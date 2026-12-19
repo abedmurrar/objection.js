@@ -34,6 +34,12 @@ function splitQueryProps(
       const key = keys[i];
       const value = json[key];
 
+      if (key === '__proto__') {
+        // Assigned, it would become the prototype of `modelProps`, whose
+        // inherited values validation reads. See `setFast()`.
+        continue;
+      }
+
       if (isQueryProp(value)) {
         queryProps[key] = value;
         delete (model as ModelJson)[key];

@@ -8,6 +8,30 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - Security: the caches of parsed relation expressions, of field expressions and of the `snakeCaseMappers()` and `knexSnakeCaseMappers()` conversions had no bound. Apps that pass a relation expression from a query string to `withGraphFetched()` or `allowGraph()`, or write models with keys from a request body (`'data:a'` is a field expression, and the mappers convert every key), kept every new string a client sent in memory, so a client could make the process run out of memory. Each cache now stops adding entries at 10,000 of them, or when their keys add up to 1,000,000 characters, and keeps what it has. Long expressions are still cached while they fit. Fixes the bug found by Swaraj Nandedkar in [ditojs/objection](/fork/dito.md) [#2817](https://github.com/Vincit/objection.js/pull/2817).
 
+## 4.11.5 (2026-12-19)
+
+### Fixes
+
+- With knex's `better-sqlite3` client, a database error came through as the driver's own `SqliteError`, so `err instanceof UniqueViolationError` and the other checks of [error handling](/recipes/error-handling.md) were false. It's wrapped in the same classes as with the `sqlite3` client, with the same `table`, `columns` and `column`, and a duplicate primary key is a `UniqueViolationError`. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.11.4 (2026-12-18)
+
+### Fixes
+
+- A `#ref` at the root of `insertGraph()` or `upsertGraph()`, like `[{ '#id': 'a' }, { '#ref': 'a' }]`, failed with "Cannot read properties of null". It throws a `ValidationError` of type `InvalidGraph` that names the reference, before any query runs. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.11.3 (2026-12-18)
+
+### Fixes
+
+- TypeScript: `transaction(trxOrKnex, callback)` of a `ModelClass<M>`, like the one `query.modelClass()` returns, takes `undefined` as the transaction, as the static `Model.transaction()` already did. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.11.2 (2026-12-18)
+
+### Fixes
+
+- Security: a `__proto__` key in the JSON given to a model, which `JSON.parse()` makes from a request body like `{"__proto__": {"isAdmin": true}}`, replaced the model's prototype in `fromJson()`, `$setJson()`, `$set()` and `fromDatabaseJson()`, also of related models in a graph. The model stopped being a model, and inherited the sender's values. It also let such a value satisfy a `required` property in validation when the JSON had a query property like `raw()`. The key is skipped now. `Object.prototype` itself wasn't changed. Fixes the bug found by Swaraj Nandedkar in [ditojs/objection](/fork/dito.md) [#592](https://github.com/ditojs/objection/pull/592).
+
 ## 4.11.1 (2026-12-18)
 
 ### Fixes

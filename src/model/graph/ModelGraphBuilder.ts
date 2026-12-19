@@ -141,6 +141,15 @@ class ModelGraphBuilder {
         continue;
       }
 
+      // A `#ref` puts its model in the relation it's in, and a root isn't in
+      // one. It failed with a TypeError further on.
+      if (node.parentEdge === null) {
+        throw node.modelClass.createValidationError({
+          type: ValidationErrorType.InvalidGraph,
+          message: `the reference to "${ref}" at the root of the graph has no relation to place its model in`,
+        });
+      }
+
       const refNode = nodesByUid.get(ref);
 
       if (!refNode) {
