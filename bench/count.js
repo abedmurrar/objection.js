@@ -76,7 +76,7 @@ if (!counter) {
   process.exit(1);
 }
 
-function count(testCase, lib, iterations) {
+function count(testCase, lib, warmup, iterations) {
   const args = [
     ...counter.args,
     process.execPath,
@@ -98,10 +98,13 @@ function count(testCase, lib, iterations) {
     // made them count 28-43% more instructions, so it is left to V8.
     '--initial-old-space-size=512',
     '--no-allocation-site-pretenuring',
+    // For the collection before the measured iterations, in count-worker.js.
+    '--expose-gc',
     path.join(__dirname, 'count-worker.js'),
     testCase.scenarioFile,
     testCase.name,
     path.resolve(lib),
+    String(warmup),
     String(iterations),
   ];
 
@@ -129,7 +132,8 @@ function count(testCase, lib, iterations) {
 
 // The iterations for about `opt.target` instructions, from a short run.
 async function iterationsFor(testCase, lib) {
-  const estimate = ((await count(testCase, lib, 300)) - (await count(testCase, lib, 100))) / 200;
+  const estimate =
+    ((await count(testCase, lib, 100, 200)) - (await count(testCase, lib, 100, 0))) / 200;
   return Math.min(20000, Math.max(300, Math.round(opt.target / Math.max(estimate, 1))));
 }
 
@@ -138,8 +142,8 @@ async function perOp(testCase, lib, iterations) {
   const values = [];
 
   for (let run = 0; run < opt.runs; ++run) {
-    const base = await count(testCase, lib, warmup);
-    const full = await count(testCase, lib, warmup + iterations);
+    const base = await count(testCase, lib, warmup, 0);
+    const full = await count(testCase, lib, warmup, iterations);
     values.push((full - base) / iterations);
   }
 
