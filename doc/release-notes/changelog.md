@@ -4,6 +4,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.12.21 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` relates the rows of a model's `HasManyRelation` by the key that its `BelongsToOneRelation` relates, like the `siblings` of `{ id: 10, owner: { id: 2 }, siblings: [{ id: 11 }] }`, which follow pet 10 to person 2. They moved first with pet 10's old `ownerId`, as the owner relate writes the new one later, and were lost when that owner was deleted. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.20 (2026-12-19)
 
 ### Fixes
