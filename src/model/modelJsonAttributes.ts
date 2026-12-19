@@ -32,13 +32,6 @@ function isJsonText(modelClass: ModelClass, attr: string): boolean {
   return !readingParsedJson || !getJsonStringAttributes(modelClass).has(attr);
 }
 
-// Whether the rows being read come from a driver that returns JSON columns
-// parsed. The callers that read many rows of a class ask once, and parse the
-// JSON attributes their class gives for that driver.
-function readsParsedJson(): boolean {
-  return readingParsedJson;
-}
-
 function parseJsonAttributes(json: ModelJson, modelClass: ModelClass): ModelJson {
   const jsonAttr = modelClass.getJsonAttributes();
 
@@ -155,9 +148,7 @@ export {
   parseJsonAttributes,
   formatJsonAttributes,
   getJsonAttributes,
-  getJsonStringAttributes,
   isJsonText,
   readDatabaseRows,
-  readsParsedJson,
   tryParseJson,
 };

@@ -9,6 +9,8 @@ import {
   parseJsonValue,
 } from '../../model/modelDatabaseRows';
 import type { DatabaseRowWriter } from '../../model/modelDatabaseRows';
+import { isJsonText } from '../../model/modelJsonAttributes';
+import type { ModelClass } from '../../model/Model';
 import type { FlatRow, JoinModel } from './RelationJoiner';
 import type { TableNode } from './TableNode';
 import type { TableTree } from './TableTree';
@@ -196,9 +198,6 @@ const NO_CHILD_MAPS: Map<string, ModelEntry>[] = [];
 interface ColumnWriter {
   aliases: string[];
   props: string[];
-  // Whether each column is parsed as JSON. The writers are created for each
-  // parse, so this is decided for the driver of its rows, see
-  // `isJsonProperty()`.
   isJson: boolean[];
 }
 
@@ -226,7 +225,10 @@ function writeColumns(writer: ColumnWriter, model: JoinModel, flatRow: FlatRow):
 
   for (let i = 0, l = props.length; i < l; ++i) {
     const value = flatRow[aliases[i]];
-    model[props[i]] = isJson[i] ? parseJsonValue(value) : value;
+    model[props[i]] =
+      isJson[i] && isJsonText(model.constructor as ModelClass, props[i])
+        ? parseJsonValue(value)
+        : value;
   }
 
   return model;
