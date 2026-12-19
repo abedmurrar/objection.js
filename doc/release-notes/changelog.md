@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` keeps a row under the parent that it names, when that parent's relation leaves it out, like `{ id: 2, parent: { id: 1, children: [] } }`. Before, person 2 was unrelated, although the graph places it under person 1 through its own `parent`. Ported from [ditojs/objection](/fork/dito.md).
 
+## 4.12.16 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` with a row in several places, like the same root twice in an array, `[{ id: 1, pets: [{ id: 4 }] }, { id: 1, name: 'a' }]`, removes the rows that the relation of one place leaves out, whatever the order of the places. Before, it only did when the place with the relation came last, and otherwise kept the left-out pets, or the replaced `BelongsToOneRelation` row. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.15 (2026-12-19)
 
 ### Fixes
