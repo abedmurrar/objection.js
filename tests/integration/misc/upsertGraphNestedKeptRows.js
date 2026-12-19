@@ -144,6 +144,56 @@ module.exports = (session) => {
       expect(await knex('nested_kept_pet').where('id', 11)).to.have.length(1);
     });
 
+    // Pet 20 doesn't exist: the liked pets insert it, and the pets relate it
+    // once it's inserted.
+    it('should relate a row that another place inserts', async () => {
+      await Person.query(knex).upsertGraph(
+        { id: 3, pets: [{ id: 20 }], likedPets: [{ id: 20, name: 'x' }] },
+        { relate: true, insertMissing: ['likedPets'], noDelete: true },
+      );
+
+      expect((await selectPets()).find((pet) => pet.id === 20)).to.eql({
+        id: 20,
+        name: 'x',
+        ownerId: 3,
+      });
+      expect(await knex('nested_kept_like').where('personId', 3).pluck('petId')).to.eql([20]);
+    });
+
+    // Both places insert missing rows: the first inserts pet 20, and the second
+    // relates it, instead of inserting it again.
+    it('should insert a row that two places insert once', async () => {
+      await Person.query(knex).upsertGraph(
+        { id: 3, pets: [{ id: 20, name: 'x' }], likedPets: [{ id: 20 }] },
+        { relate: true, insertMissing: true, noDelete: true },
+      );
+
+      expect((await selectPets()).find((pet) => pet.id === 20)).to.eql({
+        id: 20,
+        name: 'x',
+        ownerId: 3,
+      });
+      expect(await knex('nested_kept_like').where('personId', 3).pluck('petId')).to.eql([20]);
+    });
+
+    // The siblings of pet 10, which the new person's pets relate, leave out pet
+    // 20, which its pets relate through the same key and its liked pets insert.
+    it('should keep a row that one place inserts and another relates through the key of the siblings', async () => {
+      const person = await Person.query(knex).upsertGraph(
+        {
+          name: 'new',
+          pets: [{ id: 10, siblings: [{ id: 10 }] }, { id: 20 }],
+          likedPets: [{ id: 20, name: 'x' }],
+        },
+        { relate: true, insertMissing: ['likedPets'] },
+      );
+
+      expect((await selectPets()).filter((pet) => [10, 20].includes(pet.id))).to.eql([
+        { id: 10, name: 'a', ownerId: person.id },
+        { id: 20, name: 'x', ownerId: person.id },
+      ]);
+    });
+
     // A row that the nested graph leaves out, and no other place keeps, is
     // still removed.
     it('should delete a row that only the place below the related model leaves out', async () => {
