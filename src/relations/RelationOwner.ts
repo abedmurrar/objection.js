@@ -1,6 +1,6 @@
 import { isObject, asArray, uniqBy } from '../utils/objectUtils';
 import { normalizeIds } from '../utils/normalizeIds';
-import { valuesKey } from '../model/modelValues';
+import { valueKey, valuesKey } from '../model/modelValues';
 import type { Relation, RelationModel, RelationQueryBuilder } from './Relation';
 import type { ReferenceBuilder } from '../queryBuilder/ReferenceBuilder';
 import type { RelationProperty } from './RelationProperty';
@@ -74,6 +74,14 @@ class RelationOwner {
       relatedRefs.forEach((relatedRef, i) => {
         builder.where(relatedRef, this.reference[i]);
       });
+    } else if (this.isModels && relation.ownerProp.size === 1) {
+      const values = this._getPropFromModels(relation.ownerProp);
+
+      if (values.length !== 0) {
+        builder.whereInComposite(relatedRefs, values);
+      } else {
+        builder.where(false).resolve([]);
+      }
     } else if (this.isModels || this.isIdentifiers || this.isQueryBuilder) {
       const values = this.getProps(relation);
 
@@ -136,6 +144,25 @@ class RelationOwner {
     }
 
     return uniqBy(props, valuesKey);
+  }
+
+  // The values of a one-column owner property of the models, each once: what
+  // `_getPropsFromModels()` gives, without an array for each owner, and
+  // without the nulls that `whereInComposite()` leaves out of the values of
+  // one column.
+  _getPropFromModels(ownerProp: RelationProperty): unknown[] {
+    const models = this.modelArray;
+    const values = new Map<string | number, unknown>();
+
+    for (let i = 0, l = models.length; i < l; ++i) {
+      const value = ownerProp.getProp(models[i], 0);
+
+      if (value !== null && value !== undefined) {
+        values.set(valueKey(value), value);
+      }
+    }
+
+    return Array.from(values.values());
   }
 
   _getPropsFromIdentifiers(relation: Relation, ownerProp: RelationProperty) {

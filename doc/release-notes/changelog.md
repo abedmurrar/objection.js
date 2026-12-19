@@ -8,6 +8,13 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` with `relate` relates a model of a `BelongsToOneRelation` or a `ManyToManyRelation` whose key isn't the id by that key alone. With a relation from `pets.ownerCode` to `persons.code`, `{ id: 1, owner: { code: 'c1' } }` wrote the pet's `ownerCode`, and then threw `undefined was passed to findById` while patching the person by an id it didn't have, after the first write. The key now only finds the row: the other props of the model, like `{ code: 'c1', label: 'x' }`, are written to the row that has the key. A model given by its id alone, `{ owner: { id: 2 } }`, can't be related by a relation from `code`, and the error now says so, instead of asking for the `relate` option that was given. Fixes the bug reported in [dito #473](https://github.com/ditojs/objection/issues/473).
 
+## 4.14.1 (2026-12-19)
+
+### Performance
+
+- `withGraphFetched()` and `fetchGraph()` match the related rows to their owners by number keys when the join column holds numbers, instead of a string made for every row. Loading `[pets.toys, movies]` for 10,000 people, 100,000 models in all, spent 26 to 29 ms per load matching rows instead of 65 to 80 ms, in a CPU profile on a mocked database. An id `1` still matches a foreign key `'1'`, and `'007'` still doesn't match `7`.
+- The query of an eager load takes the values of a one-column key of its owners without an array for each owner. In the same profile, collecting them took 13 to 14 ms per load instead of 17 to 18 ms. The SQL and its bindings are unchanged.
+
 ## 4.14.0 (2026-12-19)
 
 ### Features
