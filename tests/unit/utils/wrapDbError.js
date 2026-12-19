@@ -101,6 +101,172 @@ describe('wrapDbError', () => {
     expect(wrapped.constructor.name).to.equal('ConstraintViolationError');
   });
 
+  // The errors of MySQL 8.4 with knex's `mysql2` client and of MariaDB 10.6
+  // and 11.4 with both clients, as they are, without their stack.
+  function mysql2Error(sql, code, errno, sqlMessage, sqlState = '23000') {
+    return Object.assign(new Error(`${sql} - ${sqlMessage}`), {
+      code,
+      errno,
+      sqlState,
+      sqlMessage,
+      sql,
+    });
+  }
+
+  function mariadbError(sql, code, errno, sqlMessage, sqlState = '23000') {
+    const err = new Error(
+      `${sql} - (conn:5, no: ${errno}, SQLState: ${sqlState}) ${sqlMessage}\nsql: ${sql} - parameters:[]`,
+    );
+
+    return Object.assign(err, {
+      name: 'SqlError',
+      sqlMessage,
+      text: sqlMessage,
+      sql,
+      fatal: false,
+      errno,
+      sqlState,
+      code,
+    });
+  }
+
+  describe('MySQL and MariaDB errors that db-errors does not know', () => {
+    const insert = 'insert into ck_a (id, age) values (1, -1)';
+
+    function expectWrapped(wrapped, nativeError, name, fields = {}) {
+      expect(wrapped.constructor.name).to.equal(name);
+      expect(wrapped.client).to.equal('mysql');
+      expect(wrapped.nativeError).to.equal(nativeError);
+      expect(wrapped.message).to.equal(nativeError.message);
+
+      for (const [key, value] of Object.entries(fields)) {
+        expect(wrapped[key]).to.eql(value);
+      }
+    }
+
+    it('should wrap a CHECK violation of MySQL as a CheckViolationError', () => {
+      const nativeError = mysql2Error(
+        insert,
+        'ER_CHECK_CONSTRAINT_VIOLATED',
+        3819,
+        "Check constraint 'ck_a_age_check' is violated.",
+        'HY000',
+      );
+
+      expectWrapped(wrapDbError(nativeError), nativeError, 'CheckViolationError', {
+        table: null,
+        constraint: 'ck_a_age_check',
+      });
+    });
+
+    it('should wrap a CHECK violation of MariaDB as a CheckViolationError, from both clients', () => {
+      const sqlMessage = 'CONSTRAINT `ck_a_age_check` failed for `probe`.`ck_a`';
+
+      for (const nativeError of [
+        mariadbError(insert, 'ER_CONSTRAINT_FAILED', 4025, sqlMessage),
+        // mysql2 names MariaDB's 4025 by MySQL's list of codes.
+        mysql2Error(insert, 'ER_INNODB_AUTOEXTEND_SIZE_OUT_OF_RANGE', 4025, sqlMessage),
+      ]) {
+        expectWrapped(wrapDbError(nativeError), nativeError, 'CheckViolationError', {
+          table: 'ck_a',
+          constraint: 'ck_a_age_check',
+        });
+      }
+    });
+
+    it('should wrap invalid JSON of MariaDB as the CheckViolationError of the JSON column', () => {
+      const nativeError = mariadbError(
+        "insert into ck_a (id, doc) values (2, '{bad')",
+        'ER_CONSTRAINT_FAILED',
+        4025,
+        'CONSTRAINT `ck_a.doc` failed for `probe`.`ck_a`',
+      );
+
+      expectWrapped(wrapDbError(nativeError), nativeError, 'CheckViolationError', {
+        table: 'ck_a',
+        constraint: 'ck_a.doc',
+      });
+    });
+
+    it('should wrap invalid JSON of MySQL as a DataError, by its SQLSTATE', () => {
+      const nativeError = mysql2Error(
+        "insert into ck_a (id, doc) values (2, '{bad')",
+        'ER_INVALID_JSON_TEXT',
+        3140,
+        `Invalid JSON text: "Missing a name for object member." at position 1 in value for column 'ck_a.doc'.`,
+        '22032',
+      );
+
+      expectWrapped(wrapDbError(nativeError), nativeError, 'DataError');
+    });
+
+    it('should wrap a query timeout of MySQL as a DBError', () => {
+      const nativeError = mysql2Error(
+        'select sleep(1)',
+        'ER_QUERY_TIMEOUT',
+        3024,
+        'Query execution was interrupted, maximum statement execution time exceeded',
+        'HY000',
+      );
+
+      expectWrapped(wrapDbError(nativeError), nativeError, 'DBError');
+    });
+
+    it('should wrap a constraint error of an unknown code as a ConstraintViolationError', () => {
+      const nativeError = mysql2Error(insert, 'ER_SOMETHING_NEW', 6999, 'Something new', '23000');
+
+      expectWrapped(wrapDbError(nativeError), nativeError, 'ConstraintViolationError');
+    });
+
+    it("should leave the errors of the mariadb driver's own as they are", () => {
+      const nativeError = mariadbError(
+        '',
+        'ER_GET_CONNECTION_TIMEOUT',
+        45028,
+        'retrieve connection from pool timeout after 10001ms',
+        'HY000',
+      );
+
+      expect(wrapDbError(nativeError)).to.equal(nativeError);
+    });
+  });
+
+  describe('MySQL and MariaDB errors of SQLSTATE 23000', () => {
+    const sql = 'select name from a join b on a.id = b.id';
+
+    it("should wrap an ambiguous column as a DBError, not a constraint's error", () => {
+      for (const nativeError of [
+        mysql2Error(sql, 'ER_NON_UNIQ_ERROR', 1052, "Column 'name' in field list is ambiguous"),
+        mariadbError(sql, 'ER_NON_UNIQ_ERROR', 1052, "Column 'name' in SELECT is ambiguous"),
+      ]) {
+        const wrapped = wrapDbError(nativeError);
+
+        expect(wrapped.constructor.name).to.equal('DBError');
+        expect(wrapped.client).to.equal('mysql');
+        expect(wrapped.nativeError).to.equal(nativeError);
+        expect(wrapped.message).to.equal(nativeError.message);
+      }
+    });
+
+    it('should keep the errors of constraints', () => {
+      const insert = 'insert into a (id) values (1)';
+
+      for (const make of [mysql2Error, mariadbError]) {
+        const unique = wrapDbError(
+          make(insert, 'ER_DUP_ENTRY', 1062, "Duplicate entry '1' for key 'a.a_id_unique'"),
+        );
+        expect(unique.constructor.name).to.equal('UniqueViolationError');
+        expect(unique.constraint).to.equal('a.a_id_unique');
+
+        const notNull = wrapDbError(
+          make(insert, 'ER_BAD_NULL_ERROR', 1048, "Column 'name' cannot be null"),
+        );
+        expect(notNull.constructor.name).to.equal('NotNullViolationError');
+        expect(notNull.column).to.equal('name');
+      }
+    });
+  });
+
   it('should leave errors that are not from a database as they are', () => {
     const err = new TypeError('x is not a function');
     expect(wrapDbError(err)).to.equal(err);

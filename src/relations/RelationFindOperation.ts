@@ -25,7 +25,7 @@ class RelationFindOperation extends FindOperation {
   // Set by `withGraphFetched()` for the queries of the relations it loads.
   declare eager: boolean;
   // Shared with the clones that execute the query.
-  declare ownerKeyByRelated: Map<RelationModel, string>;
+  declare ownerKeyByRelated: Map<RelationModel, string | number>;
 
   constructor(name: string, opt: RelationOperationOptions) {
     super(name, opt);
@@ -136,9 +136,12 @@ class RelationFindOperation extends FindOperation {
     return result;
   }
 
-  assignToOwners(related: RelationModel[], ownerKeyOf: (rel: RelationModel) => string): void {
+  assignToOwners(
+    related: RelationModel[],
+    ownerKeyOf: (rel: RelationModel) => string | number,
+  ): void {
     const isOneToOne = this.relation.isOneToOne();
-    const relatedByOwnerKey = new Map<string, RelationModel[]>();
+    const relatedByOwnerKey = new Map<string | number, RelationModel[]>();
 
     for (const rel of related) {
       const key = ownerKeyOf(rel);
@@ -169,7 +172,7 @@ class RelationFindOperation extends FindOperation {
   }
 
   // The key of the owner that a related model belongs to.
-  getOwnerKey(related: RelationModel): string {
+  getOwnerKey(related: RelationModel): string | number {
     return this.relation.relatedProp.propKey(related);
   }
 

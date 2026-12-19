@@ -356,6 +356,18 @@ function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): vo
           message: `root model (id=${node.obj.$id()}) does not exist. If you want to insert it with an id, use the insertMissing option`,
           dataPath: node.dataPath,
         });
+      } else if (
+        graphOptions.hasRelateOption(node) &&
+        !node.parentEdge!.relation.isObjectionHasManyRelation &&
+        !node.parentEdge!.relation.hasRelateProp(node.obj)
+      ) {
+        // A relation by a key other than the id relates a model by that key.
+        const { relation } = node.parentEdge!;
+
+        throw node.modelClass.createNotFoundError(builder.context(), {
+          message: `model (id=${node.obj.$id()}) can't be related to model (id=${node.parentNode.obj.$id()}) by its id: relation "${relation.name}" relates ${node.modelClass.name} by ${relation.relatedProp.props.map((prop) => `"${prop}"`).join(', ')}, which the model doesn't have. Give it to relate the model.`,
+          dataPath: node.dataPath,
+        });
       } else {
         throw node.modelClass.createNotFoundError(builder.context(), {
           message: `model (id=${node.obj.$id()}) is not a child of model (id=${node.parentNode.obj.$id()}). If you want to relate it, use the relate option. If you want to insert it with an id, use the insertMissing option`,

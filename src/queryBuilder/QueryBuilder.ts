@@ -63,6 +63,7 @@ import type { OperationsSummary } from './QueryBuilderOperationSupport';
 import type { InstanceUpdateOperation } from './operations/InstanceUpdateOperation';
 import type { RelationOperationOptions } from '../relations/Relation';
 import { filterJoinedWrite } from './operations/filterJoinedWriteByIds';
+import type * as LimitPerParentModule from './operations/LimitPerParentOperation';
 
 // A modifier: a function, the name of a modifier, an object of `where`
 // conditions or an array of those. `any[]`: the modifier gets the arguments
@@ -862,6 +863,15 @@ class QueryBuilder extends QueryBuilderBase {
 
   page(page: number, pageSize: number): this {
     return this.range(+page * +pageSize, (+page + 1) * +pageSize - 1);
+  }
+
+  limitPerParent(limit: number): this {
+    // Loaded when it's first used, like `windowOrder`: importing a module with
+    // the query builder adds instructions to the small queries of the
+    // benchmarks, which never call it.
+    const { LimitPerParentOperation } =
+      require('./operations/LimitPerParentOperation') as typeof LimitPerParentModule;
+    return this.addOperation(new LimitPerParentOperation('limitPerParent'), [limit]);
   }
 
   cursorPage(limit: number, after?: string | null): this {

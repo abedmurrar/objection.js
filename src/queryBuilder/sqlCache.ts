@@ -8,7 +8,8 @@
 // so it's what knex is given. Only operations whose SQL is known not to depend
 // on their values are cached: `where()` and `andWhere()` of a column with a
 // plain value, `whereComposite()` (`findById()`), `select()` of columns,
-// `orderBy()` of a column, `limit()`, `offset()`, `first()` and `delete()`. A
+// `orderBy()` of a column, `limit()`, `offset()`, `first()`, `delete()`, and
+// `patch()` and `update()` of plain values, also through `$query()`. A
 // query with any other operation that builds SQL, or with a value that changes
 // the SQL (`null`, an array, `raw()`, a subquery, an object), is built as usual.
 //
@@ -28,6 +29,8 @@ import { WhereCompositeOperation } from './operations/WhereCompositeOperation';
 import { SelectOperation } from './operations/select/SelectOperation';
 import { FirstOperation } from './operations/FirstOperation';
 import { DeleteOperation } from './operations/DeleteOperation';
+import { UpdateOperation } from './operations/UpdateOperation';
+import { InstanceUpdateOperation } from './operations/InstanceUpdateOperation';
 import { flatten } from '../utils/objectUtils';
 import type { QueryBuilderOperation } from './operations/QueryBuilderOperation';
 import type { QueryBuilder } from './operations/types';
@@ -51,14 +54,15 @@ let uid = 0;
 // The shape of a query and the values in the order knex binds them.
 class Shape {
   parts: string[] = [];
+  updateValues: unknown[] = [];
   whereValues: unknown[] = [];
   limitValues: unknown[] = [];
   offsetValues: unknown[] = [];
-  hasDelete = false;
+  hasWrite = false;
   hasOrderOrRange = false;
 
   values(): unknown[] {
-    return this.whereValues.concat(this.limitValues, this.offsetValues);
+    return this.updateValues.concat(this.whereValues, this.limitValues, this.offsetValues);
   }
 }
 
@@ -194,7 +198,12 @@ function readShape(builder: QueryBuilder): Shape | null {
       return true;
     }
 
-    if (op.childOperations.length !== 0 || !readOperation(builder, op, shape)) {
+    // The child operations are visited after it. Only the `findById()` that
+    // `$query().patch()` adds is known to build the same SQL every time.
+    if (
+      (op.childOperations.length !== 0 && op.constructor !== InstanceUpdateOperation) ||
+      !readOperation(builder, op, shape)
+    ) {
       cacheable = false;
       return false;
     }
@@ -207,8 +216,9 @@ function readShape(builder: QueryBuilder): Shape | null {
   }
 
   // `delete()` warns about, or rejects, an order, a limit and an offset when it
-  // builds, which a cached query wouldn't do.
-  if (shape.hasDelete && shape.hasOrderOrRange) {
+  // builds, which a cached query wouldn't do. Updates with them aren't cached
+  // either.
+  if (shape.hasWrite && shape.hasOrderOrRange) {
     return null;
   }
 
@@ -238,8 +248,10 @@ function readOperation(builder: QueryBuilder, op: QueryBuilderOperation, shape: 
     return true;
   } else if (ctor === DeleteOperation) {
     shape.parts.push('delete');
-    shape.hasDelete = true;
+    shape.hasWrite = true;
     return true;
+  } else if (ctor === UpdateOperation || ctor === InstanceUpdateOperation) {
+    return readUpdate(builder, op as UpdateOperation, shape);
   }
 
   return false;
@@ -355,6 +367,38 @@ function readWhereComposite(op: WhereCompositeOperation, shape: Shape): boolean 
     shape.whereValues.push(it);
   }
 
+  return true;
+}
+
+// The row of a `patch()` or `update()`, after its hooks: its columns are the
+// shape, and their values are bound before the where values.
+function readUpdate(builder: QueryBuilder, op: UpdateOperation, shape: Shape): boolean {
+  const row = op.model.$toDatabaseJson(builder);
+  const columns = Object.keys(row);
+
+  if (columns.length === 0) {
+    return false;
+  }
+
+  // The where clause of `$query()` is in a scope of its own, so its SQL
+  // isn't shared with the same where clause of `query()`.
+  let part = `${op.constructor === InstanceUpdateOperation ? 'instance-' : ''}${op.name}:`;
+
+  for (const column of columns) {
+    const value = row[column];
+
+    // A field expression like `json:attr`, `null`, `raw()` or an object
+    // changes the SQL.
+    if (!isColumn(column) || !isPlainValue(value)) {
+      return false;
+    }
+
+    part += `${column}:${typeof value},`;
+    shape.updateValues.push(value);
+  }
+
+  shape.parts.push(part);
+  shape.hasWrite = true;
   return true;
 }
 
