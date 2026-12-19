@@ -1,7 +1,7 @@
 import { isInternalProp } from '../utils/internalPropUtils';
 import { mergeQueryProps } from './modelQueryProps';
 import { isObject, cloneDeep, isFunction } from '../utils/objectUtils';
-import { parseFieldExpression } from '../utils/parseFieldExpression';
+import type * as ParseFieldExpressionModule from '../utils/parseFieldExpression';
 import type { Model, ModelClass, ModelJson, ToJsonOptions } from './Model';
 import type { QueryBuilder } from '../queryBuilder/QueryBuilder';
 const EMPTY_ARRAY: string[] = [];
@@ -147,16 +147,21 @@ function shouldOmit(opt: ToJsonImplOptions, key: string): boolean {
   );
 }
 
+// Runs for every key of every model that is converted, so it stays small.
 function shouldPick(opt: ToJsonImplOptions, key: string): boolean {
-  return (
-    opt.pick === null ||
-    Object.hasOwn(opt.pick, key) ||
-    (key.includes(':') && isPickedFieldExpression(opt.pick, key))
-  );
+  return opt.pick === null || isPicked(opt.pick, key);
+}
+
+function isPicked(pick: Record<string, unknown>, key: string): boolean {
+  return Object.hasOwn(pick, key) || (key.includes(':') && isPickedFieldExpression(pick, key));
 }
 
 // Pick field expressions like `'meta:a'` by their json column (dito #204).
+// Loaded on first use, as only models with `pickJsonSchemaProperties` get here.
 function isPickedFieldExpression(pick: Record<string, unknown>, key: string): boolean {
+  const { parseFieldExpression } =
+    require('../utils/parseFieldExpression') as typeof ParseFieldExpressionModule;
+
   try {
     return Object.hasOwn(pick, parseFieldExpression(key).column);
   } catch {
