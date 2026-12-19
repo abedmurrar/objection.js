@@ -129,8 +129,9 @@ class GraphPatchAction extends GraphAction {
             ],
 
         // Remove id properties from the props to update. With upsertGraph
-        // it never makes sense to change the id.
-        node.modelClass.getIdPropertyArray(),
+        // it never makes sense to change the id, nor the key that a related
+        // model is found by.
+        identityProps(node),
       );
 
       // Keys in json columns that hold nothing else are written as path
@@ -347,22 +348,57 @@ class GraphPatchAction extends GraphAction {
   }
 
   _hasNonIdPropertyChanges(node: GraphNode): boolean {
-    const idProps = node.modelClass.getIdPropertyArray();
+    const idProps = identityProps(node);
     return this._findChanges(node).changedProps.some((prop) => !idProps.includes(prop));
   }
 
   _createBuilder(node: GraphNode): QueryBuilder {
-    if (node.parentEdge && !node.parentEdge.relation.isObjectionHasManyRelation) {
-      return this._createRelatedBuilder(node);
-    } else {
+    const relation = node.parentEdge?.relation;
+
+    if (!relation || relation.isObjectionHasManyRelation) {
       return this._createRootBuilder(node);
     }
+
+    // A row related to the owner of a BelongsToOneRelation is patched by its
+    // id, not through the owner, which finds it by the key that the patch may
+    // change: the owner's insert or patch hasn't run yet when `GraphKeyPatch`
+    // writes it, and after it the owner's new key matched no row, so the new
+    // key was never written. The relation's modifier still applies. A row
+    // that the graph relates by the key alone has no id, so it's patched by
+    // that key, which the relate doesn't change (dito #473).
+    if (relation.isObjectionBelongsToOneRelation && node.action === 'relate') {
+      const builder = isRelatedByKey(node)
+        ? this._createKeyBuilder(node)
+        : this._createRootBuilder(node);
+
+      return relation.applyModify(builder as never) as QueryBuilder;
+    }
+
+    return this._createRelatedBuilder(node);
   }
 
   _createRelatedBuilder(node: GraphNode): QueryBuilder {
-    return node
-      .parentNode!.obj.$relatedQuery(node.parentEdge!.relation.name)
-      .findById(node.obj.$id());
+    const relation = node.parentEdge!.relation;
+    const builder = node.parentNode!.obj.$relatedQuery(relation.name);
+
+    if (isRelatedByKey(node)) {
+      // The row that has the key, as the update skips the relation's filter.
+      return builder.whereComposite(
+        relation.relatedProp.refs(builder),
+        relation.relatedProp.getProps(node.obj),
+      );
+    }
+
+    return builder.findById(node.obj.$id());
+  }
+
+  // A query of the row that a node related by the key alone has the key of,
+  // see `isRelatedByKey()`.
+  _createKeyBuilder(node: GraphNode): QueryBuilder {
+    const { relatedProp } = node.parentEdge!.relation;
+    const builder = node.modelClass.query() as QueryBuilder;
+
+    return builder.whereComposite(relatedProp.refs(builder), relatedProp.getProps(node.obj));
   }
 
   _createRootBuilder(node: GraphNode): QueryBuilder {
@@ -371,6 +407,31 @@ class GraphPatchAction extends GraphAction {
 
     return currentObj ? currentObj.$query() : node.obj.$query();
   }
+}
+
+// A model of a BelongsToOneRelation or a ManyToManyRelation that the graph
+// relates by the key of the relation alone, without its id, like
+// `{ owner: { code: 'c1' } }` for a relation from `pets.ownerCode` to
+// `persons.code` (dito #473).
+function isRelatedByKey(node: GraphNode): boolean {
+  const relation = node.parentEdge?.relation;
+
+  return (
+    node.action === 'relate' &&
+    !!relation &&
+    !!(relation.isObjectionBelongsToOneRelation || relation.isObjectionManyToManyRelation) &&
+    !node.obj.$hasId()
+  );
+}
+
+// The props that find the row of a node, which are never written to it: its
+// ids, and the key of the relation that relates it by the key alone.
+function identityProps(node: GraphNode): string[] {
+  const idProps = node.modelClass.getIdPropertyArray();
+
+  return isRelatedByKey(node)
+    ? [...idProps, ...node.parentEdge!.relation.relatedProp.props]
+    : idProps;
 }
 
 function nonStrictEquals(val1: unknown, val2: unknown): boolean {

@@ -2,7 +2,7 @@ import * as promiseUtils from '../../../utils/promiseUtils';
 
 import { EagerOperation } from './EagerOperation';
 import { isMsSql, isOracle, isSqlite } from '../../../utils/knexUtils';
-import { isObject, asArray, flatten, chunk } from '../../../utils/objectUtils';
+import { isObject, asArray, chunk } from '../../../utils/objectUtils';
 import { ValidationErrorType } from '../../../model/ValidationError';
 import { createModifier } from '../../../utils/createModifier';
 import { RelationDoesNotExistError } from '../../../model/RelationDoesNotExistError';
@@ -111,25 +111,25 @@ class WhereInEagerOperation extends EagerOperation {
     return result;
   }
 
+  // Loads `relation` for `models`, in batches, and assigns the related models
+  // to them. Nothing reads what the queries return, so it isn't collected.
   async fetchRelation(
     builder: QueryBuilder,
     models: Model[],
     relation: Relation,
     expr: RelationExpression,
-  ): Promise<unknown[]> {
+  ): Promise<void> {
     const modelClass = builder.resultModelClass();
     const batchSize = this.batchSize(builder.knex());
     const modelBatches = chunk(models, batchSize);
 
-    const result = await promiseUtils.map(
+    await promiseUtils.map(
       modelBatches,
       (batch: Model[]) => this.fetchRelationBatch(builder, batch, relation, expr),
       {
         concurrency: modelClass.getConcurrency(builder.unsafeKnex()),
       },
     );
-
-    return flatten(result);
   }
 
   fetchRelationBatch(

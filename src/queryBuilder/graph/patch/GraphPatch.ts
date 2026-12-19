@@ -5,14 +5,31 @@ import { isPatchedFirst } from './GraphKeyPatch';
 import type { GraphData, GraphNode } from '../GraphData';
 
 class GraphPatch extends GraphOperation {
+  declare lateNodes: Set<GraphNode>;
+  declare late: boolean;
+
+  // With `late`, writes only the relates of `lateNodes`, which wait for the
+  // late inserts (see `findLateInserts()`), and otherwise the others.
+  constructor(
+    graphData: GraphData,
+    { lateNodes = new Set(), late = false }: { lateNodes?: Set<GraphNode>; late?: boolean } = {},
+  ) {
+    super(graphData);
+    this.lateNodes = lateNodes;
+    this.late = late;
+  }
+
   createActions(): GraphPatchAction[] {
     const nodes = this.graph.nodes.filter((node) => {
       const action = node.action;
       // `GraphRelate` relates some rows first, and `GraphKeyPatch` patches
       // the rows whose keys other writes read.
       return (
-        (action === 'relate' && !isRelatedFirst(node, this.graphData)) ||
-        (action === 'patch' && !isPatchedFirst(node, this.graphData))
+        this.lateNodes.has(node) === this.late &&
+        ((action === 'relate' &&
+          !isRelatedFirst(node, this.graphData) &&
+          !isPatchedFirst(node, this.graphData)) ||
+          (action === 'patch' && !isPatchedFirst(node, this.graphData)))
       );
     });
 

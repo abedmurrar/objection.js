@@ -3,6 +3,8 @@ import { GraphInsertAction } from './GraphInsertAction';
 import { GraphOperation } from '../GraphOperation';
 import { ModelGraphEdge } from '../../../model/graph/ModelGraphEdge';
 import { isRelatedFirst, slotRowsOf } from '../patch/GraphRelate';
+import { isPatchedFirst } from '../patch/GraphKeyPatch';
+import { jsonEquals } from '../../../utils/objectUtils';
 import type { GraphAction } from '../GraphAction';
 import type { GraphData, GraphEdge, GraphNode } from '../GraphData';
 
@@ -170,14 +172,30 @@ class GraphInsert extends GraphOperation {
     return false;
   }
 
-  // Whether the `#ref{}` of `edge` reads a prop that the graph fills into
-  // `dependencyNode`. The keys of existing models are known right away, but
-  // these props only once they're filled in (dito #356).
+  // Whether `edge` reads a prop that the graph fills into `dependencyNode`. The
+  // keys of existing models are known right away, but these props only once
+  // they're filled in: a `#ref{}` value (dito #356), or the key of a relation
+  // that another relation of the model writes, like the `ownerId` of
+  // `{ id: 10, owner: { id: 3 }, siblings: [{ id: 11 }] }`, which pet 11 reads
+  // for the siblings that it stays among, and person 3's insert gives.
   _readsFilledProp(edge: GraphEdge, dependencyNode: GraphNode): boolean {
-    return (
-      edge.refType === ModelGraphEdge.ReferenceType.Property &&
-      this._getFilledProps(dependencyNode).includes(String(edge.refRelatedDataPath![0]))
-    );
+    let props: string[];
+
+    // A model without dependencies has no filled props.
+    if (!this.dependencies.has(dependencyNode)) {
+      return false;
+    } else if (edge.type === ModelGraphEdge.Type.Relation) {
+      props = (
+        edge.isOwnerNode(dependencyNode) ? edge.relation.ownerProp : edge.relation.relatedProp
+      ).props;
+    } else if (edge.refType === ModelGraphEdge.ReferenceType.Property) {
+      props = [String(edge.refRelatedDataPath![0])];
+    } else {
+      return false;
+    }
+
+    const filledProps = this._getFilledProps(dependencyNode);
+    return props.some((prop) => filledProps.includes(prop));
   }
 
   // The props of `node` that the graph fills in from other models: the
@@ -220,14 +238,35 @@ class GraphInsert extends GraphOperation {
 // after the inserts, and the foreign key may be unique. These rows, and the
 // rows that the inserts give their keys, are inserted after `GraphPatch`, like
 // pet 3 in `[{ id: 1, onePet: { id: 3 } }, { id: 3, onePet: { id: 1 } }]` with
-// person 3 new (dito 90869e85). If other writes before then read them,
-// nothing waits, as before.
-function findLateInserts(graphData: GraphData): Set<GraphNode> {
+// person 3 new (dito 90869e85). A row that moves below a related row moves in
+// `GraphRecursiveUpsert`, and the rows that go into its slot are inserted after
+// it, like pet 3 in `[{ id: 1, people: [{ id: 1, onePet: { id: 3 } }] }, { id:
+// 2, people: [{ id: 2, onePet: { id: 1 } }] }]` with person 2 moving to org 2
+// (dito #398). A row whose `#ref{}` copies a key that `GraphPatch` writes is
+// inserted after it too, like the new person of `{ name: 'np', mentorCode:
+// '#ref{c.code}' }` when `c` is a related person whose code the graph changes.
+// The relates below these rows that `GraphPatch` writes wait for them too, in a
+// second `GraphPatch`, like the person of `{ '#ref': 'p' }` in `{ id: 1, onePet:
+// { name: 'c', fans: [{ '#ref': 'p' }] } }` when person `p` is new and takes
+// person 1's current pet. If other writes before then read them, nothing
+// waits, as before.
+function findLateInserts(graphData: GraphData): LateInserts {
   const lateNodes = new Set<GraphNode>();
+  // The relates that move the rows out of the slots the late rows go into.
+  const slotMovers = new Set<GraphNode>();
+  let afterNestedUpserts = false;
+  let hasLateRelates = false;
 
   for (const node of graphData.graph.nodes) {
-    if (node.action === 'insert' && waitsForSlotMove(node, graphData)) {
+    const wait =
+      node.action !== 'insert'
+        ? NO_MOVE
+        : slotMoveOf(node, graphData, slotMovers) ||
+          (readsPatchedProp(node, graphData) ? PATCH_MOVE : NO_MOVE);
+
+    if (wait !== NO_MOVE) {
       lateNodes.add(node);
+      afterNestedUpserts ||= wait === NESTED_MOVE;
     }
   }
 
@@ -239,31 +278,127 @@ function findLateInserts(graphData: GraphData): Set<GraphNode> {
       } else if (dependentNode.action === 'insert') {
         // A `Set` visits the nodes that are added while it's iterated.
         lateNodes.add(dependentNode);
+      } else if (isLateRelate(dependentNode, node, graphData, slotMovers)) {
+        lateNodes.add(dependentNode);
+        hasLateRelates = true;
       } else {
-        return new Set();
+        return { lateNodes: new Set(), afterNestedUpserts: false, hasLateRelates: false };
       }
     }
   }
 
-  return lateNodes;
+  return { lateNodes, afterNestedUpserts, hasLateRelates };
 }
 
-function waitsForSlotMove(node: GraphNode, graphData: GraphData): boolean {
+interface LateInserts {
+  lateNodes: Set<GraphNode>;
+  // Whether they wait for `GraphRecursiveUpsert`, not only for `GraphPatch`.
+  afterNestedUpserts: boolean;
+  // Whether relates wait for them, in a second `GraphPatch`.
+  hasLateRelates: boolean;
+}
+
+// Whether `node` is a relate that `GraphPatch` writes, of a row of a
+// `HasManyRelation` of `lateNode`, which can wait for its insert. It only
+// writes the foreign key of the related row, which no other write reads,
+// unless a `#ref{}` copies it. A row that leaves the slot that a late row goes
+// into moves before the late inserts.
+function isLateRelate(
+  node: GraphNode,
+  lateNode: GraphNode,
+  graphData: GraphData,
+  slotMovers: Set<GraphNode>,
+): boolean {
+  const relation = node.parentEdge?.relation;
+
+  return (
+    node.action === 'relate' &&
+    node.parentNode === lateNode &&
+    !!relation?.isObjectionHasManyRelation &&
+    !relation.isOneToOne() &&
+    !slotMovers.has(node) &&
+    !isRelatedFirst(node, graphData) &&
+    !isPatchedFirst(node, graphData) &&
+    ![node, node.referencedNode].some((it) => it && isReadByPropertyRef(it))
+  );
+}
+
+function isReadByPropertyRef(node: GraphNode): boolean {
+  return node.refEdges.some(
+    (edge) => edge.refType === ModelGraphEdge.ReferenceType.Property && !edge.isOwnerNode(node),
+  );
+}
+
+const NO_MOVE = 0;
+const PATCH_MOVE = 1;
+const NESTED_MOVE = 2;
+
+// How the current row of the slot that `node` goes into leaves it: `NO_MOVE`
+// if it leaves before the inserts or not at all, `PATCH_MOVE` if a relate in
+// `GraphPatch` moves it, `NESTED_MOVE` if a nested upsert below a related row
+// moves it. Kept nodes without actions are the rows below related rows. Adds
+// the relates of `GraphPatch` that move the rows to `slotMovers`.
+function slotMoveOf(node: GraphNode, graphData: GraphData, slotMovers: Set<GraphNode>): number {
   const relation = node.parentEdge?.relation;
 
   if (!relation?.isObjectionHasManyRelation || !relation.isOneToOne()) {
-    return false;
+    return NO_MOVE;
   }
 
   const currentParentNode = graphData.currentGraph.nodeForNode(node.parentNode!);
+  let move = NO_MOVE;
 
-  return (
-    !!currentParentNode &&
-    slotRowsOf(currentParentNode, relation).some((slotRow) => {
-      const keptNode = slotRow.action === 'keep' ? graphData.keptNodeForRow(slotRow) : null;
-      return keptNode?.action === 'relate' && !isRelatedFirst(keptNode, graphData);
-    })
-  );
+  for (const slotRow of currentParentNode ? slotRowsOf(currentParentNode, relation) : []) {
+    const keptNode = slotRow.action === 'keep' ? graphData.keptNodeForRow(slotRow) : null;
+
+    if (keptNode?.action === null) {
+      move = NESTED_MOVE;
+    } else if (keptNode?.action === 'relate' && !isRelatedFirst(keptNode, graphData)) {
+      move ||= PATCH_MOVE;
+      slotMovers.add(keptNode);
+    }
+  }
+
+  return move;
+}
+
+// Whether a `#ref{}` of `node` copies a prop that `GraphPatch` writes into the
+// row it refers to: a prop other than the id that the graph gives a related
+// row, or changes in a patched one, unless `GraphRelate` or `GraphKeyPatch`
+// writes it before the inserts. The insert copies the new value, which a
+// foreign key may need the row to have.
+function readsPatchedProp(node: GraphNode, graphData: GraphData): boolean {
+  for (const edge of node.refEdges) {
+    if (
+      edge.refType !== ModelGraphEdge.ReferenceType.Property ||
+      !edge.isOwnerNode(node) ||
+      !edge.refRelatedDataPath
+    ) {
+      continue;
+    }
+
+    const refNode = edge.relatedNode;
+    const prop = String(edge.refRelatedDataPath[0]);
+    const value = refNode.obj[prop];
+
+    if (value === undefined || refNode.modelClass.getIdPropertyArray().includes(prop)) {
+      continue;
+    }
+
+    if (refNode.action === 'relate') {
+      if (!isRelatedFirst(refNode, graphData) && !isPatchedFirst(refNode, graphData)) {
+        return true;
+      }
+    } else if (refNode.action === 'patch' && !isPatchedFirst(refNode, graphData)) {
+      const currentNode = graphData.currentGraph.nodeForNode(refNode);
+
+      if (currentNode && !jsonEquals(currentNode.obj[prop], value)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 // The node of `edge` that reads the keys or props of `node`, or `null`: the

@@ -158,6 +158,64 @@ describe('database rows to models', () => {
     expect(calls).to.equal(3);
   });
 
+  // The keys of plain rows are read with `for...in`, which also reads the
+  // enumerable properties of the prototype: those must never become
+  // properties of the models.
+  describe('the keys of the rows', () => {
+    // Like the rows of the `mysql` driver, whose prototype has enumerable
+    // methods.
+    class RowDataPacket {}
+    RowDataPacket.prototype.parse = function parse() {};
+    RowDataPacket.prototype._typeCast = true;
+
+    function packets() {
+      return rows().map((row) => Object.assign(new RowDataPacket(), row));
+    }
+
+    class PlainPerson extends Model {
+      static tableName = 'person';
+      static jsonAttributes = ['settings_json'];
+    }
+
+    for (const [name, modelClass] of [
+      ['with snakeCaseMappers', () => createModel()],
+      ['without column name mappers', () => PlainPerson],
+    ]) {
+      it(`should copy only the own keys of rows whose prototype has enumerable properties, ${name}`, async () => {
+        results.push(packets());
+        const models = await modelClass().query(mockKnex);
+
+        expect(models).to.have.length(3);
+
+        for (const model of models) {
+          expect(Object.hasOwn(model, 'parse')).to.be(false);
+          expect(Object.hasOwn(model, '_typeCast')).to.be(false);
+          expect(Object.keys(model)).to.have.length(4);
+        }
+      });
+
+      it(`should copy only the own keys of plain rows while Object.prototype has an enumerable property, ${name}`, async () => {
+        results.push(rows());
+        let models;
+
+        Object.prototype.pollutedForTest = 'x';
+
+        try {
+          models = await modelClass().query(mockKnex);
+        } finally {
+          delete Object.prototype.pollutedForTest;
+        }
+
+        expect(models).to.have.length(3);
+
+        for (const model of models) {
+          expect(Object.hasOwn(model, 'pollutedForTest')).to.be(false);
+          expect(Object.keys(model)).to.have.length(4);
+        }
+      });
+    }
+  });
+
   describe('$afterFind', () => {
     it('should call a $afterFind of the class for each model', async () => {
       const called = [];
