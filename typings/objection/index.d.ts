@@ -1549,6 +1549,32 @@ declare namespace Objection {
   type ModelObject<T extends Model> = Pick<T, DataPropertyNames<T>>;
 
   /**
+   * What `toJSON()` and `$toJson()` return for a model `T`: a plain object
+   * with the data properties of the model, where related models are plain
+   * objects too, recursively. The methods of the model are typed `never`
+   * instead of left out, so that `this.toJSON().name` works inside the model's
+   * own methods.
+   */
+  type ModelJson<T> = {
+    [K in keyof T]: K extends 'QueryBuilderType' | `~${string}`
+      ? never
+      : T[K] extends Function
+        ? never
+        : ModelJsonValue<T[K]>;
+  };
+
+  /**
+   * The JSON of a property value: models become `ModelJson`.
+   */
+  type ModelJsonValue<V> = V extends Model
+    ? ModelJson<V>
+    : V extends ReadonlyArray<infer I>
+      ? I extends Model
+        ? ModelJson<I>[]
+        : V
+      : V;
+
+  /**
    * Any object that has some of the properties of model class T match this type.
    */
   type PartialModelObject<T extends Model> = {
@@ -3227,7 +3253,6 @@ declare namespace Objection {
     forKeyShare: IdentityMethod<this>;
     skipLocked: IdentityMethod<this>;
     noWait: IdentityMethod<this>;
-    skipUndefined: IdentityMethod<this>;
     debug: IdentityMethod<this>;
     alias: OneArgMethod<string, this>;
     aliasFor: AliasForMethod<this>;
@@ -3756,7 +3781,7 @@ declare namespace Objection {
     /**
      * Only convert the column part of field expressions used as property
      * names, like `'jsonColumn:someKey'`, and keep their JSON keys as written.
-     * `false` by default, which converts the JSON keys too.
+     * `true` by default since 5.0. `false` converts the JSON keys too.
      */
     preserveJsonKeys?: boolean;
   }
@@ -3832,6 +3857,18 @@ declare namespace Objection {
     modelClass: ModelClass<Model>;
   }
 
+  /**
+   * Thrown by the static `modifierNotFound()` hook when a modifier name isn't
+   * one of the model's `modifiers`. Also available as
+   * `Model.ModifierNotFoundError`.
+   */
+  export class ModifierNotFoundError extends Error {
+    constructor(modifierName: unknown);
+
+    /** The modifier that wasn't found. */
+    modifierName: unknown;
+  }
+
   export interface CreateNotFoundErrorArgs {
     statusCode?: number;
     message?: string;
@@ -3899,6 +3936,7 @@ declare namespace Objection {
     concurrency: number | (() => number) | null;
     ValidationError: typeof ValidationError;
     NotFoundError: typeof NotFoundError;
+    ModifierNotFoundError: typeof ModifierNotFoundError;
     modifiers: Modifiers;
     columnNameMappers: ColumnNameMappers;
 
@@ -4021,7 +4059,7 @@ declare namespace Objection {
      * class: `withGraphJoined()` calls it for the related models of this
      * class, and in both `withGraphJoined()` and `withGraphFetched()` the
      * related models it returns, e.g. filtered ones, are what end up in the
-     * graph. Defaults to `false`; it will be `true` in 5.0.
+     * graph. Defaults to `true` since 5.0.
      */
     static useAfterFindInGraphs: boolean;
     /**
@@ -4038,6 +4076,7 @@ declare namespace Objection {
     static concurrency: number | (() => number) | null;
     static ValidationError: typeof ValidationError;
     static NotFoundError: typeof NotFoundError;
+    static ModifierNotFoundError: typeof ModifierNotFoundError;
     static modifiers: Modifiers;
     static columnNameMappers: ColumnNameMappers;
 
@@ -4204,8 +4243,8 @@ declare namespace Objection {
     $afterDelete(queryContext: QueryContext): Promise<any> | void;
 
     $toDatabaseJson(): Pojo;
-    $toJson(opt?: ToJsonOptions): ModelObject<this>;
-    toJSON(opt?: ToJsonOptions): ModelObject<this>;
+    $toJson(opt?: ToJsonOptions): ModelJson<this>;
+    toJSON(opt?: ToJsonOptions): ModelJson<this>;
 
     $setJson(json: object, opt?: ModelOptions): this;
     $setDatabaseJson(json: object): this;

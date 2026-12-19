@@ -82,9 +82,9 @@ module.exports = (session) => {
         static tableName = 'afg_movie';
       };
 
+      // `useAfterFindInGraphs` is on by default since 5.0.
       for (const modelClass of [Person, Pet, Movie]) {
         modelClass.knex(knex);
-        modelClass.useAfterFindInGraphs = true;
       }
 
       await knex('afg_person_movie').delete();
@@ -157,6 +157,21 @@ module.exports = (session) => {
           );
 
         expect(person.pets.map((pet) => pet.name)).to.eql(['Cato']);
+      });
+
+      it('should be on by default', () => {
+        expect(Model.useAfterFindInGraphs).to.equal(true);
+      });
+
+      it('should assign the related models before the hooks when nothing can change them', async () => {
+        // No `afterFind()` and no `runAfter()`: the models are assigned right
+        // away, and an `onBuild()` hook sees the query as in 4.x.
+        const person = await Person.query()
+          .findById(1)
+          .withGraphFetched('pets')
+          .modifyGraph('pets', (builder) => builder.orderBy('name'));
+
+        expect(person.pets.map((pet) => pet.name)).to.eql(['Cato', 'Doggo']);
       });
 
       it('should ignore what `afterFind()` returns without `useAfterFindInGraphs`', async () => {

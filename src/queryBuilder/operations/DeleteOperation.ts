@@ -2,7 +2,6 @@ import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { callStaticBeforeHook, callStaticAfterHook } from '../StaticHookArguments';
 import { afterReturn } from '../../utils/promiseUtils';
 import { isMySql } from '../../utils/knexUtils';
-import { deprecate } from '../../utils/deprecate';
 import type { KnexBuilder, QueryBuilder } from './types';
 
 class DeleteOperation extends QueryBuilderOperation {
@@ -12,7 +11,7 @@ class DeleteOperation extends QueryBuilderOperation {
 
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     assertNoOffset(builder);
-    warnOrderedLimit(builder);
+    assertNoOrderedLimit(builder);
     return knexBuilder.delete();
   }
 
@@ -46,13 +45,13 @@ function assertZeroOffset(op: QueryBuilderOperation): void {
 }
 
 // knex leaves the order out of deletes on MySQL but keeps their limit, so
-// `delete().orderBy('id').limit(1)` deletes any one matching row.
-function warnOrderedLimit(builder: QueryBuilder): void {
+// `delete().orderBy('id').limit(1)` would delete any one matching row.
+function assertNoOrderedLimit(builder: QueryBuilder): void {
   if (isMySql(builder.unsafeKnex()) && builder.has('limit') && builder.has(/^orderBy/)) {
-    deprecate(
-      'orderBy() has no effect in delete queries with limit() on MySQL: knex leaves the order out, ' +
-        'so the limit deletes matching rows in any order. Select the ids of the rows first, then ' +
-        'delete them with whereIn(). This will throw an error in objection 5.0.',
+    throw new Error(
+      "orderBy() can't be used in a delete query with limit() on MySQL: knex leaves the order out, " +
+        'so the limit would delete matching rows in any order. Select the ids of the rows first, ' +
+        'then delete them with whereIn().',
     );
   }
 }

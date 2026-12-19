@@ -1,11 +1,10 @@
 const expect = require('expect.js');
 const { Model } = require('../../../');
 
-// skipUndefined() made findById(), deleteById(), patchAndFetchById() and
-// updateAndFetchById() leave out their id condition when the id was undefined,
-// so deleteById(undefined) deleted every row of the table, and the patch and
-// update methods changed every row. The id is the only condition of these
-// methods, so an undefined id is an error with or without skipUndefined().
+// The id is the only condition of findById(), deleteById(), patchAndFetchById()
+// and updateAndFetchById(), so an undefined id is an error: leaving the
+// condition out would delete or change every row of the table. In 4.x,
+// skipUndefined() did that.
 module.exports = (session) => {
   describe('...ById() methods with an undefined id', () => {
     const knex = session.knex;
@@ -65,38 +64,28 @@ module.exports = (session) => {
       ['findById', (query) => query.updateAndFetchById(undefined, { name: 'x' })],
     ];
 
-    for (const skipUndefined of [false, true]) {
-      for (const [method, run] of cases) {
-        const title = `${run.toString().replace(/^\(query\) => query\./, '')}${
-          skipUndefined ? ' with skipUndefined()' : ''
-        }`;
+    for (const [method, run] of cases) {
+      const title = run.toString().replace(/^\(query\) => query\./, '');
 
-        it(`${title} throws and changes no rows`, async () => {
-          for (const [modelClass, table] of [
-            [Item, 'byIdItem'],
-            [CompositeItem, 'byIdCompositeItem'],
-          ]) {
-            let query = modelClass.query();
+      it(`${title} throws and changes no rows`, async () => {
+        for (const [modelClass, table] of [
+          [Item, 'byIdItem'],
+          [CompositeItem, 'byIdCompositeItem'],
+        ]) {
+          let error = null;
 
-            if (skipUndefined) {
-              query = silenceDeprecation(() => query.skipUndefined());
-            }
-
-            let error = null;
-
-            try {
-              await run(query);
-            } catch (err) {
-              error = err;
-            }
-
-            expect(error && error.message).to.equal(`undefined was passed to ${method}`);
-
-            const rows = await knex(table).orderBy('name');
-            expect(rows.map((row) => row.name)).to.eql(['a', 'b']);
+          try {
+            await run(modelClass.query());
+          } catch (err) {
+            error = err;
           }
-        });
-      }
+
+          expect(error && error.message).to.equal(`undefined was passed to ${method}`);
+
+          const rows = await knex(table).orderBy('name');
+          expect(rows.map((row) => row.name)).to.eql(['a', 'b']);
+        }
+      });
     }
 
     it('deleteById(undefined) throws before a static beforeDelete hook runs', async () => {
@@ -108,23 +97,15 @@ module.exports = (session) => {
         }
       }
 
-      for (const skipUndefined of [false, true]) {
-        let query = HookedItem.query();
+      let error = null;
 
-        if (skipUndefined) {
-          query = silenceDeprecation(() => query.skipUndefined());
-        }
-
-        let error = null;
-
-        try {
-          await query.deleteById(undefined);
-        } catch (err) {
-          error = err;
-        }
-
-        expect(error && error.message).to.equal('undefined was passed to deleteById');
+      try {
+        await HookedItem.query().deleteById(undefined);
+      } catch (err) {
+        error = err;
       }
+
+      expect(error && error.message).to.equal('undefined was passed to deleteById');
 
       expect(calls).to.eql([]);
     });
@@ -145,14 +126,11 @@ module.exports = (session) => {
       expect((await knex('byIdItem')).map((row) => row.name)).to.eql(['b']);
     });
 
-    it('deleteById() with skipUndefined() and a composite id with an undefined part throws', async () => {
+    it('deleteById() with a composite id with an undefined part throws', async () => {
       let error = null;
 
       try {
-        await silenceDeprecation(() => CompositeItem.query().skipUndefined()).deleteById([
-          1,
-          undefined,
-        ]);
+        await CompositeItem.query().deleteById([1, undefined]);
       } catch (err) {
         error = err;
       }
@@ -162,14 +140,3 @@ module.exports = (session) => {
     });
   });
 };
-
-function silenceDeprecation(fn) {
-  const warn = console.warn;
-  console.warn = () => {};
-
-  try {
-    return fn();
-  } finally {
-    console.warn = warn;
-  }
-}

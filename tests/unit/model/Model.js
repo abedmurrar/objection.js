@@ -2843,10 +2843,17 @@ describe('Model', () => {
             }, 5);
           });
         })
-        .then(() => {
+        .then((result) => {
+          expect(result).to.equal(model);
           expect(sortBy(model1Ids)).to.eql([1, 2, 3]);
           expect(sortBy(model2Ids)).to.eql(Array.from({ length: 22 }, (v, i) => i + 4));
         });
+    });
+
+    it('traverseAsync() should resolve nothing, and $traverseAsync() the model', async () => {
+      expect(await Model1.traverseAsync([model], () => 'returned')).to.equal(undefined);
+      expect(await Model1.traverseAsync([], () => 'returned')).to.equal(undefined);
+      expect(await model.$traverseAsync(() => 'returned')).to.equal(model);
     });
   });
 

@@ -1,5 +1,5 @@
 import { getKeyMapper } from '../utils/identifierMapping';
-import { tryParseJson } from './modelJsonAttributes';
+import { getParsedJsonAttributes, readsParsedJson, tryParseJson } from './modelJsonAttributes';
 import type { Model, ModelClass } from './Model';
 
 // How the rows of a query become models of a class that keeps the default
@@ -12,6 +12,11 @@ interface DatabaseRowWriter {
   mapKey: ((key: string) => string) | null;
   jsonAttributes: Set<string> | null;
   jsonAttributeList: string[];
+  // The JSON attributes to parse in the rows of a driver that returns JSON
+  // columns parsed: those whose schema doesn't allow strings, see
+  // `getParsedJsonAttributes()`.
+  parsedJsonAttributes: Set<string> | null;
+  parsedJsonAttributeList: string[];
 }
 
 const jsonAttributeSets = new WeakMap<string[], Set<string>>();
@@ -92,10 +97,22 @@ function createDatabaseRowWriter(modelClass: ModelClass, model: Model): Database
     mapKey = keyMapper;
   }
 
+  const jsonAttributes = getJsonAttributeSet(modelClass);
+  const jsonAttributeList = modelClass.getJsonAttributes();
+  const parsedJsonAttributeList = getParsedJsonAttributes(modelClass);
+  const parsedJsonAttributes =
+    parsedJsonAttributeList === jsonAttributeList
+      ? jsonAttributes
+      : parsedJsonAttributeList.length === 0
+        ? null
+        : new Set(parsedJsonAttributeList);
+
   return {
     mapKey,
-    jsonAttributes: getJsonAttributeSet(modelClass),
-    jsonAttributeList: modelClass.getJsonAttributes(),
+    jsonAttributes,
+    jsonAttributeList,
+    parsedJsonAttributes,
+    parsedJsonAttributeList,
   };
 }
 
@@ -121,9 +138,10 @@ function columnProperty(writer: DatabaseRowWriter, column: string): string {
   return writer.mapKey === null ? column : writer.mapKey(column);
 }
 
-// Whether the value of a property is parsed as JSON.
+// Whether the value of a property is parsed as JSON, in the rows being read.
 function isJsonProperty(writer: DatabaseRowWriter, prop: string): boolean {
-  return writer.jsonAttributes !== null && writer.jsonAttributes.has(prop);
+  const jsonAttributes = readsParsedJson() ? writer.parsedJsonAttributes : writer.jsonAttributes;
+  return jsonAttributes !== null && jsonAttributes.has(prop);
 }
 
 // JSON attributes may be returned as strings depending on the database and the
@@ -140,11 +158,27 @@ function parseJsonValue(value: unknown): unknown {
   return value;
 }
 
-function writeDatabaseRow(writer: DatabaseRowWriter, model: Model, row: object): Model {
+// `parsedJson` tells whether the rows come from a driver that returns JSON
+// columns parsed, see `readsParsedJson()`.
+function writeDatabaseRow(
+  writer: DatabaseRowWriter,
+  model: Model,
+  row: object,
+  parsedJson: boolean,
+): Model {
   if (writer.mapKey === null) {
-    return copyDatabaseRow(writer.jsonAttributeList, model, row as Record<string, unknown>);
+    return copyDatabaseRow(
+      parsedJson ? writer.parsedJsonAttributeList : writer.jsonAttributeList,
+      model,
+      row as Record<string, unknown>,
+    );
   } else {
-    return mapDatabaseRow(writer, writer.mapKey, model, row as Record<string, unknown>);
+    return mapDatabaseRow(
+      parsedJson ? writer.parsedJsonAttributes : writer.jsonAttributes,
+      writer.mapKey,
+      model,
+      row as Record<string, unknown>,
+    );
   }
 }
 
@@ -175,12 +209,11 @@ function copyDatabaseRow(
 }
 
 function mapDatabaseRow(
-  writer: DatabaseRowWriter,
+  jsonAttributes: Set<string> | null,
   mapKey: (key: string) => string,
   model: Model,
   row: Record<string, unknown>,
 ): Model {
-  const jsonAttributes = writer.jsonAttributes;
   const keys = Object.keys(row);
 
   for (let i = 0, l = keys.length; i < l; ++i) {
@@ -206,11 +239,13 @@ function createModelsFromDatabaseRows(modelClass: ModelClass, rows: unknown[]): 
     return createModelsWithoutWriter(modelClass, rows, writer);
   }
 
+  const parsedJson = readsParsedJson();
+
   for (let i = 0, l = rows.length; i < l; ++i) {
     const row = rows[i];
 
     rows[i] = isRow(row)
-      ? writeDatabaseRow(writer, new modelClass(), row)
+      ? writeDatabaseRow(writer, new modelClass(), row, parsedJson)
       : modelClass.fromDatabaseJson(row as object);
   }
 
@@ -249,7 +284,7 @@ function createModelsWithoutWriter(
       }
     }
 
-    rows[i] = writeDatabaseRow(writer, model, row);
+    rows[i] = writeDatabaseRow(writer, model, row, readsParsedJson());
   }
 
   return rows;

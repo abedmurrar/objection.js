@@ -241,16 +241,6 @@ describe('operations summary', () => {
       error = null;
 
       try {
-        await Person.query(mockKnex).skipUndefined().deleteById(undefined);
-      } catch (err) {
-        error = err;
-      }
-
-      expect(error.message).to.equal('undefined was passed to deleteById');
-
-      error = null;
-
-      try {
         await Person.query(mockKnex).delete().offset(5);
       } catch (err) {
         error = err;

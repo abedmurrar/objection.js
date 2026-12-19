@@ -64,7 +64,7 @@ class UpdateAndFetchOperation extends DelegateOperation {
 
   onBuild(builder: QueryBuilder): void {
     if (!this.skipIdWhere) {
-      withWhereScope(builder, () => builder.findById(this.id));
+      builder.findById(this.id);
     }
 
     super.onBuild(builder);

@@ -28,7 +28,7 @@ interface RawLike {
 // An objection query builder used as a selection, a subquery.
 interface QueryBuilderLike {
   isObjectionQueryBuilderBase: true;
-  findLastOperation(name: string): { args?: unknown[] } | null;
+  forEachOperation(selector: string, callback: (op: { args?: unknown[] | null }) => void): unknown;
 }
 
 class Selection {
@@ -151,8 +151,14 @@ function createSelectionFromRaw(raw: RawLike): Selection | null {
 
 // A subquery aliased with `as()` selects a column named by the alias.
 function createSelectionFromQueryBuilder(builder: QueryBuilderLike): Selection | null {
-  const asOperation = builder.findLastOperation('as');
-  return createSelectionFromAlias(asOperation && asOperation.args ? asOperation.args[0] : null);
+  let alias: unknown = null;
+
+  // The last `as()` wins.
+  builder.forEachOperation('as', (op) => {
+    alias = op.args ? op.args[0] : null;
+  });
+
+  return createSelectionFromAlias(alias);
 }
 
 function createSelectionFromAlias(alias: unknown): Selection | null {

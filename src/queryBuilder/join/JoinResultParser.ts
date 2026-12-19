@@ -225,6 +225,9 @@ const NO_CHILD_MAPS: Map<string, ModelEntry>[] = [];
 interface ColumnWriter {
   aliases: string[];
   props: string[];
+  // Whether each column is parsed as JSON. The writers are created for each
+  // parse, so this is decided for the driver of its rows, see
+  // `isJsonProperty()`.
   isJson: boolean[];
 }
 

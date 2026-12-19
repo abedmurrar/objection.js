@@ -266,9 +266,32 @@ describe('where scopes', () => {
         `update "persons" set "name" = 'x' where "persons"."id" = 1 and ("a" = 1 or "b" = 2)`,
       ]));
 
-    it("the user's own findById() is not grouped", () =>
+    // 5.0: findById() and findByIds() keep their id condition in its own
+    // scope, so orWhere() can't widen it. From ditojs/objection 759d6843
+    // (dito #271).
+    it("the user's own findById() is grouped", () =>
       expectQueries(Person.query().findById(1).orWhere('slug', 'x'), [
-        `select "persons".* from "persons" where "persons"."id" = 1 or "slug" = 'x'`,
+        `select "persons".* from "persons" where "persons"."id" = 1 and ("slug" = 'x')`,
+      ]));
+
+    it('findById() before where() and orWhere()', () =>
+      expectQueries(aOrB(Person.query().findById(1)), [
+        'select "persons".* from "persons" where "persons"."id" = 1 and ("a" = 1 or "b" = 2)',
+      ]));
+
+    it('findById() after where() and orWhere()', () =>
+      expectQueries(aOrB(Person.query()).findById(1), [
+        'select "persons".* from "persons" where ("a" = 1 or "b" = 2) and "persons"."id" = 1',
+      ]));
+
+    it('findByIds()', () =>
+      expectQueries(Person.query().findByIds([1, 2]).orWhere('slug', 'x'), [
+        `select "persons".* from "persons" where "persons"."id" in (1, 2) and ("slug" = 'x')`,
+      ]));
+
+    it('findById() with only and-joined wheres', () =>
+      expectQueries(Person.query().findById(1).where('a', 1), [
+        'select "persons".* from "persons" where "persons"."id" = 1 and "a" = 1',
       ]));
   });
 

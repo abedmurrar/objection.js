@@ -113,7 +113,7 @@ import { Model, transaction } from '../../../typings/objection';
 
   builder.toString();
 
-  Person.query().skipUndefined().where('firstName', 'something');
+  Person.query().where('firstName', 'something');
 
   const trx = await transaction.start(Person);
   builder.transacting(trx);
