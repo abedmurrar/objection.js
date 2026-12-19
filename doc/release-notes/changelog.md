@@ -21,6 +21,12 @@ See [Migration from 4.x to 5.0](/release-notes/migration.md#migration-from-4-x-t
 
 - `ModifierNotFoundError` is exported, typed and documented, to check with `instanceof`. It's also `Model.ModifierNotFoundError`, as before.
 
+## 4.12.0 (2026-12-19)
+
+### Features
+
+- `static useSqlCache = true` on a model class (alpha, off by default) caches the compiled SQL of its plain queries by their shape: `findById()`, `where()` of a column with a plain value, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()` and `delete()`. A query of a known shape runs the cached SQL with its new values, through knex's runner as before, so transactions, `query` events and hooks work as usual. Values never go into a cache key, the first run of each shape checks that knex bound exactly the values the cache read, and each model class keeps at most 10,000 shapes. On MySQL, a `findById()` takes 1.2 µs more than knex instead of 4.1 µs. See [the SQL cache](/fork/performance.md#the-sql-cache).
+
 ## 4.11.6 (2026-12-19)
 
 ### Fixes

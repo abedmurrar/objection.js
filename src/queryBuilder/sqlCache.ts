@@ -1,0 +1,395 @@
+// The SQL cache of `Model.useSqlCache` (alpha). Most of the time of a small query
+// like `findById()` goes into building the knex query and compiling it to SQL.
+// For the same shape of query, that SQL is the same every time and only the
+// values differ, so the compiled SQL is cached by the shape and run with the new
+// values.
+//
+// The shape is read from the operations after the `onBuild()` hooks have run,
+// so it's what knex is given. Only operations whose SQL is known not to depend
+// on their values are cached: `where()` and `andWhere()` of a column with a
+// plain value, `whereComposite()` (`findById()`), `select()` of columns,
+// `orderBy()` of a column, `limit()`, `offset()`, `first()` and `delete()`. A
+// query with any other operation that builds SQL, or with a value that changes
+// the SQL (`null`, an array, `raw()`, a subquery, an object), is built as usual.
+//
+// Values never go into the key. The key is the operations' names and their
+// non-value arguments, the table and its alias, the model class and the knex
+// config. On the first run of a shape, the bindings that knex compiled must be
+// the values the cache read, in the same order, or the shape isn't cached.
+//
+// A cache hit gives knex a query builder whose `toSQL()` returns the cached SQL
+// with the new values, so knex's runner does everything else as usual: the
+// connection or transaction, the `query` events, timeouts and the response.
+
+import { BoundedCache } from '../utils/boundedCache';
+import { HookBits } from './operations/QueryBuilderOperation';
+import { KnexOperation } from './operations/KnexOperation';
+import { WhereCompositeOperation } from './operations/WhereCompositeOperation';
+import { SelectOperation } from './operations/select/SelectOperation';
+import { FirstOperation } from './operations/FirstOperation';
+import { DeleteOperation } from './operations/DeleteOperation';
+import { flatten } from '../utils/objectUtils';
+import type { QueryBuilderOperation } from './operations/QueryBuilderOperation';
+import type { QueryBuilder } from './operations/types';
+import type { KnexLike, ModelClass } from './QueryBuilderOperationSupport';
+
+// What knex's `toSQL()` returned for a shape, without its bindings and uid.
+type CompiledSql = Record<string, unknown> & { sql: string };
+
+// The compiled SQL of each shape, or `null` for a shape that can't be cached,
+// by model class and by knex config (transactions share the config of their
+// knex).
+const caches = new WeakMap<object, WeakMap<ModelClass, BoundedCache<CompiledSql | null>>>();
+
+// The operators of `where()` whose SQL doesn't depend on the value.
+const WHERE_OPERATORS = new Set(['=', '<', '>', '<=', '>=', '<>', '!=', 'like', 'not like']);
+
+const SEPARATOR = '\u0001';
+
+let uid = 0;
+
+// The shape of a query and the values in the order knex binds them.
+class Shape {
+  parts: string[] = [];
+  whereValues: unknown[] = [];
+  limitValues: unknown[] = [];
+  offsetValues: unknown[] = [];
+  hasDelete = false;
+  hasOrderOrRange = false;
+
+  values(): unknown[] {
+    return this.whereValues.concat(this.limitValues, this.offsetValues);
+  }
+}
+
+// The knex query of `builder`, from the cache when its shape is cached. `build`
+// builds it as usual.
+function buildCachedKnexQuery(
+  builder: QueryBuilder,
+  build: (b: QueryBuilder) => KnexLike,
+): KnexLike {
+  const knex = builder.knex();
+  const config = (knex as { client?: { config?: object } }).client?.config;
+  const shape = config ? readShape(builder) : null;
+
+  if (shape === null) {
+    return build(builder);
+  }
+
+  const cache = cacheOf(config!, builder.modelClass());
+  const key = shapeKey(builder, shape);
+  const compiled = cache.get(key);
+
+  if (compiled === null) {
+    return build(builder);
+  }
+
+  const values = shape.values();
+
+  if (compiled === undefined) {
+    const knexQuery = build(builder);
+    cache.set(key, compile(knexQuery, values));
+    return knexQuery;
+  }
+
+  return cachedKnexQuery(knex, compiled, values);
+}
+
+function cacheOf(config: object, modelClass: ModelClass): BoundedCache<CompiledSql | null> {
+  let byModel = caches.get(config);
+
+  if (byModel === undefined) {
+    byModel = new WeakMap();
+    caches.set(config, byModel);
+  }
+
+  let cache = byModel.get(modelClass);
+
+  if (cache === undefined) {
+    cache = new BoundedCache();
+    byModel.set(modelClass, cache);
+  }
+
+  return cache;
+}
+
+function shapeKey(builder: QueryBuilder, shape: Shape): string {
+  return (
+    builder.tableName() +
+    SEPARATOR +
+    builder.tableRef() +
+    SEPARATOR +
+    (builder.isPartial() ? 'partial' : '') +
+    SEPARATOR +
+    shape.parts.join(SEPARATOR)
+  );
+}
+
+// The compiled SQL of `knexQuery`, or `null` when it can't be cached: knex
+// compiled several statements, or bindings other than `values`.
+function compile(knexQuery: KnexLike, values: unknown[]): CompiledSql | null {
+  const compiled = (knexQuery as { toSQL(): unknown }).toSQL() as Record<string, unknown>;
+
+  if (Array.isArray(compiled) || typeof compiled.sql !== 'string') {
+    return null;
+  }
+
+  const bindings = compiled.bindings as unknown[] | undefined;
+
+  if (!Array.isArray(bindings) || bindings.length !== values.length) {
+    return null;
+  }
+
+  for (let i = 0; i < values.length; ++i) {
+    if (bindings[i] !== values[i]) {
+      return null;
+    }
+  }
+
+  const { bindings: _, __knexQueryUid: __, toNative: ___, ...rest } = compiled;
+  return rest as CompiledSql;
+}
+
+// A knex query builder whose `toSQL()` returns the compiled SQL with `values`.
+function cachedKnexQuery(knex: KnexLike, compiled: CompiledSql, values: unknown[]): KnexLike {
+  const knexQuery = (knex as { queryBuilder(): KnexLike }).queryBuilder();
+  const client = (knexQuery as { client: KnexClient }).client;
+
+  (knexQuery as { toSQL(): unknown }).toSQL = () => {
+    // knex's runner changes the object it's given, like the SQL into `$1`
+    // placeholders on postgres, so each call gets a new one.
+    const query: Record<string, unknown> = {
+      ...compiled,
+      options: { ...(compiled.options as object) },
+      bindings: values.slice(),
+      __knexQueryUid: `objection-sql-cache-${++uid}`,
+    };
+
+    query.toNative = () => ({
+      sql: client.positionBindings(compiled.sql),
+      bindings: client.prepBindings(values.slice()),
+    });
+
+    return query;
+  };
+
+  return knexQuery;
+}
+
+interface KnexClient {
+  positionBindings(sql: string): string;
+  prepBindings(bindings: unknown[]): unknown[];
+}
+
+// The shape of the query, or `null` if an operation that builds SQL can't be
+// cached.
+function readShape(builder: QueryBuilder): Shape | null {
+  const shape = new Shape();
+  let cacheable = true;
+
+  builder.forEachOperation(true, (op: QueryBuilderOperation) => {
+    if ((op.hookMask() & HookBits.onBuildKnex) === 0) {
+      // It doesn't build SQL. Operations that add others in `onBuild()`, like
+      // `findById()`, have already added them.
+      return true;
+    }
+
+    if (op.childOperations.length !== 0 || !readOperation(builder, op, shape)) {
+      cacheable = false;
+      return false;
+    }
+
+    return true;
+  });
+
+  if (!cacheable) {
+    return null;
+  }
+
+  // `delete()` warns about, or rejects, an order, a limit and an offset when it
+  // builds, which a cached query wouldn't do.
+  if (shape.hasDelete && shape.hasOrderOrRange) {
+    return null;
+  }
+
+  return shape;
+}
+
+// Adds the operation to the shape. Returns false if it can't be cached.
+function readOperation(builder: QueryBuilder, op: QueryBuilderOperation, shape: Shape): boolean {
+  const ctor = op.constructor;
+
+  if (ctor === KnexOperation) {
+    return readKnexOperation(op as KnexOperation, shape);
+  } else if (ctor === WhereCompositeOperation) {
+    return readWhereComposite(op as WhereCompositeOperation, shape);
+  } else if (ctor === SelectOperation) {
+    return readSelect(op as SelectOperation, shape);
+  } else if (ctor === FirstOperation) {
+    // `first()` adds `limit(1)` only with `useLimitInFirst`, and only to finds.
+    if (builder.modelClass().useLimitInFirst && builder.isFind()) {
+      shape.parts.push('first:1');
+      shape.limitValues.push(1);
+      shape.hasOrderOrRange = true;
+    } else {
+      shape.parts.push('first');
+    }
+
+    return true;
+  } else if (ctor === DeleteOperation) {
+    shape.parts.push('delete');
+    shape.hasDelete = true;
+    return true;
+  }
+
+  return false;
+}
+
+function readKnexOperation(op: KnexOperation, shape: Shape): boolean {
+  const args = op.args;
+
+  if (args === null) {
+    return false;
+  }
+
+  switch (op.name) {
+    case 'where':
+    case 'andWhere': {
+      // `orWhere()` isn't cached: it can make objection group where clauses
+      // by their scope.
+      if (args.length === 2 && isColumn(args[0]) && isPlainValue(args[1])) {
+        shape.parts.push(`where:${args[0] as string}:=:${typeof args[1]}`);
+        shape.whereValues.push(args[1]);
+        return true;
+      }
+
+      if (
+        args.length === 3 &&
+        isColumn(args[0]) &&
+        typeof args[1] === 'string' &&
+        WHERE_OPERATORS.has(args[1].toLowerCase()) &&
+        isPlainValue(args[2])
+      ) {
+        shape.parts.push(`where:${args[0] as string}:${args[1]}:${typeof args[2]}`);
+        shape.whereValues.push(args[2]);
+        return true;
+      }
+
+      return false;
+    }
+
+    case 'orderBy': {
+      if (
+        (args.length === 1 && isColumn(args[0])) ||
+        (args.length === 2 &&
+          isColumn(args[0]) &&
+          typeof args[1] === 'string' &&
+          /^(asc|desc)$/i.test(args[1]))
+      ) {
+        shape.parts.push(`orderBy:${args[0] as string}:${(args[1] as string) || ''}`);
+        shape.hasOrderOrRange = true;
+        return true;
+      }
+
+      return false;
+    }
+
+    case 'limit':
+    case 'offset': {
+      if (args.length === 1 && Number.isSafeInteger(args[0]) && (args[0] as number) >= 0) {
+        shape.hasOrderOrRange = true;
+
+        // knex leaves `offset(0)` out of the SQL on some databases, so it's a
+        // shape of its own that binds nothing. Where knex binds it, the check
+        // of the first run doesn't cache the shape.
+        if (op.name === 'offset' && args[0] === 0) {
+          shape.parts.push('offset:0');
+          return true;
+        }
+
+        shape.parts.push(op.name);
+        (op.name === 'limit' ? shape.limitValues : shape.offsetValues).push(args[0]);
+        return true;
+      }
+
+      return false;
+    }
+
+    default:
+      return false;
+  }
+}
+
+function readWhereComposite(op: WhereCompositeOperation, shape: Shape): boolean {
+  const args = op.args;
+
+  if (args === null || (args.length !== 2 && args.length !== 3)) {
+    return false;
+  }
+
+  const cols = args[0];
+  const operator = args.length === 3 ? args[1] : '=';
+  const value = args[args.length - 1];
+
+  if (typeof operator !== 'string' || !WHERE_OPERATORS.has(operator.toLowerCase())) {
+    return false;
+  }
+
+  const colList = Array.isArray(cols) ? cols : [cols];
+  const valueList = Array.isArray(value) ? value : [value];
+
+  if (
+    colList.length === 0 ||
+    colList.length !== valueList.length ||
+    !colList.every(isColumn) ||
+    !valueList.every(isPlainValue)
+  ) {
+    return false;
+  }
+
+  shape.parts.push(
+    `whereComposite:${colList.join(',')}:${operator}:${valueList.map((it) => typeof it).join(',')}`,
+  );
+
+  for (const it of valueList) {
+    shape.whereValues.push(it);
+  }
+
+  return true;
+}
+
+function readSelect(op: SelectOperation, shape: Shape): boolean {
+  if (op.name !== 'select' || op.args === null) {
+    return false;
+  }
+
+  const columns: unknown[] = flatten(op.args);
+
+  if (columns.length === 0 || !columns.every(isColumn)) {
+    return false;
+  }
+
+  shape.parts.push(`select:${columns.join(',')}`);
+  return true;
+}
+
+// A column name, like `id`, `persons.id` or `persons.*`. Not an alias or raw SQL.
+function isColumn(value: unknown): boolean {
+  return typeof value === 'string' && /^[\w$.*]+$/.test(value);
+}
+
+// A value that knex binds as it is, the same SQL for every value of the type.
+function isPlainValue(value: unknown): boolean {
+  switch (typeof value) {
+    case 'string':
+    case 'boolean':
+    case 'bigint':
+      return true;
+    case 'number':
+      return Number.isFinite(value);
+    default:
+      return value instanceof Date;
+  }
+}
+
+export { buildCachedKnexQuery };

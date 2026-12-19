@@ -575,6 +575,27 @@ If `true`, eager loading respects the static [afterFind()](/api/model/static-met
 
 Defaults to `true` since 5.0. `false` keeps the behaviour of objection.js and of 4.x, where the hook decides nothing about the graph. Set it on a base model class to change it for all models.
 
+## `static` useSqlCache
+
+```js
+class Person extends Model {
+  static useSqlCache = true;
+}
+```
+
+Alpha. If `true`, the SQL of plain queries of this class is compiled once per shape of query and then run with the new values, which skips building and compiling the query in knex. A shape is what the query does without its values: `Person.query().findById(1)` and `Person.query().findById(2)` have the same shape, and the second one runs the SQL of the first with the id `2`. Defaults to `false`.
+
+Only these are cached, after the `onBuild()` hooks have run:
+
+- `findById()` and `whereComposite()`, also of composite ids
+- `where()` and `andWhere()` of a column with a string, number, bigint, boolean or `Date`, and an operator of `=`, `<`, `>`, `<=`, `>=`, `<>`, `!=`, `like` or `not like`
+- `select()` of columns, `orderBy()` of a column, `limit()`, `offset()` and `first()`
+- `delete()` and `deleteById()`, without an order, a limit or an offset
+
+A query with anything else that builds SQL is built as usual, like `orWhere()`, `whereIn()`, joins, `raw()`, a subquery, or a `null` value, which becomes `IS NULL`. So are inserts, updates and patches. Values never become part of a key, and the first run of each shape checks that knex bound exactly the values the cache read, in the same order, or the shape isn't cached. Hooks, validation and the conversion of the rows into models run as usual, and knex runs the query: the connection or transaction, its `query` events and timeouts work as before.
+
+Each model class and knex config keeps at most 10,000 shapes. A `wrapIdentifier` in the knex config must not depend on the query, which objection doesn't pass to it anyway. See [the SQL cache](/fork/performance.md#the-sql-cache) for the numbers.
+
 ## `static` relatedFindQueryMutates
 
 ```js

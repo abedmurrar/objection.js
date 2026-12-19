@@ -177,6 +177,9 @@ class Model {
   // `withGraphJoined()` fetches, and assigns what the hook returns in
   // `withGraphJoined()` and `withGraphFetched()`. On by default since 5.0.
   declare static useAfterFindInGraphs: boolean;
+  // Caches the compiled SQL of plain queries by their shape, see
+  // `queryBuilder/sqlCache.ts`. Alpha, off by default.
+  declare static useSqlCache: boolean;
   declare static columnNameMappers: ColumnNameMappers | null;
   declare static relatedFindQueryMutates: boolean;
   declare static relatedInsertQueryMutates: boolean;
@@ -937,6 +940,7 @@ Model.defaultFindOptions = Object.freeze({});
 Model.modifiers = null;
 Model.useLimitInFirst = false;
 Model.useAfterFindInGraphs = true;
+Model.useSqlCache = false;
 Model.columnNameMappers = null;
 Model.relatedFindQueryMutates = false;
 Model.relatedInsertQueryMutates = false;

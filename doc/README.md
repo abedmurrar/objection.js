@@ -21,7 +21,7 @@ features:
     details: Relations are inferred from relationMappings, results only contain the relations a query fetched, and relation expressions, modifiers and Model.ref() columns are checked at compile time.
     link: /fork/typescript
   - title: Fast
-    details: 13% to 19% less of objection's own work per query than objection.js 3.1.5, toJSON() 44% less, validation 55% less, a validated insert in a new transaction 91% less. Same SQL, same results.
+    details: 13% to 19% less of objection's own work per query than objection.js 3.1.5, toJSON() 44% less, validation 55% less, a validated insert in a new transaction 91% less. Same SQL, same results. An opt-in SQL cache (alpha) for plain queries like findById().
     link: /fork/performance
   - title: MySQL and MariaDB, not just postgres
     details: JSON field expressions, the whereJson* methods, batch inserts (with INSERT ... RETURNING on MariaDB where the ids can't be computed), returning() on MariaDB deletes and updates, graph inserts with a batch size you choose (insertBatchSize), and an fn.* helper for every MySQL 8.4 function. MariaDB 10.6, 11.4 and 13.1 are tested in CI.
