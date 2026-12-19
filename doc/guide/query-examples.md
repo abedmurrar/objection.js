@@ -1453,3 +1453,25 @@ await Person.query().upsertGraph(
 The models below a model that gets related are upserted against the current relations of that model, with the options of their own relation paths. If movie 1253 above had `reviews`, they would be upserted as the reviews of that movie: reviews with an id need to be related to it already, unless the `relate` option covers them, and its current reviews that are missing from the list get deleted, or unrelated with the `unrelate` option.
 
 You can disable updates, inserts, deletes etc. for the whole [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) operation or for individual relations by using the `noUpdate`, `noInsert`, `noDelete` etc. options. See [UpsertGraphOptions](/api/types/#type-upsertgraphoptions) docs for more info.
+
+## Strict graph writes
+
+By default, [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) skip the parts of a graph that the options don't write, without a word: a new model below `noInsert`, a model to relate below `noRelate`, or a misspelled option. With `strict: true` they throw a `ValidationError` of type `InvalidGraph` instead, before anything is written.
+
+```js
+await Person.query().upsertGraph(
+  { id: 1, pets: [{ id: 2 }, { name: 'Fluffy' }] },
+  { strict: true, noInsert: true },
+);
+// ValidationError: the model at pets.1 isn't written in strict mode:
+// noInsert turns off its insert
+```
+
+In strict mode, these throw:
+
+- a model that no option inserts, relates or patches;
+- an option that the method doesn't take, like `relat: true`, or `unrelate` passed to `insertGraph()`;
+- a relation path in an option that names a relation the model doesn't have, like `noInsert: ['petz']`;
+- in `insertGraph()`, new models below a related model, which it doesn't insert.
+
+Without `strict`, nothing changes.

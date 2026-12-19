@@ -7,6 +7,7 @@ import type { GraphOperation } from './GraphOperation';
 import { GraphPatch } from './patch/GraphPatch';
 import { GraphDelete } from './delete/GraphDelete';
 import { GraphKeyPatch } from './patch/GraphKeyPatch';
+import { relatedKeyOf } from './relatedKey';
 import { GraphRelate } from './patch/GraphRelate';
 import { GraphRecursiveUpsert } from './recursiveUpsert/GraphRecursiveUpsert';
 import { GraphOptions } from './GraphOptions';
@@ -53,6 +54,7 @@ class GraphUpsert {
   async run(builder: QueryBuilder): Promise<GraphModel | GraphModel[]> {
     const modelClass = builder.modelClass();
     const graphOptions = new GraphOptions(this.upsertOpt, this.insertOnly);
+    checkStrictRelationPaths(graphOptions, modelClass);
 
     const graph = ModelGraph.create(modelClass, this.objects) as Graph;
     assignDbRefsAsRelateProps(graph);
@@ -63,6 +65,7 @@ class GraphUpsert {
     checkForErrors(graphData, builder);
     pruneGraphs(graphData);
     graphData.planActions();
+    checkStrictGraph(graphData);
     shareRowKeys(graphData);
 
     await executeOperations(graphData, builder);
@@ -319,6 +322,7 @@ function checkForInsertBelowRelateErrors(graphData: GraphData, builder: QueryBui
           !descendantNode.hasId && graphOptions.shouldInsert(descendantNode, graphData),
       );
 
+<<<<<<< HEAD
       if (newNode) {
         throw builder.modelClass().createValidationError({
           type: ValidationErrorType.InvalidGraph,
@@ -328,7 +332,80 @@ function checkForInsertBelowRelateErrors(graphData: GraphData, builder: QueryBui
         });
       }
     }
+=======
+  if (hasInsertBelowRelate && graphOptions.isStrict()) {
+    const node = graph.nodes.find(
+      (node) =>
+        node.edges.length > (node.parentEdge ? 1 : 0) &&
+        graphOptions.shouldRelate(node, graphData) &&
+        node.descendantRelationNodes.some((descendantNode) =>
+          graphOptions.shouldInsert(descendantNode, graphData),
+        ),
+    )!;
+
+    throw node.modelClass.createValidationError({
+      type: ValidationErrorType.InvalidGraph,
+      message: `insertGraph() doesn't insert the new models below the related model at ${dataPathOf(node)} in strict mode. Insert them with a separate query or use upsertGraph() instead.`,
+    });
+  } else if (hasInsertBelowRelate) {
+    deprecate(
+      'insertGraph() ignores new models below related models. ' +
+        'Insert them with a separate query or use upsertGraph() instead. ' +
+        'This will throw in objection 5.0.',
+    );
+>>>>>>> origin/main
   }
+}
+
+// In strict mode, the models that the graph doesn't write throw, instead of
+// being ignored, like a new model that `noInsert` turns off. Runs after
+// `planActions()`, before the first write.
+function checkStrictGraph(graphData: GraphData): void {
+  const { graph, graphOptions } = graphData;
+
+  if (!graphOptions.isStrict()) {
+    return;
+  }
+
+  const node = graph.nodes.find((node) => node.action === 'ignore');
+
+  if (node) {
+    throw node.modelClass.createValidationError({
+      type: ValidationErrorType.InvalidGraph,
+      message: `the model at ${dataPathOf(node)} isn't written in strict mode: ${graphOptions.ignoredBecause(node, graphData)}`,
+    });
+  }
+}
+
+// In strict mode, the relation paths of the options must name relations of
+// the models: a misspelled path matches no model, so it changes nothing.
+function checkStrictRelationPaths(graphOptions: GraphOptions, modelClass: ModelClass): void {
+  if (!graphOptions.isStrict()) {
+    return;
+  }
+
+  for (const [optionName, paths] of graphOptions.relationPathOptions()) {
+    for (const path of paths) {
+      let pathModelClass = modelClass;
+
+      for (const name of path.split('.')) {
+        const relation = pathModelClass.getRelationUnsafe(name);
+
+        if (!relation) {
+          throw modelClass.createValidationError({
+            type: ValidationErrorType.InvalidGraph,
+            message: `${pathModelClass.name} has no relation "${name}" in "${path}" of the ${optionName} option`,
+          });
+        }
+
+        pathModelClass = relation.relatedModelClass;
+      }
+    }
+  }
+}
+
+function dataPathOf(node: GraphNode): string {
+  return node.dataPath.join('.') || 'the root';
 }
 
 function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): void {
@@ -508,8 +585,10 @@ function isWritten(graphData: GraphData, node: GraphNode): boolean {
 }
 
 // The value of the key that another place of the row of `node` writes: by
-// patching it, or by relating the row to an owner of a HasManyRelation or a
-// HasOneRelation, which writes the owner's key to the row's foreign key.
+// patching it, by relating the row to an owner of a HasManyRelation or a
+// HasOneRelation, which writes the owner's key to the row's foreign key, or by
+// relating the row's BelongsToOneRelation, which writes the related key, also
+// under `noUpdate`.
 function writtenValueOf(
   graphData: GraphData,
   node: GraphNode,
@@ -524,8 +603,9 @@ function writtenValueOf(
     const value =
       place.action === 'relate'
         ? relatedValueOf(graphData, place, prop.props[i])
-        : place.action === 'patch' && isWritten(graphData, place)
-          ? prop.getProp(place.obj, i)
+        : place.action === 'patch'
+          ? ((isWritten(graphData, place) ? prop.getProp(place.obj, i) : undefined) ??
+            relatedKeyOf(place, prop.props[i]))
           : undefined;
 
     if (value !== undefined) {
