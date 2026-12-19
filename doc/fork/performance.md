@@ -65,7 +65,7 @@ The scenarios that are dominated by rows, graphs and validation are unchanged by
 
 ## The SQL cache
 
-`static useSqlCache = true` on a model class (alpha, off by default) caches the compiled SQL of its plain queries by their shape, and runs a query of a known shape with its new values, without building and compiling it in knex again. A shape is what the query does without its values: `findById(1)` and `findById(2)` have the same shape. Only `findById()`, `where()` of a column with a plain value, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()` and `delete()` are cached, and the first run of each shape checks that knex bound exactly the values the cache read. See [useSqlCache](/api/model/static-properties.md#static-usesqlcache) for what is cached and what isn't.
+`static useSqlCache = true` on a model class (alpha, off by default) caches the compiled SQL of its plain queries by their shape, and runs a query of a known shape with its new values, without building and compiling it in knex again. A shape is what the query does without its values: `findById(1)` and `findById(2)` have the same shape. Only `findById()`, `where()` of a column with a plain value, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, and `patch()` and `update()` of plain values are cached, and the first run of each shape checks that knex bound exactly the values the cache read. See [useSqlCache](/api/model/static-properties.md#static-usesqlcache) for what is cached and what isn't.
 
 On MySQL 8.4 through mysql2, with one connection, the median of 7 rounds of 3000 queries each, measured against knex building the same query:
 
