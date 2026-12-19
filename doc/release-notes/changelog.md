@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.12.13 (2026-12-19)
+
 ### Fixes
 
 - `upsertGraph()` patches a key before the writes that read it through a `#ref` model of the row, like a new person whose `mentor` is `{ '#ref': 'p3' }`, or a `#ref{q.code}` where `q` is a `#ref` model of the patched row. Before, these writes ran first with the new key, and a foreign key failed. Ported from [ditojs/objection](/fork/dito.md) ([dito #491](https://github.com/ditojs/objection/issues/491)).
