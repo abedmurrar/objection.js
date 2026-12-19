@@ -1432,4 +1432,6 @@ await Person.query().upsertGraph(
 );
 ```
 
+The models below a model that gets related are upserted against the current relations of that model, with the options of their own relation paths. If movie 1253 above had `reviews`, they would be upserted as the reviews of that movie: reviews with an id need to be related to it already, unless the `relate` option covers them, and its current reviews that are missing from the list get deleted, or unrelated with the `unrelate` option.
+
 You can disable updates, inserts, deletes etc. for the whole [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) operation or for individual relations by using the `noUpdate`, `noInsert`, `noDelete` etc. options. See [UpsertGraphOptions](/api/types/#type-upsertgraphoptions) docs for more info.
