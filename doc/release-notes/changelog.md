@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- `upsertGraph()` resolves a `#ref{}` to a prop of an existing model after the graph fills that prop in, like `#ref{a.bossId}` when the graph gives `a` a new boss. Before, it read the old value. A row that moves to another owner and has `#ref{}` values is no longer written with the `#ref{}` strings themselves. Ported from [ditojs/objection](/fork/dito.md) ([dito #356](https://github.com/ditojs/objection/issues/356)).
+
 ## 4.12.1 (2026-12-19)
 
 ### Fixes

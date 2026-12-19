@@ -114,12 +114,44 @@ class GraphInsert extends GraphOperation {
     for (const edge of this.dependencies.get(node)!) {
       const dependencyNode = edge.getOtherNode(node);
 
-      if (!handledNodes.has(dependencyNode) && !this.currentGraph.nodeForNode(dependencyNode)) {
+      if (
+        !handledNodes.has(dependencyNode) &&
+        (!this.currentGraph.nodeForNode(dependencyNode) ||
+          this._readsFilledProp(edge, dependencyNode))
+      ) {
         return true;
       }
     }
 
     return false;
+  }
+
+  // Whether the `#ref{}` of `edge` reads a prop that the graph fills into
+  // `dependencyNode`. The keys of existing models are known right away, but
+  // these props only once they're filled in (dito #356).
+  _readsFilledProp(edge: GraphEdge, dependencyNode: GraphNode): boolean {
+    return (
+      edge.refType === ModelGraphEdge.ReferenceType.Property &&
+      this._getFilledProps(dependencyNode).includes(String(edge.refRelatedDataPath![0]))
+    );
+  }
+
+  // The props of `node` that the graph fills in from other models: the
+  // foreign keys of its relations and its own `#ref{}` values.
+  _getFilledProps(node: GraphNode): string[] {
+    const props: string[] = [];
+
+    for (const edge of this.dependencies.get(node) ?? []) {
+      if (edge.type === ModelGraphEdge.Type.Relation) {
+        props.push(
+          ...(edge.isOwnerNode(node) ? edge.relation.ownerProp : edge.relation.relatedProp).props,
+        );
+      } else if (edge.refType === ModelGraphEdge.ReferenceType.Property) {
+        props.push(String(edge.refOwnerDataPath![0]));
+      }
+    }
+
+    return props;
   }
 
   _markHandled(node: GraphNode, handledNodes: Set<GraphNode>): void {

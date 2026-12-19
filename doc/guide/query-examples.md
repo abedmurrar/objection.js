@@ -1157,7 +1157,7 @@ It's also really easy to create a server that doesn't work well with multiple us
 
 [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) decides what to do with each model before the first write, and writes in this order:
 
-1. Relate the rows that move to existing owners of a `HasManyRelation` or `HasOneRelation`, by patching their foreign keys.
+1. Relate the rows that move to existing owners of a `HasManyRelation` or `HasOneRelation`, by patching their foreign keys. Rows with `#ref{}` values wait for step 4, as the inserts resolve them.
 2. Delete or unrelate the removed rows that reference their owners: the rows of `HasManyRelation`s and `HasOneRelation`s, and the join rows of many-to-many relations.
 3. Insert the new rows, and the join rows of many-to-many inserts and relates.
 4. Patch or update the changed rows, relate the remaining rows, and point the owners of `BelongsToOneRelation`s to their new related rows or to `null`.
