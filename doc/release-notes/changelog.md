@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.14.6 (2026-12-19)
+
 ### Fixes
 
 - `upsertGraph()` gives the related rows of a row the key that another place of the row writes by relating it. With pets related to persons by `ownerId`, and `siblings` the pets of the same owner, `[{ id: 1, favoritePet: { id: 1, siblings: [{ id: 1 }, { id: 3 }] } }, { id: 2, pets: [{ id: 1 }] }]` moved pet 1 to person 2 but related pet 3 to person 1, the owner pet 1 had before the move. Pet 3 now gets person 2, in either order of the roots, also when the move is to a person that the graph inserts. The case comes from the tests of dito 90869e85.
