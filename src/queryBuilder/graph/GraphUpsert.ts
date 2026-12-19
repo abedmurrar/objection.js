@@ -289,9 +289,15 @@ function checkForErrors(graphData: GraphData, builder: QueryBuilder): void {
 // there (dito #217). A warning is logged once. 5.0 throws instead.
 function warnOnInsertBelowRelate(graphData: GraphData): void {
   const { graph, graphOptions } = graphData;
+  // Runs for every `insertGraph()`, so the cheap tests come first: a node
+  // without child nodes has nothing below it, and only the `relate` option,
+  // `#ref` and `#dbRef` relate a node.
+  const mayRelate = !!graphOptions.options.relate;
 
   const hasInsertBelowRelate = graph.nodes.some(
     (node) =>
+      node.edges.length > (node.parentEdge ? 1 : 0) &&
+      (mayRelate || node.isReference || node.isDbReference) &&
       graphOptions.shouldRelate(node, graphData) &&
       node.descendantRelationNodes.some((descendantNode) =>
         graphOptions.shouldInsert(descendantNode, graphData),
