@@ -428,7 +428,14 @@ function checkForHasManyRelateErrors(graphData: GraphData): void {
 // `{ id: 3, badges: [{ name: 'nb' }] }` next to `{ id: 3, code: 'x' }`, gives
 // its badges `'x'`. Ids are never written, so they're skipped at once.
 function shareRowKeys(graphData: GraphData): void {
-  if (graphData.graphOptions.isInsertOnly()) {
+  const { graphOptions } = graphData;
+
+  // Only `noUpdate` leaves places unwritten, and only a row in several places
+  // has other places to read from.
+  if (
+    graphOptions.isInsertOnly() ||
+    (!graphOptions.options.noUpdate && !graphData.hasRowPatchedInPlaces())
+  ) {
     return;
   }
 
