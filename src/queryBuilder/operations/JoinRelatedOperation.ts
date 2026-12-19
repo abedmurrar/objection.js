@@ -1,5 +1,5 @@
 import { QueryBuilderOperation } from './QueryBuilderOperation';
-import { RelationExpression } from '../RelationExpression';
+import { RelationExpression, type RelationNode } from '../RelationExpression';
 import { RelationJoiner } from '../join/RelationJoiner';
 import { isString } from '../../utils/objectUtils';
 import type { ModelClass, OperationOptions, QueryBuilder } from './types';
@@ -13,15 +13,6 @@ interface JoinRelatedOptions {
 interface JoinRelatedCall {
   expression: unknown;
   options?: JoinRelatedOptions;
-}
-
-// A node of a relation expression as a plain object (`toPojo()`). The child
-// expressions are under their names.
-interface RelationExpressionPojo {
-  $name: string | null;
-  $relation: string | null;
-  $childNames: string[];
-  [childName: string]: unknown;
 }
 
 class JoinRelatedOperation extends QueryBuilderOperation {
@@ -46,7 +37,7 @@ class JoinRelatedOperation extends QueryBuilderOperation {
     let mergedExpr = RelationExpression.create();
 
     for (const call of this.calls) {
-      const expr: RelationExpressionPojo = RelationExpression.create(call.expression).toPojo();
+      const expr = RelationExpression.create(call.expression).toPojo();
       const childNames = expr.$childNames;
       const options = call.options || {};
 
@@ -79,14 +70,14 @@ class JoinRelatedOperation extends QueryBuilderOperation {
 }
 
 function applyAlias(
-  expr: RelationExpressionPojo,
+  expr: RelationNode,
   modelClass: ModelClass,
   builder: QueryBuilder,
   options: JoinRelatedOptions,
 ): void {
   const childNames = expr.$childNames;
   const childName = childNames[0];
-  const childExpr = expr[childName] as RelationExpressionPojo;
+  const childExpr = expr[childName] as RelationNode;
   const relation = modelClass.getRelation(childExpr.$relation!);
 
   let alias = childName;
@@ -103,12 +94,12 @@ function applyAlias(
 }
 
 function applyAliases(
-  expr: RelationExpressionPojo,
+  expr: RelationNode,
   modelClass: ModelClass,
   options: JoinRelatedOptions,
 ): void {
   for (const childName of expr.$childNames) {
-    const childExpr = expr[childName] as RelationExpressionPojo;
+    const childExpr = expr[childName] as RelationNode;
     const relation = modelClass.getRelation(childExpr.$relation!);
     const alias = (options.aliases as Record<string, string>)[childExpr.$relation!];
 
@@ -120,12 +111,8 @@ function applyAliases(
   }
 }
 
-function renameRelationExpressionNode(
-  expr: RelationExpressionPojo,
-  oldName: string,
-  newName: string,
-): void {
-  const childExpr = expr[oldName] as RelationExpressionPojo;
+function renameRelationExpressionNode(expr: RelationNode, oldName: string, newName: string): void {
+  const childExpr = expr[oldName] as RelationNode;
   delete expr[oldName];
   expr[newName] = childExpr;
   childExpr.$name = newName;
@@ -133,3 +120,4 @@ function renameRelationExpressionNode(
 }
 
 export { JoinRelatedOperation };
+export type { JoinRelatedOptions };
