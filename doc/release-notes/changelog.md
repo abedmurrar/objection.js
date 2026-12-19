@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Breaking changes
+
+- `skipUndefined()` is removed, as its deprecation said. An `undefined` argument to a query builder method always throws, and the error no longer says to call `skipUndefined()`. See the [migration guide](/release-notes/migration.md).
+
 ## 5.0.0-beta.1 (2026-12-19)
 
 ### Breaking changes

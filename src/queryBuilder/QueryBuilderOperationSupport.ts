@@ -1,7 +1,6 @@
 import { isString, isFunction, isRegExp, mergeMaps } from '../utils/objectUtils';
 import { QueryBuilderContextBase } from './QueryBuilderContextBase';
 import { QueryBuilderUserContext } from './QueryBuilderUserContext';
-import { deprecate } from '../utils/deprecate';
 import { isPromise } from '../utils/promiseUtils/isPromise';
 import { effectiveWhereScope, createWhereGrouping, WhereSelector } from './whereScopes';
 import type { WhereScope } from './whereScopes';
@@ -755,12 +754,6 @@ class QueryBuilderOperationSupport {
 
   toString(): string {
     return this.toKnexQuery().toString();
-  }
-
-  skipUndefined(): this {
-    deprecate('skipUndefined() is deprecated and will be removed in a future major version');
-    this.internalOptions().skipUndefined = true;
-    return this;
   }
 }
 

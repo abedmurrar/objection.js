@@ -1246,8 +1246,7 @@ class QueryBuilder extends QueryBuilderBase {
   deleteById(id: unknown): this {
     // `findById()`, so that a custom query builder's `findById()` applies.
     // The id is checked before any hook, like a static `beforeDelete`, runs.
-    // Also with `skipUndefined()`: the id is the only condition, so leaving it
-    // out would delete every row.
+    // The id is the only condition, so leaving it out would delete every row.
     // The error is kept and thrown when the query is executed or built, before
     // any hook, like the errors of `for()`. A `runBefore()` that checked it was
     // a fifth operation class in the query, which made it twice as slow.

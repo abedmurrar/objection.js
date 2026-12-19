@@ -27,6 +27,8 @@ The fork also requires ajv 8.20, which fixes the advisories of ajv and fast-uri.
 
 ## An undefined id is an error with `skipUndefined()` too
 
+`skipUndefined()` itself is removed in 5.0, see the [migration guide](/release-notes/migration.md). In 4.x:
+
 With `skipUndefined()`, the `...ById` methods left out their id condition when the id was `undefined`, which is their only condition:
 
 ```js
