@@ -363,9 +363,15 @@ class GraphPatchAction extends GraphAction {
     // id, not through the owner, which finds it by the key that the patch may
     // change: the owner's insert or patch hasn't run yet when `GraphKeyPatch`
     // writes it, and after it the owner's new key matched no row, so the new
-    // key was never written. The relation's modifier still applies.
+    // key was never written. The relation's modifier still applies. A row
+    // that the graph relates by the key alone has no id, so it's patched by
+    // that key, which the relate doesn't change (dito #473).
     if (relation.isObjectionBelongsToOneRelation && node.action === 'relate') {
-      return relation.applyModify(this._createRootBuilder(node) as never) as QueryBuilder;
+      const builder = isRelatedByKey(node)
+        ? this._createKeyBuilder(node)
+        : this._createRootBuilder(node);
+
+      return relation.applyModify(builder as never) as QueryBuilder;
     }
 
     return this._createRelatedBuilder(node);
@@ -384,6 +390,15 @@ class GraphPatchAction extends GraphAction {
     }
 
     return builder.findById(node.obj.$id());
+  }
+
+  // A query of the row that a node related by the key alone has the key of,
+  // see `isRelatedByKey()`.
+  _createKeyBuilder(node: GraphNode): QueryBuilder {
+    const { relatedProp } = node.parentEdge!.relation;
+    const builder = node.modelClass.query() as QueryBuilder;
+
+    return builder.whereComposite(relatedProp.refs(builder), relatedProp.getProps(node.obj));
   }
 
   _createRootBuilder(node: GraphNode): QueryBuilder {
