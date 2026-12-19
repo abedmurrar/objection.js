@@ -1,5 +1,6 @@
 import { getModel } from '../../../model/getModel';
 import { restoreOmitFromDatabaseJson } from '../../../model/modelUtils';
+import { isQueryProp } from '../../../model/modelQueryProps';
 import { GraphAction } from '../GraphAction';
 import { isInternalProp } from '../../../utils/internalPropUtils';
 import { difference, groupBy, isObject, jsonEquals } from '../../../utils/objectUtils';
@@ -8,6 +9,27 @@ import type { GraphData, GraphNode } from '../GraphData';
 import type { RelationProperty } from '../../../relations/RelationProperty';
 import type { QueryBuilder } from '../../QueryBuilder';
 import { INTERNAL_CHILD_QUERY } from '../internalQuery';
+
+// Return whether `props` of `obj` are written to the database, by leaving them
+// out of its database JSON: `$formatDatabaseJson()` may drop, rename or combine
+// props. Query props are always written, and left out of both JSONs, as they
+// can't be converted without a query. From ditojs/objection e90a6c47.
+function isWritten(obj: GraphNode['obj'], props: string[]): boolean {
+  const omittedProps = obj.$omitFromDatabaseJson();
+
+  try {
+    const queryProps = Object.keys(obj).filter((prop) => isQueryProp(obj[prop]));
+    if (obj.$$queryProps) {
+      queryProps.push(...Object.keys(obj.$$queryProps));
+    }
+    obj.$omitFromDatabaseJson(queryProps);
+    const json = obj.$toDatabaseJson();
+    obj.$omitFromDatabaseJson(props);
+    return !jsonEquals(json, obj.$toDatabaseJson());
+  } finally {
+    restoreOmitFromDatabaseJson(obj, omittedProps);
+  }
+}
 
 class GraphPatchAction extends GraphAction {
   declare nodes: GraphNode[];
@@ -243,9 +265,17 @@ class GraphPatchAction extends GraphAction {
     const currentNode = this.currentGraph.nodeForNode(node);
     const currentObj: Record<string, unknown> = (currentNode && currentNode.obj) || {};
     const relationNames = node.modelClass.getRelationNames();
+    const idProps = node.modelClass.getIdPropertyArray();
+    // The extras of a ManyToManyRelation are written to the join row.
+    const relation = node.parentEdge?.relation;
+    const extraProps = relation?.isObjectionManyToManyRelation
+      ? relation.joinTableExtras.map((extra) => extra.aliasProp)
+      : [];
 
     const unchangedProps: string[] = [];
     const changedProps: string[] = [];
+    // The props that the current object doesn't have.
+    const unknownProps: string[] = [];
 
     for (const prop of Object.keys(obj)) {
       if (isInternalProp(prop) || relationNames.includes(prop)) {
@@ -255,13 +285,34 @@ class GraphPatchAction extends GraphAction {
       const value = obj[prop];
       const currentValue = currentObj[prop];
 
-      // If the current object doesn't have the property, we have to assume
-      // it changes (we cannot know if it will). If the object does have the
-      // property, we test non-strict equality. See issue #732.
-      if (currentValue === undefined || !nonStrictEquals(currentValue, value)) {
-        changedProps.push(prop);
-      } else {
+      // If the object does have the property, we test non-strict equality.
+      // See issue #732. Ids are never written, e.g. those of related rows that
+      // have no current object. Join table extras and query props are
+      // written in any case.
+      if (currentValue === undefined) {
+        if (idProps.includes(prop)) {
+          unchangedProps.push(prop);
+        } else if (extraProps.includes(prop) || isQueryProp(value)) {
+          changedProps.push(prop);
+        } else {
+          unknownProps.push(prop);
+        }
+      } else if (nonStrictEquals(currentValue, value)) {
         unchangedProps.push(prop);
+      } else {
+        changedProps.push(prop);
+      }
+    }
+
+    // If the current object doesn't have a property, we have to assume it
+    // changes (we cannot know if it will), unless it isn't written at all,
+    // like the props that `$formatDatabaseJson()` or `pickJsonSchemaProperties`
+    // leave out, which the current graph wasn't fetched with either.
+    if (unknownProps.length > 0) {
+      if (isWritten(obj, unknownProps)) {
+        changedProps.push(...unknownProps);
+      } else {
+        unchangedProps.push(...unknownProps);
       }
     }
 
