@@ -839,6 +839,19 @@ console.log(people[0].children[0].pets[0].name);
 console.log(people[0].children[0].movies[0].id);
 ```
 
+A `limit()` in a modifier limits the rows of all the parents together. [limitPerParent](/api/query-builder/find-methods.html#limitperparent) loads the first rows of each parent instead, in one query:
+
+```js
+// The three youngest children of each person.
+const people = await Person.query()
+  .withGraphFetched('children(youngest)')
+  .modifiers({
+    youngest: builder => {
+      builder.orderBy('age').limitPerParent(3);
+    }
+  });
+```
+
 Reusable modifiers can be defined for models using [modifiers](/api/model/static-properties.html#static-modifiers)
 
 ```js

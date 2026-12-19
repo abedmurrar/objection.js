@@ -8,6 +8,18 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `withGraphFetched()` and `fetchGraph()` match the related rows to their owners by number keys when the join column holds numbers, instead of a string made for every row. Loading `[pets.toys, movies]` for 10,000 people, 100,000 models in all, spent 26 to 29 ms per load matching rows instead of 65 to 80 ms, in a CPU profile on a mocked database. An id `1` still matches a foreign key `'1'`, and `'007'` still doesn't match `7`.
 
+## 4.14.0 (2026-12-19)
+
+### Features
+
+- `limitPerParent(n)` keeps the first `n` related rows of each owner, in the order of the query, in a query of a relation: a modifier of `withGraphFetched()`, `$relatedQuery()` or `relatedQuery().for()`. `limit(n)` limits the rows of all owners together. The database numbers the rows of each owner with `row_number()`, so the other rows aren't loaded: the 3 largest of 500 items for each of 100 owners took 52 ms instead of 95 ms on MySQL 8.4, and 49 ms instead of 149 ms on Postgres. See [limitPerParent()](/api/query-builder/find-methods.md#limitperparent).
+
+## 4.13.1 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` gives the related rows of every place of a row the same key. With `[{ id: 3, code: 'x' }, { id: 3, notes: [{ name: 'nn' }] }]`, the new note got the old code, or a foreign key error, since the second place leaves the code out and the first patched it later. The note now gets `'x'`, after the patch. A place that changes a key is patched before the writes of the other places that read it. When both places patch the row, the second writes the same code again. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.13.0 (2026-12-19)
 
 ### Features

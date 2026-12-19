@@ -39,7 +39,7 @@ So there is no hot spot of our own left in small queries. The large gain that re
 | # | Item | Size | Checked | Notes |
 | --- | --- | --- | --- | --- |
 | 4 | `[ ]` **Parse JSON columns once.** When the driver already parsed a JSON column, or the model is read again, skip the second parse. | medium | idea, from [dito #205](https://github.com/ditojs/objection/issues/205) | Changes what a string in a JSON column becomes, so it may belong in 5.0. Measure first. |
-| 5 | `[ ]` **Eager loading with a limit per parent** (`limitPerParent`): the first N children of every parent in one query, with a window function, instead of all children. | medium | idea, in dito | The window ordering helper it needs is already in `src/queryBuilder/operations/windowOrder.ts`. |
+| 5 | `[x]` **Eager loading with a limit per parent** (`limitPerParent`): the first N children of every parent in one query, with a window function, instead of all children. | medium | shipped in 4.14.0 | The 3 largest of 500 items for each of 100 owners took 52 ms instead of 95 ms on MySQL 8.4, and 49 ms instead of 149 ms on Postgres. |
 | 6 | `[~]` **Large eager loads**: profile `withGraphFetched()` of 10,000 parents with two levels, for memory and time. | medium | in a PR | Profiled on MySQL: objection adds about 100 ms to knex's 165 ms for 100,000 models. Matching the related rows to their owners was the largest part, and uses number keys in a PR. Left: the owner ids collected as one array per owner before the `whereIn()`, and the garbage collector's share. The benchmark is still skipped (`tests/integration/withGraph.js`, "big data"). |
 
 Tried and dropped, so they aren't tried again:
