@@ -383,7 +383,7 @@ In TypeScript, the helpers check the number of arguments and type the result as 
 
 ## Database errors
 
-objection wraps database errors in the classes of [db-errors](https://github.com/Vincit/db-errors), like `UniqueViolationError`. db-errors only knows the error codes of MySQL up to 5.6, and the fork wraps the newer ones itself, by the same rules:
+objection wraps database errors in the classes of [db-errors](https://github.com/Vincit/db-errors), like `UniqueViolationError`. db-errors only knows the error codes of MySQL up to 5.6, and the fork wraps the newer ones itself, by the same rules. Checked on MySQL 8.4, and on MariaDB 11.4 with knex's `mariadb` and `mysql2` clients:
 
 | Failure | MySQL 8 | MariaDB |
 | --- | --- | --- |
@@ -391,7 +391,10 @@ objection wraps database errors in the classes of [db-errors](https://github.com
 | Invalid JSON text in a JSON column | `DataError` | `CheckViolationError`: MariaDB checks a JSON column with a constraint named `table.column` |
 | A query timeout, like `MAX_EXECUTION_TIME` | `DBError` | `DBError` |
 | An ambiguous column name | `DBError` | `DBError` |
-| A duplicate key | `UniqueViolationError`, with `constraint` | the same |
+| A duplicate key | `UniqueViolationError`, with `constraint` as `table.name` | `UniqueViolationError`, with `constraint` as `name` |
+| A missing or null value of a NOT NULL column | `NotNullViolationError`, with `column` | the same |
+| A foreign key, on insert or delete | `ForeignKeyViolationError`, with `table` and `constraint` | the same |
+| A value too long for its column | `DataError` | the same |
 
 Any other error of the server gets the class of its SQLSTATE: `DataError` for class 22, `ConstraintViolationError` for class 23, and `DBError` for the rest. MySQL and MariaDB report an ambiguous column with SQLSTATE 23000, the class of constraint violations, but it is a mistake in the query, so it's a `DBError` as on the other databases. The errors that knex's `mariadb` driver raises itself, like a timeout of its pool, aren't the database's, and stay as they are.
 
