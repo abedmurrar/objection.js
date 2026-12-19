@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- Fetching a relation logs a warning, once, when owner models are missing its join property, as nothing is fetched for them. A relation mapping with a misspelled owner column, like `from: 'meal.MealTypeId'`, gave `null` or `[]` without a word. ([Vincit #2280](https://github.com/Vincit/objection.js/issues/2280))
+
 ## 4.12.2 (2026-12-19)
 
 ### Fixes

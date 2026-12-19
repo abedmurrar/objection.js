@@ -1,6 +1,7 @@
 import { FindOperation } from '../queryBuilder/operations/FindOperation';
 import { RangeOperation } from '../queryBuilder/operations/RangeOperation';
 import { asArray } from '../utils/objectUtils';
+import { deprecate } from '../utils/deprecate';
 import type {
   Relation,
   RelationModel,
@@ -59,6 +60,10 @@ class RelationFindOperation extends FindOperation {
   }
 
   onAfter2(_: RelationQueryBuilder, related: RelationModel[]): RelationModel[] {
+    if (this.owner.isModels) {
+      this.warnOnMissingOwnerProps();
+    }
+
     if (this.assignResultToOwner && this.owner.isModels) {
       if (this.assignAfterHooks) {
         // Read the owner keys now, before the join columns that were only
@@ -72,6 +77,25 @@ class RelationFindOperation extends FindOperation {
     }
 
     return related;
+  }
+
+  // Owner models without the join property get nothing, silently (Vincit
+  // #2280): the relation mapping names a column that the owner table doesn't
+  // have, or the owners were fetched without it. A warning is logged once.
+  warnOnMissingOwnerProps(): void {
+    const { ownerProp } = this.relation;
+    const owners = this.owner.modelArray;
+
+    for (let c = 0, lc = ownerProp.size; c < lc; ++c) {
+      if (owners.some((owner) => ownerProp.getProp(owner, c) === undefined)) {
+        deprecate(
+          `Fetching relation "${this.relation.name}" of ${this.relation.ownerModelClass.name}: ` +
+            `some owner models are missing the join property "${ownerProp.propDescription(c)}", ` +
+            'so nothing is fetched for them. Check that the relation mapping names a column of ' +
+            'the owner table, and that the owner models were fetched with it.',
+        );
+      }
+    }
   }
 
   // Assigns what the query returns to the owners, after the `afterFind()` hooks
