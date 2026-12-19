@@ -2298,8 +2298,9 @@ function createModels(result: unknown, builder: QueryBuilder): unknown {
     return null;
   }
 
-  if (builder.isInsert()) {
+  if (builder.isInsert() || typeof result !== 'object') {
     // results are applied to input models in `InsertOperation.onAfter1` instead.
+    // A result that isn't an object, like the count of a delete, has no rows.
     return result;
   }
 
