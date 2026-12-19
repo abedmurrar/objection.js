@@ -4,6 +4,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- `upsertGraph()` moves the rows that a `HasManyRelation` keeps below a row with the row, when the row's `BelongsToOneRelation` moves it to another owner and the `HasManyRelation` reads the key of the move. With `siblings` the pets of the same owner, `{ id: 10, owner: { id: 2 }, siblings: [{ id: 10 }, { id: 11 }] }` left pet 11 with person 1, and where the pets' `ownerId` has `ON DELETE CASCADE`, the delete of person 1, which the move replaces, removed pet 11. Pet 11 now moves to person 2 with pet 10, also to a person that the graph inserts, and when another place of pet 10 lists the siblings.
+- `upsertGraph()` gives the related rows of a row the key that another place of the row writes by relating it. With pets related to persons by `ownerId`, and `siblings` the pets of the same owner, `[{ id: 1, favoritePet: { id: 1, siblings: [{ id: 1 }, { id: 3 }] } }, { id: 2, pets: [{ id: 1 }] }]` moved pet 1 to person 2 but related pet 3 to person 1, the owner pet 1 had before the move. Pet 3 now gets person 2, in either order of the roots, also when the move is to a person that the graph inserts. The case comes from the tests of dito 90869e85.
+- `upsertGraph()` inserts a row into the slot of a `HasOneRelation` after the current row moves to a new row, also when a `#ref` below the new row relates that new row to it. With person 1's pet moving to the new person `p`, `{ id: 1, onePet: { name: 'c', fans: [{ '#ref': 'p' }] } }` inserted pet `c` before the move, which failed on a unique foreign key: the relate of `p` read pet `c`'s id, so nothing waited. That relate is now written after pet `c`'s insert.
+- `upsertGraph()` inserts a row whose `#ref{}` copies the key of a related row after the patch that gives the related row that key. With person 3 related to a new person and given the code `'x'`, a new person with `mentorCode: '#ref{moved.code}'` was inserted with `'x'` before person 3 had it, which failed on the foreign key: person 3's patch waits for the insert of its new parent.
+- `upsertGraph()` writes the key of a related row before the write of the row that relates it by the key. With badges related to persons by `code`, `Badge.query().upsertGraph({ name: 'nb', person: { id: 3, code: 'x' } }, { relate: true })` inserted the badge with `personCode: 'x'` while person 3 still had its old code, which failed on the foreign key. Without a foreign key, the person's new code was never written at all: its patch looked the person up through the badge, by the new code, and found no row. The related row is now patched first, by its id, with the relation's modifier.
+
 ## 4.14.5 (2026-12-19)
 
 ### Fixes

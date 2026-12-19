@@ -239,6 +239,76 @@ module.exports = (session) => {
       ]);
     });
 
+    it('should relate a row that lists itself in its own relation', async () => {
+      await createTables();
+      await knex('graph_order_node').insert([{ id: 1 }, { id: 2 }]);
+
+      await Node.query().upsertGraph(
+        [
+          { id: 1, children: [{ id: 1 }] },
+          { id: 2, children: [{ id: 2 }] },
+        ],
+        { relate: true },
+      );
+
+      expect(await selectNodes()).to.eql([
+        { id: 1, parentId: 1 },
+        { id: 2, parentId: 2 },
+      ]);
+    });
+
+    // Pet 11 stays among the siblings of pet 10, which moves to another owner
+    // by its BelongsToOneRelation. Pet 11 kept person 1, which the move
+    // replaces, so the delete of person 1 cascaded to it.
+    describe('siblings that stay with a row that moves to another owner', () => {
+      async function upsertAndSelect(graph, options) {
+        await createTables();
+        await insertPeople([
+          { id: 10, name: 'a', ownerId: 1 },
+          { id: 11, name: 'b', ownerId: 1 },
+        ]);
+
+        await Pet.query().upsertGraph(graph, { relate: true, ...options });
+        return (await selectPets()).map(({ id, ownerId }) => ({ id, ownerId }));
+      }
+
+      it('should move them to an existing owner', async () => {
+        expect(
+          await upsertAndSelect({ id: 10, owner: { id: 2 }, siblings: [{ id: 10 }, { id: 11 }] }),
+        ).to.eql([
+          { id: 10, ownerId: 2 },
+          { id: 11, ownerId: 2 },
+        ]);
+      });
+
+      it('should move them to an owner that the graph inserts', async () => {
+        expect(
+          await upsertAndSelect(
+            { id: 10, owner: { id: 3 }, siblings: [{ id: 10 }, { id: 11 }] },
+            { insertMissing: true },
+          ),
+        ).to.eql([
+          { id: 10, ownerId: 3 },
+          { id: 11, ownerId: 3 },
+        ]);
+      });
+
+      const placeWithOwner = () => ({ id: 10, owner: { id: 2 } });
+      const placeWithSiblings = () => ({ id: 10, siblings: [{ id: 10 }, { id: 11 }] });
+
+      for (const [name, roots] of [
+        ['after', () => [placeWithOwner(), placeWithSiblings()]],
+        ['before', () => [placeWithSiblings(), placeWithOwner()]],
+      ]) {
+        it(`should move them when they are listed in another place of the row, ${name} the move`, async () => {
+          expect(await upsertAndSelect(roots())).to.eql([
+            { id: 10, ownerId: 2 },
+            { id: 11, ownerId: 2 },
+          ]);
+        });
+      }
+    });
+
     it('should keep a row that moves out of a deleted branch of another table', async () => {
       await createTables();
       await insertPeople([
@@ -534,6 +604,29 @@ module.exports = (session) => {
         expect(error).to.be.a(UniqueViolationError);
       });
 
+      // Pet 1 moves to the new person 3, a patch after the inserts, so the new
+      // pet 3 waits for it to go into person 1's slot. Person 3 is a fan of
+      // pet 3: its insert reads pet 3's id.
+      it('should insert a row into a slot whose row moves to a new row that reads the new row', async () => {
+        await createTables({ uniqueOwner: true });
+        await insertPeople([{ id: 1, name: 'a', ownerId: 1 }]);
+
+        await Person.query().upsertGraph(
+          [
+            { id: 1, onePet: { '#id': 'c', id: 3, name: 'c', fans: [{ '#ref': 'p' }] } },
+            { '#id': 'p', id: 3, onePet: { id: 1 } },
+          ],
+          { relate: true, insertMissing: true, allowRefs: true },
+        );
+
+        expect(await selectPets()).to.eql([
+          { id: 1, name: 'a', ownerId: 3 },
+          { id: 3, name: 'c', ownerId: 1 },
+        ]);
+        const person = await knex('graph_order_person').where('id', 3).first();
+        expect(person.favoritePetId).to.equal(3);
+      });
+
       // Pet 1 moves to person 2, which moves to org 2 first. Rows below a
       // related row are written by a nested upsert, after the other writes, so
       // the new pet 3 goes into person 1's slot after it (dito #398).
@@ -628,6 +721,68 @@ module.exports = (session) => {
           { id: 1, name: 'a', ownerId: 1 },
           { id: 2, name: 'b', ownerId: 2 },
           { id: 3, name: 'b', ownerId: 1 },
+        ]);
+      });
+    });
+
+    // Person 2 relates pet 1, which writes 2 to its `ownerId`. The `siblings`
+    // of pet 1, in its place as person 1's favorite pet, relate by that key,
+    // so pet 3 must get 2, not the 1 that pet 1 has until the move.
+    describe('a key that the relate of another place writes', () => {
+      async function insertFavoritePet() {
+        await createTables();
+        await insertPeople([
+          { id: 1, ownerId: 1 },
+          { id: 3, ownerId: null },
+        ]);
+        await knex('graph_order_person').where('id', 1).update({ favoritePetId: 1 });
+      }
+
+      const placeWithSelf = { id: 1, favoritePet: { id: 1, siblings: [{ id: 1 }, { id: 3 }] } };
+      const placeWithoutSelf = { id: 1, favoritePet: { id: 1, siblings: [{ id: 3 }] } };
+      const move = { id: 2, pets: [{ id: 1 }] };
+
+      for (const [name, roots] of [
+        ['a row that lists itself among its siblings', [placeWithSelf, move]],
+        ['a row that lists itself among its siblings, after the move', [move, placeWithSelf]],
+        ['a row that leaves itself out of its siblings', [placeWithoutSelf, move]],
+      ]) {
+        it(`should relate the siblings of ${name} to the owner it moves to`, async () => {
+          await insertFavoritePet();
+
+          await Person.query().upsertGraph(roots, { relate: true });
+
+          expect(await selectPets()).to.eql([
+            { id: 1, name: null, ownerId: 2 },
+            { id: 3, name: null, ownerId: 2 },
+          ]);
+        });
+      }
+
+      it('should relate the siblings of a row to the owner that a HasOneRelation moves it to', async () => {
+        await insertFavoritePet();
+
+        await Person.query().upsertGraph([placeWithSelf, { id: 2, onePet: { id: 1 } }], {
+          relate: true,
+        });
+
+        expect(await selectPets()).to.eql([
+          { id: 1, name: null, ownerId: 2 },
+          { id: 3, name: null, ownerId: 2 },
+        ]);
+      });
+
+      it('should relate the siblings of a row to a new owner that it moves to', async () => {
+        await insertFavoritePet();
+
+        await Person.query().upsertGraph([placeWithSelf, { id: 4, pets: [{ id: 1 }] }], {
+          relate: true,
+          insertMissing: true,
+        });
+
+        expect(await selectPets()).to.eql([
+          { id: 1, name: null, ownerId: 4 },
+          { id: 3, name: null, ownerId: 4 },
         ]);
       });
     });
