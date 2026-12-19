@@ -51,14 +51,23 @@ const INSERT_ONLY_OPTIONS = {
 
 // The options that each method takes, for `checkStrictOptions()`.
 // `insertGraph()` sets the options about existing rows itself.
+// `UpsertGraphOptionName` is read from it, which tests/ts-drift compares with
+// the typings.
 const UPSERT_OPTION_NAMES = [
   ...PATH_OPTIONS,
   FETCH_STRATEGY,
   ALLOW_REFS,
   INSERT_BATCH_SIZE,
   STRICT,
+] as const;
+const INSERT_OPTION_NAMES: readonly UpsertGraphOptionName[] = [
+  RELATE,
+  NO_RELATE,
+  NO_INSERT,
+  ALLOW_REFS,
+  INSERT_BATCH_SIZE,
+  STRICT,
 ];
-const INSERT_OPTION_NAMES = [RELATE, NO_RELATE, NO_INSERT, ALLOW_REFS, INSERT_BATCH_SIZE, STRICT];
 
 // In strict mode, an option that the method doesn't take throws, instead of
 // being ignored: a misspelled `relat: true` would write a different graph.
@@ -68,7 +77,7 @@ function checkStrictOptions(options: GraphOptionsInput, insertOnly: boolean): vo
     return;
   }
 
-  const [method, names] = insertOnly
+  const [method, names]: [string, readonly string[]] = insertOnly
     ? ['insertGraph', INSERT_OPTION_NAMES]
     : ['upsertGraph', UPSERT_OPTION_NAMES];
 
@@ -524,10 +533,6 @@ function getNode(
 export { GraphOptions, FetchStrategy, isMovedByRelate };
 // The names of the options that `upsertGraph()` reads. The typings drift check
 // compares them with `UpsertGraphOptions`.
-type UpsertGraphOptionName =
-  | (typeof PATH_OPTIONS)[number]
-  | typeof FETCH_STRATEGY
-  | typeof ALLOW_REFS
-  | typeof INSERT_BATCH_SIZE;
+type UpsertGraphOptionName = (typeof UPSERT_OPTION_NAMES)[number];
 
 export type { GraphOptionsInput, UpsertGraphOptionName };
