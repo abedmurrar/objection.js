@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- `upsertGraph()` with `relate` relates a model of a `BelongsToOneRelation` or a `ManyToManyRelation` whose key isn't the id by that key alone. With a relation from `pets.ownerCode` to `persons.code`, `{ id: 1, owner: { code: 'c1' } }` wrote the pet's `ownerCode`, and then threw `undefined was passed to findById` while patching the person by an id it didn't have, after the first write. The key now only finds the row: the other props of the model, like `{ code: 'c1', label: 'x' }`, are written to the row that has the key. A model given by its id alone, `{ owner: { id: 2 } }`, can't be related by a relation from `code`, and the error now says so, instead of asking for the `relate` option that was given. Fixes the bug reported in [dito #473](https://github.com/ditojs/objection/issues/473).
+
 ## 4.13.1 (2026-12-19)
 
 ### Fixes
