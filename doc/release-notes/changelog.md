@@ -6,6 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Performance
 
+- The models that `withGraphFetched()` and `fetchGraph()` load through a `ManyToManyRelation` keep V8's fast properties. They were created with the join columns that the query selects for the owner keys, which were then deleted from them, and a `delete` turns an object into a slow dictionary for good. The models are now created without those columns, and the owner keys are read from the rows. After loading `[pets.toys, movies]` for 10,000 people, reading the columns of the 20,000 movies was about 4 times faster, and `toJSON()` of the whole result took 88 to 103 ms instead of 108 to 128 ms. A model class that overrides `$parseDatabaseJson()`, `$setDatabaseJson()` or `fromDatabaseJson()` is created as before.
 - The rows of a query are copied to their models without an `Object.keys()` array for each row, using `for...in` on plain rows. Loading `[pets.toys, movies]` for 10,000 people allocated 377 MB for five loads instead of 430 MB, on a mocked database. Rows with another prototype, like the `mysql` driver's, and all rows while `Object.prototype` has an enumerable property, are copied as before, so inherited properties never become properties of the models.
 
 ## 4.14.1 (2026-12-19)
