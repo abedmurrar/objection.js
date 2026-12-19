@@ -8,6 +8,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- `upsertGraph()` writes the key of a related row before the write of the row that relates it by the key. With badges related to persons by `code`, `Badge.query().upsertGraph({ name: 'nb', person: { id: 3, code: 'x' } }, { relate: true })` inserted the badge with `personCode: 'x'` while person 3 still had its old code, which failed on the foreign key. Without a foreign key, the person's new code was never written at all: its patch looked the person up through the badge, by the new code, and found no row. The related row is now patched first, by its id, with the relation's modifier.
 - `upsertGraph()` inserts a row into the slot of a `HasOneRelation` after the current row of the slot moves below a related row. With person 2 moving to org 2, `[{ id: 1, people: [{ id: 1, onePet: { id: 3, name: 'c' } }] }, { id: 2, people: [{ id: 2, onePet: { id: 1 } }] }]` inserted pet 3 while pet 1 still held person 1's slot, which failed on a unique `ownerId`: the rows below a related row are written by a nested upsert, after the other writes. Pet 3 is now inserted after it. Fixes the bug reported in [dito #398](https://github.com/ditojs/objection/issues/398).
 
 ## 4.14.1 (2026-12-19)

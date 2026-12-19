@@ -11,7 +11,9 @@ class GraphPatch extends GraphOperation {
       // `GraphRelate` relates some rows first, and `GraphKeyPatch` patches
       // the rows whose keys other writes read.
       return (
-        (action === 'relate' && !isRelatedFirst(node, this.graphData)) ||
+        (action === 'relate' &&
+          !isRelatedFirst(node, this.graphData) &&
+          !isPatchedFirst(node, this.graphData)) ||
         (action === 'patch' && !isPatchedFirst(node, this.graphData))
       );
     });
