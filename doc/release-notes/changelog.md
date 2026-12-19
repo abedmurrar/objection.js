@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.12.8 (2026-12-19)
+
 ### Fixes
 
 - `upsertGraph()` sets the foreign key of a model that a `#ref` relates into a `HasManyRelation` or `HasOneRelation`. Before, the row was left without it, and the id of the owner could be cleared, so its join rows failed with a `NotNullViolationError`. Ported from [ditojs/objection](/fork/dito.md) ([dito #311](https://github.com/ditojs/objection/issues/311)).
