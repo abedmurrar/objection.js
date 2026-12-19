@@ -287,6 +287,8 @@ function knexIdentifierMapping(colToProp: Record<string, string>): KnexMappers {
   });
 }
 
+export type { SnakeCaseOptions, SnakeCaseMappersOptions };
+
 export {
   snakeCase,
   camelCase,

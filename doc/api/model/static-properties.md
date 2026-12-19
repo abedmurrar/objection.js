@@ -527,7 +527,7 @@ class Person extends Model {
 }
 ```
 
-If this is `true` only properties in `jsonSchema` are picked when inserting or updating a row in the database.
+If this is `true` only properties in `jsonSchema` are picked when inserting or updating a row in the database. A field expression like `'meta:color'` is picked by its json column, here `meta`.
 
 Defaults to `false`.
 

@@ -1950,6 +1950,56 @@ describe('Model', () => {
     expect(json.prop4).to.eql({ also: 'this' });
   });
 
+  // From the tests of ditojs/objection 4de76639 (dito #204).
+  it('if pickJsonSchemaProperties = true and jsonSchema is given, should pick field expressions by their json column', () => {
+    const Model = modelClass('Model');
+
+    Model.pickJsonSchemaProperties = true;
+
+    Model.jsonSchema = {
+      type: 'object',
+      properties: {
+        meta: { type: 'object' },
+      },
+    };
+
+    const model = Model.fromJson(
+      {
+        'meta:a': 1,
+        'meta:b.c': 2,
+        'other:a': 3,
+        'meta:[': 4,
+      },
+      { skipValidation: true },
+    );
+
+    expect(model.$toDatabaseJson()).to.eql({ 'meta:a': 1, 'meta:b.c': 2 });
+  });
+
+  it('if pickJsonSchemaProperties = true and jsonSchema is given, should not pick inherited object properties', () => {
+    const Model = modelClass('Model');
+
+    Model.pickJsonSchemaProperties = true;
+
+    Model.jsonSchema = {
+      type: 'object',
+      properties: {
+        prop1: { type: 'number' },
+      },
+    };
+
+    const model = Model.fromJson(
+      {
+        prop1: 10,
+        toString: 'should be removed',
+        'constructor:a': 'should be removed',
+      },
+      { skipValidation: true },
+    );
+
+    expect(model.$toDatabaseJson()).to.eql({ prop1: 10 });
+  });
+
   it('if pickJsonSchemaProperties = true and jsonSchema is given, should omit relations even if defined in jsonSchema', () => {
     const Model = modelClass('Model');
 

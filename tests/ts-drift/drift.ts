@@ -10,6 +10,16 @@
 // internal, add it to the lists below.
 import type * as Public from '../../';
 import type * as Impl from '../../src/objection.js';
+import type { ToJsonOptions as ImplToJsonOptions } from '../../src/model/Model.js';
+import type { FetchTableMetadataOptions as ImplFetchTableMetadataOptions } from '../../src/model/modelTableMetadata.js';
+import type {
+  SnakeCaseOptions as ImplSnakeCaseOptions,
+  SnakeCaseMappersOptions as ImplSnakeCaseMappersOptions,
+} from '../../src/utils/identifierMapping.js';
+import type { JoinOptions as ImplJoinOptions } from '../../src/queryBuilder/join/RelationJoiner.js';
+import type { JoinRelatedOptions as ImplJoinRelatedOptions } from '../../src/queryBuilder/operations/JoinRelatedOperation.js';
+import type { GraphOptions as ImplEagerOptions } from '../../src/queryBuilder/operations/types.js';
+import type { UpsertGraphOptionName } from '../../src/queryBuilder/graph/GraphOptions.js';
 
 type PublicValues = typeof Public;
 type ImplValues = typeof Impl;
@@ -175,3 +185,43 @@ type ImplQueryBuilder = InstanceType<ImplValues['QueryBuilder']>;
 none<Missing<PublicQueryBuilder, ImplQueryBuilder>>();
 none<Missing<ImplQueryBuilder, PublicQueryBuilder, InternalQueryBuilderMembers>>();
 none<NotFunctions<PublicQueryBuilder, ImplQueryBuilder>>();
+
+// Option objects. The names above are compared, but not the signatures, so a
+// missing option, like the `fetchStrategy` of `upsertGraph()` before 4.8.3,
+// went unnoticed. The keys of the option types are compared both ways. The
+// other bugs that 4.8.3 fixed were argument types and overloads, which only
+// the tests in tests/ts catch.
+type Keys<T> = keyof RemoveIndex<T>;
+type MissingKeys<A, B, Allowed = never> = Exclude<A, B | Allowed>;
+
+none<MissingKeys<Keys<Public.ToJsonOptions>, Keys<ImplToJsonOptions>>>();
+none<MissingKeys<Keys<ImplToJsonOptions>, Keys<Public.ToJsonOptions>>>();
+
+// `parentBuilder` is passed by `fetchTableMetadata()` of the query builder.
+none<MissingKeys<Keys<Public.FetchTableMetadataOptions>, Keys<ImplFetchTableMetadataOptions>>>();
+none<
+  MissingKeys<
+    Keys<ImplFetchTableMetadataOptions>,
+    Keys<Public.FetchTableMetadataOptions>,
+    'parentBuilder'
+  >
+>();
+
+none<MissingKeys<Keys<Public.KnexSnakeCaseMappersOptions>, Keys<ImplSnakeCaseOptions>>>();
+none<MissingKeys<Keys<ImplSnakeCaseOptions>, Keys<Public.KnexSnakeCaseMappersOptions>>>();
+none<MissingKeys<Keys<Public.SnakeCaseMappersOptions>, Keys<ImplSnakeCaseMappersOptions>>>();
+none<MissingKeys<Keys<ImplSnakeCaseMappersOptions>, Keys<Public.SnakeCaseMappersOptions>>>();
+
+none<MissingKeys<Keys<Public.JoinRelatedOptions>, Keys<ImplJoinRelatedOptions>>>();
+none<MissingKeys<Keys<ImplJoinRelatedOptions>, Keys<Public.JoinRelatedOptions>>>();
+
+// `GraphOptions` are the options of both `withGraphJoined()` and
+// `withGraphFetched()`. `skipFetched` is an option of `fetchGraph()`.
+type ImplGraphOptionKeys = Keys<ImplJoinOptions> | Keys<ImplEagerOptions>;
+none<MissingKeys<Keys<Public.GraphOptions>, ImplGraphOptionKeys>>();
+none<MissingKeys<ImplGraphOptionKeys, Keys<Public.GraphOptions>, 'skipFetched'>>();
+
+none<MissingKeys<Keys<Public.UpsertGraphOptions>, UpsertGraphOptionName>>();
+none<MissingKeys<UpsertGraphOptionName, Keys<Public.UpsertGraphOptions>>>();
+// `insertGraph()` takes a part of them.
+none<MissingKeys<Keys<Public.InsertGraphOptions>, UpsertGraphOptionName>>();

@@ -5,11 +5,13 @@ import { GraphFetcher } from '../graph/GraphFetcher';
 import { GraphInsert } from './insert/GraphInsert';
 import { GraphPatch } from './patch/GraphPatch';
 import { GraphDelete } from './delete/GraphDelete';
+import { GraphKeyPatch } from './patch/GraphKeyPatch';
 import { GraphRelate } from './patch/GraphRelate';
 import { GraphRecursiveUpsert } from './recursiveUpsert/GraphRecursiveUpsert';
 import { GraphOptions } from './GraphOptions';
 import { ValidationErrorType } from '../../model/ValidationError';
 import { RelationExpression } from '../RelationExpression';
+import { deprecate } from '../../utils/deprecate';
 import { GraphNodeDbExistence } from './GraphNodeDbExistence';
 import { GraphData } from './GraphData';
 import { uniqBy, asArray, isObject } from '../../utils/objectUtils';
@@ -279,6 +281,36 @@ function checkForErrors(graphData: GraphData, builder: QueryBuilder): void {
 
   if (graphData.graphOptions.isInsertOnly()) {
     checkForHasManyRelateErrors(graphData);
+    warnOnInsertBelowRelate(graphData);
+  }
+}
+
+// `upsertGraph` upserts the branches below related models recursively, but
+// `insertGraph` prunes them, which drops the models that would be inserted
+// there (dito #217). A warning is logged once. 5.0 throws instead.
+function warnOnInsertBelowRelate(graphData: GraphData): void {
+  const { graph, graphOptions } = graphData;
+  // Runs for every `insertGraph()`, so the cheap tests come first: a node
+  // without child nodes has nothing below it, and only the `relate` option,
+  // `#ref` and `#dbRef` relate a node.
+  const mayRelate = !!graphOptions.options.relate;
+
+  const hasInsertBelowRelate = graph.nodes.some(
+    (node) =>
+      node.edges.length > (node.parentEdge ? 1 : 0) &&
+      (mayRelate || node.isReference || node.isDbReference) &&
+      graphOptions.shouldRelate(node, graphData) &&
+      node.descendantRelationNodes.some((descendantNode) =>
+        graphOptions.shouldInsert(descendantNode, graphData),
+      ),
+  );
+
+  if (hasInsertBelowRelate) {
+    deprecate(
+      'insertGraph() ignores new models below related models. ' +
+        'Insert them with a separate query or use upsertGraph() instead. ' +
+        'This will throw in objection 5.0.',
+    );
   }
 }
 
@@ -370,7 +402,8 @@ function checkForHasManyRelateErrors(graphData: GraphData): void {
 }
 
 // Relates the rows that move to existing owners, deletes the rows that aren't
-// rows of BelongsToOneRelations, inserts, patches, deletes the rows of
+// rows of BelongsToOneRelations, patches the rows whose keys other writes read,
+// inserts, patches the other rows, deletes the rows of
 // BelongsToOneRelations that the patches stopped referencing, then upserts
 // recursively, one action at a time (#212, #214). The actions of every
 // operation are created before the first one runs, so an error in creating
@@ -381,6 +414,7 @@ async function executeOperations(graphData: GraphData, builder: QueryBuilder): P
     : [
         new GraphRelate(graphData),
         new GraphDelete(graphData, { belongsToOne: false }),
+        new GraphKeyPatch(graphData),
         new GraphInsert(graphData),
         new GraphPatch(graphData),
         new GraphDelete(graphData, { belongsToOne: true }),

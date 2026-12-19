@@ -3768,6 +3768,61 @@ module.exports = (session) => {
         });
       });
 
+      // From the tests of ditojs/objection 9625e4be.
+      describe('#ref models related into a HasManyRelation or HasOneRelation (#311)', () => {
+        it('should set the foreign key of the referenced model', async () => {
+          const upsert = {
+            id: 1,
+            model1Relation2: [{ '#ref': 'referenced' }],
+            model1Relation3: [{ '#id': 'referenced', model2Prop1: 'referenced' }],
+          };
+
+          await Model1.query(session.knex).upsertGraph(upsert, { fetchStrategy, allowRefs: true });
+
+          const [row] = await session.knex('model2').where('model2_prop1', 'referenced');
+          expect(row.model1_id).to.equal(1);
+        });
+
+        it('should set the foreign key of the referenced model to an inserted owner', async () => {
+          const upsert = {
+            id: 1,
+            model1Relation1: {
+              model1Prop1: 'inserted owner',
+              model1Relation2: [{ '#ref': 'referenced' }],
+            },
+            model1Relation3: [{ '#id': 'referenced', model2Prop1: 'referenced' }],
+          };
+
+          const result = await Model1.query(session.knex).upsertGraph(upsert, {
+            fetchStrategy,
+            allowRefs: true,
+          });
+
+          const [row] = await session.knex('model2').where('model2_prop1', 'referenced');
+          expect(row.model1_id).to.equal(result.model1Relation1.id);
+        });
+
+        it('should set the foreign key of a referenced model related into a HasOneRelation', async () => {
+          const upsert = {
+            id: 1,
+            model1Relation1: { '#id': 'referenced', model1Prop1: 'referenced' },
+            model1Relation1Inverse: { '#ref': 'referenced' },
+          };
+
+          // In a transaction, so that the writes run one at a time. Without one,
+          // MySQL runs the patch of row 1 and the relate of the referenced row
+          // at once, and as each points to the other, their foreign key checks
+          // can deadlock in InnoDB.
+          const result = await transaction(session.knex, (trx) =>
+            Model1.query(trx).upsertGraph(upsert, { fetchStrategy, allowRefs: true }),
+          );
+
+          const [row] = await session.knex('Model1').where('model1Prop1', 'referenced');
+          expect(row.model1Id).to.equal(1);
+          expect(result.model1Id).to.equal(row.id);
+        });
+      });
+
       // From the tests of ditojs/objection e90a6c47 and b8dc8743: props that
       // aren't written to the database don't count as changes.
       describe('props that are not written to the database', () => {

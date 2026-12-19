@@ -38,7 +38,6 @@ interface GraphNode {
   readonly dataPath: unknown[];
   readonly dataPathKey: string;
   readonly referencedNode: GraphNode | null;
-  readonly referencingNodes: GraphNode[];
   readonly descendantRelationNodes: GraphNode[];
   removeEdge(edge: GraphEdge): void;
 }
