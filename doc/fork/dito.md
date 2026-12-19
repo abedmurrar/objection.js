@@ -78,6 +78,7 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.12.18 | `upsertGraph()` relates new rows by the stored key of a row that `noUpdate` doesn't write. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.19 | `upsertGraph()` relates a row that another place of the graph inserts, and inserts a row that several places insert once. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.20 | A `#ref{}` that a new row gives for the key that its place sets wins over that key, where it crashed. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
+| 4.12.21 | `upsertGraph()` relates the rows of a model's `HasManyRelation` by the key that its `BelongsToOneRelation` relates. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 
 ## Checked, already fixed here
 
