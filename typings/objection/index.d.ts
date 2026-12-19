@@ -2566,8 +2566,9 @@ declare namespace Objection {
     insertBatchSize?: number;
     /**
      * Throw instead of skipping what the graph doesn't write: an option the
-     * method doesn't take, and a model that no option inserts, relates or
-     * patches, like a new model that `noInsert` turns off.
+     * method doesn't take, a relation path that names no relation, and a
+     * model that no option inserts, relates or patches, like a new model that
+     * `noInsert` turns off.
      */
     strict?: boolean;
   }
@@ -2590,8 +2591,9 @@ declare namespace Objection {
   export interface UpsertGraphOptions {
     /**
      * Throw instead of skipping what the graph doesn't write: an option the
-     * method doesn't take, and a model that no option inserts, relates or
-     * patches, like a new model that `noInsert` turns off.
+     * method doesn't take, a relation path that names no relation, and a
+     * model that no option inserts, relates or patches, like a new model that
+     * `noInsert` turns off.
      */
     strict?: boolean;
     relate?: boolean | string[];

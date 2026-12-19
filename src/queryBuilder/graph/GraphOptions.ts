@@ -40,6 +40,15 @@ const PATH_OPTIONS = [
   NO_UNRELATE,
 ] as const;
 
+// `insertGraph()` never updates or removes existing rows, and inserts the
+// models that have ids.
+const INSERT_ONLY_OPTIONS = {
+  [NO_UPDATE]: true,
+  [NO_DELETE]: true,
+  [NO_UNRELATE]: true,
+  [INSERT_MISSING]: true,
+};
+
 // The options that each method takes, for `checkStrictOptions()`.
 // `insertGraph()` sets the options about existing rows itself.
 const UPSERT_OPTION_NAMES = [
@@ -106,12 +115,13 @@ class GraphOptions {
       this.insertOnly = options.insertOnly;
       this.outerGraphData = options.outerGraphData;
     } else {
-      this.options = options;
-      this.insertOnly = insertOnly;
-      this.outerGraphData = null;
+      checkStrictOptions(options, insertOnly);
       // The planned actions don't read every option for every node, so their
       // values are checked here.
       assertOptionValues(options);
+      this.options = insertOnly ? { ...options, ...INSERT_ONLY_OPTIONS } : options;
+      this.insertOnly = insertOnly;
+      this.outerGraphData = null;
     }
   }
 
@@ -131,6 +141,21 @@ class GraphOptions {
   // ignoring them, see `checkStrictGraph()`.
   isStrict(): boolean {
     return !!this.options[STRICT];
+  }
+
+  // The options that list relation paths, with their paths.
+  relationPathOptions(): [string, string[]][] {
+    const pathOptions: [string, string[]][] = [];
+
+    for (const optionName of PATH_OPTIONS) {
+      const option = this.options[optionName];
+
+      if (Array.isArray(option)) {
+        pathOptions.push([optionName, option]);
+      }
+    }
+
+    return pathOptions;
   }
 
   // Why the graph doesn't write `node`, whose action is `'ignore'`: the option
@@ -292,7 +317,9 @@ class GraphOptions {
       }
     }
 
-    const options = new GraphOptions(newOpt, this.insertOnly);
+    // The options were checked when the graph's own options were made.
+    const options = new GraphOptions(this);
+    options.options = newOpt;
     options.outerGraphData = outerGraphData;
     return options;
   }
@@ -494,7 +521,7 @@ function getNode(
   return graph.nodeForNode(currentNode);
 }
 
-export { GraphOptions, FetchStrategy, isMovedByRelate, checkStrictOptions };
+export { GraphOptions, FetchStrategy, isMovedByRelate };
 // The names of the options that `upsertGraph()` reads. The typings drift check
 // compares them with `UpsertGraphOptions`.
 type UpsertGraphOptionName =

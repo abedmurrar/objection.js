@@ -6,7 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Features
 
-- `insertGraph()` and `upsertGraph()` take `strict: true`, which throws an `InvalidGraph` error instead of skipping what the graph doesn't write. With `upsertGraph({ id: 1, pets: [{ name: 'new' }] }, { strict: true, noInsert: true })`, the new pet was skipped without a word; now it throws "the model at pets.0 isn't written in strict mode: noInsert turns off its insert", before anything is written. An option the method doesn't take, like a misspelled `relat`, throws too, and so do the new models below a related model in `insertGraph()`, which it doesn't insert. Without `strict`, nothing changes.
+- `insertGraph()` and `upsertGraph()` take `strict: true`, which throws an `InvalidGraph` error instead of skipping what the graph doesn't write. With `upsertGraph({ id: 1, pets: [{ name: 'new' }] }, { strict: true, noInsert: true })`, the new pet was skipped without a word; now it throws "the model at pets.0 isn't written in strict mode: noInsert turns off its insert", before anything is written. An option the method doesn't take, like a misspelled `relat`, throws too, and so do relation paths like `noInsert: ['petz']` that name no relation, and the new models below a related model in `insertGraph()`, which it doesn't insert. Without `strict`, nothing changes.
 
 ### Fixes
 

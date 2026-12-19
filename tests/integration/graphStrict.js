@@ -84,6 +84,27 @@ module.exports = (session) => {
         );
       });
 
+      it('should throw for a relation path that names no relation', async () => {
+        for (const [path, message] of [
+          ['model1Relation9', 'Model1 has no relation "model1Relation9" in "model1Relation9"'],
+          [
+            'model1Relation2.model2Relation9',
+            'Model2 has no relation "model2Relation9" in "model1Relation2.model2Relation9"',
+          ],
+        ]) {
+          await expectInvalidGraph(
+            Model1.query(session.knex).upsertGraph({ id: 1 }, { strict: true, noDelete: [path] }),
+            `${message} of the noDelete option`,
+          );
+        }
+
+        // A path of relations that the graph doesn't give is fine:
+        await Model1.query(session.knex).upsertGraph(
+          { id: 1 },
+          { strict: true, noDelete: ['model1Relation2.model2Relation1'] },
+        );
+      });
+
       it('should still ignore unknown options without strict', async () => {
         await Model1.query(session.knex).upsertGraph({ id: 1 }, { relat: true });
       });

@@ -54,6 +54,7 @@ class GraphUpsert {
   async run(builder: QueryBuilder): Promise<GraphModel | GraphModel[]> {
     const modelClass = builder.modelClass();
     const graphOptions = new GraphOptions(this.upsertOpt, this.insertOnly);
+    checkStrictRelationPaths(graphOptions, modelClass);
 
     const graph = ModelGraph.create(modelClass, this.objects) as Graph;
     assignDbRefsAsRelateProps(graph);
@@ -359,6 +360,33 @@ function checkStrictGraph(graphData: GraphData): void {
       type: ValidationErrorType.InvalidGraph,
       message: `the model at ${dataPathOf(node)} isn't written in strict mode: ${graphOptions.ignoredBecause(node, graphData)}`,
     });
+  }
+}
+
+// In strict mode, the relation paths of the options must name relations of
+// the models: a misspelled path matches no model, so it changes nothing.
+function checkStrictRelationPaths(graphOptions: GraphOptions, modelClass: ModelClass): void {
+  if (!graphOptions.isStrict()) {
+    return;
+  }
+
+  for (const [optionName, paths] of graphOptions.relationPathOptions()) {
+    for (const path of paths) {
+      let pathModelClass = modelClass;
+
+      for (const name of path.split('.')) {
+        const relation = pathModelClass.getRelationUnsafe(name);
+
+        if (!relation) {
+          throw modelClass.createValidationError({
+            type: ValidationErrorType.InvalidGraph,
+            message: `${pathModelClass.name} has no relation "${name}" in "${path}" of the ${optionName} option`,
+          });
+        }
+
+        pathModelClass = relation.relatedModelClass;
+      }
+    }
   }
 }
 
