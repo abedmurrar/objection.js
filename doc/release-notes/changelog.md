@@ -6,6 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- The errors of MySQL and MariaDB that db-errors doesn't know are wrapped. db-errors only knows the error codes of MySQL up to 5.6, and left the others as the driver's plain errors, so `err instanceof DBError` was false for them. They get the class of their SQLSTATE now, as db-errors gives the others: invalid JSON text on MySQL is a `DataError`, and a query timeout a `DBError`. A CHECK violation is a `CheckViolationError`, with the constraint's name, and on MariaDB its table, as on Postgres. MariaDB checks a JSON column with a constraint, so invalid JSON text is a `CheckViolationError` there. The errors that the `mariadb` driver raises itself, like a timeout of its pool, stay as they are.
 - An ambiguous column name on MySQL and MariaDB, like `select('name')` with a join of two tables that have a `name`, is a `DBError`, not a `ConstraintViolationError`. Both databases report it with SQLSTATE 23000, the class of constraint violations, and db-errors wraps every error of that class as one. Code that answers a `ConstraintViolationError`, e.g. with HTTP 409, took a mistake in the query for a conflict in the data.
 
 ## 4.14.1 (2026-12-19)

@@ -6,6 +6,7 @@ import {
   NotNullViolationError,
   ForeignKeyViolationError,
   CheckViolationError,
+  DataError,
 } from 'db-errors';
 
 // The error classes of db-errors take the fields they set as one object, which
@@ -14,7 +15,7 @@ type DbErrorClass = new (args: Record<string, unknown>) => Error;
 
 type SqliteError = Error & { code: string };
 
-type MySqlError = Error & { code: string; errno: number };
+type MySqlError = Error & { code: string; errno: number; sqlState: string; sqlMessage: string };
 
 // Wraps an error that knex threw in the matching db-errors class.
 //
@@ -25,29 +26,102 @@ type MySqlError = Error & { code: string; errno: number };
 // `SQLITE_CONSTRAINT_UNIQUE`. Those are wrapped here, with the same fields.
 // ditojs/objection fixes the same in its copy of db-errors: 93e87c0d and
 // bb52509d by Jürg Lehni.
-//
-// db-errors makes every error of SQLSTATE class 23 a ConstraintViolationError.
-// MySQL and MariaDB also give that class to an ambiguous column name (1052,
-// `ER_NON_UNIQ_ERROR`), a mistake in the query, not a constraint that the data
-// failed. It is wrapped here as the DBError that the other databases give.
 function wrapDbError(err: unknown): unknown {
   if (isBetterSqliteError(err)) {
     return wrapBetterSqliteError(err);
   }
 
-  if (isMySqlAmbiguousColumnError(err)) {
-    return new (DBError as unknown as DbErrorClass)({ nativeError: err, client: 'mysql' });
+  if (isMySqlServerError(err)) {
+    return wrapMySqlError(err);
   }
 
   return wrapError(err as Error);
 }
 
-function isMySqlAmbiguousColumnError(err: unknown): err is MySqlError {
+// An error that a MySQL or MariaDB server sent, through knex's `mysql2` or
+// `mariadb` client. The errors that the `mariadb` driver raises itself, like a
+// timeout of its pool, have numbers from 45000 up and aren't the database's.
+function isMySqlServerError(err: unknown): err is MySqlError {
   return (
     err instanceof Error &&
-    (err as MySqlError).code === 'ER_NON_UNIQ_ERROR' &&
-    (err as MySqlError).errno === 1052
+    typeof (err as MySqlError).code === 'string' &&
+    typeof (err as MySqlError).errno === 'number' &&
+    (err as MySqlError).errno < 45000 &&
+    typeof (err as MySqlError).sqlMessage === 'string' &&
+    typeof (err as MySqlError).sqlState === 'string' &&
+    (err as MySqlError).sqlState.length === 5
   );
+}
+
+// MySQL 8.0.16 and later: `Check constraint 'name' is violated.`
+const MYSQL_CHECK_REGEX = /^Check constraint '(.+)' is violated\.$/;
+// MariaDB, also for the CHECK of a JSON column, named `table.column`:
+// ``CONSTRAINT `name` failed for `database`.`table` ``.
+const MARIADB_CHECK_REGEX = /^CONSTRAINT `(.+)` failed for `.+`\.`(.+)`$/;
+
+// db-errors knows the codes of MySQL up to 5.6 only (errno 1727), and leaves
+// the errors of newer codes unwrapped, like a CHECK violation, invalid JSON
+// text or a query timeout. Those are wrapped here by the same rules, by their
+// SQLSTATE class, and CHECK violations as CheckViolationError, as on the other
+// databases. Errors are matched by number and message, as the `mysql2` client
+// names the codes of MariaDB by MySQL's list.
+//
+// db-errors also makes every error of SQLSTATE class 23 a
+// ConstraintViolationError, and MySQL and MariaDB give that class to an
+// ambiguous column name (1052), a mistake in the query, not a constraint that
+// the data failed. It is the DBError that the other databases give.
+function wrapMySqlError(err: MySqlError): unknown {
+  const args = { nativeError: err, client: 'mysql' };
+
+  switch (err.errno) {
+    case 1052:
+      return new (DBError as unknown as DbErrorClass)(args);
+
+    case 3819: {
+      const match = MYSQL_CHECK_REGEX.exec(err.sqlMessage);
+
+      if (match) {
+        // The message names no table.
+        return new (CheckViolationError as unknown as DbErrorClass)({
+          ...args,
+          table: null,
+          constraint: match[1],
+        });
+      }
+
+      break;
+    }
+
+    case 4025: {
+      const match = MARIADB_CHECK_REGEX.exec(err.sqlMessage);
+
+      if (match) {
+        return new (CheckViolationError as unknown as DbErrorClass)({
+          ...args,
+          table: match[2],
+          constraint: match[1],
+        });
+      }
+
+      break;
+    }
+  }
+
+  // Typed as a DBError, but the error itself when db-errors doesn't know it.
+  const wrapped: unknown = wrapError(err);
+
+  if (wrapped !== err) {
+    return wrapped;
+  }
+
+  switch (err.sqlState.slice(0, 2)) {
+    case '22':
+      return new (DataError as unknown as DbErrorClass)(args);
+    case '23':
+      return new (ConstraintViolationError as unknown as DbErrorClass)(args);
+    default:
+      return new (DBError as unknown as DbErrorClass)(args);
+  }
 }
 
 function isBetterSqliteError(err: unknown): err is SqliteError {

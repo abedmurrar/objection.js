@@ -991,7 +991,7 @@ try {
 const { DBError } = require('objection');
 ```
 
-The [DBError](https://github.com/Vincit/db-errors#dberror) from [db-errors](https://github.com/Vincit/db-errors) library. Every error of the database is wrapped in a `DBError` or one of the classes below, which extend it. `nativeError` is the error of the database driver.
+The [DBError](https://github.com/Vincit/db-errors#dberror) from [db-errors](https://github.com/Vincit/db-errors) library. Every error of the database is wrapped in a `DBError` or one of the classes below, which extend it. `nativeError` is the error of the database driver. On MySQL and MariaDB this includes the errors that db-errors doesn't know, whose codes are newer than MySQL 5.6, like a query timeout: they get the class of their SQLSTATE, as db-errors gives the others. The errors that the `mariadb` driver raises itself, like a timeout of its pool, aren't the database's and stay as they are.
 
 ##### Examples
 
@@ -1057,7 +1057,7 @@ The [ForeignKeyViolationError](https://github.com/Vincit/db-errors#foreignkeyvio
 const { CheckViolationError } = require('objection');
 ```
 
-The [CheckViolationError](https://github.com/Vincit/db-errors#checkviolationerror) from [db-errors](https://github.com/Vincit/db-errors) library.
+The [CheckViolationError](https://github.com/Vincit/db-errors#checkviolationerror) from [db-errors](https://github.com/Vincit/db-errors) library. `constraint` is the constraint's name, except on SQLite, and `table` its table on Postgres and MariaDB. MySQL's message names no table. MariaDB checks a JSON column with a constraint named `table.column`, so invalid JSON text is a `CheckViolationError` there, and a `DataError` on MySQL and Postgres.
 
 ## DataError
 

@@ -1,0 +1,140 @@
+const expect = require('expect.js');
+const {
+  Model,
+  DBError,
+  ConstraintViolationError,
+  UniqueViolationError,
+  CheckViolationError,
+  DataError,
+} = require('../../../');
+
+// The classes of the errors that every database gives for the same failure.
+// db-errors knows the error codes of MySQL up to 5.6 only, and left newer ones
+// unwrapped, and MySQL and MariaDB report an ambiguous column name with the
+// SQLSTATE of constraint violations.
+module.exports = (session) => {
+  describe('the classes of database errors', () => {
+    let knex = null;
+
+    class Owner extends Model {
+      static tableName = 'dbeOwner';
+
+      static get relationMappings() {
+        return {
+          pets: {
+            relation: Model.HasManyRelation,
+            modelClass: Pet,
+            join: { from: 'dbeOwner.id', to: 'dbePet.ownerId' },
+          },
+        };
+      }
+    }
+
+    class Pet extends Model {
+      static tableName = 'dbePet';
+    }
+
+    before(async () => {
+      knex = session.knex;
+      await knex.schema.dropTableIfExists('dbePet');
+      await knex.schema.dropTableIfExists('dbeOwner');
+      await knex.schema
+        .createTable('dbeOwner', (table) => {
+          table.integer('id').primary();
+          table.string('name');
+          table.integer('age');
+          table.check('?? >= 0', ['age'], 'dbe_owner_age_check');
+        })
+        .createTable('dbePet', (table) => {
+          table.integer('id').primary();
+          table.integer('ownerId');
+          table.string('name');
+          table.json('data');
+        });
+
+      await knex('dbeOwner').insert({ id: 1, name: 'a', age: 1 });
+      await knex('dbePet').insert({ id: 1, ownerId: 1, name: 'p' });
+
+      Owner.knex(knex);
+      Pet.knex(knex);
+    });
+
+    after(async () => {
+      await knex.schema.dropTableIfExists('dbePet');
+      await knex.schema.dropTableIfExists('dbeOwner');
+    });
+
+    async function errorOf(query) {
+      try {
+        await query;
+      } catch (err) {
+        expect(err.nativeError).to.be.an(Error);
+        return err;
+      }
+
+      throw new Error('the query should fail');
+    }
+
+    describe('an ambiguous column name', () => {
+      // A mistake in the query, which code that answers a
+      // ConstraintViolationError, e.g. with HTTP 409, must not take for a
+      // conflict in the data.
+      function expectQueryError(err) {
+        expect(err).to.be.a(DBError);
+        expect(err).not.to.be.a(ConstraintViolationError);
+      }
+
+      it('should be a DBError in the select list', async () => {
+        expectQueryError(await errorOf(Owner.query().select('name').joinRelated('pets')));
+      });
+
+      it('should be a DBError in a where clause', async () => {
+        expectQueryError(
+          await errorOf(
+            Owner.query().select('dbeOwner.name').joinRelated('pets').where('name', 'p'),
+          ),
+        );
+      });
+    });
+
+    it('should keep a duplicate key a UniqueViolationError', async () => {
+      const err = await errorOf(Owner.query().insert({ id: 1, name: 'b' }));
+
+      expect(err).to.be.a(UniqueViolationError);
+    });
+
+    it('should make a CHECK violation a CheckViolationError', async () => {
+      const err = await errorOf(Owner.query().insert({ id: 2, name: 'b', age: -1 }));
+
+      expect(err).to.be.a(CheckViolationError);
+
+      // SQLite names no constraint, and MySQL no table.
+      if (!session.isSqlite()) {
+        expect(err.constraint).to.equal('dbe_owner_age_check');
+      }
+
+      if (session.isPostgres() || session.isMariaDb()) {
+        expect(err.table).to.equal('dbeOwner');
+      }
+    });
+
+    it('should make invalid JSON text a DBError', async () => {
+      if (session.isSqlite()) {
+        // SQLite stores the text as it is.
+        return;
+      }
+
+      const err = await errorOf(
+        Pet.query().insert({ id: 2, ownerId: 1, data: knex.raw("'{bad'") }),
+      );
+
+      if (session.isMariaDb()) {
+        // MariaDB checks a JSON column with a CHECK constraint of its own.
+        expect(err).to.be.a(CheckViolationError);
+        expect(err.constraint).to.equal('dbePet.data');
+      } else {
+        expect(err).to.be.a(DataError);
+      }
+    });
+  });
+};
