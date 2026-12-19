@@ -84,8 +84,9 @@ class GraphData {
   // no operations, or that a recursive `upsertGraph()` writes. References into
   // those branches are resolved with these.
   declare nodesBeforePruning: GraphNode[];
-  // See `keptNodeForRow()`.
+  // See `keptNodeForRow()` and `placedNodeForRow()`.
   declare _keptNodesByRowKey: Map<string, GraphNode> | null;
+  declare _placedNodesByRowKey: Map<string, GraphNode> | null;
   // See `patchPlacesOfRow()`.
   declare _patchPlacesByRowKey: Map<string, GraphNode[]> | null;
   declare _hasRowPatchedInPlaces: boolean;
@@ -98,6 +99,7 @@ class GraphData {
     this.graphOptions = graphOptions;
     this.nodeDbExistence = nodeDbExistence;
     this._keptNodesByRowKey = null;
+    this._placedNodesByRowKey = null;
     this._patchPlacesByRowKey = null;
     this._hasRowPatchedInPlaces = false;
   }
@@ -146,29 +148,9 @@ class GraphData {
 
       // It's called while the nodes of the current graph are planned, after
       // those of the graph: the nodes of the graph have their actions, and the
-      // pruned ones don't. Nested upserts write the pruned branches below
-      // related nodes.
-      const isUpsertedBelowRelatedNode = (node: GraphNode): boolean => {
-        const parentNode = node.parentNode;
-
-        if (!parentNode) {
-          return false;
-        }
-
-        return parentNode.action !== null
-          ? parentNode.action === 'relate'
-          : isUpsertedBelowRelatedNode(parentNode);
-      };
-
+      // pruned ones don't.
       for (const node of this.nodesBeforePruning) {
-        const action = node.action;
-
-        if (
-          node.hasId &&
-          (action !== null
-            ? action === 'relate' || action === 'patch'
-            : isUpsertedBelowRelatedNode(node))
-        ) {
+        if (node.hasId && isKeptNode(node)) {
           keptNodes.set(getRowKey(node), node);
         }
       }
@@ -176,7 +158,40 @@ class GraphData {
       this._keptNodesByRowKey = keptNodes;
     }
 
-    return this._keptNodesByRowKey.get(getRowKey(currentNode)) || null;
+    return (
+      this._keptNodesByRowKey.get(getRowKey(currentNode)) ||
+      this.graphOptions.outerGraphData?.placedNodeForRow(currentNode) ||
+      null
+    );
+  }
+
+  // For the recursive `upsertGraph()` calls below related nodes, which run
+  // after this graph's writes: the node that this graph, or a graph that it is
+  // a recursive call of, places the row of `currentNode` with, by inserting,
+  // relating or patching it, or by upserting it below a related node. Such a
+  // row is kept like those of `keptNodeForRow()`: the recursive call only sees
+  // its own graph, and deleted a row that this graph had just inserted or moved
+  // there, e.g. a new pet that a moved pet's `siblings` leave out (dito
+  // 90869e85).
+  placedNodeForRow(currentNode: GraphNode): GraphNode | null {
+    if (this._placedNodesByRowKey === null) {
+      const placedNodes = new Map<string, GraphNode>();
+
+      for (const node of this.nodesBeforePruning) {
+        // Inserted nodes have their ids by now.
+        if ((node.action === 'insert' || isKeptNode(node)) && node.obj.$hasId()) {
+          placedNodes.set(getRowKey(node), node);
+        }
+      }
+
+      this._placedNodesByRowKey = placedNodes;
+    }
+
+    return (
+      this._placedNodesByRowKey.get(getRowKey(currentNode)) ||
+      this.graphOptions.outerGraphData?.placedNodeForRow(currentNode) ||
+      null
+    );
   }
 
   // The nodes that patch the row of `node`, `node` included if it patches it:
@@ -216,9 +231,32 @@ class GraphData {
   }
 }
 
+// Whether the graph keeps the row of `node`, by relating or patching it, or by
+// upserting it below a related node: nested upserts write the pruned branches
+// below related nodes, and the pruned nodes have no action.
+function isKeptNode(node: GraphNode): boolean {
+  const action = node.action;
+
+  return action !== null
+    ? action === 'relate' || action === 'patch'
+    : isUpsertedBelowRelatedNode(node);
+}
+
+function isUpsertedBelowRelatedNode(node: GraphNode): boolean {
+  const parentNode = node.parentNode;
+
+  if (!parentNode) {
+    return false;
+  }
+
+  return parentNode.action !== null
+    ? parentNode.action === 'relate'
+    : isUpsertedBelowRelatedNode(parentNode);
+}
+
 function getRowKey(node: GraphNode): string {
   return `${node.modelClass.getTableName()}:${node.obj.$idKey()}`;
 }
 
-export { GraphData };
+export { GraphData, getRowKey };
 export type { Graph, GraphEdge, GraphModel, GraphNode, GraphNodeAction, GraphRelation };
