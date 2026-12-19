@@ -8,6 +8,7 @@ import { getDialect, isSqlite, isMySql, mariaDbReturnsInsertedRows } from '../..
 import { isObject, isString } from '../../utils/objectUtils';
 import type { KnexBuilder, Model, ModelOptions, OperationOptions, QueryBuilder } from './types';
 import { removeOverriddenValues } from '../../model/modelQueryProps';
+import { readDatabaseRows } from '../../model/modelJsonAttributes';
 
 // The id of an inserted row as the database driver returns it.
 type InsertedId = number | bigint | string;
@@ -269,32 +270,47 @@ class InsertOperation extends QueryBuilderOperation {
     const isOnConflict = builder.has('onConflict');
 
     if (isObject(ret[0])) {
-      if (isOnConflict && ret.length !== this.models.length) {
-        // With `onConflict()`, ignored rows (and rows not updated because of a
-        // `where` clause after `merge()`) are not returned, so the returned rows
-        // can't be merged to the models based on their position.
-        mergeMatchingRows(
-          builder,
-          this.models,
-          ret as Record<string, unknown>[],
-          // Without a `returning` clause of the user, a MariaDB insert that can't
-          // match its rows leaves the models without ids, as before it read them.
-          isMySql(builder.knex()) && !builder.has(/returning/),
-        );
-      } else if (this.models.length > 1 && !isOnConflict && mergesRowsById(builder)) {
-        mergeRowsById(builder, this.models, ret as Record<string, unknown>[]);
-      } else {
-        // If the user specified a `returning` clause the result may be an array of objects.
-        // Merge all values of the objects to our models.
-        for (let i = 0, l = this.models.length; i < l; ++i) {
-          this.models[i].$setDatabaseJson(ret[i]);
-        }
-      }
+      readDatabaseRows(
+        builder.unsafeKnex(),
+        (rows: Record<string, unknown>[], onConflict: boolean) =>
+          this.mergeReturnedRows(builder, rows, onConflict),
+        ret as Record<string, unknown>[],
+        isOnConflict,
+      );
     } else {
       this.setInsertIds(builder, ret as InsertedId[], isOnConflict);
     }
 
     return this.models;
+  }
+
+  // Merges the rows that the insert returned to the models.
+  mergeReturnedRows(
+    builder: QueryBuilder,
+    ret: Record<string, unknown>[],
+    isOnConflict: boolean,
+  ): void {
+    if (isOnConflict && ret.length !== this.models.length) {
+      // With `onConflict()`, ignored rows (and rows not updated because of a
+      // `where` clause after `merge()`) are not returned, so the returned rows
+      // can't be merged to the models based on their position.
+      mergeMatchingRows(
+        builder,
+        this.models,
+        ret,
+        // Without a `returning` clause of the user, a MariaDB insert that can't
+        // match its rows leaves the models without ids, as before it read them.
+        isMySql(builder.knex()) && !builder.has(/returning/),
+      );
+    } else if (this.models.length > 1 && !isOnConflict && mergesRowsById(builder)) {
+      mergeRowsById(builder, this.models, ret);
+    } else {
+      // If the user specified a `returning` clause the result may be an array of objects.
+      // Merge all values of the objects to our models.
+      for (let i = 0, l = this.models.length; i < l; ++i) {
+        this.models[i].$setDatabaseJson(ret[i]);
+      }
+    }
   }
 
   // MySQL and SQLite return the ids of the inserted rows instead of the rows.

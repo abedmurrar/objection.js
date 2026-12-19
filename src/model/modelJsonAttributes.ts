@@ -1,6 +1,36 @@
 import { asArray, flatten, isString } from '../utils/objectUtils';
+import { driverParsesJson } from '../utils/knexUtils';
 import { isQueryProp } from './modelQueryProps';
 import type { JsonSchema, ModelClass, ModelJson } from './Model';
+
+// Whether the rows being read come from a driver that returns JSON columns
+// parsed, see `driverParsesJson()`. A string from such a column is the string
+// the column holds, so it isn't parsed again: `'123'` stays a string. The query
+// builder sets it while it creates the models of its rows, which runs
+// synchronously. Elsewhere, like in `Model.fromDatabaseJson()` called by
+// hand, strings are parsed.
+let readingParsedJson = false;
+
+// Calls `read(a, b)` while reading the rows of a query of `knex`. The arguments
+// are passed on so that no closure is created for each query.
+function readDatabaseRows<A, B, T>(knex: unknown, read: (a: A, b: B) => T, a: A, b: B): T {
+  const previous = readingParsedJson;
+  readingParsedJson = driverParsesJson(knex);
+
+  try {
+    return read(a, b);
+  } finally {
+    readingParsedJson = previous;
+  }
+}
+
+// Whether the string `value` of the JSON attribute `attr` is the JSON text of
+// the value, to parse: unless the driver parsed the column already, and the
+// schema of the attribute allows strings. A column whose schema doesn't allow
+// strings, like a `text` column that holds objects, is parsed with every driver.
+function isJsonText(modelClass: ModelClass, attr: string): boolean {
+  return !readingParsedJson || !getJsonStringAttributes(modelClass).has(attr);
+}
 
 function parseJsonAttributes(json: ModelJson, modelClass: ModelClass): ModelJson {
   const jsonAttr = modelClass.getJsonAttributes();
@@ -12,7 +42,7 @@ function parseJsonAttributes(json: ModelJson, modelClass: ModelClass): ModelJson
       const attr = jsonAttr[i];
       const value = json[attr];
 
-      if (isString(value)) {
+      if (isString(value) && isJsonText(modelClass, attr)) {
         const parsed = tryParseJson(value as string);
 
         // tryParseJson returns undefined if parsing failed.
@@ -58,16 +88,7 @@ function getJsonAttributes(modelClass: ModelClass): string[] {
     const props: Record<string, JsonSchema> = modelClass.getJsonSchema()!.properties || {};
 
     for (const propName of Object.keys(props)) {
-      const prop = props[propName];
-      let types: unknown[] = asArray(prop.type).filter((it: unknown) => !!it);
-
-      if (types.length === 0 && Array.isArray(prop.anyOf)) {
-        types = flatten(prop.anyOf.map((it: JsonSchema) => it.type));
-      }
-
-      if (types.length === 0 && Array.isArray(prop.oneOf)) {
-        types = flatten(prop.oneOf.map((it: JsonSchema) => it.type));
-      }
+      const types = schemaTypes(props[propName]);
 
       if (types.indexOf('object') !== -1 || types.indexOf('array') !== -1) {
         jsonAttributes.push(propName);
@@ -78,6 +99,43 @@ function getJsonAttributes(modelClass: ModelClass): string[] {
   return jsonAttributes;
 }
 
+const jsonStringAttributes = new WeakMap<ModelClass, Set<string>>();
+
+// The JSON attributes whose schema allows strings.
+function getJsonStringAttributes(modelClass: ModelClass): Set<string> {
+  let attrs = jsonStringAttributes.get(modelClass);
+
+  if (attrs === undefined) {
+    const props: Record<string, JsonSchema> = modelClass.getJsonSchema()?.properties || {};
+
+    attrs = new Set(
+      modelClass
+        .getJsonAttributes()
+        .filter((attr) => props[attr] && schemaTypes(props[attr]).indexOf('string') !== -1),
+    );
+
+    jsonStringAttributes.set(modelClass, attrs);
+  }
+
+  return attrs;
+}
+
+// The types of a property of a JSON schema, with those of its `anyOf` or
+// `oneOf`.
+function schemaTypes(prop: JsonSchema): unknown[] {
+  let types: unknown[] = asArray(prop.type).filter((it: unknown) => !!it);
+
+  if (types.length === 0 && Array.isArray(prop.anyOf)) {
+    types = flatten(prop.anyOf.map((it: JsonSchema) => it.type));
+  }
+
+  if (types.length === 0 && Array.isArray(prop.oneOf)) {
+    types = flatten(prop.oneOf.map((it: JsonSchema) => it.type));
+  }
+
+  return types;
+}
+
 function tryParseJson(maybeJsonStr: string): unknown {
   try {
     return JSON.parse(maybeJsonStr);
@@ -86,4 +144,11 @@ function tryParseJson(maybeJsonStr: string): unknown {
   }
 }
 
-export { parseJsonAttributes, formatJsonAttributes, getJsonAttributes, tryParseJson };
+export {
+  parseJsonAttributes,
+  formatJsonAttributes,
+  getJsonAttributes,
+  isJsonText,
+  readDatabaseRows,
+  tryParseJson,
+};

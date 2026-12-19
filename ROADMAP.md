@@ -38,7 +38,7 @@ So there is no hot spot of our own left in small queries. The large gain that re
 
 | # | Item | Size | Checked | Notes |
 | --- | --- | --- | --- | --- |
-| 4 | `[ ]` **Parse JSON columns once.** When the driver already parsed a JSON column, or the model is read again, skip the second parse. | medium | idea, from [dito #205](https://github.com/ditojs/objection/issues/205) | Changes what a string in a JSON column becomes, so it may belong in 5.0. Measure first. |
+| 4 | `[x]` **Parse JSON columns once.** When the driver already parsed a JSON column, skip the second parse of the strings the schema allows. | medium | on `release/5.0`, from [dito #205](https://github.com/ditojs/objection/issues/205) | A correctness fix more than a speed one: `'123'` came back as `123` on Postgres and MySQL. In 5.0, since it changes what a string in a JSON column becomes. |
 | 5 | `[ ]` **Eager loading with a limit per parent** (`limitPerParent`): the first N children of every parent in one query, with a window function, instead of all children. | medium | idea, in dito | The window ordering helper it needs is already in `src/queryBuilder/operations/windowOrder.ts`. |
 | 6 | `[ ]` **Large eager loads**: profile `withGraphFetched()` of 10,000 parents with two levels, for memory and time. | medium | idea | The benchmark for it is skipped today (`tests/integration/withGraph.js`, "big data"). |
 
@@ -99,7 +99,7 @@ Collected until there are enough for a major release. Each needs a migration not
 | 6 | `[x]` **`traverseAsync()` resolves nothing**, as its typings say. Today it resolves an array. | JavaScript callers that read the array. |
 | 7 | `[x]` **`Model.ModifierNotFoundError`** becomes a documented, typed class to check with `instanceof`. | Additive, but it changes what the drift check treats as internal. |
 | 8 | `[x]` **A duplicate relation in a relation expression throws**, like `[a, a.b]` where `a.b` belongs inside `a.[b]`. Today the parser only prints a `console.warn`, which still says it "will cause an error in objection 2.0"; the code that throws is there but commented out (`src/queryBuilder/parsers/relationExpressionParser.pegjs`). Enable the skipped test in `tests/integration/withGraph.js` with it. | Expressions that load with a warning today fail with a `ValidationError`. |
-| 9 | `[ ]` **Fixes that change SQL or parsed values**, if they can't be made opt-in: parsing JSON columns once (optimization 4), grouped `findById()` conditions (fix 5). | The generated SQL or the returned values change. |
+| 9 | `[~]` **Fixes that change SQL or parsed values**, if they can't be made opt-in: parsing JSON columns once (optimization 4, done), grouped `findById()` conditions (fix 5). | The generated SQL or the returned values change. |
 | 10 | `[x]` **`insertGraph()` throws for new models below related models**, a `ValidationError` of type `InvalidGraph` naming their data path. 4.x drops them with a warning. Models with ids below related models are still ignored. (dito 198925df, [dito #217](https://github.com/ditojs/objection/issues/217)) | Graphs that relied on the dropped models throw. |
 
 ## Order of work
