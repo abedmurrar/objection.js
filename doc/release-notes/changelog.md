@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.0.0-beta.0 (2026-12-19)
+
 ### Breaking changes
 
 See [Migration from 4.x to 5.0](/release-notes/migration.md#migration-from-4-x-to-5-0).
