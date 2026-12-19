@@ -207,6 +207,12 @@ class GraphData {
       : [node];
   }
 
+  // The nodes that keep the row of `node`, by relating or patching it, `node`
+  // included. Only call this after `planActions()`.
+  keptPlacesOfRow(node: GraphNode): GraphNode[] {
+    return this._keptRows().get(getRowKey(node)) ?? [node];
+  }
+
   // Whether the graph may patch a row in more than one place: whether it keeps
   // a row in more than one place. The map of the kept rows is built for most
   // upserts anyway, so this test is free.
