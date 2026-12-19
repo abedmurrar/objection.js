@@ -87,6 +87,7 @@ module.exports = (session) => {
       nodeOnDelete = null,
       uniqueOwner = false,
       uniqueName = false,
+      requiredOwner = false,
     } = {}) {
       await dropTables();
       await knex.schema
@@ -108,7 +109,13 @@ module.exports = (session) => {
         .createTable('graph_order_pet', (table) => {
           table.integer('id').primary();
           table.string('name');
-          table.integer('ownerId').references('graph_order_person.id').onDelete('CASCADE');
+          const ownerId = table
+            .integer('ownerId')
+            .references('graph_order_person.id')
+            .onDelete('CASCADE');
+          if (requiredOwner) {
+            ownerId.notNullable();
+          }
           if (uniqueOwner) {
             table.unique(['ownerId']);
           }
@@ -295,6 +302,119 @@ module.exports = (session) => {
           { id: 1, name: 'a', ownerId: 3 },
           { id: 2, name: 'b', ownerId: 1 },
         ]);
+      });
+
+      // With `unrelate`, the rows leave their slots first by clearing their
+      // keys, and then take the slots of each other.
+      it('should swap the rows of two slots with unrelate', async () => {
+        await createTables({ uniqueOwner: true });
+        await insertPeople([
+          { id: 1, name: 'a', ownerId: 1 },
+          { id: 2, name: 'b', ownerId: 2 },
+        ]);
+
+        await Person.query().upsertGraph(
+          [
+            { id: 1, onePet: { id: 2 } },
+            { id: 2, onePet: { id: 1 } },
+          ],
+          { relate: true, unrelate: true },
+        );
+
+        expect(await selectPets()).to.eql([
+          { id: 1, name: 'a', ownerId: 2 },
+          { id: 2, name: 'b', ownerId: 1 },
+        ]);
+      });
+
+      // The keys are cleared without validation, as the rows' own writes give
+      // them new keys right after (dito 90869e85).
+      it('should swap the rows of two slots whose keys the schema requires', async () => {
+        class TypedPet extends Pet {
+          static get jsonSchema() {
+            return {
+              type: 'object',
+              properties: { id: { type: 'integer' }, ownerId: { type: 'integer' } },
+            };
+          }
+        }
+
+        class TypedPerson extends Person {
+          static get relationMappings() {
+            return {
+              onePet: {
+                relation: Model.HasOneRelation,
+                modelClass: TypedPet,
+                join: { from: 'graph_order_person.id', to: 'graph_order_pet.ownerId' },
+              },
+            };
+          }
+        }
+
+        await createTables({ uniqueOwner: true });
+        await insertPeople([
+          { id: 1, name: 'a', ownerId: 1 },
+          { id: 2, name: 'b', ownerId: 2 },
+        ]);
+
+        await TypedPerson.query().upsertGraph(
+          [
+            { id: 1, onePet: { id: 2 } },
+            { id: 2, onePet: { id: 1 } },
+          ],
+          { relate: true, unrelate: true },
+        );
+
+        expect(await selectPets()).to.eql([
+          { id: 1, name: 'a', ownerId: 2 },
+          { id: 2, name: 'b', ownerId: 1 },
+        ]);
+      });
+
+      // Keys that the database requires aren't cleared, and the rows move with
+      // their own writes, which works where the keys aren't unique.
+      it('should swap the rows of two slots whose keys the database requires', async () => {
+        await createTables({ requiredOwner: true });
+        await insertPeople([
+          { id: 1, name: 'a', ownerId: 1 },
+          { id: 2, name: 'b', ownerId: 2 },
+        ]);
+        await knex('graph_order_org').insert({ id: 2 });
+
+        await Org.query().upsertGraph(
+          [
+            { id: 1, people: [{ id: 1, onePet: { id: 2 } }] },
+            { id: 2, people: [{ id: 2, onePet: { id: 1 } }] },
+          ],
+          { relate: true, unrelate: true },
+        );
+
+        expect(await selectPets()).to.eql([
+          { id: 1, name: 'a', ownerId: 2 },
+          { id: 2, name: 'b', ownerId: 1 },
+        ]);
+      });
+
+      // A known limit: keys that are both unique and required can't be swapped
+      // without a free value to move through.
+      it('should fail to swap the rows of two slots whose keys are unique and required', async () => {
+        await createTables({ uniqueOwner: true, requiredOwner: true });
+        await insertPeople([
+          { id: 1, name: 'a', ownerId: 1 },
+          { id: 2, name: 'b', ownerId: 2 },
+        ]);
+
+        const error = await Person.query()
+          .upsertGraph(
+            [
+              { id: 1, onePet: { id: 2 } },
+              { id: 2, onePet: { id: 1 } },
+            ],
+            { relate: true, unrelate: true },
+          )
+          .catch((err) => err);
+
+        expect(error).to.be.a(UniqueViolationError);
       });
     });
 

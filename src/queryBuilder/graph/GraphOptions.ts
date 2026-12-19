@@ -408,7 +408,7 @@ function getNode(
   return graph.nodeForNode(currentNode);
 }
 
-export { GraphOptions, FetchStrategy };
+export { GraphOptions, FetchStrategy, isMovedByRelate };
 // The names of the options that `upsertGraph()` reads. The typings drift check
 // compares them with `UpsertGraphOptions`.
 type UpsertGraphOptionName =
