@@ -37,6 +37,7 @@ interface GraphNode {
   readonly relationPathKey: string;
   readonly dataPath: unknown[];
   readonly dataPathKey: string;
+  readonly idPathKey: string | null;
   readonly referencedNode: GraphNode | null;
   readonly descendantRelationNodes: GraphNode[];
   removeEdge(edge: GraphEdge): void;
@@ -84,8 +85,9 @@ class GraphData {
   // no operations, or that a recursive `upsertGraph()` writes. References into
   // those branches are resolved with these.
   declare nodesBeforePruning: GraphNode[];
-  // See `keptNodeForRow()`.
-  declare _keptNodesByRowKey: Map<string, GraphNode> | null;
+  // See `keptNodesForRow()` and `placedNodesForRow()`.
+  declare _keptNodesByRowKey: Map<string, GraphNode[]> | null;
+  declare _placedNodesByRowKey: Map<string, GraphNode[]> | null;
 
   constructor({ graph, currentGraph, graphOptions, nodeDbExistence }: GraphDataOptions) {
     this.graph = graph;
@@ -95,6 +97,7 @@ class GraphData {
     this.graphOptions = graphOptions;
     this.nodeDbExistence = nodeDbExistence;
     this._keptNodesByRowKey = null;
+    this._placedNodesByRowKey = null;
   }
 
   // Decides what to do with each node once, before the first write, since the
@@ -132,52 +135,103 @@ class GraphData {
   }
 
   // The node that keeps the row of `currentNode` in another place of the
-  // graph, by relating or patching it there, or by upserting it below a related
-  // node, or `null`. Such a row must not be deleted where the graph leaves it
-  // out (#214). Only call this after pruning.
+  // graph, the last of `keptNodesForRow()`, or `null`.
   keptNodeForRow(currentNode: GraphNode): GraphNode | null {
-    if (this._keptNodesByRowKey === null) {
-      const keptNodes = new Map<string, GraphNode>();
-
-      // It's called while the nodes of the current graph are planned, after
-      // those of the graph: the nodes of the graph have their actions, and the
-      // pruned ones don't. Nested upserts write the pruned branches below
-      // related nodes.
-      const isUpsertedBelowRelatedNode = (node: GraphNode): boolean => {
-        const parentNode = node.parentNode;
-
-        if (!parentNode) {
-          return false;
-        }
-
-        return parentNode.action !== null
-          ? parentNode.action === 'relate'
-          : isUpsertedBelowRelatedNode(parentNode);
-      };
-
-      for (const node of this.nodesBeforePruning) {
-        const action = node.action;
-
-        if (
-          node.hasId &&
-          (action !== null
-            ? action === 'relate' || action === 'patch'
-            : isUpsertedBelowRelatedNode(node))
-        ) {
-          keptNodes.set(getRowKey(node), node);
-        }
-      }
-
-      this._keptNodesByRowKey = keptNodes;
-    }
-
-    return this._keptNodesByRowKey.get(getRowKey(currentNode)) || null;
+    return this.keptNodesForRow(currentNode).at(-1) ?? null;
   }
+
+  // The nodes that keep the row of `currentNode` in other places of the graph,
+  // by relating or patching it there, or by upserting it below a related node.
+  // Such a row must not be deleted where the graph leaves it out (#214). Only
+  // call this after pruning.
+  keptNodesForRow(currentNode: GraphNode): GraphNode[] {
+    // It's called while the nodes of the current graph are planned, after
+    // those of the graph: the nodes of the graph have their actions, and the
+    // pruned ones don't.
+    this._keptNodesByRowKey ??= groupByRowKey(
+      this.nodesBeforePruning,
+      (node) => node.hasId && isKeptNode(node),
+    );
+
+    return (
+      this._keptNodesByRowKey.get(getRowKey(currentNode)) ??
+      this.graphOptions.outerGraphData?.placedNodesForRow(currentNode) ??
+      NO_NODES
+    );
+  }
+
+  // For the recursive `upsertGraph()` calls below related nodes, which run
+  // after this graph's writes: the nodes that this graph, or a graph that it is
+  // a recursive call of, places the row of `currentNode` with, by inserting,
+  // relating or patching it, or by upserting it below a related node. Such a
+  // row is kept like those of `keptNodesForRow()`: the recursive call only sees
+  // its own graph, and deleted a row that this graph had just inserted or moved
+  // there, e.g. a new pet that a moved pet's `siblings` leave out (dito
+  // 90869e85).
+  placedNodesForRow(currentNode: GraphNode): GraphNode[] | undefined {
+    // Inserted nodes have their ids by now.
+    this._placedNodesByRowKey ??= groupByRowKey(
+      this.nodesBeforePruning,
+      (node) => (node.action === 'insert' || isKeptNode(node)) && node.obj.$hasId(),
+    );
+
+    return (
+      this._placedNodesByRowKey.get(getRowKey(currentNode)) ??
+      this.graphOptions.outerGraphData?.placedNodesForRow(currentNode)
+    );
+  }
+}
+
+// Whether the graph keeps the row of `node`, by relating or patching it, or by
+// upserting it below a related node: nested upserts write the pruned branches
+// below related nodes, and the pruned nodes have no action.
+function isKeptNode(node: GraphNode): boolean {
+  const action = node.action;
+
+  return action !== null
+    ? action === 'relate' || action === 'patch'
+    : isUpsertedBelowRelatedNode(node);
+}
+
+function isUpsertedBelowRelatedNode(node: GraphNode): boolean {
+  const parentNode = node.parentNode;
+
+  if (!parentNode) {
+    return false;
+  }
+
+  return parentNode.action !== null
+    ? parentNode.action === 'relate'
+    : isUpsertedBelowRelatedNode(parentNode);
+}
+
+const NO_NODES: GraphNode[] = [];
+
+function groupByRowKey(
+  nodes: GraphNode[],
+  filter: (node: GraphNode) => boolean,
+): Map<string, GraphNode[]> {
+  const groups = new Map<string, GraphNode[]>();
+
+  for (const node of nodes) {
+    if (filter(node)) {
+      const key = getRowKey(node);
+      const group = groups.get(key);
+
+      if (group) {
+        group.push(node);
+      } else {
+        groups.set(key, [node]);
+      }
+    }
+  }
+
+  return groups;
 }
 
 function getRowKey(node: GraphNode): string {
   return `${node.modelClass.getTableName()}:${node.obj.$idKey()}`;
 }
 
-export { GraphData };
+export { GraphData, getRowKey };
 export type { Graph, GraphEdge, GraphModel, GraphNode, GraphNodeAction, GraphRelation };

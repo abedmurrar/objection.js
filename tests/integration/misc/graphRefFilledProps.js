@@ -98,5 +98,21 @@ module.exports = (session) => {
       expect(moved.parentId).to.equal(1);
       expect(moved.name).to.equal(`boss of a: ${boss.id}`);
     });
+
+    // A #ref{} that a new row gives for the key that its place sets wins over
+    // the key of the place. Resolving it crashed once the relation had written
+    // the key (Vincit#1378).
+    it('should insert a row with the #ref{} that it gives for the key of its place', async () => {
+      await Person.query().insertGraph(
+        [
+          { '#id': 'k', name: 'k' },
+          { name: 'r', children: [{ name: 'c', parentId: '#ref{k.id}' }] },
+        ],
+        { allowRefs: true },
+      );
+
+      const k = await knex('ref_filled_person').where('name', 'k').first();
+      expect((await knex('ref_filled_person').where('name', 'c').first()).parentId).to.equal(k.id);
+    });
   });
 };

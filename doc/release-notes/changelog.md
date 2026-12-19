@@ -11,6 +11,78 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `insertGraph()` throws a `ValidationError` of type `InvalidGraph` for new models below a related model, instead of dropping them with a warning. Models with ids there are left alone, as before. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #217](https://github.com/ditojs/objection/issues/217)).
 - `findById()` and `findByIds()` keep their id condition in its own group, so `orWhere()` can't widen it: `findById(1).orWhere(b)` is `id = 1 and (b)`, where 4.x built `id = 1 or b`. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #271](https://github.com/ditojs/objection/issues/271)).
 
+## 4.12.22 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` inserts a row into the slot of a `HasOneRelation` after the current row of the slot moves to an owner that the graph inserts. With person 3 new, `[{ id: 1, onePet: { id: 3, name: 'c' } }, { id: 3, onePet: { id: 1 } }]` inserted pet 3 while pet 1 still held person 1's slot, which failed on a unique `ownerId`. Pet 3, and new rows that read its keys, are now inserted after the move. If a relate or patch reads them, the order stays as before. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.12.21 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` relates the rows of a model's `HasManyRelation` by the key that its `BelongsToOneRelation` relates, like the `siblings` of `{ id: 10, owner: { id: 2 }, siblings: [{ id: 11 }] }`, which follow pet 10 to person 2. They moved first with pet 10's old `ownerId`, as the owner relate writes the new one later, and were lost when that owner was deleted. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.12.20 (2026-12-19)
+
+### Fixes
+
+- `insertGraph()` and `upsertGraph()` write the `#ref{}` that a new row gives for the key that its place sets, like `{ name: 'r', children: [{ name: 'c', parentId: '#ref{k.id}' }] }`. The relation wrote its key over the `#ref{}` first, and resolving the `#ref{}` then crashed with `TypeError: targetValue.replace is not a function`, as in objection 3.x (Vincit#1378). Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.12.19 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` relates a row that another place of the graph inserts. With `{ id: 3, pets: [{ id: 20 }], likedPets: [{ id: 20, name: 'x' }] }`, `relate` and `insertMissing: ['likedPets']`, it threw a `NotFoundError` for pet 20 in `pets`; it now inserts pet 20 through `likedPets` and then relates it through `pets`. When several places insert the same row with `insertMissing`, the first inserts it and the others relate it, where it threw a `UniqueViolationError`. A nested `upsertGraph()` below a related model also keeps a row that any of the outer graph's places of it keeps, not only the last one. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.12.18 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` relates new rows by the stored key of a row that `noUpdate` doesn't write. With `{ id: 1, code: 'x', badges: [{ name: 'nb' }] }` and `noUpdate`, the new badge got `personCode: 'x'`, a code that no person has, or a foreign key error. It now gets person 1's stored code, which the returned graph shows too. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.12.17 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` keeps a row under the parent that it names, when that parent's relation leaves it out, like `{ id: 2, parent: { id: 1, children: [] } }`. Before, person 2 was unrelated, although the graph places it under person 1 through its own `parent`. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.12.16 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` with a row in several places, like the same root twice in an array, `[{ id: 1, pets: [{ id: 4 }] }, { id: 1, name: 'a' }]`, removes the rows that the relation of one place leaves out, whatever the order of the places. Before, it only did when the place with the relation came last, and otherwise kept the left-out pets, or the replaced `BelongsToOneRelation` row. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.12.15 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` no longer removes rows that the graph places, in the nested `upsertGraph()` calls that write the models below related models. These calls run after the rest of the graph and only saw their own models, so they deleted a new pet that another place had just inserted when a moved pet's `siblings` left it out, and deleted a pet that another place relates into a person's `likedPets` when the person's moved place left it out. A row that only the nested place leaves out is still removed. Rows that another place puts under an owner through the same key columns, like a person's `pets` and a pet's `siblings`, are no longer unrelated first. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.12.14 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` patches a key before the writes that read it through a `#ref` model of the row, like a new person whose `mentor` is `{ '#ref': 'p3' }`, or a `#ref{q.code}` where `q` is a `#ref` model of the patched row. Before, these writes ran first with the new key, and a foreign key failed. Ported from [ditojs/objection](/fork/dito.md) ([dito #491](https://github.com/ditojs/objection/issues/491)).
+
+## 4.12.13 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` patches a key that a `#ref{}` gives, like `{ id: 3, code: '#ref{p2.name}', badges: [{ name: 'nb' }] }`, before it inserts the rows that read the key, when the `#ref{}` reads a prop that the graph gives an existing model. Before, the patch waited for the inserts, which wrote the new key while the row still had the old one, so a foreign key failed. Ported from [ditojs/objection](/fork/dito.md) ([dito #491](https://github.com/ditojs/objection/issues/491)).
+
+## 4.12.12 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` moves the current row of a `HasOneRelation` out of its slot before it relates another row into the slot, when the graph relates the current row to another owner, existing or new. Before, both relates ran at the same time, or the new row came first, so a unique foreign key failed. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.12.11 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` with the `unrelate` option moves a row of a `HasManyRelation` to a new owner without unrelating it first, like it already did without the option. Before, it set the foreign key to `NULL` first, which failed when the column is `NOT NULL`. A graph that inserts a row with a unique key that the moved row still holds, like a second pet with the same name under the old owner, now fails with a `UniqueViolationError`, as it already did without the option. Rows of a `HasOneRelation` are still unrelated first, which frees their slot when the key is unique. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.10 (2026-12-19)
 
 ### Fixes

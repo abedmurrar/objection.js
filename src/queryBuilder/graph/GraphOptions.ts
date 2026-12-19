@@ -1,4 +1,7 @@
+import { ModelGraphEdge } from '../../model/graph/ModelGraphEdge';
+import { getRowKey } from './GraphData';
 import type { GraphData, GraphNode } from './GraphData';
+import type { RelationProperty } from '../../relations/RelationProperty';
 
 // The options of insertGraph and upsertGraph: booleans or arrays of relation paths.
 type GraphOptionsInput = Record<string, unknown>;
@@ -60,14 +63,19 @@ class GraphOptions {
   declare options: GraphOptionsInput;
   // Only `insertGraph()` sets it: it never fetches, updates or removes existing rows.
   declare insertOnly: boolean;
+  // The graph of the `upsertGraph()` call whose recursive call this one is,
+  // see `GraphData.placedNodesForRow()`.
+  declare outerGraphData: GraphData | null;
 
   constructor(options: GraphOptionsInput | GraphOptions, insertOnly = false) {
     if (options instanceof GraphOptions) {
       this.options = options.options;
       this.insertOnly = options.insertOnly;
+      this.outerGraphData = options.outerGraphData;
     } else {
       this.options = options;
       this.insertOnly = insertOnly;
+      this.outerGraphData = null;
       // The planned actions don't read every option for every node, so their
       // values are checked here.
       assertOptionValues(options);
@@ -104,7 +112,7 @@ class GraphOptions {
       !!node.parentEdge &&
       !!node.parentEdge.relation &&
       hasRelateProp(node) &&
-      graphData.nodeDbExistence.doesNodeExistInDb(node)
+      (graphData.nodeDbExistence.doesNodeExistInDb(node) || isInsertedByOtherPlace(node, graphData))
     );
   }
 
@@ -163,9 +171,14 @@ class GraphOptions {
       !getNode(currentNode, graphData.graph) &&
       !hasIgnoredOtherModel(currentNode, graphData) &&
       !this._hasOption(currentNode, NO_UNRELATE) &&
-      (this.shouldUnrelateIgnoreDisable(currentNode) ||
-        // The unrelate replaces a delete, so `noDelete` disables it too.
-        (!this._hasOption(currentNode, NO_DELETE) && shouldUnrelateKeptRow(currentNode, graphData)))
+      (this.shouldUnrelateIgnoreDisable(currentNode)
+        ? // The row of a HasOneRelation is still unrelated, which frees its
+          // slot when the foreign key is unique.
+          !isKeptInPlace(currentNode, graphData) &&
+          (!isMovedByRelate(currentNode, graphData) ||
+            currentNode.parentEdge!.relation.isOneToOne())
+        : // The unrelate replaces a delete, so `noDelete` disables it too.
+          !this._hasOption(currentNode, NO_DELETE) && shouldUnrelateKeptRow(currentNode, graphData))
     );
   }
 
@@ -208,7 +221,7 @@ class GraphOptions {
     return !!this.options[ALLOW_REFS];
   }
 
-  rebasedOptions(newRoot: GraphNode): GraphOptions {
+  rebasedOptions(newRoot: GraphNode, outerGraphData: GraphData): GraphOptions {
     const newOpt: GraphOptionsInput = {};
     const newRootRelationPath = newRoot.relationPathKey;
 
@@ -225,7 +238,9 @@ class GraphOptions {
       }
     }
 
-    return new GraphOptions(newOpt, this.insertOnly);
+    const options = new GraphOptions(newOpt, this.insertOnly);
+    options.outerGraphData = outerGraphData;
+    return options;
   }
 
   _hasOption(node: GraphNode, optionName: string): boolean {
@@ -271,17 +286,128 @@ function getCurrentNode(
 }
 
 // A row that the graph keeps in another place is unrelated here instead of
-// being deleted, unless it's a has-many row that the graph relates through the
-// same relation: that relate moves it by overwriting the foreign key, which
-// may not be nullable.
+// being deleted, unless the graph moves it there by a relate.
 function shouldUnrelateKeptRow(currentNode: GraphNode, graphData: GraphData): boolean {
-  const keptNode = graphData.keptNodeForRow(currentNode);
+  return (
+    !!graphData.keptNodeForRow(currentNode) &&
+    !isKeptInPlace(currentNode, graphData) &&
+    !isMovedByRelate(currentNode, graphData)
+  );
+}
+
+// Whether two relation properties are the same columns of the same table,
+// with the same json paths: the expressions name the table, the column and
+// the path, like `pet.data:ownerId`.
+function isSameKey(a: RelationProperty, b: RelationProperty): boolean {
+  if (a.size !== b.size) {
+    return false;
+  }
+
+  for (let i = 0; i < a.size; ++i) {
+    if (a.propDescription(i) !== b.propDescription(i)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+// Whether another place of the graph keeps the row of `currentNode` where it
+// is: through the same relation of the same owner row. A recursive
+// `upsertGraph()` below a related node sees the places of the outer graph
+// this way, e.g. a person's liked pets in a place that the moved person's
+// own place leaves out (dito 90869e85).
+// Whether another place of the graph inserts the row of `node`, which isn't in
+// the database: one with `insertMissing`, the first of them if `node` has it
+// too. The row exists once that place is inserted, so `node` relates it, like
+// pet 20 in `{ pets: [{ id: 20 }], likedPets: [{ id: 20, name: 'X' }] }` with
+// `insertMissing: ['likedPets']` (dito 90869e85).
+function isInsertedByOtherPlace(node: GraphNode, graphData: GraphData): boolean {
+  const { graphOptions } = graphData;
+  const insertsMissing = graphOptions.shouldInsertMissing(node);
+  const rowKey = getRowKey(node);
+
+  for (const other of graphData.graph.nodes) {
+    if (other === node) {
+      // A later place with `insertMissing` relates the row that `node` inserts.
+      if (insertsMissing) {
+        return false;
+      }
+    } else if (
+      !other.isReference &&
+      !other.isDbReference &&
+      other.hasId &&
+      graphOptions.shouldInsertMissing(other) &&
+      getRowKey(other) === rowKey
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function isKeptInPlace(currentNode: GraphNode, graphData: GraphData): boolean {
+  const parentNode = currentNode.parentNode;
+
+  if (!parentNode) {
+    return false;
+  }
+
+  const relation = currentNode.parentEdge!.relation;
+  const parentRowKey = getRowKey(parentNode);
+
+  return graphData.keptNodesForRow(currentNode).some((keptNode) => {
+    const keptParentNode = keptNode.parentNode;
+
+    if (
+      keptParentNode &&
+      keptNode.parentEdge?.relation === relation &&
+      getRowKey(keptParentNode) === parentRowKey
+    ) {
+      return true;
+    }
+
+    // The row may name the owner itself, through a BelongsToOneRelation on
+    // the same key, like a person whose `parent` is the person whose
+    // `children` leave it out: `{ id: 2, parent: { id: 1, children: [] } }`.
+    return (
+      !!relation.isObjectionHasManyRelation &&
+      keptNode.edges.some(
+        (edge) =>
+          edge.type === ModelGraphEdge.Type.Relation &&
+          edge.relation.isObjectionBelongsToOneRelation &&
+          edge.isOwnerNode(keptNode) &&
+          isSameKey(edge.relation.ownerProp, relation.relatedProp) &&
+          getRowKey(edge.relatedNode) === parentRowKey,
+      )
+    );
+  });
+}
+
+// Whether the graph moves the has-many row of `currentNode` to another owner
+// through the same foreign key, e.g. by relating it through the same relation,
+// or by placing it through another relation on the same columns, like a pet's
+// `siblings` and its owner's `pets`. That place writes the foreign key, so the
+// row isn't unrelated first, also with the `unrelate` option: the key may not
+// be nullable (dito 90869e85).
+function isMovedByRelate(currentNode: GraphNode, graphData: GraphData): boolean {
   const relation = currentNode.parentEdge?.relation;
 
-  return (
-    !!keptNode &&
-    !(relation?.isObjectionHasManyRelation && keptNode.parentEdge?.relation === relation)
-  );
+  if (!relation?.isObjectionHasManyRelation) {
+    return false;
+  }
+
+  return graphData.keptNodesForRow(currentNode).some((keptNode) => {
+    const keptRelation = keptNode.parentEdge?.relation;
+
+    return (
+      !!keptRelation &&
+      (keptRelation === relation ||
+        (!!keptRelation.isObjectionHasManyRelation &&
+          isSameKey(keptRelation.relatedProp, relation.relatedProp)))
+    );
+  });
 }
 
 // An ignored model that isn't the current model of a BelongsToOneRelation

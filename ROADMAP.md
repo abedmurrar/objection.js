@@ -21,8 +21,7 @@ How to read the marks:
 
 ## In review
 
-- [#129](https://github.com/abedmurrar/objection.js/pull/129): fix 1, part one. `upsertGraph()` patches a key before the writes that read it.
-- [#124](https://github.com/abedmurrar/objection.js/pull/124): 5.0, on the `release/5.0` branch. Published as `5.0.0-beta.0` on the `next` dist-tag.
+- [#124](https://github.com/abedmurrar/objection.js/pull/124): 5.0, on the `release/5.0` branch. Published as `5.0.0-beta.0` on the `next` dist-tag. Since then the branch also groups the id condition of `findById()` (fix 5) and throws in `insertGraph()` for new models below related models (5.0 item 10).
 
 ## Optimizations
 
@@ -51,17 +50,14 @@ Tried and dropped, so they aren't tried again:
 
 ## Fixes
 
-Bugs that a script reproduced on the fork in the review of the upstream and dito issues (2026-11-18), and that haven't shipped.
+Bugs that a script reproduced on the fork in the review of the upstream and dito issues (2026-11-18), and that haven't shipped. The numbers stay as they were.
 
 | # | Item | Size | Checked | Notes |
 | --- | --- | --- | --- | --- |
-| 1 | `[~]` **Graph writes run in the wrong order**: an insert runs before the patch of a key it depends on. | large | reproduced ([dito #428](https://github.com/ditojs/objection/issues/428), [#491](https://github.com/ditojs/objection/issues/491)) | Part one in #129, from dito 5f9bdc4e and dedb4582. Left: rows in several places of one graph, keys that come from a `#ref{}`, and swapped `HasOneRelation` slots, which dito fixed in its graph-key rewrite (90869e85). dito's own tests, run on the fork through a scratch harness, show what still fails. |
-| 2 | `[ ]` **`upsertGraph()` calls `$beforeUpdate()` on rows that didn't change**, because of how it detects changes. | medium | reproduced | dito e90a6c47 and b8dc8743. |
-| 3 | `[ ]` **Smaller graph bugs**: dito #220, #311, #217, #356 and #473, and two paths in a graph that collide on the same id (dito 40248f49). | medium, several pull requests | reproduced | One pull request per bug. |
-| 4 | `[ ]` **Field expressions dropped with `pickJsonSchemaProperties`**: a patch of `'data:a.b'` is removed when the model picks its schema properties. | small | reproduced ([dito #204](https://github.com/ditojs/objection/issues/204)) | Check first whether 4.9.2, which fixed the neighbouring #206, covers it. |
-| 5 | `[ ]` **`findById()` conditions aren't grouped** with a composite id and an `orWhere()` after it. | small | idea ([dito #271](https://github.com/ditojs/objection/issues/271)) | Reproduce first. May change SQL, so it may belong in 5.0. |
-| 6 | `[ ]` **Identifiers longer than the database allows** in `withGraphJoined()` aliases: postgres cuts them at 63 characters, MySQL rejects them at 64. | medium | idea ([Vincit #2242](https://github.com/Vincit/objection.js/issues/2242)), reproduce first | A limit per dialect, with shortened aliases. |
-| 7 | `[ ]` **A relation whose join property is missing** on the model loads nothing, silently. Warn, or throw in strict mode. | small | idea ([Vincit #2280](https://github.com/Vincit/objection.js/issues/2280)) | |
+| 1 | `[~]` **Graph writes run in the wrong order**: an insert runs before the patch of a key it depends on. | large | reproduced ([dito #428](https://github.com/ditojs/objection/issues/428), [#491](https://github.com/ditojs/objection/issues/491)) | Part one shipped in 4.12.4 (#129), and moves onto `NOT NULL` keys with `unrelate` in 4.12.11. Since then, 4.12.12 to 4.12.21 and the stack #159, #160, #155 and #164 fix the moves between `HasOneRelation` slots, the keys of a row in two places, and the relates of a new owner, each with tests in `tests/integration/misc/upsertGraphOrder.js`. Left: keys read through a related or `#ref` model, and a row that lists itself in its own relation. We fix these in the fork's own graph code, one reproduced case at a time; other forks' rewrites are a reference, not the plan. |
+| 3 | `[~]` **Smaller graph bugs**: dito #473. | medium | reproduced | #220 shipped in 4.12.2, #311 in 4.12.8, #217 as a warning in 4.12.9 (a throw in 5.0), #356 in 4.12.7, the id paths that collide (40248f49) in 4.12.6. #473 (a0acb2a8) is a feature, left out. |
+
+Shipped on 2026-12-19: fix 2, the extra `$beforeUpdate()` (4.12.1); fix 4, field expressions with `pickJsonSchemaProperties` (4.12.10); fix 6, the error for long `withGraphJoined()` aliases says to use `minimize: true` (4.12.3), as the fork already threw instead of letting the database cut them; fix 7, a warning for owner models without the join property (4.12.5). Fix 5, the grouped `findById()`, changes SQL, so it's on the 5.0 branch.
 
 Known and left as they are, the same as upstream:
 
@@ -73,17 +69,13 @@ Known and left as they are, the same as upstream:
 
 | # | Item | Size | Checked | Notes |
 | --- | --- | --- | --- | --- |
-| 1 | `[ ]` **Strict graph mode** for `insertGraph()` and `upsertGraph()`: the graph may only write what the options allow, and anything else throws instead of being ignored. | large, in phases | idea, in dito ([#429](https://github.com/ditojs/objection/issues/429)) | Opt-in in 4.x. After fixes 1 and 2, which touch the same code. |
+| 1 | `[~]` **Strict graph mode** for `insertGraph()` and `upsertGraph()`: `strict: true` throws instead of skipping what the graph doesn't write: models that no option writes, unknown options, and relation paths that name no relation. | medium | in review ([#165](https://github.com/abedmurrar/objection.js/pull/165)) | Our own design: one opt-in option that changes no writes. The idea came up in dito ([#429](https://github.com/ditojs/objection/issues/429)). Next, if users ask: strictness per relation. |
 | 2 | `[ ]` **`#unrelate` and `#delete` markers** in an upsert graph: say per row what happens to it, instead of by the options for the whole graph. | medium | idea, in dito | |
 | 3 | `[ ]` **`joinRelated()` with a modifier on the `ON` clause**, so a left join can filter the related rows without dropping the parents. | medium | idea, in dito | |
 
 ## Typings
 
-The public types are hand-written in `typings/`, with a check that fails when they and the code drift apart.
-
-| # | Item | Size | Notes |
-| --- | --- | --- | --- |
-| 2 | `[ ]` Find out why the drift check missed the typing bugs that 4.8.3 fixed, and extend it. | small | Tests only. |
+The public types are hand-written in `typings/`, with a check that fails when they and the code drift apart. Since #142, the check also compares the keys of the option types. Argument types and overloads are left to the compile tests in `tests/ts`.
 
 The type of `toJSON()` is in [5.0](#50-breaking-changes).
 
@@ -114,7 +106,7 @@ Collected until there are enough for a major release. Each needs a migration not
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-1. The rest of fix 1, by porting dito's graph-key rewrite test by test, then fix 2, the extra `$beforeUpdate()`.
-2. The rest of the fixes, then feature 1, strict graph mode.
-3. The SQL cache out of alpha: patches by id, and more databases measured.
+1. The SQL cache out of alpha: the whole integration suite runs with it on in CI (#166), patches by id (#167), then numbers on MySQL and postgres.
+2. Feature 1, strict graph mode (#165), then 5.0 item 4 on top of it.
+3. The rest of fix 1, one reproduced case at a time, with our own tests.
 4. 5.0: feedback on the beta, then `5.0.0` on `latest`.
