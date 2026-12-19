@@ -1,5 +1,6 @@
 import { JoinResultColumn } from './JoinResultColumn';
 import { groupBy } from '../../utils/objectUtils';
+import { isTempColumn } from '../../utils/tmpColumnUtils';
 import {
   hasDefaultFromDatabaseJson,
   cachedDatabaseRowWriter,
@@ -59,11 +60,39 @@ class JoinResultParser {
     this.rootModels = [];
     this.columnWriters = new Map();
 
+    const ownerColumns = Object.keys(flatRows[0]).filter(isTempColumn);
+
+    if (ownerColumns.length !== 0) {
+      this._parseRowsOfOwners(flatRows as FlatRow[], ownerColumns);
+      return this.rootModels;
+    }
+
     for (const flatRow of flatRows as FlatRow[]) {
       this._parseNode(this.tableTree.rootNode, flatRow, null, this.rootModelsById);
     }
 
     return this.rootModels;
+  }
+
+  // The rows of a query of a ManyToManyRelation, e.g. with `withGraphJoined()`
+  // in a modifier of `withGraphFetched()`, have the key of their owner in the
+  // columns of `getTempColumn()`. A related model of two owners has rows for
+  // each, which are grouped into a model for each owner, as without the join,
+  // instead of one model that only the first owner got.
+  _parseRowsOfOwners(flatRows: FlatRow[], ownerColumns: string[]): void {
+    const rootModelsByOwner = new Map<string, Map<string, ModelEntry>>();
+
+    for (const flatRow of flatRows) {
+      const owner = JSON.stringify(ownerColumns.map((column) => flatRow[column]));
+      let modelsById = rootModelsByOwner.get(owner);
+
+      if (modelsById === undefined) {
+        modelsById = new Map();
+        rootModelsByOwner.set(owner, modelsById);
+      }
+
+      this._parseNode(this.tableTree.rootNode, flatRow, null, modelsById);
+    }
   }
 
   // The flat rows are grouped into models by their ids. Without them, the rows
