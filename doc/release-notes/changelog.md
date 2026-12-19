@@ -9,6 +9,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `upsertGraph()` gives the related rows of every place of a row the same key. With `[{ id: 3, code: 'x' }, { id: 3, notes: [{ name: 'nn' }] }]`, the new note got the old code, or a foreign key error, since the second place leaves the code out and the first patched it later. The note now gets `'x'`, after the patch. A place that changes a key is patched before the writes of the other places that read it. When both places patch the row, the second writes the same code again. Ported from [ditojs/objection](/fork/dito.md).
 - `upsertGraph()` relates new rows by the stored key of a row that `noUpdate` doesn't write. With `{ id: 1, code: 'x', badges: [{ name: 'nb' }] }` and `noUpdate`, the new badge got `personCode: 'x'`, a code that no person has, or a foreign key error. It now gets person 1's stored code, which the returned graph shows too. Ported from [ditojs/objection](/fork/dito.md).
 
+## 4.12.17 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` keeps a row under the parent that it names, when that parent's relation leaves it out, like `{ id: 2, parent: { id: 1, children: [] } }`. Before, person 2 was unrelated, although the graph places it under person 1 through its own `parent`. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.16 (2026-12-19)
 
 ### Fixes
