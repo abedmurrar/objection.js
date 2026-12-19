@@ -69,6 +69,7 @@ class GraphInsert extends GraphOperation {
   _createNormalActions(): GraphInsertAction[] {
     const handledNodes = new Set<GraphNode>();
     const actions: GraphInsertAction[] = [];
+    const hasRefNodes = this.graph.nodes.some((node) => node.isReference);
 
     while (true) {
       // At this point, don't care if the nodes have already been inserted before
@@ -76,22 +77,49 @@ class GraphInsert extends GraphOperation {
       // new ones. We need to pass all nodes to `GraphInsertActions` so that we
       // can resolve all dependencies.
       const nodesToInsert = this.graph.nodes.filter((node) => {
-        return !this._isHandled(node, handledNodes) && !this._hasDependencies(node, handledNodes);
+        return (
+          !node.isReference && !handledNodes.has(node) && !this._hasDependencies(node, handledNodes)
+        );
       });
 
-      if (nodesToInsert.length === 0) {
+      // `#ref` nodes aren't inserted, so they are resolved in the same action
+      // as the nodes they depend on, once these are inserted: their owner, for
+      // the foreign key of a HasManyRelation or HasOneRelation, and the model
+      // they reference (dito #311). They also wait for an existing model they
+      // reference that has `#ref{}` values, which the graph fills in first.
+      let refNodes: GraphNode[] = [];
+
+      if (hasRefNodes) {
+        const insertedNodes = new Set([...handledNodes, ...nodesToInsert]);
+        refNodes = this.graph.nodes.filter((node) => {
+          return (
+            node.isReference &&
+            !handledNodes.has(node) &&
+            !this._hasDependencies(node, insertedNodes) &&
+            (insertedNodes.has(node.referencedNode!) ||
+              !this._hasPropertyReferences(node.referencedNode!))
+          );
+        });
+      }
+
+      if (nodesToInsert.length === 0 && refNodes.length === 0) {
         break;
       }
 
       actions.push(
         new GraphInsertAction(this.graphData, {
           nodes: nodesToInsert,
+          refNodes,
           dependencies: this.dependencies,
         }),
       );
 
       for (const node of nodesToInsert) {
-        this._markHandled(node, handledNodes);
+        handledNodes.add(node);
+      }
+
+      for (const node of refNodes) {
+        handledNodes.add(node);
       }
     }
 
@@ -102,8 +130,10 @@ class GraphInsert extends GraphOperation {
     return actions;
   }
 
-  _isHandled(node: GraphNode, handledNodes: Set<GraphNode>): boolean {
-    return handledNodes.has(node);
+  // Whether `node` has `#ref{}` values that the graph fills in.
+  _hasPropertyReferences(node: GraphNode): boolean {
+    const edges = this.dependencies.get(node);
+    return !!edges?.some((edge) => edge.refType === ModelGraphEdge.ReferenceType.Property);
   }
 
   _hasDependencies(node: GraphNode, handledNodes: Set<GraphNode>): boolean {
@@ -114,7 +144,11 @@ class GraphInsert extends GraphOperation {
     for (const edge of this.dependencies.get(node)!) {
       const dependencyNode = edge.getOtherNode(node);
 
-      if (!handledNodes.has(dependencyNode) && !this.currentGraph.nodeForNode(dependencyNode)) {
+      if (
+        !handledNodes.has(dependencyNode) &&
+        (!this.currentGraph.nodeForNode(dependencyNode) ||
+          this._readsFilledProp(edge, dependencyNode))
+      ) {
         return true;
       }
     }
@@ -122,17 +156,32 @@ class GraphInsert extends GraphOperation {
     return false;
   }
 
-  _markHandled(node: GraphNode, handledNodes: Set<GraphNode>): void {
-    handledNodes.add(node);
+  // Whether the `#ref{}` of `edge` reads a prop that the graph fills into
+  // `dependencyNode`. The keys of existing models are known right away, but
+  // these props only once they're filled in (dito #356).
+  _readsFilledProp(edge: GraphEdge, dependencyNode: GraphNode): boolean {
+    return (
+      edge.refType === ModelGraphEdge.ReferenceType.Property &&
+      this._getFilledProps(dependencyNode).includes(String(edge.refRelatedDataPath![0]))
+    );
+  }
 
-    // The referencing nodes are all references that don't
-    // represent any real entity. They are simply intermediate nodes
-    // that depend on this node. Once this node is handled, we can
-    // also mark those nodes as handled as there is nothing to actually
-    // insert.
-    for (const refNode of node.referencingNodes) {
-      this._markHandled(refNode, handledNodes);
+  // The props of `node` that the graph fills in from other models: the
+  // foreign keys of its relations and its own `#ref{}` values.
+  _getFilledProps(node: GraphNode): string[] {
+    const props: string[] = [];
+
+    for (const edge of this.dependencies.get(node) ?? []) {
+      if (edge.type === ModelGraphEdge.Type.Relation) {
+        props.push(
+          ...(edge.isOwnerNode(node) ? edge.relation.ownerProp : edge.relation.relatedProp).props,
+        );
+      } else if (edge.refType === ModelGraphEdge.ReferenceType.Property) {
+        props.push(String(edge.refOwnerDataPath![0]));
+      }
     }
+
+    return props;
   }
 
   _createJoinRowActions(): JoinRowGraphInsertAction[] {

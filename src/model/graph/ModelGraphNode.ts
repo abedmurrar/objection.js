@@ -158,21 +158,6 @@ class ModelGraphNode {
     return null;
   }
 
-  /**
-   * Returns all nodes that are references to this node.
-   */
-  get referencingNodes(): ModelGraphNode[] {
-    const nodes = [];
-
-    for (const edge of this.refEdges) {
-      if (edge.refType === ModelGraphEdge.ReferenceType.Object && edge.isRelatedNode(this)) {
-        nodes.push(edge.ownerNode);
-      }
-    }
-
-    return nodes;
-  }
-
   get descendantRelationNodes(): ModelGraphNode[] {
     return this._collectDescendantRelationNodes([]);
   }
@@ -259,11 +244,23 @@ class ModelGraphNode {
     const idPath = this.idPath;
 
     if (idPath) {
-      return this.idPath!.join('.');
+      // Escape the separator in the ids, since string ids can contain it, so a
+      // root id like 'a.files.k_1' isn't the path of file 1 of folder 'a'.
+      let key = escapeIdPathPart(idPath[0]);
+
+      for (let i = 1; i < idPath.length; ++i) {
+        key += '.' + escapeIdPathPart(idPath[i]);
+      }
+
+      return key;
     } else {
       return null;
     }
   }
+}
+
+function escapeIdPathPart(part: string): string {
+  return part.includes('.') || part.includes('\\') ? part.replace(/[.\\]/g, '\\$&') : part;
 }
 
 export { ModelGraphNode };
