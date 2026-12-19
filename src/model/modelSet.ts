@@ -50,7 +50,11 @@ function setDatabaseJson<M extends Model>(model: M, json: ModelJson): M {
 
     for (let i = 0, l = keys.length; i < l; ++i) {
       const key = keys[i];
-      (model as Model)[key] = json[key];
+
+      // Assigning `__proto__` would replace the model's prototype. See `setFast()`.
+      if (key !== '__proto__') {
+        (model as Model)[key] = json[key];
+      }
     }
   }
 
@@ -69,8 +73,12 @@ function setFast<M extends Model>(model: M, obj: ModelJson | null | undefined): 
       const key = keys[i];
       const value: unknown = obj[key];
 
+      // JSON.parse() makes `__proto__` an own key, and assigning it would replace
+      // the model's prototype, so `fromJson()` of a request body could turn the
+      // model into an object of the sender's choosing. It's skipped.
       if (
         (value !== undefined || isPlainObject(obj)) &&
+        key !== '__proto__' &&
         !isInternalProp(key) &&
         !isFunction(value) &&
         !readOnlyAttr.includes(key)

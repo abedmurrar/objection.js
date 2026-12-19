@@ -824,6 +824,89 @@ describe('Model', () => {
     });
   });
 
+  describe('__proto__ keys', () => {
+    // JSON.parse() makes `__proto__` an own key, as in a request body. Assigned
+    // to a model, it would replace the model's prototype.
+    const payload = () => JSON.parse('{"a":1,"__proto__":{"isAdmin":true}}');
+
+    let Person;
+    let Pet;
+
+    beforeEach(() => {
+      Pet = modelClass('Pet');
+      Person = class Person extends Model {
+        static get tableName() {
+          return 'Person';
+        }
+
+        static get jsonSchema() {
+          return {
+            type: 'object',
+            required: ['a', 'isAdmin'],
+            properties: { a: { type: 'integer' }, isAdmin: { type: 'boolean' } },
+          };
+        }
+
+        static get relationMappings() {
+          return {
+            pets: {
+              relation: Model.HasManyRelation,
+              modelClass: Pet,
+              join: { from: 'Person.id', to: 'Pet.ownerId' },
+            },
+          };
+        }
+      };
+    });
+
+    const expectSkipped = (model, modelClass) => {
+      expect(Object.getPrototypeOf(model)).to.equal(modelClass.prototype);
+      expect(model.isAdmin).to.equal(undefined);
+      expect(Object.keys(model)).to.not.contain('__proto__');
+      expect(model.a).to.equal(1);
+      expect(model.toJSON()).to.eql({ a: 1 });
+    };
+
+    it('should be skipped by fromJson()', () => {
+      expectSkipped(Pet.fromJson(payload()), Pet);
+    });
+
+    it('should be skipped by $setJson() and $set()', () => {
+      expectSkipped(new Pet().$setJson(payload()), Pet);
+      expectSkipped(new Pet().$set(payload()), Pet);
+    });
+
+    it('should be skipped by fromDatabaseJson()', () => {
+      expectSkipped(Pet.fromDatabaseJson(payload()), Pet);
+    });
+
+    it('should be skipped in related models', () => {
+      const graph = Person.fromJson(
+        { a: 1, isAdmin: false, pets: [payload()] },
+        { skipValidation: true },
+      );
+
+      expectSkipped(graph.pets[0], Pet);
+    });
+
+    it("shouldn't satisfy a required property", () => {
+      expect(() => Person.fromJson(payload())).to.throwException((err) => {
+        expect(err).to.be.a(ValidationError);
+        expect(err.data).to.have.property('isAdmin');
+      });
+    });
+
+    it("shouldn't satisfy a required property next to a query property", () => {
+      const json = payload();
+      json.b = raw('1');
+
+      expect(() => Person.fromJson(json)).to.throwException((err) => {
+        expect(err).to.be.a(ValidationError);
+        expect(err.data).to.have.property('isAdmin');
+      });
+    });
+  });
+
   describe('getConcurrency', () => {
     const Knex = require('knex');
     const knexes = [];

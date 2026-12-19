@@ -1,6 +1,6 @@
 import type { Readable } from 'node:stream';
 import { withWhereScope, effectiveWhereScope, hasWhereAncestor } from './whereScopes';
-import { wrapError } from 'db-errors';
+import { wrapDbError } from '../utils/wrapDbError';
 
 import { raw } from './RawBuilder';
 import { createModifier } from '../utils/createModifier';
@@ -2020,7 +2020,7 @@ function handleExecuteError(builder: QueryBuilder, err: unknown): Promise<unknow
     return Promise.resolve(err.value);
   }
 
-  let promise: Promise<unknown> = Promise.reject(wrapError(err as Error));
+  let promise: Promise<unknown> = Promise.reject(wrapDbError(err));
 
   builder.forEachOperation(true, (op) => {
     if (op.hasOnError()) {
