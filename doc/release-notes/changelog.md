@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.14.5 (2026-12-19)
+
 ### Fixes
 
 - A `withGraphJoined()` in the query of a `ManyToManyRelation` that `withGraphFetched()` or `fetchGraph()` loads, like `withGraphFetched('movies').modifyGraph('movies', (b) => b.withGraphJoined('lead'))`, gives a related model to each of its owners. That query has a row for each owner of a related model, and the joined rows were grouped by the related model's id alone, so a movie of two people was only given to the first.
