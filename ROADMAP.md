@@ -71,7 +71,7 @@ Known and left as they are, the same as upstream:
 | --- | --- | --- | --- | --- |
 | 1 | `[~]` **Strict graph mode** for `insertGraph()` and `upsertGraph()`: `strict: true` throws instead of skipping what the graph doesn't write: models that no option writes, unknown options, and relation paths that name no relation. | medium | in review ([#165](https://github.com/abedmurrar/objection.js/pull/165)) | Our own design: one opt-in option that changes no writes. The idea came up in dito ([#429](https://github.com/ditojs/objection/issues/429)). Next, if users ask: strictness per relation. |
 | 2 | `[ ]` **`#unrelate` and `#delete` markers** in an upsert graph: say per row what happens to it, instead of by the options for the whole graph. | medium | idea, in dito | |
-| 3 | `[ ]` **`joinRelated()` with a modifier on the `ON` clause**, so a left join can filter the related rows without dropping the parents. | medium | idea, in dito | |
+| 3 | `[~]` **`joinRelated()` with a modifier on the `ON` clause**, so a left join can filter the related rows without dropping the parents. | medium | in a PR | Built as the `on` option, keyed by the alias of the joined table, rather than as a modifier: a modifier filters the related table in a subquery, which cannot refer to the owner. |
 
 ## Typings
 
