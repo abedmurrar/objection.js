@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `insertGraph()` and `upsertGraph()` write the `#ref{}` that a new row gives for the key that its place sets, like `{ name: 'r', children: [{ name: 'c', parentId: '#ref{k.id}' }] }`. The relation wrote its key over the `#ref{}` first, and resolving the `#ref{}` then crashed with `TypeError: targetValue.replace is not a function`, as in objection 3.x (Vincit#1378). Ported from [ditojs/objection](/fork/dito.md).
 
+## 4.12.19 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` relates a row that another place of the graph inserts. With `{ id: 3, pets: [{ id: 20 }], likedPets: [{ id: 20, name: 'x' }] }`, `relate` and `insertMissing: ['likedPets']`, it threw a `NotFoundError` for pet 20 in `pets`; it now inserts pet 20 through `likedPets` and then relates it through `pets`. When several places insert the same row with `insertMissing`, the first inserts it and the others relate it, where it threw a `UniqueViolationError`. A nested `upsertGraph()` below a related model also keeps a row that any of the outer graph's places of it keeps, not only the last one. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.18 (2026-12-19)
 
 ### Fixes

@@ -76,6 +76,7 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.12.16 | `upsertGraph()` removes what the relation of one place of a repeated row leaves out, in any order of the places. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.17 | `upsertGraph()` keeps a row under the parent that it names when that parent's relation leaves it out. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.18 | `upsertGraph()` relates new rows by the stored key of a row that `noUpdate` doesn't write. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
+| 4.12.19 | `upsertGraph()` relates a row that another place of the graph inserts, and inserts a row that several places insert once. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.21 | A `#ref{}` that a new row gives for the key that its place sets wins over that key, where it crashed. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 
 ## Checked, already fixed here
