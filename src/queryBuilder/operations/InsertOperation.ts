@@ -26,6 +26,35 @@ const autoIncrementColumns = new WeakMap<object, Map<string, boolean>>();
 const innoDbTables = new WeakMap<object, Map<string, boolean>>();
 
 // Base class for all insert operations.
+// Merges the rows that an insert returned to its models, while reading the
+// rows of its driver when the class has JSON attributes that allow strings,
+// see `readsJsonStrings()`. Kept out of `onAfter1()` and without closures: a
+// closure that captures `this` or `builder` there allocates their context on
+// every insert, and a larger `onAfter1()` cost inserts 1% before.
+function mergeRows(
+  op: InsertOperation,
+  builder: QueryBuilder,
+  ret: Record<string, unknown>[],
+  isOnConflict: boolean,
+): void {
+  if (readsJsonStrings(builder.modelClass())) {
+    readDatabaseRows(builder.unsafeKnex(), mergeRowsWhileReading, op, {
+      builder,
+      ret,
+      isOnConflict,
+    });
+  } else {
+    op.mergeReturnedRows(builder, ret, isOnConflict);
+  }
+}
+
+function mergeRowsWhileReading(
+  op: InsertOperation,
+  args: { builder: QueryBuilder; ret: Record<string, unknown>[]; isOnConflict: boolean },
+): void {
+  op.mergeReturnedRows(args.builder, args.ret, args.isOnConflict);
+}
+
 class InsertOperation extends QueryBuilderOperation {
   // `null` until `onAdd()`, which runs before all the other hooks.
   declare models: Model[];
@@ -269,16 +298,8 @@ class InsertOperation extends QueryBuilderOperation {
 
     const isOnConflict = builder.has('onConflict');
 
-    if (isObject(ret[0]) && !readsJsonStrings(builder.modelClass())) {
-      this.mergeReturnedRows(builder, ret as Record<string, unknown>[], isOnConflict);
-    } else if (isObject(ret[0])) {
-      readDatabaseRows(
-        builder.unsafeKnex(),
-        (rows: Record<string, unknown>[], onConflict: boolean) =>
-          this.mergeReturnedRows(builder, rows, onConflict),
-        ret as Record<string, unknown>[],
-        isOnConflict,
-      );
+    if (isObject(ret[0])) {
+      mergeRows(this, builder, ret as Record<string, unknown>[], isOnConflict);
     } else {
       this.setInsertIds(builder, ret as InsertedId[], isOnConflict);
     }
