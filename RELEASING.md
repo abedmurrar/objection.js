@@ -4,7 +4,7 @@ Releases are published to npm by GitHub Actions when a version tag is pushed. No
 
 ## Versions
 
-The package follows [semver](https://semver.org). `4.0.0` is the first stable release, after `4.0.0-alpha.0` and the `4.0.0-beta.N` prereleases. Releases use `npm run release -- patch` for fixes and `npm run release -- minor` for new features. A prerelease of the next version, like `npm run release -- 4.1.0-beta.0`, goes to `next`.
+The package follows [semver](https://semver.org). `4.0.0` is the first stable release, after `4.0.0-alpha.0` and the `4.0.0-beta.N` prereleases. Releases use `npm run release -- patch` for fixes and `npm run release -- minor` for new features. A prerelease of the next version, like `npm run release -- 4.1.0-beta.0`, goes to `next`. Releases are made from `main`. A prerelease of the next major version can also be made from its branch, like `release/5.0`, and is pushed with `git push origin release/5.0 --follow-tags`, so that `main` keeps the current major version.
 
 | Version                      | npm dist-tag | Install with                             |
 | ---------------------------- | ------------ | ---------------------------------------- |
