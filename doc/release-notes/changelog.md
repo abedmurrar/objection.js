@@ -9,6 +9,18 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - With `pickJsonSchemaProperties`, a patch of a field expression like `'meta:color'` is picked by its json column. Before, it was dropped, so the patch failed with knex's "Empty .update() call" error. Props that a model inherits, like `toString`, are no longer picked either. Ported from [ditojs/objection](/fork/dito.md) ([dito #204](https://github.com/ditojs/objection/issues/204)).
 - `upsertGraph()` with a field expression like `'meta:color'` fetches the current rows with the `meta` column. Before, it selected a column named `meta:color`, which failed.
 
+## 4.12.3 (2026-12-19)
+
+### Fixes
+
+- The error that `withGraphJoined()` throws for an alias over 63 characters says how to avoid it: pass `{ minimize: true }` as its options for short aliases. Postgres would cut such an alias, and MySQL rejects it. ([Vincit #2242](https://github.com/Vincit/objection.js/issues/2242))
+
+## 4.12.2 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` no longer throws a `NotFoundError` for the models below a model that the graph relates, like the reviews of a movie related to a person with `relate: ['movies']`. They're upserted against the current relations of the related model, and only those not related to it there still throw. Ported from [ditojs/objection](/fork/dito.md) ([dito #220](https://github.com/ditojs/objection/issues/220)).
+
 ## 4.12.1 (2026-12-19)
 
 ### Fixes
