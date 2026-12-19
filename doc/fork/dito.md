@@ -81,7 +81,7 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.12.21 | `upsertGraph()` relates the rows of a model's `HasManyRelation` by the key that its `BelongsToOneRelation` relates. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.22 | `upsertGraph()` inserts a row into the slot of a `HasOneRelation` after the current row of the slot moves to an owner that the graph inserts. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (tests) |
 | 4.12.23 | `upsertGraph()` with `unrelate` swaps the rows of two `HasOneRelation` slots whose keys the schema or the database requires. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (tests) |
-| 4.12.24 | `upsertGraph()` gives the related rows of every place of a row the same key, and patches it before the writes of the other places that read it. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
+| 4.13.1  | `upsertGraph()` gives the related rows of every place of a row the same key, and patches it before the writes of the other places that read it. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 
 ## Checked, already fixed here
 
