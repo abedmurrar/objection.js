@@ -422,7 +422,8 @@ function checkForHasManyRelateErrors(graphData: GraphData): void {
 // operation are created before the first one runs, so an error in creating
 // them, e.g. for a cycle, writes nothing.
 // The places of a row give their related rows the same keys: the value that a
-// place which writes the key gives, else the stored one. A place under
+// place which writes the key gives, by patching the row or by relating it to an
+// owner of a HasManyRelation, else the stored one. A place under
 // `noUpdate` writes none of its own columns, so with
 // `{ id: 1, code: 'zz', badges: [{ name: 'nb' }] }` the new badge gets the code
 // that person 1 has, not `'zz'`. A place that leaves the key out, like
@@ -490,16 +491,26 @@ function isWritten(graphData: GraphData, node: GraphNode): boolean {
   return graphData.graphOptions.shouldPatch(node) || graphData.graphOptions.shouldUpdate(node);
 }
 
-// The value of the key that another place of the row of `node` writes.
+// The value of the key that another place of the row of `node` writes: by
+// patching it, or by relating the row to an owner of a HasManyRelation or a
+// HasOneRelation, which writes the owner's key to the row's foreign key.
 function writtenValueOf(
   graphData: GraphData,
   node: GraphNode,
   prop: RelationProperty,
   i: number,
 ): unknown {
-  for (const place of graphData.patchPlacesOfRow(node)) {
+  for (const place of graphData.keptPlacesOfRow(node)) {
+    if (place === node || place.isReference || place.isDbReference) {
+      continue;
+    }
+
     const value =
-      place !== node && isWritten(graphData, place) ? prop.getProp(place.obj, i) : undefined;
+      place.action === 'relate'
+        ? relatedValueOf(graphData, place, prop.props[i])
+        : place.action === 'patch' && isWritten(graphData, place)
+          ? prop.getProp(place.obj, i)
+          : undefined;
 
     if (value !== undefined) {
       return value;
@@ -507,6 +518,35 @@ function writtenValueOf(
   }
 
   return undefined;
+}
+
+// The value that relating `place` to its parent writes to its prop `name`, if
+// the relation is a HasManyRelation or a HasOneRelation whose foreign key has
+// it, and the parent's key is known before the writes: with pets that relate
+// to persons by `ownerId`, `{ id: 2, pets: [{ id: 1 }] }` writes 2 to pet 1's
+// `ownerId`, which the `siblings` of pet 1 read in its other places.
+function relatedValueOf(graphData: GraphData, place: GraphNode, name: string): unknown {
+  const relation = place.parentEdge?.relation;
+  const parentNode = place.parentNode;
+
+  if (!relation?.isObjectionHasManyRelation || !parentNode || parentNode.isReference) {
+    return undefined;
+  }
+
+  const index = relation.relatedProp.props.indexOf(name);
+
+  if (index === -1) {
+    return undefined;
+  }
+
+  const value = relation.ownerProp.getProp(parentNode.obj, index);
+
+  if (value !== undefined || parentNode.action === 'insert') {
+    return value;
+  }
+
+  const currentParentNode = graphData.currentGraph.nodeForNode(parentNode);
+  return currentParentNode ? relation.ownerProp.getProp(currentParentNode.obj, index) : undefined;
 }
 
 // The key of `node` that the related rows of `edge` read: not the foreign keys
