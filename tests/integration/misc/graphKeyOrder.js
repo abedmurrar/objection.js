@@ -245,5 +245,20 @@ module.exports = (session) => {
         { id: 13, ownerId: 3 },
       ]);
     });
+
+    function selectCode(id) {
+      return knex('kgo_person').where('id', id).first('code');
+    }
+
+    it('should relate new rows by the stored key of a row that noUpdate does not write', async () => {
+      await Person.query().upsertGraph(
+        { id: 1, code: 'x', badges: [{ id: 300 }, { name: 'nb' }], awards: [{ name: 'na' }] },
+        { noUpdate: true, noDelete: true },
+      );
+
+      expect(await selectCode(1)).to.eql({ code: 'c1' });
+      expect(newBadge(await selectBadges())).to.eql(['c1']);
+      expect(await knex('kgo_award').select('personCode')).to.eql([{ personCode: 'c1' }]);
+    });
   });
 };

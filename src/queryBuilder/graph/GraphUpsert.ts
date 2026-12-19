@@ -18,6 +18,7 @@ import { uniqBy, asArray, isObject } from '../../utils/objectUtils';
 import type { Graph, GraphEdge, GraphModel, GraphNode } from './GraphData';
 import type { GraphOptionsInput } from './GraphOptions';
 import type { QueryBuilder } from '../QueryBuilder';
+import type { RelationProperty } from '../../relations/RelationProperty';
 import type { ModelClass } from '../QueryBuilderOperationSupport';
 
 class GraphUpsert {
@@ -62,6 +63,7 @@ class GraphUpsert {
     checkForErrors(graphData, builder);
     pruneGraphs(graphData);
     graphData.planActions();
+    keepStoredKeysOfPreservedRows(graphData);
 
     await executeOperations(graphData, builder);
 
@@ -408,6 +410,75 @@ function checkForHasManyRelateErrors(graphData: GraphData): void {
 // recursively, one action at a time (#212, #214). The actions of every
 // operation are created before the first one runs, so an error in creating
 // them, e.g. for a cycle, writes nothing.
+// A row under `noUpdate` writes none of its own columns, so the keys that its
+// related rows read from it keep their stored values, unless another place of
+// the row writes them: `{ id: 1, code: 'zz', badges: [{ name: 'nb' }] }`
+// gives the new badge the code that person 1 has, not `'zz'`.
+function keepStoredKeysOfPreservedRows(graphData: GraphData): void {
+  const { graph, currentGraph, graphOptions } = graphData;
+
+  if (graphOptions.isInsertOnly() || !graphOptions.options.noUpdate) {
+    return;
+  }
+
+  for (const node of graph.nodes) {
+    const currentNode = node.isReference ? null : currentGraph.nodeForNode(node);
+
+    if (!currentNode || isWritten(graphData, node)) {
+      continue;
+    }
+
+    for (const edge of node.edges) {
+      const prop = edge.type === ModelGraphEdge.Type.Relation ? readKeyOf(edge, node) : null;
+
+      prop?.forEach((i: number) => {
+        const value = prop.getProp(node.obj, i);
+        const storedValue = prop.getProp(currentNode.obj, i);
+
+        if (
+          value !== undefined &&
+          value !== storedValue &&
+          !isWrittenByOtherPlace(graphData, node, prop.props[i])
+        ) {
+          prop.setProp(node.obj, i, storedValue);
+        }
+      });
+    }
+  }
+}
+
+function isWritten(graphData: GraphData, node: GraphNode): boolean {
+  return graphData.graphOptions.shouldPatch(node) || graphData.graphOptions.shouldUpdate(node);
+}
+
+// The key of `node` that the related rows of `edge` read: not the foreign keys
+// that `node` holds, which it writes also under `noUpdate`.
+function readKeyOf(edge: GraphEdge, node: GraphNode): RelationProperty | null {
+  const { relation } = edge;
+
+  if (edge.isOwnerNode(node)) {
+    return relation.isObjectionBelongsToOneRelation ? null : relation.ownerProp;
+  } else {
+    return relation.isObjectionBelongsToOneRelation || relation.joinTable
+      ? relation.relatedProp
+      : null;
+  }
+}
+
+function isWrittenByOtherPlace(graphData: GraphData, node: GraphNode, prop: string): boolean {
+  const tableName = node.modelClass.getTableName();
+  const idKey = node.obj.$idKey();
+
+  return graphData.graph.nodes.some(
+    (other) =>
+      other !== node &&
+      other.modelClass.getTableName() === tableName &&
+      other.obj.$idKey() === idKey &&
+      other.obj[prop] !== undefined &&
+      isWritten(graphData, other),
+  );
+}
+
 async function executeOperations(graphData: GraphData, builder: QueryBuilder): Promise<void> {
   const operations = graphData.graphOptions.isInsertOnly()
     ? [new GraphInsert(graphData)]
