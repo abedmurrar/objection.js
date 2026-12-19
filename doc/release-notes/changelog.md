@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 4.11.5 (2026-12-19)
+
 ### Fixes
 
 - With knex's `better-sqlite3` client, a database error came through as the driver's own `SqliteError`, so `err instanceof UniqueViolationError` and the other checks of [error handling](/recipes/error-handling.md) were false. It's wrapped in the same classes as with the `sqlite3` client, with the same `table`, `columns` and `column`, and a duplicate primary key is a `UniqueViolationError`. Ported from [ditojs/objection](/fork/dito.md).
