@@ -18,6 +18,9 @@ const changelog = require('./changelog');
 
 const rootDir = path.join(__dirname, '..');
 const RELEASE_BRANCH = 'main';
+// A prerelease of the next major version can also be made from its branch, like
+// `release/5.0`, so that `main` keeps the current major version.
+const PRERELEASE_BRANCH = /^release\//;
 const INCREMENTS = ['patch', 'minor', 'major', 'prerelease', 'prepatch', 'preminor', 'premajor'];
 
 function run(cmd, args, opts = {}) {
@@ -51,9 +54,15 @@ function main() {
   }
 
   const branch = run('git', ['branch', '--show-current']);
+  const isPrerelease = target.includes('-') || target.startsWith('pre');
+  const allowedBranch =
+    branch === RELEASE_BRANCH || (isPrerelease && PRERELEASE_BRANCH.test(branch));
 
-  if (branch !== RELEASE_BRANCH && !dryRun) {
-    fail(`releases are made from "${RELEASE_BRANCH}", not "${branch}".`);
+  if (!allowedBranch && !dryRun) {
+    fail(
+      `releases are made from "${RELEASE_BRANCH}", and prereleases also from a ` +
+        `"release/..." branch, not "${branch}".`,
+    );
   }
 
   if (run('git', ['status', '--porcelain']) !== '' && !dryRun) {
@@ -107,7 +116,7 @@ function main() {
     `\nCommitted and tagged v${version} (${from} -> ${version}, npm dist-tag "${distTag}").`,
   );
   console.log('Nothing was pushed. To publish:\n');
-  console.log(`  git push origin ${RELEASE_BRANCH} --follow-tags\n`);
+  console.log(`  git push origin ${branch} --follow-tags\n`);
   console.log('To undo instead:\n');
   console.log(`  git tag -d v${version} && git reset --hard HEAD~1`);
 }
