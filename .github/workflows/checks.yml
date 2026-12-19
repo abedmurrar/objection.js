@@ -31,7 +31,7 @@ jobs:
         run: |
           # The checkout is the pull request merged into main, whose first parent
           # is main. The baseline's path has the same length as this one's.
-          baseline="$(dirname "$PWD")/$(basename "$PWD" | sed 's/./b/g')"
+          baseline="$(dirname "$PWD")/$(basename "$PWD" | sed 's/./c/g')"
           git worktree add "$baseline" HEAD^1
           ln -s "$PWD/node_modules" "$baseline/node_modules"
           (cd "$baseline" && npm run build)
