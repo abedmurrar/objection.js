@@ -1,5 +1,6 @@
 import { RelationFindOperation } from '../../RelationFindOperation';
 import { getTempColumn } from '../../../utils/tmpColumnUtils';
+import { valueKey } from '../../../model/modelValues';
 import type { RelationModel, RelationOperationOptions, RelationQueryBuilder } from '../../Relation';
 import type { ManyToManyRelation } from '../ManyToManyRelation';
 
@@ -43,8 +44,10 @@ class ManyToManyFindOperation extends RelationFindOperation {
   }
 
   // The owner keys of the related rows are in the selected join columns.
-  getOwnerKey(related: RelationModel): string {
-    return related.$propKey(this.ownerJoinColumnAlias);
+  getOwnerKey(related: RelationModel): string | number {
+    const aliases = this.ownerJoinColumnAlias;
+
+    return aliases.length === 1 ? valueKey(related[aliases[0]]) : related.$propKey(aliases);
   }
 
   clone(): this {
