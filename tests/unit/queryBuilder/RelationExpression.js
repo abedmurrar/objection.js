@@ -1186,6 +1186,20 @@ describe('RelationExpression', () => {
       expect(() => RelationExpression.create('[dup as x, dup as y]')).to.not.throwException();
     });
 
+    it('parse right once the cache is full', () => {
+      // More distinct expressions than the cache holds, as a client could send.
+      for (let i = 0; i < 10050; ++i) {
+        RelationExpression.create(`cacheFill${i}.b`);
+      }
+
+      expect(RelationExpression.create('cacheFull(f, f).b.c').toString()).to.equal(
+        'cacheFull(f).b.c',
+      );
+      expect(RelationExpression.create('cacheFull(f, f).b.c').toString()).to.equal(
+        'cacheFull(f).b.c',
+      );
+    });
+
     it('are applied once when the same string is parsed again', () => {
       RelationExpression.create('c(f, f)');
       expect(RelationExpression.create('c(f, f)').toString()).to.equal('c(f)');

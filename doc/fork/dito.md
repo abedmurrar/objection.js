@@ -56,3 +56,32 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.9.3   | `asFindQuery()` of `patchAndFetchById()` keeps the filters that many-to-many patches move into a subquery. | [7dce6831](https://github.com/ditojs/objection/commit/7dce6831) |
 | 4.9.3   | `asFindQuery()` ignores the value the query was resolved with, like the result of `cancelQuery()`. | [a7f584ad](https://github.com/ditojs/objection/commit/a7f584ad) |
 | 4.11.2  | A `__proto__` key in the JSON of a model, as `JSON.parse()` makes from a request body, replaced the model's prototype in `fromJson()`, `$setJson()`, `$set()` and `fromDatabaseJson()`. It's skipped. | [71e49760](https://github.com/ditojs/objection/commit/71e49760) (Swaraj Nandedkar), [a486b350](https://github.com/ditojs/objection/commit/a486b350) |
+| 4.11.3  | TypeScript: `ModelClass.transaction()` takes `undefined` as the transaction, like `Model.transaction()`. | [a1d2848b](https://github.com/ditojs/objection/commit/a1d2848b) |
+| 4.11.4  | A `#ref` at the root of `insertGraph()` or `upsertGraph()`, which has no relation to put its model in, failed with a `TypeError`. It throws a `ValidationError` of type `InvalidGraph`. | [6fac6dda](https://github.com/ditojs/objection/commit/6fac6dda) |
+| 4.11.5  | With knex's `better-sqlite3` client, database errors weren't wrapped in the db-errors classes, like `UniqueViolationError`. The fork wraps them itself, since it uses the `db-errors` package and dito its own copy. | [93e87c0d](https://github.com/ditojs/objection/commit/93e87c0d), [bb52509d](https://github.com/ditojs/objection/commit/bb52509d) |
+| 4.11.6  | The caches of parsed relation and field expressions and of the snake_case mappers are bounded, since those can come from a query string or the keys of a request body. This fork's code differs: it bounds the characters of the cached keys instead of refusing keys over 512 characters, so long expressions an app uses stay cached. | [138b9527](https://github.com/ditojs/objection/commit/138b9527) (Swaraj Nandedkar), [ec4f2c1e](https://github.com/ditojs/objection/commit/ec4f2c1e), [0fee5ea5](https://github.com/ditojs/objection/commit/0fee5ea5) |
+
+## Checked, already fixed here
+
+dito fixes whose bug doesn't reproduce in this fork, found by a test or by reading the code. Where a test was written, it stays as a guard.
+
+| Change in dito | Commit |
+| --- | --- |
+| A `first()` added to `asFindQuery()` in a static hook resolves to one model. The fork already did; the test is in `tests/integration/misc/asFindQueryFirst.js`. | [2fd2232c](https://github.com/ditojs/objection/commit/2fd2232c) |
+| `upsertGraph()` checks its query calls before `onBuild()` (dito #563). | [46e65e83](https://github.com/ditojs/objection/commit/46e65e83) |
+| The joins of `joinRelated()` are kept in relation writes. | [ee490e7f](https://github.com/ditojs/objection/commit/ee490e7f) |
+| A rejection of an earlier hook is handled. | [36b4133a](https://github.com/ditojs/objection/commit/36b4133a) |
+| Shared key columns in `unrelate()`. | [f6b100c4](https://github.com/ditojs/objection/commit/f6b100c4) |
+| Patching a field of a `NULL` JSON column (the fork uses `COALESCE`). | [1ece4459](https://github.com/ditojs/objection/commit/1ece4459) |
+| `castText()` of a JSON value on MySQL (the fork returns `JSON_UNQUOTE` without a cast). | [c5f5d4e6](https://github.com/ditojs/objection/commit/c5f5d4e6) |
+| `upsertGraph()` doesn't look up the row of a model whose id is a `#ref{}`. | [99c9f38e](https://github.com/ditojs/objection/commit/99c9f38e) |
+| `upsertGraph()` clears only the key columns of unrelated rows that aren't part of their id, when keys share columns with ids (#561). The case with a `#unrelate` marker doesn't apply: the fork has no graph markers. | [a23234d8](https://github.com/ditojs/objection/commit/a23234d8) |
+| Two owners that swap their `HasOneRelation` rows under `unrelate`, also with a unique key and with the key inside a JSON column (#489). | [bf9e2ff2](https://github.com/ditojs/objection/commit/bf9e2ff2) |
+
+## Not ported yet
+
+| Change in dito | Why | Commits |
+| --- | --- | --- |
+| `upsertGraph()` takes the keys it writes for a row that is in several places of the graph from what all of those places share, with about 60 new tests of moved rows. | It's a rewrite of dito's graph key code, which the fork doesn't share line for line. It belongs to fix 1 of the [roadmap](https://github.com/abedmurrar/objection.js/blob/main/ROADMAP.md), the graph write order, and will be ported with it, test by test. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) |
+| `upsertGraph()` relates a `BelongsToOneRelation` model by a key other than its id (#473). | A new feature, not a fix. | [a0acb2a8](https://github.com/ditojs/objection/commit/a0acb2a8) |
+| Strict graph mode (#429). | Feature 1 of the roadmap, after the graph write order. | [43318c5c](https://github.com/ditojs/objection/commit/43318c5c) to [45535d09](https://github.com/ditojs/objection/commit/45535d09) |

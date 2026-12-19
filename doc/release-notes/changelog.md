@@ -21,6 +21,30 @@ See [Migration from 4.x to 5.0](/release-notes/migration.md#migration-from-4-x-t
 
 - `ModifierNotFoundError` is exported, typed and documented, to check with `instanceof`. It's also `Model.ModifierNotFoundError`, as before.
 
+## 4.11.6 (2026-12-19)
+
+### Fixes
+
+- Security: the caches of parsed relation expressions, of field expressions and of the `snakeCaseMappers()` and `knexSnakeCaseMappers()` conversions had no bound. Apps that pass a relation expression from a query string to `withGraphFetched()` or `allowGraph()`, or write models with keys from a request body (`'data:a'` is a field expression, and the mappers convert every key), kept every new string a client sent in memory, so a client could make the process run out of memory. Each cache now stops adding entries at 10,000 of them, or when their keys add up to 1,000,000 characters, and keeps what it has. Long expressions are still cached while they fit. Fixes the bug found by Swaraj Nandedkar in [ditojs/objection](/fork/dito.md) [#2817](https://github.com/Vincit/objection.js/pull/2817).
+
+## 4.11.5 (2026-12-19)
+
+### Fixes
+
+- With knex's `better-sqlite3` client, a database error came through as the driver's own `SqliteError`, so `err instanceof UniqueViolationError` and the other checks of [error handling](/recipes/error-handling.md) were false. It's wrapped in the same classes as with the `sqlite3` client, with the same `table`, `columns` and `column`, and a duplicate primary key is a `UniqueViolationError`. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.11.4 (2026-12-18)
+
+### Fixes
+
+- A `#ref` at the root of `insertGraph()` or `upsertGraph()`, like `[{ '#id': 'a' }, { '#ref': 'a' }]`, failed with "Cannot read properties of null". It throws a `ValidationError` of type `InvalidGraph` that names the reference, before any query runs. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.11.3 (2026-12-18)
+
+### Fixes
+
+- TypeScript: `transaction(trxOrKnex, callback)` of a `ModelClass<M>`, like the one `query.modelClass()` returns, takes `undefined` as the transaction, as the static `Model.transaction()` already did. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.11.2 (2026-12-18)
 
 ### Fixes

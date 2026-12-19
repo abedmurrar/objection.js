@@ -3,6 +3,7 @@
 import { parse as parseRelationExpression } from './parsers/relationExpressionParser';
 import { isObject, isNumber, isString, union } from '../utils/objectUtils';
 import { RelationDoesNotExistError } from '../model/RelationDoesNotExistError';
+import { BoundedCache } from '../utils/boundedCache';
 
 // A node of a relation expression. The properties that don't start with `$` are
 // the child nodes. `$childNames` is only null while `mergeNodes()` builds a node.
@@ -255,7 +256,8 @@ class RelationExpression {
   }
 }
 
-const parseCache = new Map<string, RelationNode>();
+// Relation expressions can come from a query string, so the cache is bounded.
+const parseCache = new BoundedCache<RelationNode>();
 function parse(str: string): RelationNode {
   const cachedNode = parseCache.get(str);
 

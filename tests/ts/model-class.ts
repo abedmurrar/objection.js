@@ -29,6 +29,8 @@ import { expectType } from './_utils/expect';
   const modelClass: ModelClass<Person> = Person;
 
   const tableName: string = modelClass.tableName;
+  // Like the static `Model.transaction()`, the transaction can be undefined.
+  const transacted: number = await modelClass.transaction(undefined, async () => 1);
   const persons = await modelClass.query().where('firstName', 'Jennifer');
   const persons2: Person[] = await modelClass.fetchGraph(persons, 'pets');
 })();
