@@ -1,6 +1,7 @@
 import { GraphOperation } from '../GraphOperation';
 import { ModelGraphEdge } from '../../../model/graph/ModelGraphEdge';
 import { GraphPatchAction } from './GraphPatchAction';
+import { isPatchedFirst } from './GraphKeyPatch';
 import type { GraphData, GraphNode } from '../GraphData';
 
 // Relates the rows that move to existing owners of HasManyRelations and
@@ -41,7 +42,8 @@ function hasPropertyReferences(node: GraphNode): boolean {
 // `#ref` nodes wait for the inserts, as their ids may come from them, and so do
 // rows with `#ref{}` values, which the inserts resolve. A relate
 // into the slot of a HasOneRelation waits for `GraphDelete` to remove the row
-// in it, as the foreign key may be unique.
+// in it, as the foreign key may be unique. A relate to an owner whose key
+// `GraphKeyPatch` changes waits for that patch.
 function isRelatedFirst(node: GraphNode, graphData: GraphData): boolean {
   if (node.action !== 'relate' || node.isReference || hasPropertyReferences(node)) {
     return false;
@@ -50,7 +52,11 @@ function isRelatedFirst(node: GraphNode, graphData: GraphData): boolean {
   const relation = node.parentEdge?.relation;
   const parentNode = node.parentNode;
 
-  if (!relation?.isObjectionHasManyRelation || !parentNode) {
+  if (
+    !relation?.isObjectionHasManyRelation ||
+    !parentNode ||
+    isPatchedFirst(parentNode, graphData)
+  ) {
     return false;
   }
 
