@@ -1,4 +1,6 @@
+import { getRowKey } from './GraphData';
 import type { GraphData, GraphNode } from './GraphData';
+import type { RelationProperty } from '../../relations/RelationProperty';
 
 // The options of insertGraph and upsertGraph: booleans or arrays of relation paths.
 type GraphOptionsInput = Record<string, unknown>;
@@ -60,14 +62,19 @@ class GraphOptions {
   declare options: GraphOptionsInput;
   // Only `insertGraph()` sets it: it never fetches, updates or removes existing rows.
   declare insertOnly: boolean;
+  // The graph of the `upsertGraph()` call whose recursive call this one is,
+  // see `GraphData.placedNodeForRow()`.
+  declare outerGraphData: GraphData | null;
 
   constructor(options: GraphOptionsInput | GraphOptions, insertOnly = false) {
     if (options instanceof GraphOptions) {
       this.options = options.options;
       this.insertOnly = options.insertOnly;
+      this.outerGraphData = options.outerGraphData;
     } else {
       this.options = options;
       this.insertOnly = insertOnly;
+      this.outerGraphData = null;
       // The planned actions don't read every option for every node, so their
       // values are checked here.
       assertOptionValues(options);
@@ -166,7 +173,9 @@ class GraphOptions {
       (this.shouldUnrelateIgnoreDisable(currentNode)
         ? // The row of a HasOneRelation is still unrelated, which frees its
           // slot when the foreign key is unique.
-          !isMovedByRelate(currentNode, graphData) || currentNode.parentEdge!.relation.isOneToOne()
+          !isKeptInPlace(currentNode, graphData) &&
+          (!isMovedByRelate(currentNode, graphData) ||
+            currentNode.parentEdge!.relation.isOneToOne())
         : // The unrelate replaces a delete, so `noDelete` disables it too.
           !this._hasOption(currentNode, NO_DELETE) && shouldUnrelateKeptRow(currentNode, graphData))
     );
@@ -211,7 +220,7 @@ class GraphOptions {
     return !!this.options[ALLOW_REFS];
   }
 
-  rebasedOptions(newRoot: GraphNode): GraphOptions {
+  rebasedOptions(newRoot: GraphNode, outerGraphData: GraphData): GraphOptions {
     const newOpt: GraphOptionsInput = {};
     const newRootRelationPath = newRoot.relationPathKey;
 
@@ -228,7 +237,9 @@ class GraphOptions {
       }
     }
 
-    return new GraphOptions(newOpt, this.insertOnly);
+    const options = new GraphOptions(newOpt, this.insertOnly);
+    options.outerGraphData = outerGraphData;
+    return options;
   }
 
   _hasOption(node: GraphNode, optionName: string): boolean {
@@ -276,13 +287,55 @@ function getCurrentNode(
 // A row that the graph keeps in another place is unrelated here instead of
 // being deleted, unless the graph moves it there by a relate.
 function shouldUnrelateKeptRow(currentNode: GraphNode, graphData: GraphData): boolean {
-  return !!graphData.keptNodeForRow(currentNode) && !isMovedByRelate(currentNode, graphData);
+  return (
+    !!graphData.keptNodeForRow(currentNode) &&
+    !isKeptInPlace(currentNode, graphData) &&
+    !isMovedByRelate(currentNode, graphData)
+  );
 }
 
-// Whether the graph moves the has-many row of `currentNode` to another owner by
-// relating it through the same relation. That relate overwrites the foreign
-// key, so the row isn't unrelated first, also with the `unrelate` option: the
-// key may not be nullable (dito 90869e85).
+// Whether two relation properties are the same columns of the same table,
+// with the same json paths: the expressions name the table, the column and
+// the path, like `pet.data:ownerId`.
+function isSameKey(a: RelationProperty, b: RelationProperty): boolean {
+  if (a.size !== b.size) {
+    return false;
+  }
+
+  for (let i = 0; i < a.size; ++i) {
+    if (a.propDescription(i) !== b.propDescription(i)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+// Whether another place of the graph keeps the row of `currentNode` where it
+// is: through the same relation of the same owner row. A recursive
+// `upsertGraph()` below a related node sees the places of the outer graph
+// this way, e.g. a person's liked pets in a place that the moved person's
+// own place leaves out (dito 90869e85).
+function isKeptInPlace(currentNode: GraphNode, graphData: GraphData): boolean {
+  const keptNode = graphData.keptNodeForRow(currentNode);
+  const parentNode = currentNode.parentNode;
+  const keptParentNode = keptNode?.parentNode;
+
+  return (
+    !!keptNode &&
+    !!parentNode &&
+    !!keptParentNode &&
+    keptNode.parentEdge?.relation === currentNode.parentEdge?.relation &&
+    getRowKey(keptParentNode) === getRowKey(parentNode)
+  );
+}
+
+// Whether the graph moves the has-many row of `currentNode` to another owner
+// through the same foreign key, e.g. by relating it through the same relation,
+// or by placing it through another relation on the same columns, like a pet's
+// `siblings` and its owner's `pets`. That place writes the foreign key, so the
+// row isn't unrelated first, also with the `unrelate` option: the key may not
+// be nullable (dito 90869e85).
 function isMovedByRelate(currentNode: GraphNode, graphData: GraphData): boolean {
   const relation = currentNode.parentEdge?.relation;
 
@@ -290,8 +343,14 @@ function isMovedByRelate(currentNode: GraphNode, graphData: GraphData): boolean 
     return false;
   }
 
-  const keptNode = graphData.keptNodeForRow(currentNode);
-  return keptNode?.parentEdge?.relation === relation;
+  const keptRelation = graphData.keptNodeForRow(currentNode)?.parentEdge?.relation;
+
+  return (
+    !!keptRelation &&
+    (keptRelation === relation ||
+      (!!keptRelation.isObjectionHasManyRelation &&
+        isSameKey(keptRelation.relatedProp, relation.relatedProp)))
+  );
 }
 
 // An ignored model that isn't the current model of a BelongsToOneRelation
