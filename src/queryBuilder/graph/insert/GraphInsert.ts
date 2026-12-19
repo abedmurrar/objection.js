@@ -229,16 +229,24 @@ class GraphInsert extends GraphOperation {
 // (dito #398). A row whose `#ref{}` copies a key that `GraphPatch` writes is
 // inserted after it too, like the new person of `{ name: 'np', mentorCode:
 // '#ref{c.code}' }` when `c` is a related person whose code the graph changes.
-// If other writes before then read them, nothing waits, as before.
+// The relates below these rows that `GraphPatch` writes wait for them too, in a
+// second `GraphPatch`, like the person of `{ '#ref': 'p' }` in `{ id: 1, onePet:
+// { name: 'c', fans: [{ '#ref': 'p' }] } }` when person `p` is new and takes
+// person 1's current pet. If other writes before then read them, nothing
+// waits, as before.
 function findLateInserts(graphData: GraphData): LateInserts {
   const lateNodes = new Set<GraphNode>();
+  // The relates that move the rows out of the slots the late rows go into.
+  const slotMovers = new Set<GraphNode>();
   let afterNestedUpserts = false;
+  let hasLateRelates = false;
 
   for (const node of graphData.graph.nodes) {
     const wait =
       node.action !== 'insert'
         ? NO_MOVE
-        : slotMoveOf(node, graphData) || (readsPatchedProp(node, graphData) ? PATCH_MOVE : NO_MOVE);
+        : slotMoveOf(node, graphData, slotMovers) ||
+          (readsPatchedProp(node, graphData) ? PATCH_MOVE : NO_MOVE);
 
     if (wait !== NO_MOVE) {
       lateNodes.add(node);
@@ -254,19 +262,55 @@ function findLateInserts(graphData: GraphData): LateInserts {
       } else if (dependentNode.action === 'insert') {
         // A `Set` visits the nodes that are added while it's iterated.
         lateNodes.add(dependentNode);
+      } else if (isLateRelate(dependentNode, node, graphData, slotMovers)) {
+        lateNodes.add(dependentNode);
+        hasLateRelates = true;
       } else {
-        return { lateNodes: new Set(), afterNestedUpserts: false };
+        return { lateNodes: new Set(), afterNestedUpserts: false, hasLateRelates: false };
       }
     }
   }
 
-  return { lateNodes, afterNestedUpserts };
+  return { lateNodes, afterNestedUpserts, hasLateRelates };
 }
 
 interface LateInserts {
   lateNodes: Set<GraphNode>;
   // Whether they wait for `GraphRecursiveUpsert`, not only for `GraphPatch`.
   afterNestedUpserts: boolean;
+  // Whether relates wait for them, in a second `GraphPatch`.
+  hasLateRelates: boolean;
+}
+
+// Whether `node` is a relate that `GraphPatch` writes, of a row of a
+// `HasManyRelation` of `lateNode`, which can wait for its insert. It only
+// writes the foreign key of the related row, which no other write reads,
+// unless a `#ref{}` copies it. A row that leaves the slot that a late row goes
+// into moves before the late inserts.
+function isLateRelate(
+  node: GraphNode,
+  lateNode: GraphNode,
+  graphData: GraphData,
+  slotMovers: Set<GraphNode>,
+): boolean {
+  const relation = node.parentEdge?.relation;
+
+  return (
+    node.action === 'relate' &&
+    node.parentNode === lateNode &&
+    !!relation?.isObjectionHasManyRelation &&
+    !relation.isOneToOne() &&
+    !slotMovers.has(node) &&
+    !isRelatedFirst(node, graphData) &&
+    !isPatchedFirst(node, graphData) &&
+    ![node, node.referencedNode].some((it) => it && isReadByPropertyRef(it))
+  );
+}
+
+function isReadByPropertyRef(node: GraphNode): boolean {
+  return node.refEdges.some(
+    (edge) => edge.refType === ModelGraphEdge.ReferenceType.Property && !edge.isOwnerNode(node),
+  );
 }
 
 const NO_MOVE = 0;
@@ -276,8 +320,9 @@ const NESTED_MOVE = 2;
 // How the current row of the slot that `node` goes into leaves it: `NO_MOVE`
 // if it leaves before the inserts or not at all, `PATCH_MOVE` if a relate in
 // `GraphPatch` moves it, `NESTED_MOVE` if a nested upsert below a related row
-// moves it. Kept nodes without actions are the rows below related rows.
-function slotMoveOf(node: GraphNode, graphData: GraphData): number {
+// moves it. Kept nodes without actions are the rows below related rows. Adds
+// the relates of `GraphPatch` that move the rows to `slotMovers`.
+function slotMoveOf(node: GraphNode, graphData: GraphData, slotMovers: Set<GraphNode>): number {
   const relation = node.parentEdge?.relation;
 
   if (!relation?.isObjectionHasManyRelation || !relation.isOneToOne()) {
@@ -294,6 +339,7 @@ function slotMoveOf(node: GraphNode, graphData: GraphData): number {
       move = NESTED_MOVE;
     } else if (keptNode?.action === 'relate' && !isRelatedFirst(keptNode, graphData)) {
       move ||= PATCH_MOVE;
+      slotMovers.add(keptNode);
     }
   }
 
