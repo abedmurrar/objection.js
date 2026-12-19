@@ -83,7 +83,6 @@ The public types are hand-written in `typings/`, with a check that fails when th
 
 | # | Item | Size | Notes |
 | --- | --- | --- | --- |
-| 1 | `[ ]` Replace the operations' local `ChildExpression` and `RelationExpressionPojo` types with the builders' exported `RelationExpression` and `RelationNode`. | small | Internal, no release needed. |
 | 2 | `[ ]` Find out why the drift check missed the typing bugs that 4.8.3 fixed, and extend it. | small | Tests only. |
 
 The type of `toJSON()` is in [5.0](#50-breaking-changes).
