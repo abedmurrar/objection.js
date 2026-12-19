@@ -39,6 +39,14 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Run the integration tests with the SQL cache on
+        # Every plain query of the suite goes through `useSqlCache`, on one
+        # Node.js version.
+        if: matrix.node-version == '24.x'
+        run: npx mocha --slow 10 --timeout 15000 tests/integration/index.js
+        env:
+          OBJECTION_TEST_SQL_CACHE: '1'
+
       - name: Stress graph writes on MySQL and MariaDB
         # Concurrent upsertGraph() calls must not deadlock. 5 of the 20 rounds
         # of `npm run stress:graph`, on one Node.js version.

@@ -38,6 +38,11 @@ module.exports = (session) => {
       static get tableName() {
         return 'sql_cache_items';
       }
+
+      // Set here, since OBJECTION_TEST_SQL_CACHE turns it on for every model.
+      static get useSqlCache() {
+        return false;
+      }
     }
 
     before(async () => {
@@ -216,6 +221,78 @@ module.exports = (session) => {
         cached: true,
         warmUp: 99,
       });
+    });
+
+    it('patch() by id should run the cached SQL with the new values', async () => {
+      await expectRuns(
+        async ([id, name]) => Item.query(knex).patch({ name }).findById(id),
+        [
+          [[1, 'x'], 1],
+          [[2, 'y'], 1],
+          [[99, 'z'], 0],
+        ],
+        { cached: true, warmUp: [3, 'w'] },
+      );
+
+      // knex binds the values of the patch before the id:
+      expect(queries.at(-1).bindings).to.eql(['z', 99]);
+      expect(await knex('sql_cache_items').orderBy('id').pluck('name')).to.eql(['x', 'y', 'w']);
+    });
+
+    it('update() and $query().patch() should be cached too', async () => {
+      await expectRuns(
+        async ([id, num]) => Item.query(knex).update({ id, name: 'u', num }).where('id', id),
+        [
+          [[1, 11], 1],
+          [[2, 22], 1],
+        ],
+        { cached: true, warmUp: [3, 33] },
+      );
+
+      await expectRuns(
+        async ([id, num]) => Item.fromJson({ id, name: 'u', num: 0 }).$query(knex).patch({ num }),
+        [
+          [[1, 12], 1],
+          [[2, 23], 1],
+        ],
+        { cached: true, warmUp: [3, 34] },
+      );
+
+      expect(await knex('sql_cache_items').orderBy('id').pluck('num')).to.eql([12, 23, 34]);
+    });
+
+    it('the columns that a $beforeUpdate() hook sets should be part of the shape', async () => {
+      class Stamped extends Item {
+        $beforeUpdate() {
+          this.num = 7;
+        }
+      }
+
+      await expectRuns(
+        async ([id, name]) => Stamped.query(knex).patch({ name }).findById(id),
+        [
+          [[1, 'x'], 1],
+          [[2, 'y'], 1],
+        ],
+        { cached: true, warmUp: [3, 'w'] },
+      );
+
+      expect(queries.at(-1).bindings).to.eql(['y', 7, 2]);
+      expect(await knex('sql_cache_items').orderBy('id').pluck('num')).to.eql([7, 7, 7]);
+    });
+
+    it('a patch of a value that changes the SQL should not be cached', async () => {
+      for (const patch of [
+        { name: null },
+        { name: raw('?', ['r']) },
+        { name: Item.raw('upper(name)') },
+      ]) {
+        await expectRuns(async (id) => Item.query(knex).patch(patch).findById(id), [[1, 1]], {
+          cached: false,
+        });
+      }
+
+      expect(await knex('sql_cache_items').where('id', 1).first('name')).to.eql({ name: 'R' });
     });
 
     it('a query in a transaction should run in the transaction', async () => {
