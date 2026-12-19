@@ -8,6 +8,13 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - The rows of a query are copied to their models without an `Object.keys()` array for each row, using `for...in` on plain rows. Loading `[pets.toys, movies]` for 10,000 people allocated 377 MB for five loads instead of 430 MB, on a mocked database. Rows with another prototype, like the `mysql` driver's, and all rows while `Object.prototype` has an enumerable property, are copied as before, so inherited properties never become properties of the models.
 
+## 4.14.1 (2026-12-19)
+
+### Performance
+
+- `withGraphFetched()` and `fetchGraph()` match the related rows to their owners by number keys when the join column holds numbers, instead of a string made for every row. Loading `[pets.toys, movies]` for 10,000 people, 100,000 models in all, spent 26 to 29 ms per load matching rows instead of 65 to 80 ms, in a CPU profile on a mocked database. An id `1` still matches a foreign key `'1'`, and `'007'` still doesn't match `7`.
+- The query of an eager load takes the values of a one-column key of its owners without an array for each owner. In the same profile, collecting them took 13 to 14 ms per load instead of 17 to 18 ms. The SQL and its bindings are unchanged.
+
 ## 4.14.0 (2026-12-19)
 
 ### Features
