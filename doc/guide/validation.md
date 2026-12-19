@@ -88,6 +88,8 @@ try {
 
 In a graph write, `json.pets` holds the related models of the graph themselves, not copies, and each of them is also validated with its own model's schema.
 
+If a validator replaces a relation property in the json, the model keeps its own related models, which the graph is built from.
+
 Before 5.0, graph writes validated each model without its relation properties, so `required: ['pets']` always failed there and `minItems` was never checked. See [Migration from 4.x to 5.0](/release-notes/migration.html#migration-from-4-x-to-5-0).
 
 ### `upsertGraph()` with `update: true`

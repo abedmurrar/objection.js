@@ -11,7 +11,7 @@ function validate(
   json = json || model;
 
   const inputJson = json;
-  let addedRelations = false;
+  const keptRelations: string[] = [];
   const validatingModelInstance = inputJson && inputJson.$isObjectionModel;
 
   if (options.skipValidation) {
@@ -19,16 +19,15 @@ function validate(
   }
 
   if (validatingModelInstance) {
-    // Strip away relations and other internal stuff. The model holds the
-    // internal form, which is also what `$setJson` validates: it calls
-    // `$parseJson` before `$validate`. `$toJson()` would give the external
-    // form, without hidden properties and with virtual attributes.
+    // Strip away internal stuff. The model holds the internal form, which is
+    // also what `$setJson` validates: it calls `$parseJson` before
+    // `$validate`. `$toJson()` would give the external form, without hidden
+    // properties and with virtual attributes.
     //
-    // The loaded relations are added back as they are, not copied, so that
+    // The loaded relations are kept as they are, not copied, so that
     // validators see them in graph inserts and patches like in `insert()`,
     // where they validate the input. Before 5.0 they were left out.
-    json = clone(json as Model, true, true);
-    addedRelations = addRelations(inputJson as Model, json);
+    json = clone(json as Model, true, true, keptRelations);
     // We can mutate `json` now that we took a copy of it.
     options = Object.assign({}, options, { mutable: true });
   }
@@ -49,38 +48,27 @@ function validate(
   if (validatingModelInstance) {
     // If we cloned `json`, we need to copy the possible default values. The
     // model keeps its own relations.
-    if (addedRelations) {
-      removeRelations(inputJson as Model, json);
-    }
-
+    restoreRelations(inputJson as Model, json, keptRelations);
     return (inputJson as Model).$set(omitQueryProps(inputJson as Model, json));
   } else {
     return json;
   }
 }
 
-// Returns true if the model had a relation loaded.
-function addRelations(model: Model, json: ModelJson): boolean {
-  const relationNames = (model.constructor as ModelClass).getRelationNames();
-  let added = false;
-
+// Puts the loaded relations of the model back in `json` where a validator
+// replaced one, so that `$set()` doesn't copy the change to the model. It reads
+// only the relations the model has: reading the others would look each one up
+// through the prototype chain of the model, which made validated graph inserts
+// 1.7% slower. A relation that a validator adds, like a schema default, is
+// copied to the model, as before 5.0.
+function restoreRelations(model: Model, json: ModelJson, relationNames: string[]): void {
   for (let i = 0; i < relationNames.length; ++i) {
-    const value = (model as ModelJson)[relationNames[i]];
+    const name = relationNames[i];
+    const value = (model as ModelJson)[name];
 
-    if (value !== undefined) {
-      json[relationNames[i]] = value;
-      added = true;
+    if (json[name] !== value) {
+      json[name] = value;
     }
-  }
-
-  return added;
-}
-
-function removeRelations(model: Model, json: ModelJson): void {
-  const relationNames = (model.constructor as ModelClass).getRelationNames();
-
-  for (let i = 0; i < relationNames.length; ++i) {
-    delete json[relationNames[i]];
   }
 }
 

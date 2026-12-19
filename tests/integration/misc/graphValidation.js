@@ -138,5 +138,43 @@ module.exports = (session) => {
       expect(owner.pets).to.have.length(2);
       expect(owner.pets[0]).to.be.a(Pet);
     });
+
+    it('$validate() should keep the relations of the model when a validator replaces them', () => {
+      class Toy extends Model {
+        static tableName = 'gv_toy';
+      }
+
+      class ChangingOwner extends Owner {
+        static jsonSchema = { type: 'object' };
+
+        static relationMappings = () => ({
+          ...Owner.relationMappings(),
+          toys: {
+            relation: Model.HasManyRelation,
+            modelClass: Toy,
+            join: { from: 'gv_owner.id', to: 'gv_toy.ownerId' },
+          },
+        });
+
+        $beforeValidate(schema, json) {
+          // Replaces a loaded relation. One that isn't loaded is copied to the
+          // model, as before 5.0, like a schema default.
+          json.pets = [];
+          json.toys = [{ name: 'Ball' }];
+          return schema;
+        }
+      }
+
+      const owner = ChangingOwner.fromJson(
+        { name: 'Jennifer', pets: [{ name: 'Doggo' }, { name: 'Cato' }] },
+        { skipValidation: true },
+      );
+      const pets = owner.pets;
+
+      owner.$validate();
+      expect(owner.pets).to.equal(pets);
+      expect(owner.pets).to.have.length(2);
+      expect(owner.toys).to.eql([{ name: 'Ball' }]);
+    });
   });
 };
