@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` gives the related rows of every place of a row the same key. With `[{ id: 3, code: 'x' }, { id: 3, notes: [{ name: 'nn' }] }]`, the new note got the old code, or a foreign key error, since the second place leaves the code out and the first patched it later. The note now gets `'x'`, after the patch. A place that changes a key is patched before the writes of the other places that read it. When both places patch the row, the second writes the same code again. Ported from [ditojs/objection](/fork/dito.md).
 
+## 4.12.19 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` relates a row that another place of the graph inserts. With `{ id: 3, pets: [{ id: 20 }], likedPets: [{ id: 20, name: 'x' }] }`, `relate` and `insertMissing: ['likedPets']`, it threw a `NotFoundError` for pet 20 in `pets`; it now inserts pet 20 through `likedPets` and then relates it through `pets`. When several places insert the same row with `insertMissing`, the first inserts it and the others relate it, where it threw a `UniqueViolationError`. A nested `upsertGraph()` below a related model also keeps a row that any of the outer graph's places of it keeps, not only the last one. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.18 (2026-12-19)
 
 ### Fixes
