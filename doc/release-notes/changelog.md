@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` with a row in several places, like the same root twice in an array, `[{ id: 1, pets: [{ id: 4 }] }, { id: 1, name: 'a' }]`, removes the rows that the relation of one place leaves out, whatever the order of the places. Before, it only did when the place with the relation came last, and otherwise kept the left-out pets, or the replaced `BelongsToOneRelation` row. Ported from [ditojs/objection](/fork/dito.md).
 
+## 4.12.15 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` no longer removes rows that the graph places, in the nested `upsertGraph()` calls that write the models below related models. These calls run after the rest of the graph and only saw their own models, so they deleted a new pet that another place had just inserted when a moved pet's `siblings` left it out, and deleted a pet that another place relates into a person's `likedPets` when the person's moved place left it out. A row that only the nested place leaves out is still removed. Rows that another place puts under an owner through the same key columns, like a person's `pets` and a pet's `siblings`, are no longer unrelated first. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.14 (2026-12-19)
 
 ### Fixes

@@ -139,7 +139,7 @@ class GraphRecursiveUpsertAction extends GraphAction {
       .upsertGraph(
         nodes.map((node) => node.obj),
         // `GraphOptions` also takes a `GraphOptions` as its options.
-        this.graphOptions.rebasedOptions(nodes[0]) as unknown as GraphOptionsInput,
+        this.graphOptions.rebasedOptions(nodes[0], this.graphData) as unknown as GraphOptionsInput,
       );
   }
 
