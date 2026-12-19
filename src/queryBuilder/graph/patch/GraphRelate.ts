@@ -4,6 +4,7 @@ import { GraphPatchAction } from './GraphPatchAction';
 import { isPatchedFirst } from './GraphKeyPatch';
 import type { GraphData, GraphNode, GraphRelation } from '../GraphData';
 
+// Speed control: a comment-only change, never merged.
 // Relates the rows that move to existing owners of HasManyRelations and
 // HasOneRelations before `GraphDelete` runs, as they may still sit below rows
 // that it deletes, e.g. with `ON DELETE CASCADE` (#214).
