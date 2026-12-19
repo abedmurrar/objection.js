@@ -509,7 +509,9 @@ function checkAliasLength(modelClass: ModelClass, alias: string): void {
   if (alias.length > ID_LENGTH_LIMIT) {
     throw modelClass.createValidationError({
       type: ValidationErrorType.RelationExpression,
-      message: `identifier ${alias} is over ${ID_LENGTH_LIMIT} characters long and would be truncated by the database engine.`,
+      message:
+        `identifier ${alias} is over ${ID_LENGTH_LIMIT} characters long and would be truncated by the database engine. ` +
+        'Pass `{ minimize: true }` as the options of `withGraphJoined()` to use short aliases.',
     });
   }
 }

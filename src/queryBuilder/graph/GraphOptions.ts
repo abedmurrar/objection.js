@@ -34,7 +34,7 @@ const PATH_OPTIONS = [
   NO_DELETE,
   NO_RELATE,
   NO_UNRELATE,
-];
+] as const;
 
 function assertOptionValues(options: GraphOptionsInput): void {
   for (const optionName of PATH_OPTIONS) {
@@ -315,4 +315,12 @@ function getNode(
 }
 
 export { GraphOptions, FetchStrategy };
-export type { GraphOptionsInput };
+// The names of the options that `upsertGraph()` reads. The typings drift check
+// compares them with `UpsertGraphOptions`.
+type UpsertGraphOptionName =
+  | (typeof PATH_OPTIONS)[number]
+  | typeof FETCH_STRATEGY
+  | typeof ALLOW_REFS
+  | typeof INSERT_BATCH_SIZE;
+
+export type { GraphOptionsInput, UpsertGraphOptionName };
