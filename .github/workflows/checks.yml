@@ -78,6 +78,6 @@ jobs:
         # The SQLite scenarios run SQLite's threads, and the "1 ms per query"
         # ones real timers, so their counts vary by several percent between runs.
         run: >
-          node bench/count.js --baseline "$BASELINE" --max-change 1
+          node bench/count.js --baseline "$PWD" --lib "$BASELINE" --max-change 1
           --counter valgrind --runs 1 --target 3e8 --jobs "$(nproc)"
           --filter '^(?!sqlite:)(?!.*1 ms per query)'
