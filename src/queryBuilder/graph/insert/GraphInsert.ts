@@ -172,14 +172,30 @@ class GraphInsert extends GraphOperation {
     return false;
   }
 
-  // Whether the `#ref{}` of `edge` reads a prop that the graph fills into
-  // `dependencyNode`. The keys of existing models are known right away, but
-  // these props only once they're filled in (dito #356).
+  // Whether `edge` reads a prop that the graph fills into `dependencyNode`. The
+  // keys of existing models are known right away, but these props only once
+  // they're filled in: a `#ref{}` value (dito #356), or the key of a relation
+  // that another relation of the model writes, like the `ownerId` of
+  // `{ id: 10, owner: { id: 3 }, siblings: [{ id: 11 }] }`, which pet 11 reads
+  // for the siblings that it stays among, and person 3's insert gives.
   _readsFilledProp(edge: GraphEdge, dependencyNode: GraphNode): boolean {
-    return (
-      edge.refType === ModelGraphEdge.ReferenceType.Property &&
-      this._getFilledProps(dependencyNode).includes(String(edge.refRelatedDataPath![0]))
-    );
+    let props: string[];
+
+    // A model without dependencies has no filled props.
+    if (!this.dependencies.has(dependencyNode)) {
+      return false;
+    } else if (edge.type === ModelGraphEdge.Type.Relation) {
+      props = (
+        edge.isOwnerNode(dependencyNode) ? edge.relation.ownerProp : edge.relation.relatedProp
+      ).props;
+    } else if (edge.refType === ModelGraphEdge.ReferenceType.Property) {
+      props = [String(edge.refRelatedDataPath![0])];
+    } else {
+      return false;
+    }
+
+    const filledProps = this._getFilledProps(dependencyNode);
+    return props.some((prop) => filledProps.includes(prop));
   }
 
   // The props of `node` that the graph fills in from other models: the

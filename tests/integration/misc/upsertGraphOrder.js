@@ -239,6 +239,76 @@ module.exports = (session) => {
       ]);
     });
 
+    it('should relate a row that lists itself in its own relation', async () => {
+      await createTables();
+      await knex('graph_order_node').insert([{ id: 1 }, { id: 2 }]);
+
+      await Node.query().upsertGraph(
+        [
+          { id: 1, children: [{ id: 1 }] },
+          { id: 2, children: [{ id: 2 }] },
+        ],
+        { relate: true },
+      );
+
+      expect(await selectNodes()).to.eql([
+        { id: 1, parentId: 1 },
+        { id: 2, parentId: 2 },
+      ]);
+    });
+
+    // Pet 11 stays among the siblings of pet 10, which moves to another owner
+    // by its BelongsToOneRelation. Pet 11 kept person 1, which the move
+    // replaces, so the delete of person 1 cascaded to it.
+    describe('siblings that stay with a row that moves to another owner', () => {
+      async function upsertAndSelect(graph, options) {
+        await createTables();
+        await insertPeople([
+          { id: 10, name: 'a', ownerId: 1 },
+          { id: 11, name: 'b', ownerId: 1 },
+        ]);
+
+        await Pet.query().upsertGraph(graph, { relate: true, ...options });
+        return (await selectPets()).map(({ id, ownerId }) => ({ id, ownerId }));
+      }
+
+      it('should move them to an existing owner', async () => {
+        expect(
+          await upsertAndSelect({ id: 10, owner: { id: 2 }, siblings: [{ id: 10 }, { id: 11 }] }),
+        ).to.eql([
+          { id: 10, ownerId: 2 },
+          { id: 11, ownerId: 2 },
+        ]);
+      });
+
+      it('should move them to an owner that the graph inserts', async () => {
+        expect(
+          await upsertAndSelect(
+            { id: 10, owner: { id: 3 }, siblings: [{ id: 10 }, { id: 11 }] },
+            { insertMissing: true },
+          ),
+        ).to.eql([
+          { id: 10, ownerId: 3 },
+          { id: 11, ownerId: 3 },
+        ]);
+      });
+
+      const placeWithOwner = () => ({ id: 10, owner: { id: 2 } });
+      const placeWithSiblings = () => ({ id: 10, siblings: [{ id: 10 }, { id: 11 }] });
+
+      for (const [name, roots] of [
+        ['after', () => [placeWithOwner(), placeWithSiblings()]],
+        ['before', () => [placeWithSiblings(), placeWithOwner()]],
+      ]) {
+        it(`should move them when they are listed in another place of the row, ${name} the move`, async () => {
+          expect(await upsertAndSelect(roots())).to.eql([
+            { id: 10, ownerId: 2 },
+            { id: 11, ownerId: 2 },
+          ]);
+        });
+      }
+    });
+
     it('should keep a row that moves out of a deleted branch of another table', async () => {
       await createTables();
       await insertPeople([

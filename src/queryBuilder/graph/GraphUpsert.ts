@@ -7,6 +7,7 @@ import type { GraphOperation } from './GraphOperation';
 import { GraphPatch } from './patch/GraphPatch';
 import { GraphDelete } from './delete/GraphDelete';
 import { GraphKeyPatch } from './patch/GraphKeyPatch';
+import { relatedKeyOf } from './relatedKey';
 import { GraphRelate } from './patch/GraphRelate';
 import { GraphRecursiveUpsert } from './recursiveUpsert/GraphRecursiveUpsert';
 import { GraphOptions } from './GraphOptions';
@@ -571,8 +572,10 @@ function isWritten(graphData: GraphData, node: GraphNode): boolean {
 }
 
 // The value of the key that another place of the row of `node` writes: by
-// patching it, or by relating the row to an owner of a HasManyRelation or a
-// HasOneRelation, which writes the owner's key to the row's foreign key.
+// patching it, by relating the row to an owner of a HasManyRelation or a
+// HasOneRelation, which writes the owner's key to the row's foreign key, or by
+// relating the row's BelongsToOneRelation, which writes the related key, also
+// under `noUpdate`.
 function writtenValueOf(
   graphData: GraphData,
   node: GraphNode,
@@ -587,8 +590,9 @@ function writtenValueOf(
     const value =
       place.action === 'relate'
         ? relatedValueOf(graphData, place, prop.props[i])
-        : place.action === 'patch' && isWritten(graphData, place)
-          ? prop.getProp(place.obj, i)
+        : place.action === 'patch'
+          ? ((isWritten(graphData, place) ? prop.getProp(place.obj, i) : undefined) ??
+            relatedKeyOf(place, prop.props[i]))
           : undefined;
 
     if (value !== undefined) {

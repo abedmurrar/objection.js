@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `insertGraph()` and `upsertGraph()` take `strict: true`, which throws an `InvalidGraph` error instead of skipping what the graph doesn't write. With `upsertGraph({ id: 1, pets: [{ name: 'new' }] }, { strict: true, noInsert: true })`, the new pet was skipped without a word; now it throws "the model at pets.0 isn't written in strict mode: noInsert turns off its insert", before anything is written. An option the method doesn't take, like a misspelled `relat`, throws too, and so do relation paths like `noInsert: ['petz']` that name no relation, and the new models below a related model in `insertGraph()`, which it doesn't insert. Without `strict`, nothing changes.
 
+## 4.14.7 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` moves the rows that a `HasManyRelation` keeps below a row with the row, when the row's `BelongsToOneRelation` moves it to another owner and the `HasManyRelation` reads the key of the move. With `siblings` the pets of the same owner, `{ id: 10, owner: { id: 2 }, siblings: [{ id: 10 }, { id: 11 }] }` left pet 11 with person 1, and where the pets' `ownerId` has `ON DELETE CASCADE`, the delete of person 1, which the move replaces, removed pet 11. Pet 11 now moves to person 2 with pet 10, also to a person that the graph inserts, and when another place of pet 10 lists the siblings.
+
 ## 4.14.6 (2026-12-19)
 
 ### Fixes
