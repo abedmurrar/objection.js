@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- `upsertGraph()` tells apart string ids that contain dots. A root model with the id `'a.files.k_1'` was taken for file 1 of folder `'a'`, so `upsertGraph()` wrote the file's columns into the folder's row. `withGraphJoined()` already kept such ids apart. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.1 (2026-12-19)
 
 ### Fixes
