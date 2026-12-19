@@ -527,20 +527,25 @@ function readKeyOf(edge: GraphEdge, node: GraphNode): RelationProperty | null {
   }
 }
 
-// The inserts, and the patch that runs between the inserts and the inserts
-// that wait for it, see `findLateInserts()`.
-function insertsAroundPatch(graphData: GraphData): GraphOperation[] {
-  const lateNodes = findLateInserts(graphData);
+// The writes from the inserts on, with the inserts that wait for the moves of
+// `GraphPatch` or `GraphRecursiveUpsert` after them, see `findLateInserts()`.
+function writesFromInserts(graphData: GraphData): GraphOperation[] {
+  const { lateNodes, afterNestedUpserts } = findLateInserts(graphData);
+  const patch = new GraphPatch(graphData);
+  const rest = [
+    new GraphDelete(graphData, { belongsToOne: true }),
+    new GraphRecursiveUpsert(graphData),
+  ];
 
   if (lateNodes.size === 0) {
-    return [new GraphInsert(graphData), new GraphPatch(graphData)];
+    return [new GraphInsert(graphData), patch, ...rest];
   }
 
-  return [
-    new GraphInsert(graphData, { lateNodes }),
-    new GraphPatch(graphData),
-    new GraphInsert(graphData, { lateNodes, late: true }),
-  ];
+  const lateInsert = new GraphInsert(graphData, { lateNodes, late: true });
+
+  return afterNestedUpserts
+    ? [new GraphInsert(graphData, { lateNodes }), patch, ...rest, lateInsert]
+    : [new GraphInsert(graphData, { lateNodes }), patch, lateInsert, ...rest];
 }
 
 async function executeOperations(graphData: GraphData, builder: QueryBuilder): Promise<void> {
@@ -550,9 +555,7 @@ async function executeOperations(graphData: GraphData, builder: QueryBuilder): P
         new GraphRelate(graphData),
         new GraphDelete(graphData, { belongsToOne: false }),
         new GraphKeyPatch(graphData),
-        ...insertsAroundPatch(graphData),
-        new GraphDelete(graphData, { belongsToOne: true }),
-        new GraphRecursiveUpsert(graphData),
+        ...writesFromInserts(graphData),
       ];
 
   const operationActions = operations.map((operation) => operation.createActions());
