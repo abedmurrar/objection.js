@@ -296,6 +296,46 @@ module.exports = (session) => {
       const placeWithOwner = () => ({ id: 10, owner: { id: 2 } });
       const placeWithSiblings = () => ({ id: 10, siblings: [{ id: 10 }, { id: 11 }] });
 
+      const placeWithNewOwner = () => ({ id: 10, owner: { id: 3 } });
+
+      for (const [name, roots] of [
+        ['after', () => [placeWithNewOwner(), placeWithSiblings()]],
+        ['before', () => [placeWithSiblings(), placeWithNewOwner()]],
+      ]) {
+        it(`should move them to an inserted owner when they are listed in another place of the row, ${name} the move`, async () => {
+          expect(await upsertAndSelect(roots(), { insertMissing: true })).to.eql([
+            { id: 10, ownerId: 3 },
+            { id: 11, ownerId: 3 },
+          ]);
+        });
+      }
+
+      // `noUpdate` doesn't patch the rows, but a relate still moves the row,
+      // and the rows it keeps move with it.
+      it('should move them with noUpdate', async () => {
+        expect(
+          await upsertAndSelect(
+            { id: 10, owner: { id: 2 }, siblings: [{ id: 10 }, { id: 11 }] },
+            { noUpdate: true },
+          ),
+        ).to.eql([
+          { id: 10, ownerId: 2 },
+          { id: 11, ownerId: 2 },
+        ]);
+      });
+
+      it("should keep them with the row's owner when noUpdate doesn't write its new key", async () => {
+        expect(
+          await upsertAndSelect(
+            { id: 10, ownerId: 2, siblings: [{ id: 10 }, { id: 11 }] },
+            { noUpdate: true },
+          ),
+        ).to.eql([
+          { id: 10, ownerId: 1 },
+          { id: 11, ownerId: 1 },
+        ]);
+      });
+
       for (const [name, roots] of [
         ['after', () => [placeWithOwner(), placeWithSiblings()]],
         ['before', () => [placeWithSiblings(), placeWithOwner()]],

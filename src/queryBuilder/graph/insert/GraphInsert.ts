@@ -11,8 +11,17 @@ import type { GraphData, GraphEdge, GraphNode } from '../GraphData';
 // The edges each node depends on.
 type Dependencies = Map<GraphNode, GraphEdge[]>;
 
+// The edges of other places of a node's row that fill a key of the row, see
+// `_createPlaceEdges()`.
+type PlaceEdges = Map<GraphNode, PlaceEdge[]>;
+interface PlaceEdge {
+  place: GraphNode;
+  edge: GraphEdge;
+}
+
 class GraphInsert extends GraphOperation {
   declare dependencies: Dependencies;
+  declare placeEdges: PlaceEdges;
   // The nodes that are inserted after `GraphPatch`, see `findLateInserts()`,
   // and whether this is the insert that writes them.
   declare lateNodes: Set<GraphNode>;
@@ -24,6 +33,7 @@ class GraphInsert extends GraphOperation {
   ) {
     super(graphData);
     this.dependencies = this._createDependencyMap();
+    this.placeEdges = this._createPlaceEdges();
     this.lateNodes = lateNodes;
     this.late = late;
   }
@@ -44,6 +54,66 @@ class GraphInsert extends GraphOperation {
     }
 
     return dependencies;
+  }
+
+  // A row that the graph keeps in more than one place reads the keys that
+  // the BelongsToOneRelations of its other places fill in, from the rows
+  // they insert: in `[{ id: 10, owner: { id: 3 } }, { id: 10, siblings: [{
+  // id: 11 }] }]` with person 3 new, pet 10 moves to person 3, and pet 11,
+  // which stays among pet 10's siblings, needs that `ownerId` before it's
+  // patched. Without it, pet 11 read pet 10's stored `ownerId` and stayed
+  // with the replaced person, which the upsert then deleted. A place waits
+  // for the inserted rows themselves, not for the other place, which may wait
+  // for a key of its own.
+  _createPlaceEdges(): PlaceEdges {
+    const placeEdges: PlaceEdges = new Map();
+    // The kept places include pruned nodes, which aren't written here.
+    let graphNodes: Set<GraphNode> | null = null;
+
+    for (const node of this.graph.nodes) {
+      if ((node.action !== 'patch' && node.action !== 'relate') || node.isReference) {
+        continue;
+      }
+
+      const places = this.graphData.keptPlacesOfRow(node);
+
+      if (places.length < 2) {
+        continue;
+      }
+
+      const ownProps = this._getFilledProps(node);
+      graphNodes ??= new Set(this.graph.nodes);
+
+      for (const place of places) {
+        if (place === node || place.isReference || !graphNodes.has(place)) {
+          continue;
+        }
+
+        for (const edge of this.dependencies.get(place) ?? []) {
+          if (
+            edge.type === ModelGraphEdge.Type.Relation &&
+            edge.relation.isObjectionBelongsToOneRelation &&
+            edge.isOwnerNode(place) &&
+            !edge.relation.ownerProp.props.some((prop) => ownProps.includes(prop))
+          ) {
+            this._addPlaceEdge(node, { place, edge }, placeEdges);
+          }
+        }
+      }
+    }
+
+    return placeEdges;
+  }
+
+  _addPlaceEdge(node: GraphNode, placeEdge: PlaceEdge, placeEdges: PlaceEdges): void {
+    let edges = placeEdges.get(node);
+
+    if (!edges) {
+      edges = [];
+      placeEdges.set(node, edges);
+    }
+
+    edges.push(placeEdge);
   }
 
   _createRelationDependency(edge: GraphEdge, dependencies: Dependencies): void {
@@ -127,6 +197,7 @@ class GraphInsert extends GraphOperation {
           nodes: nodesToInsert,
           refNodes,
           dependencies: this.dependencies,
+          placeEdges: this.placeEdges,
         }),
       );
 
@@ -153,23 +224,27 @@ class GraphInsert extends GraphOperation {
   }
 
   _hasDependencies(node: GraphNode, handledNodes: Set<GraphNode>): boolean {
-    if (!this.dependencies.has(node)) {
-      return false;
+    for (const edge of this.dependencies.get(node) ?? []) {
+      if (this._waitsFor(edge, edge.getOtherNode(node), handledNodes)) {
+        return true;
+      }
     }
 
-    for (const edge of this.dependencies.get(node)!) {
-      const dependencyNode = edge.getOtherNode(node);
-
-      if (
-        !handledNodes.has(dependencyNode) &&
-        (!this.currentGraph.nodeForNode(dependencyNode) ||
-          this._readsFilledProp(edge, dependencyNode))
-      ) {
+    for (const { place, edge } of this.placeEdges.get(node) ?? []) {
+      if (this._waitsFor(edge, edge.getOtherNode(place), handledNodes)) {
         return true;
       }
     }
 
     return false;
+  }
+
+  _waitsFor(edge: GraphEdge, dependencyNode: GraphNode, handledNodes: Set<GraphNode>): boolean {
+    return (
+      !handledNodes.has(dependencyNode) &&
+      (!this.currentGraph.nodeForNode(dependencyNode) ||
+        this._readsFilledProp(edge, dependencyNode))
+    );
   }
 
   // Whether `edge` reads a prop that the graph fills into `dependencyNode`. The
@@ -182,7 +257,7 @@ class GraphInsert extends GraphOperation {
     let props: string[];
 
     // A model without dependencies has no filled props.
-    if (!this.dependencies.has(dependencyNode)) {
+    if (!this.dependencies.has(dependencyNode) && !this.placeEdges.has(dependencyNode)) {
       return false;
     } else if (edge.type === ModelGraphEdge.Type.Relation) {
       props = (
@@ -199,9 +274,14 @@ class GraphInsert extends GraphOperation {
   }
 
   // The props of `node` that the graph fills in from other models: the
-  // foreign keys of its relations and its own `#ref{}` values.
+  // foreign keys of its relations, those of the BelongsToOneRelations of the
+  // other places of its row, and its own `#ref{}` values.
   _getFilledProps(node: GraphNode): string[] {
     const props: string[] = [];
+
+    for (const { edge } of this.placeEdges?.get(node) ?? []) {
+      props.push(...edge.relation.ownerProp.props);
+    }
 
     for (const edge of this.dependencies.get(node) ?? []) {
       if (edge.type === ModelGraphEdge.Type.Relation) {
@@ -422,3 +502,4 @@ function dependentNodeOf(edge: GraphEdge, node: GraphNode): GraphNode | null {
 }
 
 export { GraphInsert, findLateInserts };
+export type { PlaceEdges };

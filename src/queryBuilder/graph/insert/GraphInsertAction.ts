@@ -4,6 +4,7 @@ import { ModelGraphEdge } from '../../../model/graph/ModelGraphEdge';
 import * as promiseUtils from '../../../utils/promiseUtils';
 import { isMySql, mariaDbReturnsInsertedRows } from '../../../utils/knexUtils';
 import type { GraphData, GraphEdge, GraphNode } from '../GraphData';
+import type { PlaceEdges } from './GraphInsert';
 import type { QueryBuilder } from '../../QueryBuilder';
 import type { ManyToManyRelation } from '../../../relations/manyToMany/ManyToManyRelation';
 import type { ModelClass } from '../../QueryBuilderOperationSupport';
@@ -94,6 +95,7 @@ class GraphInsertAction extends GraphAction {
   declare nodes: GraphNode[];
   declare refNodes: GraphNode[];
   declare dependencies: Dependencies;
+  declare placeEdges: PlaceEdges;
 
   constructor(
     graphData: GraphData,
@@ -101,7 +103,13 @@ class GraphInsertAction extends GraphAction {
       nodes,
       refNodes,
       dependencies,
-    }: { nodes: GraphNode[]; refNodes: GraphNode[]; dependencies: Dependencies },
+      placeEdges,
+    }: {
+      nodes: GraphNode[];
+      refNodes: GraphNode[];
+      dependencies: Dependencies;
+      placeEdges: PlaceEdges;
+    },
   ) {
     super(graphData);
 
@@ -109,6 +117,7 @@ class GraphInsertAction extends GraphAction {
     this.nodes = nodes;
     this.refNodes = refNodes;
     this.dependencies = dependencies;
+    this.placeEdges = placeEdges;
   }
 
   async run(builder: QueryBuilder): Promise<unknown> {
@@ -164,7 +173,25 @@ class GraphInsertAction extends GraphAction {
           this._resolveDependency(dependencyNode, edge);
         }
       }
+
+      for (const { place, edge } of this.placeEdges.get(node) ?? []) {
+        this._resolvePlaceDependency(node, edge.getOtherNode(place), edge);
+      }
     }
+  }
+
+  // Copies the key that the BelongsToOneRelation `edge` of another place of
+  // the row of `node` relates, from `dependencyNode`, the related row.
+  _resolvePlaceDependency(node: GraphNode, dependencyNode: GraphNode, edge: GraphEdge): void {
+    const { ownerProp, relatedProp } = edge.relation;
+
+    this._resolveReferences(dependencyNode);
+
+    ownerProp.forEach((i: number) => {
+      if (!hasPropertyReferenceAt(node, ownerProp.props[i])) {
+        ownerProp.setProp(node.obj, i, relatedProp.getProp(dependencyNode.obj, i));
+      }
+    });
   }
 
   _resolveDependency(dependencyNode: GraphNode, edge: GraphEdge): void {
