@@ -1,6 +1,9 @@
 import { RelationFindOperation } from '../../RelationFindOperation';
 import { getTempColumn } from '../../../utils/tmpColumnUtils';
-import { valueKey } from '../../../model/modelValues';
+import { propKey, valueKey } from '../../../model/modelValues';
+import { createModelsFromDatabaseRowsWithout } from '../../../model/modelDatabaseRows';
+import { HookBits } from '../../../queryBuilder/operations/QueryBuilderOperation';
+import type { QueryBuilderOperation } from '../../../queryBuilder/operations/QueryBuilderOperation';
 import type { RelationModel, RelationOperationOptions, RelationQueryBuilder } from '../../Relation';
 import type { ManyToManyRelation } from '../ManyToManyRelation';
 
@@ -45,9 +48,55 @@ class ManyToManyFindOperation extends RelationFindOperation {
 
   // The owner keys of the related rows are in the selected join columns.
   getOwnerKey(related: RelationModel): string | number {
-    const aliases = this.ownerJoinColumnAlias;
+    return ownerKeyOf(related, this.ownerJoinColumnAlias);
+  }
 
-    return aliases.length === 1 ? valueKey(related[aliases[0]]) : related.$propKey(aliases);
+  // Creates the found models from their rows here, without the join columns
+  // that were selected only for their owner keys, which are read from the
+  // rows. Deleting the columns from the models in `onAfter3()` turned every
+  // model into a dictionary, whose properties are read several times slower.
+  // A model class without a row writer, e.g. with its own
+  // `$parseDatabaseJson()`, is left to the query, which creates its models
+  // with the columns and deletes them later, and so is a query that keeps
+  // them, with the internal option `keepImplicitJoinProps`, and one with
+  // another operation that reads the rows, like the `withGraphJoined()` of a
+  // modifier, whose rows aren't the models' yet.
+  onRawResult(builder: RelationQueryBuilder, rows: unknown): unknown {
+    if (
+      !this.assignResultToOwner ||
+      !this.owner.isModels ||
+      !Array.isArray(rows) ||
+      rows.length === 0 ||
+      builder.internalOptions().keepImplicitJoinProps ||
+      builder.findOperation(
+        (op: QueryBuilderOperation) => op !== this && (op.hookMask() & HookBits.onRawResult) !== 0,
+      ) !== null
+    ) {
+      return rows;
+    }
+
+    const aliases = this.ownerJoinColumnAlias;
+    const keys = new Array<string | number | undefined>(rows.length);
+
+    for (let i = 0, l = rows.length; i < l; ++i) {
+      const row = rows[i];
+      keys[i] = isRowObject(row) ? ownerKeyOf(row, aliases) : undefined;
+    }
+
+    if (!createModelsFromDatabaseRowsWithout(builder.resultModelClass(), rows, new Set(aliases))) {
+      return rows;
+    }
+
+    for (let i = 0, l = rows.length; i < l; ++i) {
+      const key = keys[i];
+
+      if (key !== undefined) {
+        this.ownerKeyByRelated.set(rows[i], key);
+      }
+    }
+
+    this.ownerKeysOfRows = true;
+    return rows;
   }
 
   clone(): this {
@@ -72,6 +121,17 @@ class ManyToManyFindOperation extends RelationFindOperation {
 
     super.selectMissingJoinColumns(builder);
   }
+}
+
+// The key of the owner of a row or model by the join columns `aliases`.
+function ownerKeyOf(obj: object, aliases: string[]): string | number {
+  return aliases.length === 1
+    ? valueKey((obj as Record<string, unknown>)[aliases[0]])
+    : propKey(obj as RelationModel, aliases);
+}
+
+function isRowObject(value: unknown): value is object {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export { ManyToManyFindOperation };

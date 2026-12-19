@@ -26,6 +26,9 @@ class RelationFindOperation extends FindOperation {
   declare eager: boolean;
   // Shared with the clones that execute the query.
   declare ownerKeyByRelated: Map<RelationModel, string | number>;
+  // Whether `ownerKeyByRelated` has the keys of the found models already,
+  // read from their rows, see `ManyToManyFindOperation.onRawResult()`.
+  declare ownerKeysOfRows: boolean;
 
   constructor(name: string, opt: RelationOperationOptions) {
     super(name, opt);
@@ -40,6 +43,7 @@ class RelationFindOperation extends FindOperation {
     this.assignAfterHooks = false;
     this.eager = false;
     this.ownerKeyByRelated = new Map();
+    this.ownerKeysOfRows = false;
   }
 
   // The alias of a static `relatedQuery()` subquery is set when the operation
@@ -70,7 +74,11 @@ class RelationFindOperation extends FindOperation {
     }
 
     if (this.assignResultToOwner && this.owner.isModels) {
-      if (this.assignAfterHooks) {
+      if (this.ownerKeysOfRows) {
+        if (!this.assignAfterHooks) {
+          this.assignToOwners(related, (rel) => this.ownerKeyOfRelated(rel));
+        }
+      } else if (this.assignAfterHooks) {
         // Read the owner keys now, before the join columns that were only
         // selected for them are omitted from the related models.
         for (const rel of related) {
@@ -169,6 +177,12 @@ class RelationFindOperation extends FindOperation {
         owner[this.relationProperty] = related || [];
       }
     }
+  }
+
+  // The key that was read from the row of `related`, or else `getOwnerKey()`,
+  // e.g. for a model that a hook added.
+  ownerKeyOfRelated(related: RelationModel): string | number {
+    return this.ownerKeyByRelated.get(related) ?? this.getOwnerKey(related);
   }
 
   // The key of the owner that a related model belongs to.

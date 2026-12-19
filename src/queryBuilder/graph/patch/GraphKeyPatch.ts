@@ -7,7 +7,8 @@ import type { GraphData, GraphEdge, GraphNode } from '../GraphData';
 // Patches the rows whose keys the graph changes before the other writes that
 // read those keys: the rows that a HasManyRelation or HasOneRelation inserts or
 // relates by the key, the join rows of a ManyToManyRelation, the owners of a
-// BelongsToOneRelation, and the `#ref{}` values that copy the key. They ran
+// BelongsToOneRelation, also when the row is related to them (see
+// `isKeyOfOwner()`), and the `#ref{}` values that copy the key. They ran
 // after those writes, which wrote the new key while the row still had the old
 // one, so a foreign key failed (dito #428, #491).
 //
@@ -36,6 +37,10 @@ class GraphKeyPatch extends GraphOperation {
 // so the cheap tests come first, and the props are tested as the edges are
 // read, without collecting them.
 function isPatchedFirst(node: GraphNode, graphData: GraphData): boolean {
+  if (node.action === 'relate') {
+    return isKeyOfOwner(node, graphData);
+  }
+
   if (
     node.action !== 'patch' ||
     node.isReference ||
@@ -116,6 +121,61 @@ function isPatchedFirst(node: GraphNode, graphData: GraphData): boolean {
     }
 
     if (!changesReadByOthers) {
+      return false;
+    }
+  }
+
+  const { graphOptions } = graphData;
+  return graphOptions.shouldPatch(node) || graphOptions.shouldUpdate(node);
+}
+
+// Whether `node`, related to the owner of a BelongsToOneRelation, gives the key
+// that the owner's write reads, like the person of
+// `{ name: 'nb', person: { id: 3, code: 'x' } }` when badges relate to persons
+// by `code`: the insert of the badge writes `'x'`, which the person must have
+// by then. The patch of a related row runs in `GraphPatch`, after the insert,
+// or at the same time as the patch of an owner. A related row has no current
+// row to compare with, but the graph gives the key, so writing it first writes
+// the same. It doesn't go first if its own patch reads a row that's written
+// later: an inserted or `#ref` owner of its own, or a `#ref{}` value.
+function isKeyOfOwner(node: GraphNode, graphData: GraphData): boolean {
+  const relation = node.parentEdge?.relation;
+  const ownerNode = node.parentNode;
+
+  if (
+    !relation?.isObjectionBelongsToOneRelation ||
+    !ownerNode ||
+    node.isReference ||
+    node.isDbReference ||
+    !(
+      ownerNode.action === 'insert' ||
+      (ownerNode.action === 'patch' && !isPatchedFirst(ownerNode, graphData))
+    ) ||
+    !graphData.nodeDbExistence.doesNodeExistInDb(node)
+  ) {
+    return false;
+  }
+
+  const idProps = node.modelClass.getIdPropertyArray();
+
+  if (
+    !relation.relatedProp.props.some(
+      (prop) => !idProps.includes(prop) && node.obj[prop] !== undefined,
+    )
+  ) {
+    return false;
+  }
+
+  for (const edge of node.edges) {
+    if (edge === node.parentEdge || !edge.isOwnerNode(node)) {
+      continue;
+    }
+
+    if (
+      edge.type === ModelGraphEdge.Type.Reference ||
+      (edge.relation.isObjectionBelongsToOneRelation &&
+        (edge.relatedNode.action === 'insert' || edge.relatedNode.isReference))
+    ) {
       return false;
     }
   }

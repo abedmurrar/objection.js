@@ -7,6 +7,7 @@ import type { GraphOperation } from './GraphOperation';
 import { GraphPatch } from './patch/GraphPatch';
 import { GraphDelete } from './delete/GraphDelete';
 import { GraphKeyPatch } from './patch/GraphKeyPatch';
+import { relatedKeyOf } from './relatedKey';
 import { GraphRelate } from './patch/GraphRelate';
 import { GraphRecursiveUpsert } from './recursiveUpsert/GraphRecursiveUpsert';
 import { GraphOptions } from './GraphOptions';
@@ -54,6 +55,7 @@ class GraphUpsert {
   async run(builder: QueryBuilder): Promise<GraphModel | GraphModel[]> {
     const modelClass = builder.modelClass();
     const graphOptions = new GraphOptions(this.upsertOpt, this.insertOnly);
+    checkStrictRelationPaths(graphOptions, modelClass);
 
     const graph = ModelGraph.create(modelClass, this.objects) as Graph;
     assignDbRefsAsRelateProps(graph);
@@ -64,6 +66,7 @@ class GraphUpsert {
     checkForErrors(graphData, builder);
     pruneGraphs(graphData);
     graphData.planActions();
+    checkStrictGraph(graphData);
     shareRowKeys(graphData);
 
     await executeOperations(graphData, builder);
@@ -318,13 +321,78 @@ function warnOnInsertBelowRelate(graphData: GraphData): void {
       ),
   );
 
-  if (hasInsertBelowRelate) {
+  if (hasInsertBelowRelate && graphOptions.isStrict()) {
+    const node = graph.nodes.find(
+      (node) =>
+        node.edges.length > (node.parentEdge ? 1 : 0) &&
+        graphOptions.shouldRelate(node, graphData) &&
+        node.descendantRelationNodes.some((descendantNode) =>
+          graphOptions.shouldInsert(descendantNode, graphData),
+        ),
+    )!;
+
+    throw node.modelClass.createValidationError({
+      type: ValidationErrorType.InvalidGraph,
+      message: `insertGraph() doesn't insert the new models below the related model at ${dataPathOf(node)} in strict mode. Insert them with a separate query or use upsertGraph() instead.`,
+    });
+  } else if (hasInsertBelowRelate) {
     deprecate(
       'insertGraph() ignores new models below related models. ' +
         'Insert them with a separate query or use upsertGraph() instead. ' +
         'This will throw in objection 5.0.',
     );
   }
+}
+
+// In strict mode, the models that the graph doesn't write throw, instead of
+// being ignored, like a new model that `noInsert` turns off. Runs after
+// `planActions()`, before the first write.
+function checkStrictGraph(graphData: GraphData): void {
+  const { graph, graphOptions } = graphData;
+
+  if (!graphOptions.isStrict()) {
+    return;
+  }
+
+  const node = graph.nodes.find((node) => node.action === 'ignore');
+
+  if (node) {
+    throw node.modelClass.createValidationError({
+      type: ValidationErrorType.InvalidGraph,
+      message: `the model at ${dataPathOf(node)} isn't written in strict mode: ${graphOptions.ignoredBecause(node, graphData)}`,
+    });
+  }
+}
+
+// In strict mode, the relation paths of the options must name relations of
+// the models: a misspelled path matches no model, so it changes nothing.
+function checkStrictRelationPaths(graphOptions: GraphOptions, modelClass: ModelClass): void {
+  if (!graphOptions.isStrict()) {
+    return;
+  }
+
+  for (const [optionName, paths] of graphOptions.relationPathOptions()) {
+    for (const path of paths) {
+      let pathModelClass = modelClass;
+
+      for (const name of path.split('.')) {
+        const relation = pathModelClass.getRelationUnsafe(name);
+
+        if (!relation) {
+          throw modelClass.createValidationError({
+            type: ValidationErrorType.InvalidGraph,
+            message: `${pathModelClass.name} has no relation "${name}" in "${path}" of the ${optionName} option`,
+          });
+        }
+
+        pathModelClass = relation.relatedModelClass;
+      }
+    }
+  }
+}
+
+function dataPathOf(node: GraphNode): string {
+  return node.dataPath.join('.') || 'the root';
 }
 
 function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): void {
@@ -354,6 +422,18 @@ function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): vo
       if (!node.parentNode) {
         throw node.modelClass.createNotFoundError(builder.context(), {
           message: `root model (id=${node.obj.$id()}) does not exist. If you want to insert it with an id, use the insertMissing option`,
+          dataPath: node.dataPath,
+        });
+      } else if (
+        graphOptions.hasRelateOption(node) &&
+        !node.parentEdge!.relation.isObjectionHasManyRelation &&
+        !node.parentEdge!.relation.hasRelateProp(node.obj)
+      ) {
+        // A relation by a key other than the id relates a model by that key.
+        const { relation } = node.parentEdge!;
+
+        throw node.modelClass.createNotFoundError(builder.context(), {
+          message: `model (id=${node.obj.$id()}) can't be related to model (id=${node.parentNode.obj.$id()}) by its id: relation "${relation.name}" relates ${node.modelClass.name} by ${relation.relatedProp.props.map((prop) => `"${prop}"`).join(', ')}, which the model doesn't have. Give it to relate the model.`,
           dataPath: node.dataPath,
         });
       } else {
@@ -422,7 +502,8 @@ function checkForHasManyRelateErrors(graphData: GraphData): void {
 // operation are created before the first one runs, so an error in creating
 // them, e.g. for a cycle, writes nothing.
 // The places of a row give their related rows the same keys: the value that a
-// place which writes the key gives, else the stored one. A place under
+// place which writes the key gives, by patching the row or by relating it to an
+// owner of a HasManyRelation, else the stored one. A place under
 // `noUpdate` writes none of its own columns, so with
 // `{ id: 1, code: 'zz', badges: [{ name: 'nb' }] }` the new badge gets the code
 // that person 1 has, not `'zz'`. A place that leaves the key out, like
@@ -490,16 +571,29 @@ function isWritten(graphData: GraphData, node: GraphNode): boolean {
   return graphData.graphOptions.shouldPatch(node) || graphData.graphOptions.shouldUpdate(node);
 }
 
-// The value of the key that another place of the row of `node` writes.
+// The value of the key that another place of the row of `node` writes: by
+// patching it, by relating the row to an owner of a HasManyRelation or a
+// HasOneRelation, which writes the owner's key to the row's foreign key, or by
+// relating the row's BelongsToOneRelation, which writes the related key, also
+// under `noUpdate`.
 function writtenValueOf(
   graphData: GraphData,
   node: GraphNode,
   prop: RelationProperty,
   i: number,
 ): unknown {
-  for (const place of graphData.patchPlacesOfRow(node)) {
+  for (const place of graphData.keptPlacesOfRow(node)) {
+    if (place === node || place.isReference || place.isDbReference) {
+      continue;
+    }
+
     const value =
-      place !== node && isWritten(graphData, place) ? prop.getProp(place.obj, i) : undefined;
+      place.action === 'relate'
+        ? relatedValueOf(graphData, place, prop.props[i])
+        : place.action === 'patch'
+          ? ((isWritten(graphData, place) ? prop.getProp(place.obj, i) : undefined) ??
+            relatedKeyOf(place, prop.props[i]))
+          : undefined;
 
     if (value !== undefined) {
       return value;
@@ -507,6 +601,35 @@ function writtenValueOf(
   }
 
   return undefined;
+}
+
+// The value that relating `place` to its parent writes to its prop `name`, if
+// the relation is a HasManyRelation or a HasOneRelation whose foreign key has
+// it, and the parent's key is known before the writes: with pets that relate
+// to persons by `ownerId`, `{ id: 2, pets: [{ id: 1 }] }` writes 2 to pet 1's
+// `ownerId`, which the `siblings` of pet 1 read in its other places.
+function relatedValueOf(graphData: GraphData, place: GraphNode, name: string): unknown {
+  const relation = place.parentEdge?.relation;
+  const parentNode = place.parentNode;
+
+  if (!relation?.isObjectionHasManyRelation || !parentNode || parentNode.isReference) {
+    return undefined;
+  }
+
+  const index = relation.relatedProp.props.indexOf(name);
+
+  if (index === -1) {
+    return undefined;
+  }
+
+  const value = relation.ownerProp.getProp(parentNode.obj, index);
+
+  if (value !== undefined || parentNode.action === 'insert') {
+    return value;
+  }
+
+  const currentParentNode = graphData.currentGraph.nodeForNode(parentNode);
+  return currentParentNode ? relation.ownerProp.getProp(currentParentNode.obj, index) : undefined;
 }
 
 // The key of `node` that the related rows of `edge` read: not the foreign keys
@@ -523,20 +646,30 @@ function readKeyOf(edge: GraphEdge, node: GraphNode): RelationProperty | null {
   }
 }
 
-// The inserts, and the patch that runs between the inserts and the inserts
-// that wait for it, see `findLateInserts()`.
-function insertsAroundPatch(graphData: GraphData): GraphOperation[] {
-  const lateNodes = findLateInserts(graphData);
+// The writes from the inserts on, with the inserts that wait for the moves of
+// `GraphPatch` or `GraphRecursiveUpsert` after them, and the relates that wait
+// for these inserts, see `findLateInserts()`.
+function writesFromInserts(graphData: GraphData): GraphOperation[] {
+  const { lateNodes, afterNestedUpserts, hasLateRelates } = findLateInserts(graphData);
+  const rest = [
+    new GraphDelete(graphData, { belongsToOne: true }),
+    new GraphRecursiveUpsert(graphData),
+  ];
 
   if (lateNodes.size === 0) {
-    return [new GraphInsert(graphData), new GraphPatch(graphData)];
+    return [new GraphInsert(graphData), new GraphPatch(graphData), ...rest];
   }
 
-  return [
-    new GraphInsert(graphData, { lateNodes }),
-    new GraphPatch(graphData),
-    new GraphInsert(graphData, { lateNodes, late: true }),
-  ];
+  const patch = new GraphPatch(graphData, { lateNodes });
+  const late: GraphOperation[] = [new GraphInsert(graphData, { lateNodes, late: true })];
+
+  if (hasLateRelates) {
+    late.push(new GraphPatch(graphData, { lateNodes, late: true }));
+  }
+
+  return afterNestedUpserts
+    ? [new GraphInsert(graphData, { lateNodes }), patch, ...rest, ...late]
+    : [new GraphInsert(graphData, { lateNodes }), patch, ...late, ...rest];
 }
 
 async function executeOperations(graphData: GraphData, builder: QueryBuilder): Promise<void> {
@@ -546,9 +679,7 @@ async function executeOperations(graphData: GraphData, builder: QueryBuilder): P
         new GraphRelate(graphData),
         new GraphDelete(graphData, { belongsToOne: false }),
         new GraphKeyPatch(graphData),
-        ...insertsAroundPatch(graphData),
-        new GraphDelete(graphData, { belongsToOne: true }),
-        new GraphRecursiveUpsert(graphData),
+        ...writesFromInserts(graphData),
       ];
 
   const operationActions = operations.map((operation) => operation.createActions());

@@ -2,6 +2,7 @@ import { GraphOperation } from '../GraphOperation';
 import { ModelGraphEdge } from '../../../model/graph/ModelGraphEdge';
 import { GraphPatchAction } from './GraphPatchAction';
 import { isPatchedFirst } from './GraphKeyPatch';
+import { relatedKeyOf } from '../relatedKey';
 import type { GraphData, GraphNode, GraphRelation } from '../GraphData';
 
 // Relates the rows that move to existing owners of HasManyRelations and
@@ -32,35 +33,6 @@ class GraphRelate extends GraphOperation {
 
     return [new GraphPatchAction(this.graphData, { nodes })];
   }
-}
-
-// The value that a BelongsToOneRelation of `node` relates for its foreign key
-// `prop`, to an existing row, or `undefined`: `{ id: 10, owner: { id: 2 },
-// siblings: [...] }` moves the siblings to owner 2, before `GraphPatch` writes
-// pet 10's `ownerId` (dito 90869e85).
-function relatedKeyOf(node: GraphNode, prop: string): unknown {
-  for (const edge of node.edges) {
-    const { relation, relatedNode } = edge;
-
-    if (
-      edge.type !== ModelGraphEdge.Type.Relation ||
-      !relation.isObjectionBelongsToOneRelation ||
-      !edge.isOwnerNode(node) ||
-      (relatedNode.action !== 'relate' && relatedNode.action !== 'patch') ||
-      relatedNode.isReference
-    ) {
-      continue;
-    }
-
-    const index = relation.ownerProp.props.indexOf(prop);
-    const value = index === -1 ? undefined : relation.relatedProp.getProp(relatedNode.obj, index);
-
-    if (value !== undefined) {
-      return value;
-    }
-  }
-
-  return undefined;
 }
 
 // Whether `node` has `#ref{}` values, which are resolved by the inserts, so a

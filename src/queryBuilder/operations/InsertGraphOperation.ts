@@ -43,12 +43,8 @@ class InsertGraphOperation extends DelegateOperation {
       objects: this.models,
       rootModelClass: builder.modelClass(),
 
-      upsertOptions: Object.assign({}, this.upsertOptions, {
-        noUpdate: true,
-        noDelete: true,
-        noUnrelate: true,
-        insertMissing: true,
-      }),
+      // `GraphOptions` adds the options of an insert-only graph.
+      upsertOptions: this.upsertOptions,
       insertOnly: true,
     });
 
