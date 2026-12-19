@@ -7,6 +7,13 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Fixes
 
 - `upsertGraph()` inserts a row into the slot of a `HasOneRelation` after the current row of the slot moves to an owner that the graph inserts. With person 3 new, `[{ id: 1, onePet: { id: 3, name: 'c' } }, { id: 3, onePet: { id: 1 } }]` inserted pet 3 while pet 1 still held person 1's slot, which failed on a unique `ownerId`. Pet 3, and new rows that read its keys, are now inserted after the move. If a relate or patch reads them, the order stays as before. Ported from [ditojs/objection](/fork/dito.md).
+- `upsertGraph()` relates the rows of a model's `HasManyRelation` by the key that its `BelongsToOneRelation` relates, like the `siblings` of `{ id: 10, owner: { id: 2 }, siblings: [{ id: 11 }] }`, which follow pet 10 to person 2. They moved first with pet 10's old `ownerId`, as the owner relate writes the new one later, and were lost when that owner was deleted. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.12.20 (2026-12-19)
+
+### Fixes
+
+- `insertGraph()` and `upsertGraph()` write the `#ref{}` that a new row gives for the key that its place sets, like `{ name: 'r', children: [{ name: 'c', parentId: '#ref{k.id}' }] }`. The relation wrote its key over the `#ref{}` first, and resolving the `#ref{}` then crashed with `TypeError: targetValue.replace is not a function`, as in objection 3.x (Vincit#1378). Ported from [ditojs/objection](/fork/dito.md).
 
 ## 4.12.19 (2026-12-19)
 
