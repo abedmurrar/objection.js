@@ -352,11 +352,22 @@ class GraphPatchAction extends GraphAction {
   }
 
   _createBuilder(node: GraphNode): QueryBuilder {
-    if (node.parentEdge && !node.parentEdge.relation.isObjectionHasManyRelation) {
-      return this._createRelatedBuilder(node);
-    } else {
+    const relation = node.parentEdge?.relation;
+
+    if (!relation || relation.isObjectionHasManyRelation) {
       return this._createRootBuilder(node);
     }
+
+    // A row related to the owner of a BelongsToOneRelation is patched by its
+    // id, not through the owner, which finds it by the key that the patch may
+    // change: the owner's insert or patch hasn't run yet when `GraphKeyPatch`
+    // writes it, and after it the owner's new key matched no row, so the new
+    // key was never written. The relation's modifier still applies.
+    if (relation.isObjectionBelongsToOneRelation && node.action === 'relate') {
+      return relation.applyModify(this._createRootBuilder(node) as never) as QueryBuilder;
+    }
+
+    return this._createRelatedBuilder(node);
   }
 
   _createRelatedBuilder(node: GraphNode): QueryBuilder {
