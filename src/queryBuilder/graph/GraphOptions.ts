@@ -19,6 +19,7 @@ const INSERT_MISSING = 'insertMissing';
 const FETCH_STRATEGY = 'fetchStrategy';
 const ALLOW_REFS = 'allowRefs';
 const INSERT_BATCH_SIZE = 'insertBatchSize';
+const STRICT = 'strict';
 
 const FetchStrategy = {
   OnlyIdentifiers: 'OnlyIdentifiers',
@@ -38,6 +39,38 @@ const PATH_OPTIONS = [
   NO_RELATE,
   NO_UNRELATE,
 ] as const;
+
+// The options that each method takes, for `checkStrictOptions()`.
+// `insertGraph()` sets the options about existing rows itself.
+const UPSERT_OPTION_NAMES = [
+  ...PATH_OPTIONS,
+  FETCH_STRATEGY,
+  ALLOW_REFS,
+  INSERT_BATCH_SIZE,
+  STRICT,
+];
+const INSERT_OPTION_NAMES = [RELATE, NO_RELATE, NO_INSERT, ALLOW_REFS, INSERT_BATCH_SIZE, STRICT];
+
+// In strict mode, an option that the method doesn't take throws, instead of
+// being ignored: a misspelled `relat: true` would write a different graph.
+// Options set to `undefined` count as not set.
+function checkStrictOptions(options: GraphOptionsInput, insertOnly: boolean): void {
+  if (!options[STRICT]) {
+    return;
+  }
+
+  const [method, names] = insertOnly
+    ? ['insertGraph', INSERT_OPTION_NAMES]
+    : ['upsertGraph', UPSERT_OPTION_NAMES];
+
+  for (const [name, value] of Object.entries(options)) {
+    if (value !== undefined && !names.includes(name)) {
+      throw new Error(
+        `"${name}" is not an option of ${method}() in strict mode. Valid options are: ${names.join(', ')}.`,
+      );
+    }
+  }
+}
 
 function assertOptionValues(options: GraphOptionsInput): void {
   for (const optionName of PATH_OPTIONS) {
@@ -91,6 +124,27 @@ class GraphOptions {
       return strategy === FetchStrategy.OnlyNeeded;
     } else {
       return this.options[FETCH_STRATEGY] === strategy;
+    }
+  }
+
+  // Whether the graph throws for the models it doesn't write, instead of
+  // ignoring them, see `checkStrictGraph()`.
+  isStrict(): boolean {
+    return !!this.options[STRICT];
+  }
+
+  // Why the graph doesn't write `node`, whose action is `'ignore'`: the option
+  // that turns off its insert or relate.
+  ignoredBecause(node: GraphNode, graphData: GraphData): string {
+    if (this._hasOption(node, NO_INSERT) && this.shouldInsertIgnoreDisable(node, graphData)) {
+      return 'noInsert turns off its insert';
+    } else if (
+      this._hasOption(node, NO_RELATE) &&
+      this.shouldRelateIgnoreDisable(node, graphData)
+    ) {
+      return 'noRelate turns off its relate';
+    } else {
+      return 'the options neither insert, relate nor patch it';
     }
   }
 
@@ -440,7 +494,7 @@ function getNode(
   return graph.nodeForNode(currentNode);
 }
 
-export { GraphOptions, FetchStrategy, isMovedByRelate };
+export { GraphOptions, FetchStrategy, isMovedByRelate, checkStrictOptions };
 // The names of the options that `upsertGraph()` reads. The typings drift check
 // compares them with `UpsertGraphOptions`.
 type UpsertGraphOptionName =

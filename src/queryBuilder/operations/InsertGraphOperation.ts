@@ -1,6 +1,7 @@
 import { DelegateOperation } from './DelegateOperation';
 import { InsertOperation } from './InsertOperation';
 import { GraphUpsert } from '../graph/GraphUpsert';
+import { checkStrictOptions } from '../graph/GraphOptions';
 import type { KnexBuilder, Model, OperationOptions, QueryBuilder, Relation } from './types';
 
 // The insert operation this delegates to. `RelationInsertOperation`s have a
@@ -38,6 +39,7 @@ class InsertGraphOperation extends DelegateOperation {
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
     const retVal = super.onAdd(builder, args);
+    checkStrictOptions(this.upsertOptions, true);
 
     this.upsert = new GraphUpsert({
       objects: this.models,

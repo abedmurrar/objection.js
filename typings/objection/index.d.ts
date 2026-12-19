@@ -2564,6 +2564,12 @@ declare namespace Objection {
      * on postgres, MySQL and MariaDB, and 1 on the other databases.
      */
     insertBatchSize?: number;
+    /**
+     * Throw instead of skipping what the graph doesn't write: an option the
+     * method doesn't take, and a model that no option inserts, relates or
+     * patches, like a new model that `noInsert` turns off.
+     */
+    strict?: boolean;
   }
 
   // The result of a graph insert or upsert has the relations of the input graph.
@@ -2582,6 +2588,12 @@ declare namespace Objection {
   }
 
   export interface UpsertGraphOptions {
+    /**
+     * Throw instead of skipping what the graph doesn't write: an option the
+     * method doesn't take, and a model that no option inserts, relates or
+     * patches, like a new model that `noInsert` turns off.
+     */
+    strict?: boolean;
     relate?: boolean | string[];
     unrelate?: boolean | string[];
     insertMissing?: boolean | string[];

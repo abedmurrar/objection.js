@@ -64,6 +64,7 @@ class GraphUpsert {
     checkForErrors(graphData, builder);
     pruneGraphs(graphData);
     graphData.planActions();
+    checkStrictGraph(graphData);
     shareRowKeys(graphData);
 
     await executeOperations(graphData, builder);
@@ -318,13 +319,51 @@ function warnOnInsertBelowRelate(graphData: GraphData): void {
       ),
   );
 
-  if (hasInsertBelowRelate) {
+  if (hasInsertBelowRelate && graphOptions.isStrict()) {
+    const node = graph.nodes.find(
+      (node) =>
+        node.edges.length > (node.parentEdge ? 1 : 0) &&
+        graphOptions.shouldRelate(node, graphData) &&
+        node.descendantRelationNodes.some((descendantNode) =>
+          graphOptions.shouldInsert(descendantNode, graphData),
+        ),
+    )!;
+
+    throw node.modelClass.createValidationError({
+      type: ValidationErrorType.InvalidGraph,
+      message: `insertGraph() doesn't insert the new models below the related model at ${dataPathOf(node)} in strict mode. Insert them with a separate query or use upsertGraph() instead.`,
+    });
+  } else if (hasInsertBelowRelate) {
     deprecate(
       'insertGraph() ignores new models below related models. ' +
         'Insert them with a separate query or use upsertGraph() instead. ' +
         'This will throw in objection 5.0.',
     );
   }
+}
+
+// In strict mode, the models that the graph doesn't write throw, instead of
+// being ignored, like a new model that `noInsert` turns off. Runs after
+// `planActions()`, before the first write.
+function checkStrictGraph(graphData: GraphData): void {
+  const { graph, graphOptions } = graphData;
+
+  if (!graphOptions.isStrict()) {
+    return;
+  }
+
+  const node = graph.nodes.find((node) => node.action === 'ignore');
+
+  if (node) {
+    throw node.modelClass.createValidationError({
+      type: ValidationErrorType.InvalidGraph,
+      message: `the model at ${dataPathOf(node)} isn't written in strict mode: ${graphOptions.ignoredBecause(node, graphData)}`,
+    });
+  }
+}
+
+function dataPathOf(node: GraphNode): string {
+  return node.dataPath.join('.') || 'the root';
 }
 
 function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): void {

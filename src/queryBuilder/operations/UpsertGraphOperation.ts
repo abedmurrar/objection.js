@@ -2,6 +2,7 @@ import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { GraphUpsert } from '../graph/GraphUpsert';
 import { RelationFindOperation } from '../../relations/RelationFindOperation';
 import { assertNoConflictHandling } from './InsertGraphOperation';
+import { checkStrictOptions } from '../graph/GraphOptions';
 import type { Model, OperationOptions, QueryBuilder } from './types';
 
 class UpsertGraphOperation extends QueryBuilderOperation {
@@ -30,6 +31,7 @@ class UpsertGraphOperation extends QueryBuilderOperation {
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
     const [objects] = args;
+    checkStrictOptions(this.upsertOptions, false);
 
     this.upsert = new GraphUpsert({
       objects,
