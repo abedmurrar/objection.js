@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `insertGraph()` and `upsertGraph()` write the `#ref{}` that a new row gives for the key that its place sets, like `{ name: 'r', children: [{ name: 'c', parentId: '#ref{k.id}' }] }`. The relation wrote its key over the `#ref{}` first, and resolving the `#ref{}` then crashed with `TypeError: targetValue.replace is not a function`, as in objection 3.x (Vincit#1378). Ported from [ditojs/objection](/fork/dito.md).
 
+## 4.12.18 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` relates new rows by the stored key of a row that `noUpdate` doesn't write. With `{ id: 1, code: 'x', badges: [{ name: 'nb' }] }` and `noUpdate`, the new badge got `personCode: 'x'`, a code that no person has, or a foreign key error. It now gets person 1's stored code, which the returned graph shows too. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.17 (2026-12-19)
 
 ### Fixes
