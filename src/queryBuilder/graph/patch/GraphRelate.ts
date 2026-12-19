@@ -17,18 +17,50 @@ class GraphRelate extends GraphOperation {
       const parentNode = node.parentNode!;
       const currentParentNode = this.currentGraph.nodeForNode(parentNode)!;
 
-      // The graph may leave out the owner's key if it isn't the id.
+      // The graph may leave out the owner's key if it isn't the id. A key that
+      // the owner's BelongsToOneRelation relates is written later, but known.
       relatedProp.forEach((i: number) => {
         relatedProp.setProp(
           node.obj,
           i,
-          ownerProp.getProp(parentNode.obj, i) ?? ownerProp.getProp(currentParentNode.obj, i),
+          ownerProp.getProp(parentNode.obj, i) ??
+            relatedKeyOf(parentNode, ownerProp.props[i]) ??
+            ownerProp.getProp(currentParentNode.obj, i),
         );
       });
     }
 
     return [new GraphPatchAction(this.graphData, { nodes })];
   }
+}
+
+// The value that a BelongsToOneRelation of `node` relates for its foreign key
+// `prop`, to an existing row, or `undefined`: `{ id: 10, owner: { id: 2 },
+// siblings: [...] }` moves the siblings to owner 2, before `GraphPatch` writes
+// pet 10's `ownerId` (dito 90869e85).
+function relatedKeyOf(node: GraphNode, prop: string): unknown {
+  for (const edge of node.edges) {
+    const { relation, relatedNode } = edge;
+
+    if (
+      edge.type !== ModelGraphEdge.Type.Relation ||
+      !relation.isObjectionBelongsToOneRelation ||
+      !edge.isOwnerNode(node) ||
+      (relatedNode.action !== 'relate' && relatedNode.action !== 'patch') ||
+      relatedNode.isReference
+    ) {
+      continue;
+    }
+
+    const index = relation.ownerProp.props.indexOf(prop);
+    const value = index === -1 ? undefined : relation.relatedProp.getProp(relatedNode.obj, index);
+
+    if (value !== undefined) {
+      return value;
+    }
+  }
+
+  return undefined;
 }
 
 // Whether `node` has `#ref{}` values, which are resolved by the inserts, so a

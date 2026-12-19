@@ -2,6 +2,7 @@ import { JoinRowGraphInsertAction } from './JoinRowGraphInsertAction';
 import { GraphInsertAction } from './GraphInsertAction';
 import { GraphOperation } from '../GraphOperation';
 import { ModelGraphEdge } from '../../../model/graph/ModelGraphEdge';
+import { isRelatedFirst, slotRowsOf } from '../patch/GraphRelate';
 import type { GraphAction } from '../GraphAction';
 import type { GraphData, GraphEdge, GraphNode } from '../GraphData';
 
@@ -10,10 +11,19 @@ type Dependencies = Map<GraphNode, GraphEdge[]>;
 
 class GraphInsert extends GraphOperation {
   declare dependencies: Dependencies;
+  // The nodes that are inserted after `GraphPatch`, see `findLateInserts()`,
+  // and whether this is the insert that writes them.
+  declare lateNodes: Set<GraphNode>;
+  declare late: boolean;
 
-  constructor(...args: [graphData: GraphData]) {
-    super(...args);
+  constructor(
+    graphData: GraphData,
+    { lateNodes = new Set(), late = false }: { lateNodes?: Set<GraphNode>; late?: boolean } = {},
+  ) {
+    super(graphData);
     this.dependencies = this._createDependencyMap();
+    this.lateNodes = lateNodes;
+    this.late = late;
   }
 
   createActions(): GraphAction[] {
@@ -67,7 +77,11 @@ class GraphInsert extends GraphOperation {
   }
 
   _createNormalActions(): GraphInsertAction[] {
-    const handledNodes = new Set<GraphNode>();
+    // The nodes of the other insert count as handled: the late insert runs
+    // after the early one, and no early node depends on a late one.
+    const handledNodes = new Set<GraphNode>(
+      this.late ? this.graph.nodes.filter((node) => !this.lateNodes.has(node)) : this.lateNodes,
+    );
     const actions: GraphInsertAction[] = [];
     const hasRefNodes = this.graph.nodes.some((node) => node.isReference);
 
@@ -191,7 +205,9 @@ class GraphInsert extends GraphOperation {
           return (
             this.currentGraph.nodeForNode(node) === null &&
             node.parentEdge &&
-            node.parentEdge.relation.isObjectionManyToManyRelation
+            node.parentEdge.relation.isObjectionManyToManyRelation &&
+            // A join row waits for both of its rows.
+            (this.lateNodes.has(node) || this.lateNodes.has(node.parentNode!)) === this.late
           );
         }),
       }),
@@ -199,4 +215,102 @@ class GraphInsert extends GraphOperation {
   }
 }
 
-export { GraphInsert };
+// The new rows that go into the slot of a HasOneRelation whose current row
+// moves to an owner that the graph inserts: that relate runs in `GraphPatch`,
+// after the inserts, and the foreign key may be unique. These rows, and the
+// rows that the inserts give their keys, are inserted after `GraphPatch`, like
+// pet 3 in `[{ id: 1, onePet: { id: 3 } }, { id: 3, onePet: { id: 1 } }]` with
+// person 3 new (dito 90869e85). A row that moves below a related row moves in
+// `GraphRecursiveUpsert`, and the rows that go into its slot are inserted after
+// it, like pet 3 in `[{ id: 1, people: [{ id: 1, onePet: { id: 3 } }] }, { id:
+// 2, people: [{ id: 2, onePet: { id: 1 } }] }]` with person 2 moving to org 2
+// (dito #398). If other writes before then read them, nothing waits, as
+// before.
+function findLateInserts(graphData: GraphData): LateInserts {
+  const lateNodes = new Set<GraphNode>();
+  let afterNestedUpserts = false;
+
+  for (const node of graphData.graph.nodes) {
+    const wait = node.action === 'insert' ? slotMoveOf(node, graphData) : NO_MOVE;
+
+    if (wait !== NO_MOVE) {
+      lateNodes.add(node);
+      afterNestedUpserts ||= wait === NESTED_MOVE;
+    }
+  }
+
+  for (const node of lateNodes) {
+    for (const edge of node.edges) {
+      const dependentNode = dependentNodeOf(edge, node);
+
+      if (!dependentNode || lateNodes.has(dependentNode)) {
+      } else if (dependentNode.action === 'insert') {
+        // A `Set` visits the nodes that are added while it's iterated.
+        lateNodes.add(dependentNode);
+      } else {
+        return { lateNodes: new Set(), afterNestedUpserts: false };
+      }
+    }
+  }
+
+  return { lateNodes, afterNestedUpserts };
+}
+
+interface LateInserts {
+  lateNodes: Set<GraphNode>;
+  // Whether they wait for `GraphRecursiveUpsert`, not only for `GraphPatch`.
+  afterNestedUpserts: boolean;
+}
+
+const NO_MOVE = 0;
+const PATCH_MOVE = 1;
+const NESTED_MOVE = 2;
+
+// How the current row of the slot that `node` goes into leaves it: `NO_MOVE`
+// if it leaves before the inserts or not at all, `PATCH_MOVE` if a relate in
+// `GraphPatch` moves it, `NESTED_MOVE` if a nested upsert below a related row
+// moves it. Kept nodes without actions are the rows below related rows.
+function slotMoveOf(node: GraphNode, graphData: GraphData): number {
+  const relation = node.parentEdge?.relation;
+
+  if (!relation?.isObjectionHasManyRelation || !relation.isOneToOne()) {
+    return NO_MOVE;
+  }
+
+  const currentParentNode = graphData.currentGraph.nodeForNode(node.parentNode!);
+  let move = NO_MOVE;
+
+  for (const slotRow of currentParentNode ? slotRowsOf(currentParentNode, relation) : []) {
+    const keptNode = slotRow.action === 'keep' ? graphData.keptNodeForRow(slotRow) : null;
+
+    if (keptNode?.action === null) {
+      move = NESTED_MOVE;
+    } else if (keptNode?.action === 'relate' && !isRelatedFirst(keptNode, graphData)) {
+      move ||= PATCH_MOVE;
+    }
+  }
+
+  return move;
+}
+
+// The node of `edge` that reads the keys or props of `node`, or `null`: the
+// rows of its HasManyRelations and HasOneRelations, the owners of its
+// BelongsToOneRelations and the `#ref` and `#ref{}` models that refer to it.
+// Its own parent and the join rows of its many-to-many rows are left out.
+function dependentNodeOf(edge: GraphEdge, node: GraphNode): GraphNode | null {
+  if (edge.type !== ModelGraphEdge.Type.Relation) {
+    return edge.isOwnerNode(node) ? null : edge.ownerNode;
+  }
+
+  const { relation } = edge;
+
+  if (relation.isObjectionManyToManyRelation) {
+    return null;
+  } else if (relation.isObjectionBelongsToOneRelation) {
+    return edge.isOwnerNode(node) ? null : edge.ownerNode;
+  } else {
+    return edge.isOwnerNode(node) ? edge.relatedNode : null;
+  }
+}
+
+export { GraphInsert, findLateInserts };
