@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` relates a row that another place of the graph inserts. With `{ id: 3, pets: [{ id: 20 }], likedPets: [{ id: 20, name: 'x' }] }`, `relate` and `insertMissing: ['likedPets']`, it threw a `NotFoundError` for pet 20 in `pets`; it now inserts pet 20 through `likedPets` and then relates it through `pets`. When several places insert the same row with `insertMissing`, the first inserts it and the others relate it, where it threw a `UniqueViolationError`. A nested `upsertGraph()` below a related model also keeps a row that any of the outer graph's places of it keeps, not only the last one. Ported from [ditojs/objection](/fork/dito.md).
 
+## 4.12.16 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` with a row in several places, like the same root twice in an array, `[{ id: 1, pets: [{ id: 4 }] }, { id: 1, name: 'a' }]`, removes the rows that the relation of one place leaves out, whatever the order of the places. Before, it only did when the place with the relation came last, and otherwise kept the left-out pets, or the replaced `BelongsToOneRelation` row. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.15 (2026-12-19)
 
 ### Fixes

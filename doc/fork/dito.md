@@ -73,6 +73,7 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.12.13 | `upsertGraph()` patches a key that a `#ref{}` to an existing model gives before inserting the rows that read it (#491). | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.14 | `upsertGraph()` patches a key before the writes that read it through a `#ref` model of the row (#491). | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.15 | The nested `upsertGraph()` calls below related models keep the rows that the rest of the graph places. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
+| 4.12.16 | `upsertGraph()` removes what the relation of one place of a repeated row leaves out, in any order of the places. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 | 4.12.20 | `upsertGraph()` relates a row that another place of the graph inserts, and inserts a row that several places insert once. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 
 ## Checked, already fixed here
