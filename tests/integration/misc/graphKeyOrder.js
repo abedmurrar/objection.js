@@ -203,6 +203,34 @@ module.exports = (session) => {
       ]);
     });
 
+    // From the tests of ditojs/objection 90869e85.
+    it('should patch a key that a #ref{} gives before inserting the rows that read it', async () => {
+      await Person.query().upsertGraph(
+        [
+          { id: 2, '#id': 'p2', name: 'x' },
+          { id: 3, code: '#ref{p2.name}', badges: [{ name: 'nb' }] },
+        ],
+        { allowRefs: true },
+      );
+
+      expect(await knex('kgo_person').select('id', 'code').where('id', 3)).to.eql([
+        { id: 3, code: 'x' },
+      ]);
+      expect(newBadge(await selectBadges())).to.eql(['x']);
+    });
+
+    it('should patch a key that a #ref{} gives a part of before inserting the rows that read it', async () => {
+      await Person.query().upsertGraph(
+        [
+          { id: 2, '#id': 'p2', name: 'x' },
+          { id: 3, code: 'code-#ref{p2.name}', badges: [{ name: 'nb' }] },
+        ],
+        { allowRefs: true },
+      );
+
+      expect(newBadge(await selectBadges())).to.eql(['code-x']);
+    });
+
     // The rows that a relation leaves out are found by the current key of their
     // owner, so the key is patched after they're deleted.
     it('should delete the rows that a relation leaves out at the key before it changes', async () => {

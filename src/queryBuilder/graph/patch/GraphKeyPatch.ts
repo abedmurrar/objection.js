@@ -1,8 +1,8 @@
 import { GraphOperation } from '../GraphOperation';
 import { GraphPatchAction } from './GraphPatchAction';
 import { ModelGraphEdge } from '../../../model/graph/ModelGraphEdge';
-import { jsonEquals } from '../../../utils/objectUtils';
-import type { GraphData, GraphNode } from '../GraphData';
+import { get, jsonEquals, set } from '../../../utils/objectUtils';
+import type { GraphData, GraphEdge, GraphNode } from '../GraphData';
 
 // Patches the rows whose keys the graph changes before the other writes that
 // read those keys: the rows that a HasManyRelation or HasOneRelation inserts or
@@ -15,12 +15,19 @@ import type { GraphData, GraphNode } from '../GraphData';
 // by the current key of their owner. A patch that reads a row the graph
 // inserts, or changes a key that reads another row, still waits in
 // `GraphPatch`. The whole patch of the row moves, so its update hooks run once.
+// Its `#ref{}` values are resolved here when they're known before any write,
+// see `isKnownPropertyReference()`.
 //
 // ditojs/objection fixes the same in 5f9bdc4e and dedb4582 by Jürg Lehni, in
 // graph code that differs from this fork's.
 class GraphKeyPatch extends GraphOperation {
   createActions(): GraphPatchAction[] {
     const nodes = this.graph.nodes.filter((node) => isPatchedFirst(node, this.graphData));
+
+    for (const node of nodes) {
+      resolveKnownPropertyReferences(node);
+    }
+
     return nodes.length > 0 ? [new GraphPatchAction(this.graphData, { nodes })] : [];
   }
 }
@@ -49,8 +56,12 @@ function isPatchedFirst(node: GraphNode, graphData: GraphData): boolean {
 
     if (edge.type === ModelGraphEdge.Type.Reference) {
       if (isOwner) {
-        // Its own `#ref` values may come from inserts.
-        return false;
+        // Its own `#ref{}` values may come from inserts.
+        if (!isKnownPropertyReference(edge, graphData)) {
+          return false;
+        }
+
+        continue;
       }
 
       if (
@@ -98,6 +109,68 @@ function isPatchedFirst(node: GraphNode, graphData: GraphData): boolean {
 
   const { graphOptions } = graphData;
   return graphOptions.shouldPatch(node) || graphOptions.shouldUpdate(node);
+}
+
+// Whether the `#ref{}` of `edge`, owned by the node that it's written into,
+// reads a value that the graph gives before any write: a prop of an existing
+// model that isn't a `#ref` model, given in the graph and not filled in from
+// another model, by a relation or by a `#ref{}` of its own (dito #491).
+function isKnownPropertyReference(edge: GraphEdge, graphData: GraphData): boolean {
+  const refNode = edge.relatedNode;
+
+  if (
+    edge.refType !== ModelGraphEdge.ReferenceType.Property ||
+    !edge.refRelatedDataPath ||
+    refNode.isReference ||
+    refNode.isDbReference ||
+    !graphData.currentGraph.nodeForNode(refNode)
+  ) {
+    return false;
+  }
+
+  const prop = String(edge.refRelatedDataPath[0]);
+
+  if (get(refNode.obj, edge.refRelatedDataPath) === undefined) {
+    return false;
+  }
+
+  for (const refEdge of refNode.edges) {
+    if (refEdge.type === ModelGraphEdge.Type.Reference) {
+      if (refEdge.isOwnerNode(refNode) && String(refEdge.refOwnerDataPath?.[0]) === prop) {
+        return false;
+      }
+    } else if (!refEdge.relation.joinTable) {
+      const relationProp = refEdge.isOwnerNode(refNode)
+        ? refEdge.relation.ownerProp
+        : refEdge.relation.relatedProp;
+
+      if (relationProp.props.includes(prop)) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
+// Writes the values of the `#ref{}`s of `node` that `isKnownPropertyReference()`
+// accepts, like `GraphInsertAction` does for the others.
+function resolveKnownPropertyReferences(node: GraphNode): void {
+  for (const edge of node.refEdges) {
+    if (edge.refType !== ModelGraphEdge.ReferenceType.Property || !edge.isOwnerNode(node)) {
+      continue;
+    }
+
+    const value = get(edge.relatedNode.obj, edge.refRelatedDataPath!);
+    const targetValue = get(node.obj, edge.refOwnerDataPath!);
+
+    if (targetValue === edge.refMatch) {
+      set(node.obj, edge.refOwnerDataPath!, value);
+    } else if (typeof targetValue === 'string') {
+      // The reference is a part of a string.
+      set(node.obj, edge.refOwnerDataPath!, targetValue.replace(edge.refMatch!, String(value)));
+    }
+  }
 }
 
 function changesProps(
