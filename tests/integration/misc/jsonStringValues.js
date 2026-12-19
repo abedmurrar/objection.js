@@ -153,6 +153,15 @@ module.exports = (session) => {
       expect(posts.map((post) => post.notes)).to.eql(values.map((_, i) => ({ i })));
     });
 
+    // The class has JSON attributes that allow strings, and `Object` none.
+    it('should return the rows of a query cast to a class that is not a model', async () => {
+      const rows = await Post.query().orderBy('id').castTo(Object);
+
+      expect(rows).to.have.length(values.length);
+      expect(rows[0]).not.to.be.a(Post);
+      expect(rows.map((row) => row.id)).to.eql(values.map((_, i) => i + 1));
+    });
+
     it('should write back the value it read unchanged', async () => {
       const post = await Post.query().findById(1);
       await post.$query().patch({ meta: post.meta });
