@@ -9,6 +9,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - With `pickJsonSchemaProperties`, a patch of a field expression like `'meta:color'` is picked by its json column. Before, it was dropped, so the patch failed with knex's "Empty .update() call" error. Props that a model inherits, like `toString`, are no longer picked either. Ported from [ditojs/objection](/fork/dito.md) ([dito #204](https://github.com/ditojs/objection/issues/204)).
 - `upsertGraph()` with a field expression like `'meta:color'` fetches the current rows with the `meta` column. Before, it selected a column named `meta:color`, which failed.
 
+## 4.12.4 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` patches a key that the graph changes before the writes that read it. A person whose `code` changed was patched after the inserts of its badges with the new `code`, the join rows of its many-to-many relations and the `#ref{}` values that copy it, so their foreign keys failed. See [the order of the writes](/guide/query-examples.md#the-order-of-the-writes). Ported from [ditojs/objection](/fork/dito.md) ([dito #428](https://github.com/ditojs/objection/issues/428), [#491](https://github.com/ditojs/objection/issues/491)).
+
 ## 4.12.3 (2026-12-19)
 
 ### Fixes
