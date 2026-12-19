@@ -194,6 +194,8 @@ import { Person } from '../fixtures/person';
 
   await Person.query().limit(100).offset(200);
 
+  await Person.relatedQuery('pets').for([1, 2]).limitPerParent(2);
+
   await Person.query().count();
   await Person.query().resultSize();
 

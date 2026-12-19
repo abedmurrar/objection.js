@@ -20,7 +20,7 @@ import { Person } from '../fixtures/person';
       },
 
       orderByName(builder) {
-        builder.orderBy('name');
+        builder.orderBy('name').limitPerParent(3);
       },
 
       onlyDogs(builder) {
