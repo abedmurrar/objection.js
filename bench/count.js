@@ -83,8 +83,8 @@ function count(testCase, lib, iterations) {
     '--single-threaded',
     // The same hash and random seeds in every process, so that both checkouts
     // build the same hash tables.
-    '--hash-seed=1',
-    '--random-seed=1',
+    '--hash-seed=2',
+    '--random-seed=2',
     // The same full collections in both checkouts. Without these flags,
     // a little more heap or code, from the machine or an unrelated
     // change, moved the eager loading scenarios by 7-15%: V8 runs a full
