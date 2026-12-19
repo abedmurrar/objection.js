@@ -7,7 +7,7 @@ import { ValidationErrorType } from '../../model/ValidationError';
 import { readDatabaseRows } from '../../model/modelJsonAttributes';
 import type { RelationExpression } from '../RelationExpression';
 import type { JoinOperationOfCall } from '../operations/eager/EagerOperation';
-import type { Relation } from '../../relations/Relation';
+import type { JoinCondition, Relation } from '../../relations/Relation';
 import type { GraphOptions, Model, ModelClass, Modifiers, QueryBuilder } from '../operations/types';
 
 import { TableTree } from './TableTree';
@@ -46,6 +46,9 @@ class RelationJoiner {
   declare tableTree: TableTree | null;
   declare internalSelections: Selection[] | null;
   declare joinOperations: JoinOperationOfCall[];
+  // The callbacks of the `on` option of `joinRelated()` by the alias of the
+  // table whose join they add conditions to.
+  declare joinConditions: Map<string, JoinCondition[]> | null;
 
   constructor({ modelClass }: { modelClass: ModelClass }) {
     this.rootModelClass = modelClass;
@@ -60,6 +63,7 @@ class RelationJoiner {
     this.tableTree = null;
     this.internalSelections = null;
     this.joinOperations = [];
+    this.joinConditions = null;
   }
 
   setExpression(expression: RelationExpression): this {
@@ -85,6 +89,11 @@ class RelationJoiner {
 
   setJoinOperations(joinOperations: JoinOperationOfCall[]): this {
     this.joinOperations = joinOperations;
+    return this;
+  }
+
+  setJoinConditions(joinConditions: Map<string, JoinCondition[]>): this {
+    this.joinConditions = joinConditions;
     return this;
   }
 
@@ -205,6 +214,8 @@ class RelationJoiner {
         builder: subqueryToJoin,
         tableNode,
       }),
+
+      joinConditions: this.joinConditions?.get(tableNode.alias),
     });
 
     for (const childNode of tableNode.childNodes) {

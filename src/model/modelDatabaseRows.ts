@@ -281,6 +281,92 @@ function mapColumn(
   }
 }
 
+// `writeDatabaseRow()` without the columns in `skip`.
+function writeDatabaseRowWithout(
+  writer: DatabaseRowWriter,
+  model: Model,
+  row: Record<string, unknown>,
+  ownKeysOnly: boolean,
+  skip: Set<string>,
+): Model {
+  if (ownKeysOnly) {
+    for (const key in row) {
+      if (!skip.has(key)) {
+        writeColumn(writer, model, key, row[key]);
+      }
+    }
+
+    return model;
+  }
+
+  const keys = Object.keys(row);
+
+  for (let i = 0, l = keys.length; i < l; ++i) {
+    const key = keys[i];
+
+    if (!skip.has(key)) {
+      writeColumn(writer, model, key, row[key]);
+    }
+  }
+
+  return model;
+}
+
+function writeColumn(writer: DatabaseRowWriter, model: Model, key: string, value: unknown): void {
+  if (writer.mapKey !== null) {
+    mapColumn(writer.jsonAttributes, writer.mapKey, model, key, value);
+  } else if (writer.jsonAttributes !== null && writer.jsonAttributes.has(key)) {
+    model[key] = parseJsonValue(value);
+  } else {
+    model[key] = value;
+  }
+}
+
+// The rows of a query as models of `modelClass`, in place, without the
+// columns in `skip`, like the join columns that a query of a
+// ManyToManyRelation selects only to find the owners of its rows: deleting
+// them from the models afterwards turned the models into slow dictionaries.
+// Returns false, and changes nothing, if `modelClass` has no writer because it
+// overrides the methods that read rows.
+function createModelsFromDatabaseRowsWithout(
+  modelClass: ModelClass,
+  rows: unknown[],
+  skip: Set<string>,
+): boolean {
+  let writer = cachedDatabaseRowWriter(modelClass);
+
+  if (writer === undefined) {
+    // The first query of the class. A new model shows whether an instance
+    // overrides one of the methods, e.g. with a class field.
+    writer = findDatabaseRowWriter(
+      modelClass,
+      hasDefaultFromDatabaseJson(modelClass) ? new modelClass() : null,
+    );
+  }
+
+  if (writer === null) {
+    return false;
+  }
+
+  const ownKeysOnly = readsOwnKeysOnly(rows);
+
+  for (let i = 0, l = rows.length; i < l; ++i) {
+    const row = rows[i];
+
+    rows[i] = isRow(row)
+      ? writeDatabaseRowWithout(
+          writer,
+          new modelClass(),
+          row as Record<string, unknown>,
+          ownKeysOnly,
+          skip,
+        )
+      : modelClass.fromDatabaseJson(row as object);
+  }
+
+  return true;
+}
+
 // The rows of a query as models of `modelClass`, in place.
 function createModelsFromDatabaseRows(modelClass: ModelClass, rows: unknown[]): unknown[] {
   const writer = cachedDatabaseRowWriter(modelClass);
@@ -352,6 +438,7 @@ export {
   cachedDatabaseRowWriter,
   findDatabaseRowWriter,
   createModelsFromDatabaseRows,
+  createModelsFromDatabaseRowsWithout,
   columnProperty,
   isJsonProperty,
   parseJsonValue,

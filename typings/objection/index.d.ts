@@ -2202,6 +2202,12 @@ declare namespace Objection {
   interface JoinRelatedOptions {
     alias?: string | boolean;
     aliases?: Record<string, string>;
+    /**
+     * Conditions to add to the `ON` clause of a joined table, by the table's
+     * alias, like `pets` or `children:pets`. They come after the keys of the
+     * relation, in parentheses of their own.
+     */
+    on?: Record<string, (join: JoinBuilder) => void>;
   }
 
   interface JoinRelatedMethod<QB extends AnyQueryBuilder> {

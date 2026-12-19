@@ -16,6 +16,24 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `insertGraph()` throws a `ValidationError` of type `InvalidGraph` for new models below a related model, instead of dropping them with a warning. Models with ids there are left alone, as before. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #217](https://github.com/ditojs/objection/issues/217)).
 - `findById()` and `findByIds()` keep their id condition in its own group, so `orWhere()` can't widen it: `findById(1).orWhere(b)` is `id = 1 and (b)`, where 4.x built `id = 1 or b`. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #271](https://github.com/ditojs/objection/issues/271)).
 
+## 4.16.0 (2026-12-19)
+
+### Features
+
+- The `on` option of `joinRelated()` and its variants adds conditions to the `ON` clause of a joined table, by the table's alias: `leftJoinRelated('pets', { on: { pets: (join) => join.on('pets.age', '>', 'persons.age') } })` keeps every person and joins only their older pets. A modifier can't compare the related table with its owner, since it filters it in a subquery of its own. The conditions go in parentheses after the keys of the relation, so an `orOn()` can't join the rows of other owners. A key that names no joined table throws. See [Conditions on the join](/api/query-builder/join-methods.md#conditions-on-the-join).
+
+## 4.15.3 (2026-12-19)
+
+### Performance
+
+- `withGraphFetched()` no longer collects the related models of each relation into one more array after loading them. Nothing read it. Loading `[pets.toys, movies]` for 10,000 people allocated 3% less.
+
+## 4.15.2 (2026-12-19)
+
+### Performance
+
+- The models that `withGraphFetched()` and `fetchGraph()` load through a `ManyToManyRelation` keep V8's fast properties. They were created with the join columns that the query selects for the owner keys, which were then deleted from them, and a `delete` turns an object into a slow dictionary for good. The models are now created without those columns, and the owner keys are read from the rows. After loading `[pets.toys, movies]` for 10,000 people, reading the columns of the 20,000 movies was about 4 times faster, and `toJSON()` of the whole result took 88 to 103 ms instead of 108 to 128 ms. A model class that overrides `$parseDatabaseJson()`, `$setDatabaseJson()` or `fromDatabaseJson()` is created as before.
+
 ## 4.15.1 (2026-12-19)
 
 ### Performance
