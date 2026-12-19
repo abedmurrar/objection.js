@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- `insertGraph()` logs a warning, once, when it drops new models below a model that it relates, like a new pet below a person related with `relate: true`. `insertGraph()` never writes below related models: insert them with a separate query, or use `upsertGraph()`. 5.0 will throw instead. Ported from [ditojs/objection](/fork/dito.md) ([dito #217](https://github.com/ditojs/objection/issues/217)).
+
 ## 4.12.0 (2026-12-19)
 
 ### Features

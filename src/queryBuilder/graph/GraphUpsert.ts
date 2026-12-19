@@ -10,6 +10,7 @@ import { GraphRecursiveUpsert } from './recursiveUpsert/GraphRecursiveUpsert';
 import { GraphOptions } from './GraphOptions';
 import { ValidationErrorType } from '../../model/ValidationError';
 import { RelationExpression } from '../RelationExpression';
+import { deprecate } from '../../utils/deprecate';
 import { GraphNodeDbExistence } from './GraphNodeDbExistence';
 import { GraphData } from './GraphData';
 import { uniqBy, asArray, isObject } from '../../utils/objectUtils';
@@ -279,6 +280,30 @@ function checkForErrors(graphData: GraphData, builder: QueryBuilder): void {
 
   if (graphData.graphOptions.isInsertOnly()) {
     checkForHasManyRelateErrors(graphData);
+    warnOnInsertBelowRelate(graphData);
+  }
+}
+
+// `upsertGraph` upserts the branches below related models recursively, but
+// `insertGraph` prunes them, which drops the models that would be inserted
+// there (dito #217). A warning is logged once. 5.0 throws instead.
+function warnOnInsertBelowRelate(graphData: GraphData): void {
+  const { graph, graphOptions } = graphData;
+
+  const hasInsertBelowRelate = graph.nodes.some(
+    (node) =>
+      graphOptions.shouldRelate(node, graphData) &&
+      node.descendantRelationNodes.some((descendantNode) =>
+        graphOptions.shouldInsert(descendantNode, graphData),
+      ),
+  );
+
+  if (hasInsertBelowRelate) {
+    deprecate(
+      'insertGraph() ignores new models below related models. ' +
+        'Insert them with a separate query or use upsertGraph() instead. ' +
+        'This will throw in objection 5.0.',
+    );
   }
 }
 

@@ -110,6 +110,7 @@ Collected until there are enough for a major release. Each needs a migration not
 | 7 | `[~]` **`Model.ModifierNotFoundError`** becomes a documented, typed class to check with `instanceof`. | Additive, but it changes what the drift check treats as internal. |
 | 8 | `[~]` **A duplicate relation in a relation expression throws**, like `[a, a.b]` where `a.b` belongs inside `a.[b]`. Today the parser only prints a `console.warn`, which still says it "will cause an error in objection 2.0"; the code that throws is there but commented out (`src/queryBuilder/parsers/relationExpressionParser.pegjs`). Enable the skipped test in `tests/integration/withGraph.js` with it. | Expressions that load with a warning today fail with a `ValidationError`. |
 | 9 | `[ ]` **Fixes that change SQL or parsed values**, if they can't be made opt-in: parsing JSON columns once (optimization 4), grouped `findById()` conditions (fix 5). | The generated SQL or the returned values change. |
+| 10 | `[ ]` **`insertGraph()` throws for new models below related models**, a `ValidationError` of type `InvalidGraph` naming their data path. 4.x drops them with a warning. Models with ids below related models are still ignored. (dito 198925df, [dito #217](https://github.com/ditojs/objection/issues/217)) | Graphs that relied on the dropped models throw. |
 
 ## Decisions needed
 
