@@ -220,14 +220,22 @@ class GraphInsert extends GraphOperation {
 // after the inserts, and the foreign key may be unique. These rows, and the
 // rows that the inserts give their keys, are inserted after `GraphPatch`, like
 // pet 3 in `[{ id: 1, onePet: { id: 3 } }, { id: 3, onePet: { id: 1 } }]` with
-// person 3 new (dito 90869e85). If other writes before then read them,
-// nothing waits, as before.
-function findLateInserts(graphData: GraphData): Set<GraphNode> {
+// person 3 new (dito 90869e85). A row that moves below a related row moves in
+// `GraphRecursiveUpsert`, and the rows that go into its slot are inserted after
+// it, like pet 3 in `[{ id: 1, people: [{ id: 1, onePet: { id: 3 } }] }, { id:
+// 2, people: [{ id: 2, onePet: { id: 1 } }] }]` with person 2 moving to org 2
+// (dito #398). If other writes before then read them, nothing waits, as
+// before.
+function findLateInserts(graphData: GraphData): LateInserts {
   const lateNodes = new Set<GraphNode>();
+  let afterNestedUpserts = false;
 
   for (const node of graphData.graph.nodes) {
-    if (node.action === 'insert' && waitsForSlotMove(node, graphData)) {
+    const wait = node.action === 'insert' ? slotMoveOf(node, graphData) : NO_MOVE;
+
+    if (wait !== NO_MOVE) {
       lateNodes.add(node);
+      afterNestedUpserts ||= wait === NESTED_MOVE;
     }
   }
 
@@ -240,30 +248,49 @@ function findLateInserts(graphData: GraphData): Set<GraphNode> {
         // A `Set` visits the nodes that are added while it's iterated.
         lateNodes.add(dependentNode);
       } else {
-        return new Set();
+        return { lateNodes: new Set(), afterNestedUpserts: false };
       }
     }
   }
 
-  return lateNodes;
+  return { lateNodes, afterNestedUpserts };
 }
 
-function waitsForSlotMove(node: GraphNode, graphData: GraphData): boolean {
+interface LateInserts {
+  lateNodes: Set<GraphNode>;
+  // Whether they wait for `GraphRecursiveUpsert`, not only for `GraphPatch`.
+  afterNestedUpserts: boolean;
+}
+
+const NO_MOVE = 0;
+const PATCH_MOVE = 1;
+const NESTED_MOVE = 2;
+
+// How the current row of the slot that `node` goes into leaves it: `NO_MOVE`
+// if it leaves before the inserts or not at all, `PATCH_MOVE` if a relate in
+// `GraphPatch` moves it, `NESTED_MOVE` if a nested upsert below a related row
+// moves it. Kept nodes without actions are the rows below related rows.
+function slotMoveOf(node: GraphNode, graphData: GraphData): number {
   const relation = node.parentEdge?.relation;
 
   if (!relation?.isObjectionHasManyRelation || !relation.isOneToOne()) {
-    return false;
+    return NO_MOVE;
   }
 
   const currentParentNode = graphData.currentGraph.nodeForNode(node.parentNode!);
+  let move = NO_MOVE;
 
-  return (
-    !!currentParentNode &&
-    slotRowsOf(currentParentNode, relation).some((slotRow) => {
-      const keptNode = slotRow.action === 'keep' ? graphData.keptNodeForRow(slotRow) : null;
-      return keptNode?.action === 'relate' && !isRelatedFirst(keptNode, graphData);
-    })
-  );
+  for (const slotRow of currentParentNode ? slotRowsOf(currentParentNode, relation) : []) {
+    const keptNode = slotRow.action === 'keep' ? graphData.keptNodeForRow(slotRow) : null;
+
+    if (keptNode?.action === null) {
+      move = NESTED_MOVE;
+    } else if (keptNode?.action === 'relate' && !isRelatedFirst(keptNode, graphData)) {
+      move ||= PATCH_MOVE;
+    }
+  }
+
+  return move;
 }
 
 // The node of `edge` that reads the keys or props of `node`, or `null`: the

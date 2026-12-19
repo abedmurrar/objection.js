@@ -1,6 +1,6 @@
 import { asArray, isObject, uniqBy, get, set } from '../utils/objectUtils';
 import { ref as createRef } from '../queryBuilder/ReferenceBuilder';
-import { compositePropToStr, propToStr, PROP_KEY_PREFIX } from '../model/modelValues';
+import { compositePropToStr, PROP_KEY_PREFIX, valueKey } from '../model/modelValues';
 import type { ReferenceBuilder } from '../queryBuilder/ReferenceBuilder';
 import type { RelationModelClass, RelationQueryBuilder } from './Relation';
 
@@ -127,11 +127,11 @@ class RelationProperty {
 
   // A key of the property values of the given object, like `valuesKey()` of
   // them, without collecting them.
-  propKey(obj: PropObject): string {
+  propKey(obj: PropObject): string | number {
     const size = this.size;
 
     if (size === 1) {
-      return PROP_KEY_PREFIX + propToStr(this.getProp(obj, 0));
+      return valueKey(this.getProp(obj, 0));
     }
 
     let key: string = PROP_KEY_PREFIX + compositePropToStr(this.getProp(obj, 0));

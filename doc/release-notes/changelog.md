@@ -16,6 +16,19 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `insertGraph()` throws a `ValidationError` of type `InvalidGraph` for new models below a related model, instead of dropping them with a warning. Models with ids there are left alone, as before. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #217](https://github.com/ditojs/objection/issues/217)).
 - `findById()` and `findByIds()` keep their id condition in its own group, so `orWhere()` can't widen it: `findById(1).orWhere(b)` is `id = 1 and (b)`, where 4.x built `id = 1 or b`. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #271](https://github.com/ditojs/objection/issues/271)).
 
+## 4.14.2 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` inserts a row into the slot of a `HasOneRelation` after the current row of the slot moves below a related row. With person 2 moving to org 2, `[{ id: 1, people: [{ id: 1, onePet: { id: 3, name: 'c' } }] }, { id: 2, people: [{ id: 2, onePet: { id: 1 } }] }]` inserted pet 3 while pet 1 still held person 1's slot, which failed on a unique `ownerId`: the rows below a related row are written by a nested upsert, after the other writes. Pet 3 is now inserted after it. Fixes the bug reported in [dito #398](https://github.com/ditojs/objection/issues/398).
+
+## 4.14.1 (2026-12-19)
+
+### Performance
+
+- `withGraphFetched()` and `fetchGraph()` match the related rows to their owners by number keys when the join column holds numbers, instead of a string made for every row. Loading `[pets.toys, movies]` for 10,000 people, 100,000 models in all, spent 26 to 29 ms per load matching rows instead of 65 to 80 ms, in a CPU profile on a mocked database. An id `1` still matches a foreign key `'1'`, and `'007'` still doesn't match `7`.
+- The query of an eager load takes the values of a one-column key of its owners without an array for each owner. In the same profile, collecting them took 13 to 14 ms per load instead of 17 to 18 ms. The SQL and its bindings are unchanged.
+
 ## 4.14.0 (2026-12-19)
 
 ### Features
