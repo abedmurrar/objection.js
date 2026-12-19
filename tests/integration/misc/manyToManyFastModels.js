@@ -27,6 +27,17 @@ module.exports = (session) => {
 
     class Movie extends Model {
       static tableName = 'fmMovie';
+
+      // The movie itself, for a nested relation that needs no other table.
+      static get relationMappings() {
+        return {
+          self: {
+            relation: Model.BelongsToOneRelation,
+            modelClass: Movie,
+            join: { from: 'fmMovie.id', to: 'fmMovie.id' },
+          },
+        };
+      }
     }
 
     // Reads the rows itself, so it has no row writer and keeps the old path.
@@ -264,6 +275,23 @@ module.exports = (session) => {
       expect(moviesOf(people, 'parsedMovies')).to.eql(
         expectedMovies.map((movies) => movies.map((movie) => ({ ...movie, parsed: true }))),
       );
+    });
+
+    // The rows of a query with `withGraphJoined()` are flat rows of several
+    // tables, which its own operation reads, so the models are created by the
+    // query as before.
+    it('should load them with a withGraphJoined() in the query of the relation', async () => {
+      const people = await Person.query()
+        .findByIds([1])
+        .withGraphFetched('movies')
+        .modifyGraph('movies', (builder) => builder.withGraphJoined('self'));
+
+      expect(moviesOf(people)).to.eql([
+        [
+          { id: 1, name: 'm1', role: 'lead', self: { id: 1, name: 'm1' } },
+          { id: 2, name: 'm2', role: 'extra', self: { id: 2, name: 'm2' } },
+        ],
+      ]);
     });
 
     it('should assign the models that afterFind() keeps with useAfterFindInGraphs', async () => {

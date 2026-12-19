@@ -2,6 +2,8 @@ import { RelationFindOperation } from '../../RelationFindOperation';
 import { getTempColumn } from '../../../utils/tmpColumnUtils';
 import { propKey, valueKey } from '../../../model/modelValues';
 import { createModelsFromDatabaseRowsWithout } from '../../../model/modelDatabaseRows';
+import { HookBits } from '../../../queryBuilder/operations/QueryBuilderOperation';
+import type { QueryBuilderOperation } from '../../../queryBuilder/operations/QueryBuilderOperation';
 import type { RelationModel, RelationOperationOptions, RelationQueryBuilder } from '../../Relation';
 import type { ManyToManyRelation } from '../ManyToManyRelation';
 
@@ -56,14 +58,19 @@ class ManyToManyFindOperation extends RelationFindOperation {
   // A model class without a row writer, e.g. with its own
   // `$parseDatabaseJson()`, is left to the query, which creates its models
   // with the columns and deletes them later, and so is a query that keeps
-  // them, with the internal option `keepImplicitJoinProps`.
+  // them, with the internal option `keepImplicitJoinProps`, and one with
+  // another operation that reads the rows, like the `withGraphJoined()` of a
+  // modifier, whose rows aren't the models' yet.
   onRawResult(builder: RelationQueryBuilder, rows: unknown): unknown {
     if (
       !this.assignResultToOwner ||
       !this.owner.isModels ||
       !Array.isArray(rows) ||
       rows.length === 0 ||
-      builder.internalOptions().keepImplicitJoinProps
+      builder.internalOptions().keepImplicitJoinProps ||
+      builder.findOperation(
+        (op: QueryBuilderOperation) => op !== this && (op.hookMask() & HookBits.onRawResult) !== 0,
+      ) !== null
     ) {
       return rows;
     }
