@@ -32,6 +32,15 @@ module.exports = (session) => {
           modelClass: Comment,
           join: { from: 'jsv_post.id', to: 'jsv_comment.postId' },
         },
+        linkedComments: {
+          relation: Model.ManyToManyRelation,
+          modelClass: Comment,
+          join: {
+            from: 'jsv_post.id',
+            through: { from: 'jsv_post_comment.postId', to: 'jsv_post_comment.commentId' },
+            to: 'jsv_comment.id',
+          },
+        },
       });
     }
 
@@ -57,6 +66,7 @@ module.exports = (session) => {
     }
 
     before(async () => {
+      await knex.schema.dropTableIfExists('jsv_post_comment');
       await knex.schema.dropTableIfExists('jsv_comment');
       await knex.schema.dropTableIfExists('jsv_post');
       await knex.schema.createTable('jsv_post', (table) => {
@@ -70,6 +80,10 @@ module.exports = (session) => {
         table.integer('postId');
         table.json('meta');
       });
+      await knex.schema.createTable('jsv_post_comment', (table) => {
+        table.integer('postId');
+        table.integer('commentId');
+      });
 
       for (const modelClass of [Post, Comment, SnakePost]) {
         modelClass.knex(knex);
@@ -77,9 +91,13 @@ module.exports = (session) => {
 
       await Post.query().insert(values.map((meta, i) => ({ id: i + 1, meta, notes: { i } })));
       await Comment.query().insert(values.map((meta, i) => ({ id: i + 1, postId: 1, meta })));
+      await knex('jsv_post_comment').insert(
+        [1, 2].flatMap((postId) => values.map((_, i) => ({ postId, commentId: i + 1 }))),
+      );
     });
 
     after(async () => {
+      await knex.schema.dropTableIfExists('jsv_post_comment');
       await knex.schema.dropTableIfExists('jsv_comment');
       await knex.schema.dropTableIfExists('jsv_post');
     });
@@ -113,6 +131,19 @@ module.exports = (session) => {
       const comments = post.comments.sort((a, b) => a.id - b.id);
 
       expect(comments.map((comment) => comment.meta)).to.eql(values);
+    });
+
+    // The models of a ManyToManyRelation are created from its rows without the
+    // join columns, apart from the other queries.
+    it('should read the values of fetched many-to-many relations as they were written', async () => {
+      const posts = await Post.query().findByIds([1, 2]).withGraphFetched('linkedComments');
+
+      expect(posts).to.have.length(2);
+
+      for (const post of posts) {
+        const comments = post.linkedComments.sort((a, b) => a.id - b.id);
+        expect(comments.map((comment) => comment.meta)).to.eql(values);
+      }
     });
 
     it('should read the values with column name mappers as they were written', async () => {
