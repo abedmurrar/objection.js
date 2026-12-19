@@ -68,6 +68,16 @@ module.exports = (session) => {
         static tableName = 'kgo_person';
 
         static relationMappings = () => ({
+          mentor: {
+            relation: Model.BelongsToOneRelation,
+            modelClass: Person,
+            join: { from: 'kgo_person.mentorCode', to: 'kgo_person.code' },
+          },
+          parent: {
+            relation: Model.BelongsToOneRelation,
+            modelClass: Person,
+            join: { from: 'kgo_person.parentId', to: 'kgo_person.id' },
+          },
           children: {
             relation: Model.HasManyRelation,
             modelClass: Person,
@@ -200,6 +210,66 @@ module.exports = (session) => {
 
       expect(await knex('kgo_person').select('id', 'mentorCode').where('id', 2)).to.eql([
         { id: 2, mentorCode: 'x' },
+      ]);
+    });
+
+    // From the tests of ditojs/objection 90869e85.
+    it('should patch a key that a #ref{} gives before inserting the rows that read it', async () => {
+      await Person.query().upsertGraph(
+        [
+          { id: 2, '#id': 'p2', name: 'x' },
+          { id: 3, code: '#ref{p2.name}', badges: [{ name: 'nb' }] },
+        ],
+        { allowRefs: true },
+      );
+
+      expect(await knex('kgo_person').select('id', 'code').where('id', 3)).to.eql([
+        { id: 3, code: 'x' },
+      ]);
+      expect(newBadge(await selectBadges())).to.eql(['x']);
+    });
+
+    it('should patch a key that a #ref{} gives a part of before inserting the rows that read it', async () => {
+      await Person.query().upsertGraph(
+        [
+          { id: 2, '#id': 'p2', name: 'x' },
+          { id: 3, code: 'code-#ref{p2.name}', badges: [{ name: 'nb' }] },
+        ],
+        { allowRefs: true },
+      );
+
+      expect(newBadge(await selectBadges())).to.eql(['code-x']);
+    });
+
+    it('should patch the key before inserting a row that relates a #ref model of it', async () => {
+      await Person.query().upsertGraph(
+        [
+          { '#id': 'p3', id: 3, code: 'x' },
+          { name: 'np', mentor: { '#ref': 'p3' } },
+        ],
+        { allowRefs: true, relate: true },
+      );
+
+      expect(await knex('kgo_person').where('name', 'np').select('mentorCode')).to.eql([
+        { mentorCode: 'x' },
+      ]);
+    });
+
+    it('should patch the key before inserting a row whose #ref{} copies it through a #ref model (#491)', async () => {
+      await Person.query().upsertGraph(
+        [
+          { id: 3, '#id': 'p', code: 'x' },
+          {
+            id: 1,
+            parent: { '#ref': 'p', '#id': 'q' },
+            children: [{ name: 'np', mentorCode: '#ref{q.code}' }],
+          },
+        ],
+        { allowRefs: true },
+      );
+
+      expect(await knex('kgo_person').where('name', 'np').select('mentorCode')).to.eql([
+        { mentorCode: 'x' },
       ]);
     });
 
