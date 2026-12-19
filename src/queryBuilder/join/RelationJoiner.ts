@@ -29,9 +29,6 @@ interface JoinOptions {
   minimize: boolean;
   separator: string;
   aliases: Record<string, string>;
-  // The callbacks of the `on` option of `joinRelated()` by the alias of the
-  // table whose join they add conditions to.
-  joinConditions?: Map<string, JoinCondition[]>;
 }
 
 // The query of each table node that has the selects of the user.
@@ -48,6 +45,9 @@ class RelationJoiner {
   declare tableTree: TableTree | null;
   declare internalSelections: Selection[] | null;
   declare joinOperations: JoinOperationOfCall[];
+  // The callbacks of the `on` option of `joinRelated()` by the alias of the
+  // table whose join they add conditions to.
+  declare joinConditions: Map<string, JoinCondition[]> | null;
 
   constructor({ modelClass }: { modelClass: ModelClass }) {
     this.rootModelClass = modelClass;
@@ -62,6 +62,7 @@ class RelationJoiner {
     this.tableTree = null;
     this.internalSelections = null;
     this.joinOperations = [];
+    this.joinConditions = null;
   }
 
   setExpression(expression: RelationExpression): this {
@@ -87,6 +88,11 @@ class RelationJoiner {
 
   setJoinOperations(joinOperations: JoinOperationOfCall[]): this {
     this.joinOperations = joinOperations;
+    return this;
+  }
+
+  setJoinConditions(joinConditions: Map<string, JoinCondition[]>): this {
+    this.joinConditions = joinConditions;
     return this;
   }
 
@@ -208,7 +214,7 @@ class RelationJoiner {
         tableNode,
       }),
 
-      joinConditions: this.options.joinConditions?.get(tableNode.alias),
+      joinConditions: this.joinConditions?.get(tableNode.alias),
     });
 
     for (const childNode of tableNode.childNodes) {

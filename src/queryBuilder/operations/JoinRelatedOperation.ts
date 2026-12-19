@@ -64,7 +64,8 @@ class JoinRelatedOperation extends QueryBuilderOperation {
       modelClass,
     });
 
-    joiner.setOptions({ joinOperation, joinConditions });
+    joiner.setOptions({ joinOperation });
+    joiner.setJoinConditions(joinConditions);
     joiner.setExpression(mergedExpr);
     joiner.setModifiers(builder.modifiers());
     joiner.build(builder, false);
