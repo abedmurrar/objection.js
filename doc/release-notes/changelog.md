@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.0.0-beta.1 (2026-12-19)
+
 ### Breaking changes
 
 - `insertGraph()` throws a `ValidationError` of type `InvalidGraph` for new models below a related model, instead of dropping them with a warning. Models with ids there are left alone, as before. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #217](https://github.com/ditojs/objection/issues/217)).
