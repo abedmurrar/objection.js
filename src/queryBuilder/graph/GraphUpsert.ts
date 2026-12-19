@@ -2,7 +2,8 @@ import { ModelGraph } from '../../model/graph/ModelGraph';
 import { ModelGraphEdge } from '../../model/graph/ModelGraphEdge';
 import { createNotModelError } from '../../model/graph/ModelGraphBuilder';
 import { GraphFetcher } from '../graph/GraphFetcher';
-import { GraphInsert } from './insert/GraphInsert';
+import { GraphInsert, findLateInserts } from './insert/GraphInsert';
+import type { GraphOperation } from './GraphOperation';
 import { GraphPatch } from './patch/GraphPatch';
 import { GraphDelete } from './delete/GraphDelete';
 import { GraphKeyPatch } from './patch/GraphKeyPatch';
@@ -489,6 +490,22 @@ function isWrittenByOtherPlace(graphData: GraphData, node: GraphNode, prop: stri
   );
 }
 
+// The inserts, and the patch that runs between the inserts and the inserts
+// that wait for it, see `findLateInserts()`.
+function insertsAroundPatch(graphData: GraphData): GraphOperation[] {
+  const lateNodes = findLateInserts(graphData);
+
+  if (lateNodes.size === 0) {
+    return [new GraphInsert(graphData), new GraphPatch(graphData)];
+  }
+
+  return [
+    new GraphInsert(graphData, { lateNodes }),
+    new GraphPatch(graphData),
+    new GraphInsert(graphData, { lateNodes, late: true }),
+  ];
+}
+
 async function executeOperations(graphData: GraphData, builder: QueryBuilder): Promise<void> {
   const operations = graphData.graphOptions.isInsertOnly()
     ? [new GraphInsert(graphData)]
@@ -496,8 +513,7 @@ async function executeOperations(graphData: GraphData, builder: QueryBuilder): P
         new GraphRelate(graphData),
         new GraphDelete(graphData, { belongsToOne: false }),
         new GraphKeyPatch(graphData),
-        new GraphInsert(graphData),
-        new GraphPatch(graphData),
+        ...insertsAroundPatch(graphData),
         new GraphDelete(graphData, { belongsToOne: true }),
         new GraphRecursiveUpsert(graphData),
       ];

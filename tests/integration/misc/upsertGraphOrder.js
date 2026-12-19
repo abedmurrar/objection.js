@@ -27,6 +27,26 @@ module.exports = (session) => {
       static get tableName() {
         return 'graph_order_pet';
       }
+
+      static get relationMappings() {
+        return {
+          owner: {
+            relation: Model.BelongsToOneRelation,
+            modelClass: Person,
+            join: { from: 'graph_order_pet.ownerId', to: 'graph_order_person.id' },
+          },
+          siblings: {
+            relation: Model.HasManyRelation,
+            modelClass: Pet,
+            join: { from: 'graph_order_pet.ownerId', to: 'graph_order_pet.ownerId' },
+          },
+          fans: {
+            relation: Model.HasManyRelation,
+            modelClass: Person,
+            join: { from: 'graph_order_pet.id', to: 'graph_order_person.favoritePetId' },
+          },
+        };
+      }
     }
 
     class Person extends Model {
@@ -190,6 +210,34 @@ module.exports = (session) => {
         });
       });
     }
+
+    // Pet 10's new owner is person 2. Its siblings move there first, before the
+    // removed fan, person 3, and the replaced owner, person 1, cascade to
+    // their pets: they read pet 10's key from its owner relate, which writes it
+    // later.
+    it('should relate siblings by the key that a BelongsToOne relate of their owner writes', async () => {
+      await createTables();
+      await knex('graph_order_org').insert({ id: 1 });
+      await knex('graph_order_person').insert([
+        { id: 1, orgId: 1 },
+        { id: 2, orgId: 1 },
+        { id: 3, orgId: 1, favoritePetId: 10 },
+      ]);
+      await knex('graph_order_pet').insert([
+        { id: 10, name: 'a', ownerId: 1 },
+        { id: 11, name: 'b', ownerId: 3 },
+      ]);
+
+      await Pet.query().upsertGraph(
+        { id: 10, owner: { id: 2 }, fans: [], siblings: [{ id: 10 }, { id: 11 }] },
+        { relate: true },
+      );
+
+      expect((await selectPets()).map(({ id, ownerId }) => ({ id, ownerId }))).to.eql([
+        { id: 10, ownerId: 2 },
+        { id: 11, ownerId: 2 },
+      ]);
+    });
 
     it('should keep a row that moves out of a deleted branch of another table', async () => {
       await createTables();
@@ -411,6 +459,75 @@ module.exports = (session) => {
               { id: 2, onePet: { id: 1 } },
             ],
             { relate: true, unrelate: true },
+          )
+          .catch((err) => err);
+
+        expect(error).to.be.a(UniqueViolationError);
+      });
+
+      // The move of pet 1 waits for the insert of person 3, so the insert of
+      // pet 3 into pet 1's slot waits for the move (dito 90869e85).
+      for (const [title, people, pets, expectedPets] of [
+        [
+          'should insert a row into a slot after its current row moves to a new owner',
+          [
+            { id: 1, onePet: { id: 3, name: 'c' } },
+            { id: 3, onePet: { id: 1 } },
+          ],
+          [{ id: 1, name: 'a', ownerId: 1 }],
+          [
+            { id: 1, name: 'a', ownerId: 3 },
+            { id: 3, name: 'c', ownerId: 1 },
+          ],
+        ],
+        [
+          'should insert a row into a slot after a chain of rows moves to a new owner',
+          [
+            { id: 1, onePet: { id: 3, name: 'c' } },
+            { id: 2, onePet: { id: 1 } },
+            { id: 3, onePet: { id: 2 } },
+          ],
+          [
+            { id: 1, name: 'a', ownerId: 1 },
+            { id: 2, name: 'b', ownerId: 2 },
+          ],
+          [
+            { id: 1, name: 'a', ownerId: 2 },
+            { id: 2, name: 'b', ownerId: 3 },
+            { id: 3, name: 'c', ownerId: 1 },
+          ],
+        ],
+      ]) {
+        it(title, async () => {
+          for (const reversed of [false, true]) {
+            await createTables({ uniqueOwner: true });
+            await insertPeople(pets);
+
+            await Person.query().upsertGraph(reversed ? [...people].reverse() : people, {
+              relate: true,
+              insertMissing: true,
+            });
+
+            expect(await selectPets()).to.eql(expectedPets);
+          }
+        });
+      }
+
+      // Person 2 relates the new pet 3 as its favorite, a patch that reads it
+      // before a late insert, so it's inserted with the others, as before, and
+      // the slot is still taken. dito's write scheduler orders this one.
+      it('should keep the order of the inserts when a patch reads the row that goes into a slot', async () => {
+        await createTables({ uniqueOwner: true });
+        await insertPeople([{ id: 1, name: 'a', ownerId: 1 }]);
+
+        const error = await Person.query()
+          .upsertGraph(
+            [
+              { id: 1, onePet: { id: 3, name: 'c', '#id': 'c' } },
+              { id: 2, favoritePet: { '#ref': 'c' } },
+              { id: 3, onePet: { id: 1 } },
+            ],
+            { relate: true, insertMissing: true, allowRefs: true },
           )
           .catch((err) => err);
 
