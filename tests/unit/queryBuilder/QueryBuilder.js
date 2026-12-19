@@ -1805,13 +1805,13 @@ describe('QueryBuilder', () => {
     expect(() => {
       QueryBuilder.forClass(TestModel).where('id', undefined).toKnexQuery();
     }).to.throwException((err) => {
-      expect(err.message).to.equal("undefined passed as argument #1 for 'where' operation.");
+      expect(err.message).to.equal("undefined passed as argument #1 for 'where' operation");
     });
 
     expect(() => {
       QueryBuilder.forClass(TestModel).orWhere('id', '<', undefined).toKnexQuery();
     }).to.throwException((err) => {
-      expect(err.message).to.equal("undefined passed as argument #2 for 'orWhere' operation.");
+      expect(err.message).to.equal("undefined passed as argument #2 for 'orWhere' operation");
     });
 
     expect(() => {
@@ -1826,7 +1826,7 @@ describe('QueryBuilder', () => {
       QueryBuilder.forClass(TestModel).delete().whereIn('id', [1, undefined, 3]).toKnexQuery();
     }).to.throwException((err) => {
       expect(err.message).to.equal(
-        "undefined passed as an item in argument #1 for 'whereIn' operation.",
+        "undefined passed as an item in argument #1 for 'whereIn' operation",
       );
     });
   });
