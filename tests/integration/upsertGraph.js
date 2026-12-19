@@ -3809,10 +3809,13 @@ module.exports = (session) => {
             model1Relation1Inverse: { '#ref': 'referenced' },
           };
 
-          const result = await Model1.query(session.knex).upsertGraph(upsert, {
-            fetchStrategy,
-            allowRefs: true,
-          });
+          // In a transaction, so that the writes run one at a time. Without one,
+          // MySQL runs the patch of row 1 and the relate of the referenced row
+          // at once, and as each points to the other, their foreign key checks
+          // can deadlock in InnoDB.
+          const result = await transaction(session.knex, (trx) =>
+            Model1.query(trx).upsertGraph(upsert, { fetchStrategy, allowRefs: true }),
+          );
 
           const [row] = await session.knex('Model1').where('model1Prop1', 'referenced');
           expect(row.model1Id).to.equal(1);
