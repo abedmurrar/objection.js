@@ -82,6 +82,7 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.12.22 | `upsertGraph()` inserts a row into the slot of a `HasOneRelation` after the current row of the slot moves to an owner that the graph inserts. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (tests) |
 | 5.0.0   | `insertGraph()` throws for new models below a related model (#217), where 4.x warns. | [198925df](https://github.com/ditojs/objection/commit/198925df) |
 | 5.0.0   | `findById()` and `findByIds()` keep their id condition in its own where group, so `orWhere()` can't widen it. Breaking, so it's in 5.0, as in dito's 4.0. | [759d6843](https://github.com/ditojs/objection/commit/759d6843) |
+| 4.12.23 | `upsertGraph()` with `unrelate` swaps the rows of two `HasOneRelation` slots whose keys the schema or the database requires. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (tests) |
 
 ## Checked, already fixed here
 

@@ -16,6 +16,19 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `insertGraph()` throws a `ValidationError` of type `InvalidGraph` for new models below a related model, instead of dropping them with a warning. Models with ids there are left alone, as before. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #217](https://github.com/ditojs/objection/issues/217)).
 - `findById()` and `findByIds()` keep their id condition in its own group, so `orWhere()` can't widen it: `findById(1).orWhere(b)` is `id = 1 and (b)`, where 4.x built `id = 1 or b`. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #271](https://github.com/ditojs/objection/issues/271)).
 
+## 4.13.0 (2026-12-19)
+
+### Features
+
+- `useSqlCache` (alpha) caches `patch()` and `update()` of plain values, like `Person.query().patch({ name }).findById(id)` and `person.$query().patch({ age })`, after the `$beforeUpdate()` hooks. A patch with `null`, `raw()` or a field expression is built as usual.
+
+## 4.12.23 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` with `unrelate` swaps the rows of two `HasOneRelation` slots whose keys the schema or the database requires. The rows left their slots by setting their keys to null, which failed the schema's `ownerId: { type: 'integer' }`, or a `NOT NULL` column. The key is now cleared without validation, as the row's relate gives it the new key right after, and not at all where the column doesn't allow null. Ported from [ditojs/objection](/fork/dito.md).
+- `upsertGraph()` on MySQL and MariaDB, outside a transaction, writes the rows that move between `HasOneRelation` slots one at a time. Two of them, written at once on two connections, could deadlock on the locks of a unique key: 2 of 25 swaps did in the tests.
+
 ## 4.12.22 (2026-12-19)
 
 ### Fixes
