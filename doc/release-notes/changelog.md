@@ -9,6 +9,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - The errors of MySQL and MariaDB that db-errors doesn't know are wrapped. db-errors only knows the error codes of MySQL up to 5.6, and left the others as the driver's plain errors, so `err instanceof DBError` was false for them. They get the class of their SQLSTATE now, as db-errors gives the others: invalid JSON text on MySQL is a `DataError`, and a query timeout a `DBError`. A CHECK violation is a `CheckViolationError`, with the constraint's name, and on MariaDB its table, as on Postgres. MariaDB checks a JSON column with a constraint, so invalid JSON text is a `CheckViolationError` there. The errors that the `mariadb` driver raises itself, like a timeout of its pool, stay as they are.
 - An ambiguous column name on MySQL and MariaDB, like `select('name')` with a join of two tables that have a `name`, is a `DBError`, not a `ConstraintViolationError`. Both databases report it with SQLSTATE 23000, the class of constraint violations, and db-errors wraps every error of that class as one. Code that answers a `ConstraintViolationError`, e.g. with HTTP 409, took a mistake in the query for a conflict in the data.
 
+## 4.14.2 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` inserts a row into the slot of a `HasOneRelation` after the current row of the slot moves below a related row. With person 2 moving to org 2, `[{ id: 1, people: [{ id: 1, onePet: { id: 3, name: 'c' } }] }, { id: 2, people: [{ id: 2, onePet: { id: 1 } }] }]` inserted pet 3 while pet 1 still held person 1's slot, which failed on a unique `ownerId`: the rows below a related row are written by a nested upsert, after the other writes. Pet 3 is now inserted after it. Fixes the bug reported in [dito #398](https://github.com/ditojs/objection/issues/398).
+
 ## 4.14.1 (2026-12-19)
 
 ### Performance
