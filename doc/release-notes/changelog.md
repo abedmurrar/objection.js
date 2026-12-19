@@ -8,13 +8,82 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `insertGraph()` and `upsertGraph()` take `strict: true`, which throws an `InvalidGraph` error instead of skipping what the graph doesn't write. With `upsertGraph({ id: 1, pets: [{ name: 'new' }] }, { strict: true, noInsert: true })`, the new pet was skipped without a word; now it throws "the model at pets.0 isn't written in strict mode: noInsert turns off its insert", before anything is written. An option the method doesn't take, like a misspelled `relat`, throws too, and so do relation paths like `noInsert: ['petz']` that name no relation, and the new models below a related model in `insertGraph()`, which it doesn't insert. Without `strict`, nothing changes.
 
+## 4.14.6 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` gives the related rows of a row the key that another place of the row writes by relating it. With pets related to persons by `ownerId`, and `siblings` the pets of the same owner, `[{ id: 1, favoritePet: { id: 1, siblings: [{ id: 1 }, { id: 3 }] } }, { id: 2, pets: [{ id: 1 }] }]` moved pet 1 to person 2 but related pet 3 to person 1, the owner pet 1 had before the move. Pet 3 now gets person 2, in either order of the roots, also when the move is to a person that the graph inserts. The case comes from the tests of dito 90869e85.
+- `upsertGraph()` inserts a row into the slot of a `HasOneRelation` after the current row moves to a new row, also when a `#ref` below the new row relates that new row to it. With person 1's pet moving to the new person `p`, `{ id: 1, onePet: { name: 'c', fans: [{ '#ref': 'p' }] } }` inserted pet `c` before the move, which failed on a unique foreign key: the relate of `p` read pet `c`'s id, so nothing waited. That relate is now written after pet `c`'s insert.
+- `upsertGraph()` inserts a row whose `#ref{}` copies the key of a related row after the patch that gives the related row that key. With person 3 related to a new person and given the code `'x'`, a new person with `mentorCode: '#ref{moved.code}'` was inserted with `'x'` before person 3 had it, which failed on the foreign key: person 3's patch waits for the insert of its new parent.
+- `upsertGraph()` writes the key of a related row before the write of the row that relates it by the key. With badges related to persons by `code`, `Badge.query().upsertGraph({ name: 'nb', person: { id: 3, code: 'x' } }, { relate: true })` inserted the badge with `personCode: 'x'` while person 3 still had its old code, which failed on the foreign key. Without a foreign key, the person's new code was never written at all: its patch looked the person up through the badge, by the new code, and found no row. The related row is now patched first, by its id, with the relation's modifier.
+
+## 4.14.5 (2026-12-19)
+
+### Fixes
+
+- A `withGraphJoined()` in the query of a `ManyToManyRelation` that `withGraphFetched()` or `fetchGraph()` loads, like `withGraphFetched('movies').modifyGraph('movies', (b) => b.withGraphJoined('lead'))`, gives a related model to each of its owners. That query has a row for each owner of a related model, and the joined rows were grouped by the related model's id alone, so a movie of two people was only given to the first.
+
+## 4.14.4 (2026-12-19)
+
+### Fixes
+
+- The errors of MySQL and MariaDB that db-errors doesn't know are wrapped. db-errors only knows the error codes of MySQL up to 5.6, and left the others as the driver's plain errors, so `err instanceof DBError` was false for them. They get the class of their SQLSTATE now, as db-errors gives the others: invalid JSON text on MySQL is a `DataError`, and a query timeout a `DBError`. A CHECK violation is a `CheckViolationError`, with the constraint's name, and on MariaDB its table, as on Postgres. MariaDB checks a JSON column with a constraint, so invalid JSON text is a `CheckViolationError` there. The errors that the `mariadb` driver raises itself, like a timeout of its pool, stay as they are.
+- An ambiguous column name on MySQL and MariaDB, like `select('name')` with a join of two tables that have a `name`, is a `DBError`, not a `ConstraintViolationError`. Both databases report it with SQLSTATE 23000, the class of constraint violations, and db-errors wraps every error of that class as one. Code that answers a `ConstraintViolationError`, e.g. with HTTP 409, took a mistake in the query for a conflict in the data.
+
+## 4.14.3 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` with `relate` relates a model of a `BelongsToOneRelation` or a `ManyToManyRelation` whose key isn't the id by that key alone. With a relation from `pets.ownerCode` to `persons.code`, `{ id: 1, owner: { code: 'c1' } }` wrote the pet's `ownerCode`, and then threw `undefined was passed to findById` while patching the person by an id it didn't have, after the first write. The key now only finds the row: the other props of the model, like `{ code: 'c1', label: 'x' }`, are written to the row that has the key. A model given by its id alone, `{ owner: { id: 2 } }`, can't be related by a relation from `code`, and the error now says so, instead of asking for the `relate` option that was given. Fixes the bug reported in [dito #473](https://github.com/ditojs/objection/issues/473).
+
+## 4.14.2 (2026-12-19)
+
 ### Fixes
 
 - `upsertGraph()` inserts a row into the slot of a `HasOneRelation` after the current row of the slot moves below a related row. With person 2 moving to org 2, `[{ id: 1, people: [{ id: 1, onePet: { id: 3, name: 'c' } }] }, { id: 2, people: [{ id: 2, onePet: { id: 1 } }] }]` inserted pet 3 while pet 1 still held person 1's slot, which failed on a unique `ownerId`: the rows below a related row are written by a nested upsert, after the other writes. Pet 3 is now inserted after it. Fixes the bug reported in [dito #398](https://github.com/ditojs/objection/issues/398).
+
+## 4.14.1 (2026-12-19)
+
+### Performance
+
+- `withGraphFetched()` and `fetchGraph()` match the related rows to their owners by number keys when the join column holds numbers, instead of a string made for every row. Loading `[pets.toys, movies]` for 10,000 people, 100,000 models in all, spent 26 to 29 ms per load matching rows instead of 65 to 80 ms, in a CPU profile on a mocked database. An id `1` still matches a foreign key `'1'`, and `'007'` still doesn't match `7`.
+- The query of an eager load takes the values of a one-column key of its owners without an array for each owner. In the same profile, collecting them took 13 to 14 ms per load instead of 17 to 18 ms. The SQL and its bindings are unchanged.
+
+## 4.14.0 (2026-12-19)
+
+### Features
+
+- `limitPerParent(n)` keeps the first `n` related rows of each owner, in the order of the query, in a query of a relation: a modifier of `withGraphFetched()`, `$relatedQuery()` or `relatedQuery().for()`. `limit(n)` limits the rows of all owners together. The database numbers the rows of each owner with `row_number()`, so the other rows aren't loaded: the 3 largest of 500 items for each of 100 owners took 52 ms instead of 95 ms on MySQL 8.4, and 49 ms instead of 149 ms on Postgres. See [limitPerParent()](/api/query-builder/find-methods.md#limitperparent).
+
+## 4.13.1 (2026-12-19)
+
+### Fixes
+
 - `upsertGraph()` gives the related rows of every place of a row the same key. With `[{ id: 3, code: 'x' }, { id: 3, notes: [{ name: 'nn' }] }]`, the new note got the old code, or a foreign key error, since the second place leaves the code out and the first patched it later. The note now gets `'x'`, after the patch. A place that changes a key is patched before the writes of the other places that read it. When both places patch the row, the second writes the same code again. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.13.0 (2026-12-19)
+
+### Features
+
+- `useSqlCache` (alpha) caches `patch()` and `update()` of plain values, like `Person.query().patch({ name }).findById(id)` and `person.$query().patch({ age })`, after the `$beforeUpdate()` hooks. A patch with `null`, `raw()` or a field expression is built as usual.
+
+## 4.12.23 (2026-12-19)
+
+### Fixes
+
 - `upsertGraph()` with `unrelate` swaps the rows of two `HasOneRelation` slots whose keys the schema or the database requires. The rows left their slots by setting their keys to null, which failed the schema's `ownerId: { type: 'integer' }`, or a `NOT NULL` column. The key is now cleared without validation, as the row's relate gives it the new key right after, and not at all where the column doesn't allow null. Ported from [ditojs/objection](/fork/dito.md).
 - `upsertGraph()` on MySQL and MariaDB, outside a transaction, writes the rows that move between `HasOneRelation` slots one at a time. Two of them, written at once on two connections, could deadlock on the locks of a unique key: 2 of 25 swaps did in the tests.
+
+## 4.12.22 (2026-12-19)
+
+### Fixes
+
 - `upsertGraph()` inserts a row into the slot of a `HasOneRelation` after the current row of the slot moves to an owner that the graph inserts. With person 3 new, `[{ id: 1, onePet: { id: 3, name: 'c' } }, { id: 3, onePet: { id: 1 } }]` inserted pet 3 while pet 1 still held person 1's slot, which failed on a unique `ownerId`. Pet 3, and new rows that read its keys, are now inserted after the move. If a relate or patch reads them, the order stays as before. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.12.21 (2026-12-19)
+
+### Fixes
+
 - `upsertGraph()` relates the rows of a model's `HasManyRelation` by the key that its `BelongsToOneRelation` relates, like the `siblings` of `{ id: 10, owner: { id: 2 }, siblings: [{ id: 11 }] }`, which follow pet 10 to person 2. They moved first with pet 10's old `ownerId`, as the owner relate writes the new one later, and were lost when that owner was deleted. Ported from [ditojs/objection](/fork/dito.md).
 
 ## 4.12.20 (2026-12-19)

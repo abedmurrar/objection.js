@@ -204,6 +204,11 @@ class GraphOptions {
     );
   }
 
+  // Whether the options ask to relate the node, whether or not it can be.
+  hasRelateOption(node: GraphNode): boolean {
+    return this._hasOption(node, RELATE);
+  }
+
   shouldRelate(node: GraphNode, graphData: GraphData): boolean {
     return !this._hasOption(node, NO_RELATE) && this.shouldRelateIgnoreDisable(node, graphData);
   }

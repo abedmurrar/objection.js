@@ -1,6 +1,13 @@
 const os = require('node:os');
 const path = require('node:path');
 const TestSession = require('./../../testUtils/TestSession');
+const { Model } = require('../../');
+
+// OBJECTION_TEST_SQL_CACHE=1 runs the whole suite with `Model.useSqlCache` on,
+// so every plain query of the tests goes through the SQL cache.
+if (process.env.OBJECTION_TEST_SQL_CACHE) {
+  Model.useSqlCache = true;
+}
 
 // Helps debugging.
 

@@ -103,10 +103,11 @@ function propKeyN(model: Model, props: readonly string[]): string {
   return key;
 }
 
-// The key of `values`, like `propKey()` of a model with them.
-function valuesKey(values: readonly unknown[]): string {
+// A key of `values` for a Map, like `propKey()` of a model with them, except
+// that one value has the key of `valueKey()`.
+function valuesKey(values: readonly unknown[]): string | number {
   if (values.length === 1) {
-    return PROP_KEY_PREFIX + propToStr(values[0]);
+    return valueKey(values[0]);
   }
 
   let key = PROP_KEY_PREFIX + compositePropToStr(values[0]);
@@ -116,6 +117,22 @@ function valuesKey(values: readonly unknown[]): string {
   }
 
   return key;
+}
+
+// A key of one value for a Map. Two values get the same key when `propToStr()`
+// gives them the same string, so `1`, `'1'` and `1n` share a key, as a foreign
+// key read from a `bigint` column is a string on postgres and MySQL. The key is
+// a number when the string is the string of a number: a number is a faster Map
+// key than a string made for each row.
+function valueKey(value: unknown): string | number {
+  if (typeof value === 'number') {
+    return value;
+  }
+
+  const str = propToStr(value);
+  const num = +str;
+
+  return `${num}` === str ? num : str;
 }
 
 function propToStr(value: unknown): string {
@@ -159,4 +176,13 @@ function isNullOrUndefined(val: unknown): val is null | undefined {
   return val === null || val === undefined;
 }
 
-export { PROP_KEY_PREFIX, propToStr, compositePropToStr, values, valuesKey, hasProps, propKey };
+export {
+  PROP_KEY_PREFIX,
+  propToStr,
+  compositePropToStr,
+  values,
+  valueKey,
+  valuesKey,
+  hasProps,
+  propKey,
+};

@@ -39,8 +39,8 @@ So there is no hot spot of our own left in small queries. The large gain that re
 | # | Item | Size | Checked | Notes |
 | --- | --- | --- | --- | --- |
 | 4 | `[ ]` **Parse JSON columns once.** When the driver already parsed a JSON column, or the model is read again, skip the second parse. | medium | idea, from [dito #205](https://github.com/ditojs/objection/issues/205) | Changes what a string in a JSON column becomes, so it may belong in 5.0. Measure first. |
-| 5 | `[ ]` **Eager loading with a limit per parent** (`limitPerParent`): the first N children of every parent in one query, with a window function, instead of all children. | medium | idea, in dito | The window ordering helper it needs is already in `src/queryBuilder/operations/windowOrder.ts`. |
-| 6 | `[ ]` **Large eager loads**: profile `withGraphFetched()` of 10,000 parents with two levels, for memory and time. | medium | idea | The benchmark for it is skipped today (`tests/integration/withGraph.js`, "big data"). |
+| 5 | `[x]` **Eager loading with a limit per parent** (`limitPerParent`): the first N children of every parent in one query, with a window function, instead of all children. | medium | shipped in 4.14.0 | The 3 largest of 500 items for each of 100 owners took 52 ms instead of 95 ms on MySQL 8.4, and 49 ms instead of 149 ms on Postgres. |
+| 6 | `[~]` **Large eager loads**: profile `withGraphFetched()` of 10,000 parents with two levels, for memory and time. | medium | in a PR | Profiled on MySQL: objection adds about 100 ms to knex's 165 ms for 100,000 models. Matching the related rows to their owners was the largest part, and uses number keys in a PR, which also collects the owner ids without an array for each owner. Left: the garbage collector's share. The benchmark is still skipped (`tests/integration/withGraph.js`, "big data"). |
 
 Tried and dropped, so they aren't tried again:
 
@@ -54,8 +54,8 @@ Bugs that a script reproduced on the fork in the review of the upstream and dito
 
 | # | Item | Size | Checked | Notes |
 | --- | --- | --- | --- | --- |
-| 1 | `[~]` **Graph writes run in the wrong order**: an insert runs before the patch of a key it depends on. | large | reproduced ([dito #428](https://github.com/ditojs/objection/issues/428), [#491](https://github.com/ditojs/objection/issues/491)) | Part one shipped in 4.12.4 (#129), from dito 5f9bdc4e and dedb4582, and moves onto `NOT NULL` keys with `unrelate` in 4.12.11. dito's `upsertGraphMoves.js`, run on the fork through a scratch harness, passes 38 of 63. Of the 25 left, 11 need dito's 4.0 breaking changes (markers, a `NotFoundError` for a relate that finds no row, `InvalidGraph` for conflicting places, the same keys in all places of a row) and belong to 5.0. The other 14 are bugs: keys read through a related or `#ref` model (5), swapped `HasOneRelation` slots (4), and rows in two places (5). dito fixed them in its graph rewrite (90869e85 and #427), which the fork's graph code can't take as is. |
-| 3 | `[~]` **Smaller graph bugs**: dito #473. | medium | reproduced | #220 shipped in 4.12.2, #311 in 4.12.8, #217 as a warning in 4.12.9 (a throw in 5.0), #356 in 4.12.7, the id paths that collide (40248f49) in 4.12.6. #473 (a0acb2a8) is a feature, left out. |
+| 1 | `[~]` **Graph writes run in the wrong order**: an insert runs before the patch of a key it depends on. | large | reproduced ([dito #428](https://github.com/ditojs/objection/issues/428), [#491](https://github.com/ditojs/objection/issues/491)) | Part one shipped in 4.12.4 (#129), and moves onto `NOT NULL` keys with `unrelate` in 4.12.11. Since then, 4.12.12 to 4.12.21 and the stack #159, #160, #155 and #164 fix the moves between `HasOneRelation` slots, the keys of a row in two places, and the relates of a new owner, and 4.14.6 (#170, #171, #174, #185) the keys read through a related or `#ref` model, each with tests in `tests/integration/misc/upsertGraphOrder.js` and `graphKeyOrder.js`. Left: a row that lists itself in its own relation. We fix these in the fork's own graph code, one reproduced case at a time; other forks' rewrites are a reference, not the plan. |
+| 3 | `[~]` **Smaller graph bugs**: dito #473. | medium | in a PR | #220 shipped in 4.12.2, #311 in 4.12.8, #217 as a warning in 4.12.9 (a throw in 5.0), #356 in 4.12.7, the id paths that collide (40248f49) in 4.12.6. #473 crashed after the first write when `relate` gave a model by a key that isn't its id: fixed in a PR with our own design, which also covers many-to-many. |
 
 Shipped on 2026-12-19: fix 2, the extra `$beforeUpdate()` (4.12.1); fix 4, field expressions with `pickJsonSchemaProperties` (4.12.10); fix 6, the error for long `withGraphJoined()` aliases says to use `minimize: true` (4.12.3), as the fork already threw instead of letting the database cut them; fix 7, a warning for owner models without the join property (4.12.5). Fix 5, the grouped `findById()`, changes SQL, so it's on the 5.0 branch.
 
@@ -69,7 +69,7 @@ Known and left as they are, the same as upstream:
 
 | # | Item | Size | Checked | Notes |
 | --- | --- | --- | --- | --- |
-| 1 | `[ ]` **Strict graph mode** for `insertGraph()` and `upsertGraph()`: the graph may only write what the options allow, and anything else throws instead of being ignored. | large, in phases | idea, in dito ([#429](https://github.com/ditojs/objection/issues/429)) | Opt-in in 4.x. After fixes 1 and 2, which touch the same code. |
+| 1 | `[~]` **Strict graph mode** for `insertGraph()` and `upsertGraph()`: `strict: true` throws instead of skipping what the graph doesn't write: models that no option writes, unknown options, and relation paths that name no relation. | medium | in review ([#165](https://github.com/abedmurrar/objection.js/pull/165)) | Our own design: one opt-in option that changes no writes. The idea came up in dito ([#429](https://github.com/ditojs/objection/issues/429)). Next, if users ask: strictness per relation. |
 | 2 | `[ ]` **`#unrelate` and `#delete` markers** in an upsert graph: say per row what happens to it, instead of by the options for the whole graph. | medium | idea, in dito | |
 | 3 | `[ ]` **`joinRelated()` with a modifier on the `ON` clause**, so a left join can filter the related rows without dropping the parents. | medium | idea, in dito | |
 
@@ -106,7 +106,7 @@ Collected until there are enough for a major release. Each needs a migration not
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-1. The rest of fix 1, by porting dito's graph-key rewrite (90869e85) test by test.
-2. Feature 1, strict graph mode, from dito 43318c5c to 45535d09.
-3. The SQL cache out of alpha: patches by id, and more databases measured.
+1. The SQL cache out of alpha: the whole integration suite runs with it on in CI (#166), patches by id (#167), then numbers on MySQL and postgres.
+2. Feature 1, strict graph mode (#165), then 5.0 item 4 on top of it.
+3. The rest of fix 1, one reproduced case at a time, with our own tests.
 4. 5.0: feedback on the beta, then `5.0.0` on `latest`.

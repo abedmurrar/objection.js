@@ -591,8 +591,9 @@ Only these are cached, after the `onBuild()` hooks have run:
 - `where()` and `andWhere()` of a column with a string, number, bigint, boolean or `Date`, and an operator of `=`, `<`, `>`, `<=`, `>=`, `<>`, `!=`, `like` or `not like`
 - `select()` of columns, `orderBy()` of a column, `limit()`, `offset()` and `first()`
 - `delete()` and `deleteById()`, without an order, a limit or an offset
+- `patch()` and `update()`, also through `$query()`, without an order, a limit or an offset, when every value of the row is a string, number, bigint, boolean or `Date`. The row is read after the `$beforeUpdate()` hooks, so the columns that they set are part of the shape
 
-A query with anything else that builds SQL is built as usual, like `orWhere()`, `whereIn()`, joins, `raw()`, a subquery, or a `null` value, which becomes `IS NULL`. So are inserts, updates and patches. Values never become part of a key, and the first run of each shape checks that knex bound exactly the values the cache read, in the same order, or the shape isn't cached. Hooks, validation and the conversion of the rows into models run as usual, and knex runs the query: the connection or transaction, its `query` events and timeouts work as before.
+A query with anything else that builds SQL is built as usual, like `orWhere()`, `whereIn()`, joins, `raw()`, a subquery, a `null` value, which becomes `IS NULL`, and patches with a `null`, `raw()` or a field expression like `'json:attr'`. So are inserts. Values never become part of a key, and the first run of each shape checks that knex bound exactly the values the cache read, in the same order, or the shape isn't cached. Hooks, validation and the conversion of the rows into models run as usual, and knex runs the query: the connection or transaction, its `query` events and timeouts work as before.
 
 Each model class and knex config keeps at most 10,000 shapes. A `wrapIdentifier` in the knex config must not depend on the query, which objection doesn't pass to it anyway. See [the SQL cache](/fork/performance.md#the-sql-cache) for the numbers.
 
