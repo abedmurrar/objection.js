@@ -8,6 +8,18 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `limitPerParent(n)` keeps the first `n` related rows of each owner, in the order of the query, in a query of a relation: a modifier of `withGraphFetched()`, `$relatedQuery()` or `relatedQuery().for()`. `limit(n)` limits the rows of all owners together. The database numbers the rows of each owner with `row_number()`, so the other rows aren't loaded: the 3 largest of 500 items for each of 100 owners took 52 ms instead of 95 ms on MySQL 8.4, and 49 ms instead of 149 ms on Postgres. See [limitPerParent()](/api/query-builder/find-methods.md#limitperparent).
 
+## 4.13.1 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` gives the related rows of every place of a row the same key. With `[{ id: 3, code: 'x' }, { id: 3, notes: [{ name: 'nn' }] }]`, the new note got the old code, or a foreign key error, since the second place leaves the code out and the first patched it later. The note now gets `'x'`, after the patch. A place that changes a key is patched before the writes of the other places that read it. When both places patch the row, the second writes the same code again. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.13.0 (2026-12-19)
+
+### Features
+
+- `useSqlCache` (alpha) caches `patch()` and `update()` of plain values, like `Person.query().patch({ name }).findById(id)` and `person.$query().patch({ age })`, after the `$beforeUpdate()` hooks. A patch with `null`, `raw()` or a field expression is built as usual.
+
 ## 4.12.23 (2026-12-19)
 
 ### Fixes
