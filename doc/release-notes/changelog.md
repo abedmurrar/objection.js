@@ -8,6 +8,18 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` patches a key that a `#ref{}` gives, like `{ id: 3, code: '#ref{p2.name}', badges: [{ name: 'nb' }] }`, before it inserts the rows that read the key, when the `#ref{}` reads a prop that the graph gives an existing model. Before, the patch waited for the inserts, which wrote the new key while the row still had the old one, so a foreign key failed. Ported from [ditojs/objection](/fork/dito.md) ([dito #491](https://github.com/ditojs/objection/issues/491)).
 
+## 4.12.12 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` moves the current row of a `HasOneRelation` out of its slot before it relates another row into the slot, when the graph relates the current row to another owner, existing or new. Before, both relates ran at the same time, or the new row came first, so a unique foreign key failed. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.12.11 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` with the `unrelate` option moves a row of a `HasManyRelation` to a new owner without unrelating it first, like it already did without the option. Before, it set the foreign key to `NULL` first, which failed when the column is `NOT NULL`. A graph that inserts a row with a unique key that the moved row still holds, like a second pet with the same name under the old owner, now fails with a `UniqueViolationError`, as it already did without the option. Rows of a `HasOneRelation` are still unrelated first, which frees their slot when the key is unique. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.10 (2026-12-19)
 
 ### Fixes
