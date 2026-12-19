@@ -8,7 +8,7 @@ import { getDialect, isSqlite, isMySql, mariaDbReturnsInsertedRows } from '../..
 import { isObject, isString } from '../../utils/objectUtils';
 import type { KnexBuilder, Model, ModelOptions, OperationOptions, QueryBuilder } from './types';
 import { removeOverriddenValues } from '../../model/modelQueryProps';
-import { readDatabaseRows } from '../../model/modelJsonAttributes';
+import { readDatabaseRows, readsJsonStrings } from '../../model/modelJsonAttributes';
 
 // The id of an inserted row as the database driver returns it.
 type InsertedId = number | bigint | string;
@@ -269,7 +269,9 @@ class InsertOperation extends QueryBuilderOperation {
 
     const isOnConflict = builder.has('onConflict');
 
-    if (isObject(ret[0])) {
+    if (isObject(ret[0]) && !readsJsonStrings(builder.modelClass())) {
+      this.mergeReturnedRows(builder, ret as Record<string, unknown>[], isOnConflict);
+    } else if (isObject(ret[0])) {
       readDatabaseRows(
         builder.unsafeKnex(),
         (rows: Record<string, unknown>[], onConflict: boolean) =>

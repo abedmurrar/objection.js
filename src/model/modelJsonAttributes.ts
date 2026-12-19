@@ -39,6 +39,14 @@ function readsParsedJson(): boolean {
   return readingParsedJson;
 }
 
+// Whether reading the rows of `modelClass` depends on the driver: only if one
+// of its JSON attributes allows strings. Otherwise every string of a JSON
+// attribute is parsed, with any driver, and the queries of the class don't
+// call `readDatabaseRows()`, which costs about 1.5% of a query of one row.
+function readsJsonStrings(modelClass: ModelClass): boolean {
+  return getJsonStringAttributes(modelClass).size !== 0;
+}
+
 function parseJsonAttributes(json: ModelJson, modelClass: ModelClass): ModelJson {
   const jsonAttr = modelClass.getJsonAttributes();
 
@@ -159,5 +167,6 @@ export {
   isJsonText,
   readDatabaseRows,
   readsParsedJson,
+  readsJsonStrings,
   tryParseJson,
 };
