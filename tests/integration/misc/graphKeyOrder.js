@@ -57,6 +57,14 @@ module.exports = (session) => {
 
       Badge = class Badge extends Model {
         static tableName = 'kgo_badge';
+
+        static relationMappings = () => ({
+          person: {
+            relation: Model.BelongsToOneRelation,
+            modelClass: Person,
+            join: { from: 'kgo_badge.personCode', to: 'kgo_person.code' },
+          },
+        });
       };
 
       Note = class Note extends Model {
@@ -183,6 +191,50 @@ module.exports = (session) => {
         ['b2', 'c2'],
         ['nb', 'x'],
       ]);
+    });
+
+    it('should patch the key of a related row before inserting the row that relates it by the key', async () => {
+      await Badge.query().upsertGraph(
+        { name: 'nb', person: { id: 3, code: 'x' } },
+        { relate: true },
+      );
+
+      expect(newBadge(await selectBadges())).to.eql(['x']);
+      expect(await knex('kgo_person').where('id', 3).first('code')).to.eql({ code: 'x' });
+    });
+
+    it('should patch the key of a related row before patching the row that relates it by the key', async () => {
+      // noDelete keeps person 2, the badge's person before.
+      await Badge.query().upsertGraph(
+        { id: 301, person: { id: 3, code: 'x' } },
+        { relate: true, noDelete: true },
+      );
+
+      expect((await selectBadges()).map((it) => [it.id, it.personCode])).to.eql([
+        [300, 'c1'],
+        [301, 'x'],
+      ]);
+      expect(await knex('kgo_person').orderBy('id').pluck('code')).to.eql(['c1', 'c2', 'x', 'c99']);
+    });
+
+    it('should insert a row whose #ref{} copies the key of a related row after its patch', async () => {
+      // Person 3 is related to a new person, so its patch, which writes the
+      // new code, waits for that insert.
+      await Person.query().upsertGraph(
+        [
+          { name: 'new parent', code: 'np', children: [{ id: 3, '#id': 'moved', code: 'x' }] },
+          { id: 2, children: [{ name: 'mentee', mentorCode: '#ref{moved.code}' }] },
+        ],
+        { relate: true, allowRefs: true },
+      );
+
+      const rows = await knex('kgo_person').select('name', 'code', 'mentorCode', 'parentId');
+      const byName = Object.fromEntries(rows.map((row) => [row.name, row]));
+      expect(byName.p3.code).to.equal('x');
+      expect(byName.mentee.mentorCode).to.equal('x');
+      expect(byName.p3.parentId).to.equal(
+        (await knex('kgo_person').where('code', 'np').first('id')).id,
+      );
     });
 
     it('should patch the key before inserting a row into a HasOneRelation by it', async () => {
