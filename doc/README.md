@@ -32,6 +32,9 @@ features:
   - title: Cursor pagination
     details: cursorPage(20, after) pages by the sort columns instead of an offset, with no count query. The page at row 50,000 took under 1 ms where page() took 31 to 69 ms on MySQL and MariaDB.
     link: /recipes/paging#cursor-pagination
+  - title: The first related rows of each parent
+    details: limitPerParent(3) in a withGraphFetched() modifier loads the first 3 related rows of each parent in one query, instead of all of them. 52 ms instead of 95 ms on MySQL for 100 parents of 500 rows each.
+    link: /api/query-builder/find-methods#limitperparent
   - title: Tracing built in
     details: Every query is published on Node's diagnostics_channel with its model, relation and SQL, never its values, for OpenTelemetry and APM tools. Nothing to install or configure.
     link: /recipes/tracing
