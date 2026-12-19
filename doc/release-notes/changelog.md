@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- The `on` option of `joinRelated()` and its variants adds conditions to the `ON` clause of a joined table, by the table's alias: `leftJoinRelated('pets', { on: { pets: (join) => join.on('pets.age', '>', 'persons.age') } })` keeps every person and joins only their older pets. A modifier can't compare the related table with its owner, since it filters it in a subquery of its own. The conditions go in parentheses after the keys of the relation, so an `orOn()` can't join the rows of other owners. A key that names no joined table throws. See [Conditions on the join](/api/query-builder/join-methods.md#conditions-on-the-join).
+
 ## 4.13.1 (2026-12-19)
 
 ### Fixes

@@ -48,6 +48,10 @@ export interface JoinTableExtra {
   aliasProp: string;
 }
 
+// A callback of the `on` option of `joinRelated()`: it adds conditions to the
+// join of a related table.
+export type JoinCondition = (join: RelationQueryBuilder) => void;
+
 export interface RelationJoinOptions {
   joinOperation?: string;
   relatedTableAlias?: string;
@@ -55,6 +59,33 @@ export interface RelationJoinOptions {
   relatedTable?: string;
   ownerTable?: string;
   joinTableAlias?: string;
+  joinConditions?: readonly JoinCondition[];
+}
+
+// Adds the conditions of the `on` option to the join of the related table,
+// each in a group of its own after the keys of the relation, so that an
+// `orOn()` in one can't join the rows of other owners. A callback runs on a
+// join builder of its own first: knex writes an empty group as a dangling
+// `and`, so a callback that adds nothing adds no group.
+export function addJoinConditions(
+  join: RelationQueryBuilder,
+  conditions: readonly JoinCondition[] | undefined,
+): void {
+  if (conditions === undefined) {
+    return;
+  }
+
+  for (const condition of conditions) {
+    const group = join.constructor.forClass(join.modelClass());
+
+    condition(group);
+
+    if (group.has(true)) {
+      join.andOn((inner: RelationQueryBuilder) => {
+        inner.copyFrom(group, true);
+      });
+    }
+  }
 }
 
 type RelationConstructor = new (relationName: string, OwnerClass: RelationModelClass) => Relation;
@@ -234,6 +265,7 @@ class Relation {
       relatedJoinSelectQuery = this.relatedModelClass.query().childQueryOf(builder),
       relatedTable = builder.tableNameFor(this.relatedModelClass),
       ownerTable = builder.tableRefFor(this.ownerModelClass),
+      joinConditions,
     }: RelationJoinOptions = {},
   ): RelationQueryBuilder {
     let relatedJoinSelect = this.applyModify(relatedJoinSelectQuery).as(relatedTableAlias);
@@ -253,6 +285,8 @@ class Relation {
 
         join.on(relatedRef, ownerRef);
       });
+
+      addJoinConditions(join, joinConditions);
     });
   }
 

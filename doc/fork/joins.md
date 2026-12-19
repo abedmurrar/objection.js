@@ -169,6 +169,29 @@ select `persons`.* from `persons`
 inner join `pets` on json_extract(`persons`.`settings`, '$.petId') = json_extract(`pets`.`meta`, '$.id')
 ```
 
+## Conditions on the join of `joinRelated()`
+
+The `on` option of `joinRelated()` and its variants adds conditions to the `ON` clause of a joined table, by the table's alias. A left join then filters the related rows without dropping the owners, and the conditions can compare the related table with its owner, which a modifier in the relation expression can't, since it filters the related table in a subquery of its own.
+
+```js
+// Every person, with their pets that are older than they are, or dogs.
+await Person.query()
+  .select('persons.id', 'pets.name as petName')
+  .leftJoinRelated('pets', {
+    on: {
+      pets: (join) => join.on('pets.age', '>', 'persons.age').orOnVal('pets.species', 'dog'),
+    },
+  });
+```
+
+```sql
+select `persons`.`id`, `pets`.`name` as `petName` from `persons`
+left join `animals` as `pets` on `pets`.`ownerId` = `persons`.`id`
+and (`pets`.`age` > `persons`.`age` or `pets`.`species` = ?)
+```
+
+The conditions go in parentheses of their own after the keys of the relation, so the `orOnVal()` can't join the dogs of other people. A key that names no joined table throws. See [joinRelated()](/api/query-builder/join-methods.html#conditions-on-the-join).
+
 ## Subqueries in join callbacks
 
 On MySQL, subqueries in join callbacks used to throw `parentQuery.isUpdate is not a function`. They work now:

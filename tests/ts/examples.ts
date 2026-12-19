@@ -501,6 +501,9 @@ qb = qb.join('tablename', 'column1', '=', 'column2');
 qb = qb.outerJoin('tablename', 'column1', '=', 'column2');
 qb = qb.joinRelated('pets');
 qb = qb.joinRelated('pets', { alias: false });
+qb = qb.leftJoinRelated('pets', {
+  on: { pets: (join) => join.on('pets.age', '>', 'persons.age').orOnVal('pets.species', 'dog') },
+});
 qb = qb.where(raw('random()', 1, '2'));
 qb = qb.where(raw('random()', 1, '2'), '=', Person.knex().raw('foo'));
 qb = qb.where(Person.raw('random()', 1, '2', raw('3')));

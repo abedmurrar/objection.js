@@ -1,6 +1,12 @@
 import { withWhereScope } from '../../queryBuilder/whereScopes';
 import { getModel } from '../../model/getModel';
-import { Relation, aliasedTableName, mappingModifier, mappingBeforeInsert } from '../Relation';
+import {
+  Relation,
+  addJoinConditions,
+  aliasedTableName,
+  mappingModifier,
+  mappingBeforeInsert,
+} from '../Relation';
 import { RelationProperty } from '../RelationProperty';
 
 import { isSqlite, isMySql } from '../../utils/knexUtils';
@@ -139,6 +145,7 @@ class ManyToManyRelation extends Relation {
       relatedTable = builder.tableNameFor(this.relatedModelClass),
       ownerTable = builder.tableRefFor(this.ownerModelClass),
       joinTableAlias = defaultJoinTableAlias(this, relatedTableAlias, builder),
+      joinConditions,
     }: RelationJoinOptions = {},
   ): RelationQueryBuilder {
     let relatedJoinSelect = this.applyModify(relatedJoinSelectQuery).as(relatedTableAlias);
@@ -177,6 +184,8 @@ class ManyToManyRelation extends Relation {
 
         join.on(joinTableRelatedRef, relatedRef);
       });
+
+      addJoinConditions(join, joinConditions);
     });
   }
 

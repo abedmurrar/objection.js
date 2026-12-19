@@ -38,6 +38,9 @@ features:
   - title: Expressions without raw SQL
     details: Pet.ref('age').gte(3), fn.count().filter(...), fn.case(), window functions and more, all typed.
     link: /fork/expressions
+  - title: Conditions on related joins
+    details: leftJoinRelated('pets', { on }) adds conditions to the join of the related table, so the rows can be filtered by their owner's columns and every owner stays.
+    link: /fork/joins#conditions-on-the-join-of-joinrelated
   - title: Safer queries
     details: Escaped JSON field keys (an SQL injection in objection.js 3.1.5), orWhere() that can't match other owners' rows, a for() that is no longer ignored, and patches with joins that only change the rows the joins match.
     link: /fork/breaking-changes

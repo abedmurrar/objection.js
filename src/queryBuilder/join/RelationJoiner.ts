@@ -6,7 +6,7 @@ import { map as mapPromise } from '../../utils/promiseUtils';
 import { ValidationErrorType } from '../../model/ValidationError';
 import type { RelationExpression } from '../RelationExpression';
 import type { JoinOperationOfCall } from '../operations/eager/EagerOperation';
-import type { Relation } from '../../relations/Relation';
+import type { JoinCondition, Relation } from '../../relations/Relation';
 import type { GraphOptions, Model, ModelClass, Modifiers, QueryBuilder } from '../operations/types';
 
 import { TableTree } from './TableTree';
@@ -29,6 +29,9 @@ interface JoinOptions {
   minimize: boolean;
   separator: string;
   aliases: Record<string, string>;
+  // The callbacks of the `on` option of `joinRelated()` by the alias of the
+  // table whose join they add conditions to.
+  joinConditions?: Map<string, JoinCondition[]>;
 }
 
 // The query of each table node that has the selects of the user.
@@ -204,6 +207,8 @@ class RelationJoiner {
         builder: subqueryToJoin,
         tableNode,
       }),
+
+      joinConditions: this.options.joinConditions?.get(tableNode.alias),
     });
 
     for (const childNode of tableNode.childNodes) {

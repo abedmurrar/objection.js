@@ -13,7 +13,15 @@ Joins a set of relations described by `relationExpression`. See the examples for
 | Argument           | Type                                                      | Description                                       |
 | ------------------ | --------------------------------------------------------- | ------------------------------------------------- |
 | relationExpression | [RelationExpression](/api/types/#type-relationexpression) | An expression describing which relations to join. |
-| opt                | object                                                    | Optional options. See the examples.               |
+| opt                | object                                                    | Optional options. See below and the examples.     |
+
+##### Options
+
+| Option  | Type                                 | Description                                                                                                                                                       |
+| ------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| alias   | string \| boolean                    | The alias of the table of a single relation. `false` uses the table's name.                                                                                       |
+| aliases | object                               | Aliases by relation name, for the relations of the expression.                                                                                                    |
+| on      | object of `(join) => void` functions | Conditions to add to the `ON` clause of a joined table, by the table's alias, like `pets` or `parent:pets`. See [Conditions on the join](#conditions-on-the-join). |
 
 ##### Return value
 
@@ -91,6 +99,31 @@ await Person.query()
   .joinRelated('[pets as pt, parent as pr.[pets as pt, parent as pr]]')
   .where('pr:pt.species', 'dog');
 ```
+
+##### Conditions on the join
+
+A `where()` on a left-joined table drops the people who have no matching pet. The `on` option adds the conditions to the join instead, so every person stays, with `null` pet columns when no pet matches. The conditions can compare the related table with its owner, which a [modifier](/api/types/#type-relationexpression) of the relation expression can't: a modifier filters the related table in a subquery of its own.
+
+```js
+// Every person, with their pets that are older than they are.
+await Person.query()
+  .select('persons.id', 'pets.name as petName')
+  .leftJoinRelated('pets', {
+    on: {
+      pets: (join) => join.on('pets.age', '>', 'persons.age'),
+    },
+  });
+```
+
+```sql
+select "persons"."id", "pets"."name" as "petName"
+from "persons"
+left join "animals" as "pets"
+  on "pets"."ownerId" = "persons"."id"
+  and ("pets"."age" > "persons"."age")
+```
+
+The keys of `on` are the aliases of the joined tables, as the conditions refer to them: `pets`, `parent:pets` for a nested relation, or the alias given by `alias`, `aliases` or the expression. The function gets the [JoinBuilder](/api/query-builder/join-methods.html#join) of the join, after the keys of the relation, and its conditions go in parentheses of their own, so that an `orOn()` can't join the pets of other people. `on()` compares two columns. To compare a column with a value, use `onVal()`, which binds the value. For a many-to-many relation the conditions go on the join of the related table, after the join table. A key that names no joined table throws, and so does a value that isn't a function. The conditions of several calls on the same table all apply.
 
 ## innerJoinRelated()
 

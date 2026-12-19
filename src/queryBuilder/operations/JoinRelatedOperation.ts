@@ -1,13 +1,16 @@
 import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { RelationExpression, type RelationNode } from '../RelationExpression';
 import { RelationJoiner } from '../join/RelationJoiner';
-import { isString } from '../../utils/objectUtils';
+import { isFunction, isObject, isString } from '../../utils/objectUtils';
+import type { JoinCondition } from '../../relations/Relation';
 import type { ModelClass, OperationOptions, QueryBuilder } from './types';
 
 // The options of a `joinRelated` call.
 interface JoinRelatedOptions {
   alias?: string | boolean;
   aliases?: Record<string, string>;
+  // Conditions to add to the join of a table, by the table's alias.
+  on?: Record<string, JoinCondition>;
 }
 
 interface JoinRelatedCall {
@@ -35,6 +38,7 @@ class JoinRelatedOperation extends QueryBuilderOperation {
     const modelClass = builder.modelClass();
     const joinOperation = this.joinOperation;
     let mergedExpr = RelationExpression.create();
+    const joinConditions = new Map<string, JoinCondition[]>();
 
     for (const call of this.calls) {
       const expr = RelationExpression.create(call.expression).toPojo();
@@ -49,6 +53,10 @@ class JoinRelatedOperation extends QueryBuilderOperation {
         applyAliases(expr, modelClass, options);
       }
 
+      if (options.on !== undefined) {
+        addConditions(joinConditions, options.on);
+      }
+
       mergedExpr = mergedExpr.merge(expr);
     }
 
@@ -56,16 +64,64 @@ class JoinRelatedOperation extends QueryBuilderOperation {
       modelClass,
     });
 
-    joiner.setOptions({ joinOperation });
+    joiner.setOptions({ joinOperation, joinConditions });
     joiner.setExpression(mergedExpr);
     joiner.setModifiers(builder.modifiers());
     joiner.build(builder, false);
+
+    if (joinConditions.size !== 0) {
+      checkJoinedTables(
+        joinConditions,
+        joiner.tableTree!.nodes.slice(1).map((node) => node.alias),
+      );
+    }
   }
 
   clone(): this {
     const clone = super.clone();
     clone.calls = this.calls.slice();
     return clone;
+  }
+}
+
+function addConditions(
+  joinConditions: Map<string, JoinCondition[]>,
+  on: Record<string, JoinCondition>,
+): void {
+  if (!isObject(on)) {
+    throw new Error(
+      'joinRelated(): the on option must be an object of functions by the alias of a joined table.',
+    );
+  }
+
+  for (const alias of Object.keys(on)) {
+    const condition = on[alias];
+
+    if (!isFunction(condition)) {
+      throw new Error(
+        `joinRelated(): on.${alias} must be a function that adds conditions to the join.`,
+      );
+    }
+
+    const conditions = joinConditions.get(alias);
+
+    if (conditions) {
+      conditions.push(condition);
+    } else {
+      joinConditions.set(alias, [condition]);
+    }
+  }
+}
+
+// A condition for a table that isn't joined would be left out without a word.
+function checkJoinedTables(joinConditions: Map<string, JoinCondition[]>, aliases: string[]): void {
+  for (const alias of joinConditions.keys()) {
+    if (!aliases.includes(alias)) {
+      throw new Error(
+        `joinRelated(): the on option has conditions for the table "${alias}", which isn't joined. ` +
+          `The joined tables are ${aliases.map((it) => `"${it}"`).join(', ')}.`,
+      );
+    }
   }
 }
 
