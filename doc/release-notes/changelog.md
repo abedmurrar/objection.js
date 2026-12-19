@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` no longer throws a `NotFoundError` for the models below a model that the graph relates, like the reviews of a movie related to a person with `relate: ['movies']`. They're upserted against the current relations of the related model, and only those not related to it there still throw. Ported from [ditojs/objection](/fork/dito.md) ([dito #220](https://github.com/ditojs/objection/issues/220)).
 
+## 4.12.1 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` no longer patches a model, or calls its `$beforeUpdate()`, for props that it doesn't write to the database, like a prop that `$formatDatabaseJson()` or `pickJsonSchemaProperties` leaves out. The current rows are fetched without them, so they always counted as changed. Ids count as unchanged too, so a model that is only related, with no current row, isn't patched for its ids. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.0 (2026-12-19)
 
 ### Features
