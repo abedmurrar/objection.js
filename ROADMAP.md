@@ -1,6 +1,6 @@
 # Roadmap
 
-What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Written on 2026-12-05, updated for 4.11.0.
+What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Written on 2026-12-05, updated for 4.12.0 and 5.0.0-beta.0.
 
 What already shipped is in the [changelog](doc/release-notes/changelog.md).
 
@@ -21,7 +21,8 @@ How to read the marks:
 
 ## In review
 
-Nothing at the moment.
+- [#129](https://github.com/abedmurrar/objection.js/pull/129): fix 1, part one. `upsertGraph()` patches a key before the writes that read it.
+- [#124](https://github.com/abedmurrar/objection.js/pull/124): 5.0, on the `release/5.0` branch. Published as `5.0.0-beta.0` on the `next` dist-tag.
 
 ## Optimizations
 
@@ -54,14 +55,13 @@ Bugs that a script reproduced on the fork in the review of the upstream and dito
 
 | # | Item | Size | Checked | Notes |
 | --- | --- | --- | --- | --- |
-| 1 | `[ ]` **Graph writes run in the wrong order**: an insert runs before the patch of a key it depends on. | large | reproduced ([dito #428](https://github.com/ditojs/objection/issues/428), [#491](https://github.com/ditojs/objection/issues/491)) | dito fixed it in 5f9bdc4e and dedb4582. Paused on 2026-11-29 with the reproduction working. |
+| 1 | `[~]` **Graph writes run in the wrong order**: an insert runs before the patch of a key it depends on. | large | reproduced ([dito #428](https://github.com/ditojs/objection/issues/428), [#491](https://github.com/ditojs/objection/issues/491)) | Part one in #129, from dito 5f9bdc4e and dedb4582. Left: rows in several places of one graph, keys that come from a `#ref{}`, and swapped `HasOneRelation` slots, which dito fixed in its graph-key rewrite (90869e85). dito's own tests, run on the fork through a scratch harness, show what still fails. |
 | 2 | `[ ]` **`upsertGraph()` calls `$beforeUpdate()` on rows that didn't change**, because of how it detects changes. | medium | reproduced | dito e90a6c47 and b8dc8743. |
-| 3 | `[ ]` **Smaller graph bugs**: dito #220, #311, #217, #356 and #473, a `#ref` at the root of a graph, and two paths in a graph that collide on the same id (dito 40248f49). | medium, several pull requests | reproduced | One pull request per bug. |
+| 3 | `[ ]` **Smaller graph bugs**: dito #220, #311, #217, #356 and #473, and two paths in a graph that collide on the same id (dito 40248f49). | medium, several pull requests | reproduced | One pull request per bug. |
 | 4 | `[ ]` **Field expressions dropped with `pickJsonSchemaProperties`**: a patch of `'data:a.b'` is removed when the model picks its schema properties. | small | reproduced ([dito #204](https://github.com/ditojs/objection/issues/204)) | Check first whether 4.9.2, which fixed the neighbouring #206, covers it. |
 | 5 | `[ ]` **`findById()` conditions aren't grouped** with a composite id and an `orWhere()` after it. | small | idea ([dito #271](https://github.com/ditojs/objection/issues/271)) | Reproduce first. May change SQL, so it may belong in 5.0. |
 | 6 | `[ ]` **Identifiers longer than the database allows** in `withGraphJoined()` aliases: postgres cuts them at 63 characters, MySQL rejects them at 64. | medium | idea ([Vincit #2242](https://github.com/Vincit/objection.js/issues/2242)), reproduce first | A limit per dialect, with shortened aliases. |
 | 7 | `[ ]` **A relation whose join property is missing** on the model loads nothing, silently. Warn, or throw in strict mode. | small | idea ([Vincit #2280](https://github.com/Vincit/objection.js/issues/2280)) | |
-| 8 | `[ ]` **Review dito's commits since 2026-10-15**, about 28 of them. Most of what they fix has shipped here from our own triage, but nobody has gone through the list. | medium | not checked | Port what's better than ours, credit it, and note in `doc/fork/dito.md` what was skipped and why. |
 
 Known and left as they are, the same as upstream:
 
@@ -93,7 +93,7 @@ The type of `toJSON()` is in [5.0](#50-breaking-changes).
 | # | Item | Size | Notes |
 | --- | --- | --- | --- |
 | 1 | `[ ]` **Pin the Postgres image.** `docker-compose.yml` uses `postgres` without a version, so the tested version changes without notice. | small | Needs a go-ahead on the version. |
-| 2 | `[ ]` **Delete the `NPM_TOKEN` secret** in GitHub and set npm's publishing access to "Require two-factor authentication and disallow bypass 2fa tokens". Releases use trusted publishing since 4.9.7. | small | The owner's step, in the GitHub and npm settings. |
+| 2 | `[ ]` **Set npm's publishing access** to "Require two-factor authentication and disallow bypass 2fa tokens". Releases use trusted publishing since 4.9.7, and the `NPM_TOKEN` secret is deleted. | small | The owner's step, in the npm settings. |
 
 ## 5.0: breaking changes
 
@@ -121,6 +121,7 @@ These wait for the owner:
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-1. Fixes 1 and 2, the graph write order and the extra `$beforeUpdate()`.
+1. The rest of fix 1, by porting dito's graph-key rewrite test by test, then fix 2, the extra `$beforeUpdate()`.
 2. The rest of the fixes, then feature 1, strict graph mode.
 3. The SQL cache out of alpha: patches by id, and more databases measured.
+4. 5.0: feedback on the beta, then `5.0.0` on `latest`.

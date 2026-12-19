@@ -284,6 +284,10 @@ function checkForErrors(graphData: GraphData, builder: QueryBuilder): void {
 
 function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): void {
   const { graphOptions, currentGraph, graph } = graphData;
+  // The branches below related nodes are upserted and checked by nested
+  // `upsertGraph` calls, against the current graphs of the related nodes
+  // (dito #220). Only found once a node is missing.
+  let nestedNodes: Set<GraphNode> | null = null;
 
   for (const node of graph.nodes) {
     if (
@@ -292,6 +296,16 @@ function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): vo
       !graphOptions.shouldRelateIgnoreDisable(node, graphData) &&
       !currentGraph.nodeForNode(node)
     ) {
+      nestedNodes ??= new Set(
+        graph.nodes
+          .filter((node) => graphOptions.shouldRelate(node, graphData))
+          .flatMap((node) => node.descendantRelationNodes),
+      );
+
+      if (nestedNodes.has(node)) {
+        continue;
+      }
+
       if (!node.parentNode) {
         throw node.modelClass.createNotFoundError(builder.context(), {
           message: `root model (id=${node.obj.$id()}) does not exist. If you want to insert it with an id, use the insertMissing option`,
