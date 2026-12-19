@@ -70,31 +70,31 @@ class GraphInsert extends GraphOperation {
     // The kept places include pruned nodes, which aren't written here.
     let graphNodes: Set<GraphNode> | null = null;
 
-    for (const node of this.graph.nodes) {
-      if ((node.action !== 'patch' && node.action !== 'relate') || node.isReference) {
+    for (const [place, edges] of this.dependencies) {
+      if ((place.action !== 'patch' && place.action !== 'relate') || place.isReference) {
         continue;
       }
 
-      const places = this.graphData.keptPlacesOfRow(node);
-
-      if (places.length < 2) {
-        continue;
-      }
-
-      const ownProps = this._getFilledProps(node);
-      graphNodes ??= new Set(this.graph.nodes);
-
-      for (const place of places) {
-        if (place === node || place.isReference || !graphNodes.has(place)) {
+      for (const edge of edges) {
+        // A key that relates an existing row is known before the writes, and
+        // the other places read it then, see `writtenValueOf()`.
+        if (
+          edge.type !== ModelGraphEdge.Type.Relation ||
+          !edge.relation.isObjectionBelongsToOneRelation ||
+          !edge.isOwnerNode(place) ||
+          this.currentGraph.nodeForNode(edge.relatedNode)
+        ) {
           continue;
         }
 
-        for (const edge of this.dependencies.get(place) ?? []) {
+        for (const node of this.graphData.keptPlacesOfRow(place)) {
+          graphNodes ??= new Set(this.graph.nodes);
+
           if (
-            edge.type === ModelGraphEdge.Type.Relation &&
-            edge.relation.isObjectionBelongsToOneRelation &&
-            edge.isOwnerNode(place) &&
-            !edge.relation.ownerProp.props.some((prop) => ownProps.includes(prop))
+            node !== place &&
+            !node.isReference &&
+            graphNodes.has(node) &&
+            !this._fillsOwnKey(node, edge.relation.ownerProp.props)
           ) {
             this._addPlaceEdge(node, { place, edge }, placeEdges);
           }
@@ -103,6 +103,22 @@ class GraphInsert extends GraphOperation {
     }
 
     return placeEdges;
+  }
+
+  // Whether a relation of `node` itself fills one of `props`.
+  _fillsOwnKey(node: GraphNode, props: string[]): boolean {
+    for (const edge of this.dependencies.get(node) ?? []) {
+      if (
+        edge.type === ModelGraphEdge.Type.Relation &&
+        (edge.isOwnerNode(node) ? edge.relation.ownerProp : edge.relation.relatedProp).props.some(
+          (prop) => props.includes(prop),
+        )
+      ) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   _addPlaceEdge(node: GraphNode, placeEdge: PlaceEdge, placeEdges: PlaceEdges): void {
@@ -230,9 +246,11 @@ class GraphInsert extends GraphOperation {
       }
     }
 
-    for (const { place, edge } of this.placeEdges.get(node) ?? []) {
-      if (this._waitsFor(edge, edge.getOtherNode(place), handledNodes)) {
-        return true;
+    if (this.placeEdges.size !== 0) {
+      for (const { place, edge } of this.placeEdges.get(node) ?? []) {
+        if (this._waitsFor(edge, edge.getOtherNode(place), handledNodes)) {
+          return true;
+        }
       }
     }
 
@@ -257,7 +275,10 @@ class GraphInsert extends GraphOperation {
     let props: string[];
 
     // A model without dependencies has no filled props.
-    if (!this.dependencies.has(dependencyNode) && !this.placeEdges.has(dependencyNode)) {
+    if (
+      !this.dependencies.has(dependencyNode) &&
+      (this.placeEdges.size === 0 || !this.placeEdges.has(dependencyNode))
+    ) {
       return false;
     } else if (edge.type === ModelGraphEdge.Type.Relation) {
       props = (
@@ -279,8 +300,10 @@ class GraphInsert extends GraphOperation {
   _getFilledProps(node: GraphNode): string[] {
     const props: string[] = [];
 
-    for (const { edge } of this.placeEdges?.get(node) ?? []) {
-      props.push(...edge.relation.ownerProp.props);
+    if (this.placeEdges.size !== 0) {
+      for (const { edge } of this.placeEdges.get(node) ?? []) {
+        props.push(...edge.relation.ownerProp.props);
+      }
     }
 
     for (const edge of this.dependencies.get(node) ?? []) {

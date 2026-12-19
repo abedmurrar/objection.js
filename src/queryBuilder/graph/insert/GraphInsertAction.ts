@@ -174,8 +174,10 @@ class GraphInsertAction extends GraphAction {
         }
       }
 
-      for (const { place, edge } of this.placeEdges.get(node) ?? []) {
-        this._resolvePlaceDependency(node, edge.getOtherNode(place), edge);
+      if (this.placeEdges.size !== 0) {
+        for (const { place, edge } of this.placeEdges.get(node) ?? []) {
+          this._resolvePlaceDependency(node, edge.getOtherNode(place), edge);
+        }
       }
     }
   }
