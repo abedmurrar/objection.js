@@ -3301,6 +3301,19 @@ declare namespace Objection {
      * An invalid cursor throws a `ValidationError` of type `InvalidCursor`.
      */
     cursorPage(limit: number, after?: string | null): this['~cursorPage'];
+    /**
+     * Keeps the first `limit` related rows of each owner, in the order of the
+     * query, in a query of a relation: in a modifier of `withGraphFetched()`,
+     * in `$relatedQuery()` or in `relatedQuery().for()`. `limit()` limits the
+     * rows of all owners together.
+     *
+     * ```ts
+     * const people = await Person.query().withGraphFetched('pets(firstTwo)').modifiers({
+     *   firstTwo: (query) => query.orderBy('name').limitPerParent(2),
+     * });
+     * ```
+     */
+    limitPerParent(limit: number): this;
     range(): this['~page'];
     range(start: number, end: number): this['~page'];
     offset(offset: number, options?: boolean | Readonly<{ skipBinding?: boolean }>): this;

@@ -16,6 +16,18 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `insertGraph()` throws a `ValidationError` of type `InvalidGraph` for new models below a related model, instead of dropping them with a warning. Models with ids there are left alone, as before. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #217](https://github.com/ditojs/objection/issues/217)).
 - `findById()` and `findByIds()` keep their id condition in its own group, so `orWhere()` can't widen it: `findById(1).orWhere(b)` is `id = 1 and (b)`, where 4.x built `id = 1 or b`. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #271](https://github.com/ditojs/objection/issues/271)).
 
+## 4.14.0 (2026-12-19)
+
+### Features
+
+- `limitPerParent(n)` keeps the first `n` related rows of each owner, in the order of the query, in a query of a relation: a modifier of `withGraphFetched()`, `$relatedQuery()` or `relatedQuery().for()`. `limit(n)` limits the rows of all owners together. The database numbers the rows of each owner with `row_number()`, so the other rows aren't loaded: the 3 largest of 500 items for each of 100 owners took 52 ms instead of 95 ms on MySQL 8.4, and 49 ms instead of 149 ms on Postgres. See [limitPerParent()](/api/query-builder/find-methods.md#limitperparent).
+
+## 4.13.1 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` gives the related rows of every place of a row the same key. With `[{ id: 3, code: 'x' }, { id: 3, notes: [{ name: 'nn' }] }]`, the new note got the old code, or a foreign key error, since the second place leaves the code out and the first patched it later. The note now gets `'x'`, after the patch. A place that changes a key is patched before the writes of the other places that read it. When both places patch the row, the second writes the same code again. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.13.0 (2026-12-19)
 
 ### Features

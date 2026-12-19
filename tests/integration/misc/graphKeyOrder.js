@@ -11,8 +11,9 @@ module.exports = (session) => {
     let Person;
     let Badge;
     let Pet;
+    let Note;
 
-    const tables = ['kgo_award', 'kgo_badge', 'kgo_pet', 'kgo_person'];
+    const tables = ['kgo_note', 'kgo_award', 'kgo_badge', 'kgo_pet', 'kgo_person'];
 
     async function dropTables() {
       for (const table of tables) {
@@ -42,6 +43,12 @@ module.exports = (session) => {
         table.string('personCode').references('kgo_person.code').onUpdate('CASCADE');
         table.integer('badgeId');
       });
+      // Without a foreign key, which would cascade a changed code to the notes.
+      await knex.schema.createTable('kgo_note', (table) => {
+        table.increments('id').primary();
+        table.string('name');
+        table.string('personCode');
+      });
       await knex.schema.createTable('kgo_pet', (table) => {
         table.increments('id').primary();
         table.string('name');
@@ -50,6 +57,10 @@ module.exports = (session) => {
 
       Badge = class Badge extends Model {
         static tableName = 'kgo_badge';
+      };
+
+      Note = class Note extends Model {
+        static tableName = 'kgo_note';
       };
 
       Pet = class Pet extends Model {
@@ -88,6 +99,11 @@ module.exports = (session) => {
             modelClass: Badge,
             join: { from: 'kgo_person.code', to: 'kgo_badge.personCode' },
           },
+          notes: {
+            relation: Model.HasManyRelation,
+            modelClass: Note,
+            join: { from: 'kgo_person.code', to: 'kgo_note.personCode' },
+          },
           firstBadge: {
             relation: Model.HasOneRelation,
             modelClass: Badge,
@@ -105,7 +121,7 @@ module.exports = (session) => {
         });
       };
 
-      for (const modelClass of [Person, Badge, Pet]) {
+      for (const modelClass of [Person, Badge, Pet, Note]) {
         modelClass.knex(knex);
       }
     });
@@ -113,6 +129,7 @@ module.exports = (session) => {
     after(dropTables);
 
     beforeEach(async () => {
+      await knex('kgo_note').delete();
       await knex('kgo_award').delete();
       await knex('kgo_badge').delete();
       await knex('kgo_pet').delete();
@@ -301,6 +318,31 @@ module.exports = (session) => {
       expect(await selectCode(1)).to.eql({ code: 'c1' });
       expect(newBadge(await selectBadges())).to.eql(['c1']);
       expect(await knex('kgo_award').select('personCode')).to.eql([{ personCode: 'c1' }]);
+    });
+
+    it('should relate new rows by the key that another place of a row under noUpdate writes', async () => {
+      await Person.query().upsertGraph(
+        [
+          { id: 1, code: 'x' },
+          { id: 99, children: [{ id: 1, code: 'x', badges: [{ id: 300 }, { name: 'nb' }] }] },
+        ],
+        { noUpdate: ['children'], noDelete: true },
+      );
+
+      expect(await selectCode(1)).to.eql({ code: 'x' });
+      expect(newBadge(await selectBadges())).to.eql(['x']);
+    });
+
+    it('should give the related rows of a place the key that another place of the row patches', async () => {
+      await Person.query().upsertGraph([
+        { id: 3, code: 'x' },
+        { id: 3, notes: [{ name: 'nn' }] },
+      ]);
+
+      expect(await selectCode(3)).to.eql({ code: 'x' });
+      expect(await knex('kgo_note').select('name', 'personCode')).to.eql([
+        { name: 'nn', personCode: 'x' },
+      ]);
     });
   });
 };

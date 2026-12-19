@@ -88,6 +88,8 @@ class GraphData {
   // See `keptNodesForRow()` and `placedNodesForRow()`.
   declare _keptNodesByRowKey: Map<string, GraphNode[]> | null;
   declare _placedNodesByRowKey: Map<string, GraphNode[]> | null;
+  // Whether a row has several nodes in `_keptNodesByRowKey`.
+  declare _hasRepeatedKeptRow: boolean;
 
   constructor({ graph, currentGraph, graphOptions, nodeDbExistence }: GraphDataOptions) {
     this.graph = graph;
@@ -98,6 +100,7 @@ class GraphData {
     this.nodeDbExistence = nodeDbExistence;
     this._keptNodesByRowKey = null;
     this._placedNodesByRowKey = null;
+    this._hasRepeatedKeptRow = false;
   }
 
   // Decides what to do with each node once, before the first write, since the
@@ -148,16 +151,26 @@ class GraphData {
     // It's called while the nodes of the current graph are planned, after
     // those of the graph: the nodes of the graph have their actions, and the
     // pruned ones don't.
-    this._keptNodesByRowKey ??= groupByRowKey(
-      this.nodesBeforePruning,
-      (node) => node.hasId && isKeptNode(node),
-    );
-
     return (
-      this._keptNodesByRowKey.get(getRowKey(currentNode)) ??
+      this._keptRows().get(getRowKey(currentNode)) ??
       this.graphOptions.outerGraphData?.placedNodesForRow(currentNode) ??
       NO_NODES
     );
+  }
+
+  // The nodes of the graph that keep their rows, by their row keys.
+  _keptRows(): Map<string, GraphNode[]> {
+    if (this._keptNodesByRowKey === null) {
+      const [groups, isRepeated] = groupByRowKey(
+        this.nodesBeforePruning,
+        (node) => node.hasId && isKeptNode(node),
+      );
+
+      this._keptNodesByRowKey = groups;
+      this._hasRepeatedKeptRow = isRepeated;
+    }
+
+    return this._keptNodesByRowKey;
   }
 
   // For the recursive `upsertGraph()` calls below related nodes, which run
@@ -173,12 +186,33 @@ class GraphData {
     this._placedNodesByRowKey ??= groupByRowKey(
       this.nodesBeforePruning,
       (node) => (node.action === 'insert' || isKeptNode(node)) && node.obj.$hasId(),
-    );
+    )[0];
 
     return (
       this._placedNodesByRowKey.get(getRowKey(currentNode)) ??
       this.graphOptions.outerGraphData?.placedNodesForRow(currentNode)
     );
+  }
+
+  // The nodes that patch the row of `node`, `node` included if it patches it:
+  // a row can be in several places of the graph. Only call this for a node
+  // that patches its row, after `planActions()`.
+  patchPlacesOfRow(node: GraphNode): GraphNode[] {
+    return this.hasRowPatchedInPlaces()
+      ? (this._keptRows()
+          .get(getRowKey(node))
+          ?.filter(
+            (place) => place.action === 'patch' && !place.isReference && !place.isDbReference,
+          ) ?? [node])
+      : [node];
+  }
+
+  // Whether the graph may patch a row in more than one place: whether it keeps
+  // a row in more than one place. The map of the kept rows is built for most
+  // upserts anyway, so this test is free.
+  hasRowPatchedInPlaces(): boolean {
+    this._keptRows();
+    return this._hasRepeatedKeptRow;
   }
 }
 
@@ -207,11 +241,14 @@ function isUpsertedBelowRelatedNode(node: GraphNode): boolean {
 
 const NO_NODES: GraphNode[] = [];
 
+// The nodes that pass `filter`, by their row keys, and whether a row has
+// several of them.
 function groupByRowKey(
   nodes: GraphNode[],
   filter: (node: GraphNode) => boolean,
-): Map<string, GraphNode[]> {
+): [Map<string, GraphNode[]>, boolean] {
   const groups = new Map<string, GraphNode[]>();
+  let isRepeated = false;
 
   for (const node of nodes) {
     if (filter(node)) {
@@ -220,13 +257,14 @@ function groupByRowKey(
 
       if (group) {
         group.push(node);
+        isRepeated = true;
       } else {
         groups.set(key, [node]);
       }
     }
   }
 
-  return groups;
+  return [groups, isRepeated];
 }
 
 function getRowKey(node: GraphNode): string {

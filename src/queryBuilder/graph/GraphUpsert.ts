@@ -63,7 +63,7 @@ class GraphUpsert {
     checkForErrors(graphData, builder);
     pruneGraphs(graphData);
     graphData.planActions();
-    keepStoredKeysOfPreservedRows(graphData);
+    shareRowKeys(graphData);
 
     await executeOperations(graphData, builder);
 
@@ -425,37 +425,65 @@ function checkForHasManyRelateErrors(graphData: GraphData): void {
 // recursively, one action at a time (#212, #214). The actions of every
 // operation are created before the first one runs, so an error in creating
 // them, e.g. for a cycle, writes nothing.
-// A row under `noUpdate` writes none of its own columns, so the keys that its
-// related rows read from it keep their stored values, unless another place of
-// the row writes them: `{ id: 1, code: 'zz', badges: [{ name: 'nb' }] }`
-// gives the new badge the code that person 1 has, not `'zz'`.
-function keepStoredKeysOfPreservedRows(graphData: GraphData): void {
-  const { graph, currentGraph, graphOptions } = graphData;
+// The places of a row give their related rows the same keys: the value that a
+// place which writes the key gives, else the stored one. A place under
+// `noUpdate` writes none of its own columns, so with
+// `{ id: 1, code: 'zz', badges: [{ name: 'nb' }] }` the new badge gets the code
+// that person 1 has, not `'zz'`. A place that leaves the key out, like
+// `{ id: 3, badges: [{ name: 'nb' }] }` next to `{ id: 3, code: 'x' }`, gives
+// its badges `'x'`. Ids are never written, so they're skipped at once.
+function shareRowKeys(graphData: GraphData): void {
+  const { graphOptions } = graphData;
 
-  if (graphOptions.isInsertOnly() || !graphOptions.options.noUpdate) {
+  // Only `noUpdate` leaves places unwritten, and only a row in several places
+  // has other places to read from.
+  if (
+    graphOptions.isInsertOnly() ||
+    (!graphOptions.options.noUpdate && !graphData.hasRowPatchedInPlaces())
+  ) {
     return;
   }
 
-  for (const node of graph.nodes) {
-    const currentNode = node.isReference ? null : currentGraph.nodeForNode(node);
-
-    if (!currentNode || isWritten(graphData, node)) {
+  for (const node of graphData.graph.nodes) {
+    if (node.isReference) {
       continue;
     }
+
+    const idProps = node.modelClass.getIdPropertyArray();
+    let currentNode: GraphNode | null | undefined;
+    let written = false;
 
     for (const edge of node.edges) {
       const prop = edge.type === ModelGraphEdge.Type.Relation ? readKeyOf(edge, node) : null;
 
-      prop?.forEach((i: number) => {
-        const value = prop.getProp(node.obj, i);
-        const storedValue = prop.getProp(currentNode.obj, i);
+      if (!prop || prop.props.every((name) => idProps.includes(name))) {
+        continue;
+      }
 
-        if (
-          value !== undefined &&
-          value !== storedValue &&
-          !isWrittenByOtherPlace(graphData, node, prop.props[i])
-        ) {
-          prop.setProp(node.obj, i, storedValue);
+      if (currentNode === undefined) {
+        currentNode = graphData.currentGraph.nodeForNode(node);
+        written = !!currentNode && isWritten(graphData, node);
+      }
+
+      if (!currentNode) {
+        break;
+      }
+
+      const storedNode = currentNode;
+
+      prop.forEach((i: number) => {
+        const value = prop.getProp(node.obj, i);
+
+        if ((written && value !== undefined) || idProps.includes(prop.props[i])) {
+          return;
+        }
+
+        const writtenValue = writtenValueOf(graphData, node, prop, i);
+
+        if (writtenValue !== undefined) {
+          prop.setProp(node.obj, i, writtenValue);
+        } else if (!written && value !== undefined) {
+          prop.setProp(node.obj, i, prop.getProp(storedNode.obj, i));
         }
       });
     }
@@ -464,6 +492,25 @@ function keepStoredKeysOfPreservedRows(graphData: GraphData): void {
 
 function isWritten(graphData: GraphData, node: GraphNode): boolean {
   return graphData.graphOptions.shouldPatch(node) || graphData.graphOptions.shouldUpdate(node);
+}
+
+// The value of the key that another place of the row of `node` writes.
+function writtenValueOf(
+  graphData: GraphData,
+  node: GraphNode,
+  prop: RelationProperty,
+  i: number,
+): unknown {
+  for (const place of graphData.patchPlacesOfRow(node)) {
+    const value =
+      place !== node && isWritten(graphData, place) ? prop.getProp(place.obj, i) : undefined;
+
+    if (value !== undefined) {
+      return value;
+    }
+  }
+
+  return undefined;
 }
 
 // The key of `node` that the related rows of `edge` read: not the foreign keys
@@ -478,20 +525,6 @@ function readKeyOf(edge: GraphEdge, node: GraphNode): RelationProperty | null {
       ? relation.relatedProp
       : null;
   }
-}
-
-function isWrittenByOtherPlace(graphData: GraphData, node: GraphNode, prop: string): boolean {
-  const tableName = node.modelClass.getTableName();
-  const idKey = node.obj.$idKey();
-
-  return graphData.graph.nodes.some(
-    (other) =>
-      other !== node &&
-      other.modelClass.getTableName() === tableName &&
-      other.obj.$idKey() === idKey &&
-      other.obj[prop] !== undefined &&
-      isWritten(graphData, other),
-  );
 }
 
 // The inserts, and the patch that runs between the inserts and the inserts

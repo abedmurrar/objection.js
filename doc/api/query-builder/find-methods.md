@@ -1129,6 +1129,47 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#offset)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#limit)
 
+In the query of a relation with many owners, like a modifier of `withGraphFetched()`, `limit()` limits the rows of all owners together. Use [limitPerParent()](#limitperparent) for the first rows of each owner.
+
+##### Return value
+
+| Type                                | Description                        |
+| ----------------------------------- | ---------------------------------- |
+| [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
+
+## limitPerParent()
+
+```js
+queryBuilder = queryBuilder.limitPerParent(limit);
+```
+
+```js
+// The three largest pets of each person.
+const people = await Person.query()
+  .withGraphFetched('pets(largest)')
+  .modifiers({
+    largest: (query) => query.orderBy('weight', 'desc').limitPerParent(3),
+  });
+
+// The latest comment of each post.
+const comments = await Post.relatedQuery('comments')
+  .for([1, 2, 3])
+  .orderBy('createdAt', 'desc')
+  .limitPerParent(1);
+```
+
+Keeps the first `limit` related rows of each owner, in the order of the query, in a query of a relation: a modifier of [withGraphFetched()](/api/query-builder/eager-methods.html#withgraphfetched), [$relatedQuery()](/api/model/instance-methods.html#relatedquery) or [relatedQuery()](/api/model/static-methods.html#static-relatedquery) with `for()`. The database numbers the related rows of each owner with `row_number()` and returns only the first ones, so the other rows aren't sent or made into models. Loading the 3 largest of 500 items for each of 100 owners took 52 ms instead of 95 ms on MySQL 8.4, and 49 ms instead of 149 ms on Postgres, compared to loading all the items and keeping 3 of each.
+
+The where clauses of the query count: the first rows are the first of the rows that they keep. Without `orderBy()`, which rows are first is up to the database. For a many-to-many relation, a related row that belongs to several owners counts for each of them, and the query can order by the extra columns of the join table. Order by columns, not by the names of computed selections, which the numbering doesn't have.
+
+It throws in any other query, like a query of a model class or a modifier of `withGraphJoined()`, whose rows aren't one per model. It needs window functions: MySQL 8, MariaDB 10.2, SQLite 3.25 or Postgres.
+
+##### Arguments
+
+| Argument | Type   | Description                                                  |
+| -------- | ------ | ------------------------------------------------------------ |
+| limit    | number | The number of related rows of each owner, an integer from 0. |
+
 ##### Return value
 
 | Type                                | Description                        |

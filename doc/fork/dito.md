@@ -83,6 +83,7 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 5.0.0   | `insertGraph()` throws for new models below a related model (#217), where 4.x warns. | [198925df](https://github.com/ditojs/objection/commit/198925df) |
 | 5.0.0   | `findById()` and `findByIds()` keep their id condition in its own where group, so `orWhere()` can't widen it. Breaking, so it's in 5.0, as in dito's 4.0. | [759d6843](https://github.com/ditojs/objection/commit/759d6843) |
 | 4.12.23 | `upsertGraph()` with `unrelate` swaps the rows of two `HasOneRelation` slots whose keys the schema or the database requires. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (tests) |
+| 4.13.1  | `upsertGraph()` gives the related rows of every place of a row the same key, and patches it before the writes of the other places that read it. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) (test) |
 
 ## Checked, already fixed here
 
@@ -107,4 +108,5 @@ dito fixes whose bug doesn't reproduce in this fork, found by a test or by readi
 | --- | --- | --- |
 | `upsertGraph()` takes the keys it writes for a row that is in several places of the graph from what all of those places share, with about 60 new tests of moved rows. | It's a rewrite of dito's graph key code, which the fork doesn't share line for line. It belongs to fix 1 of the [roadmap](https://github.com/abedmurrar/objection.js/blob/main/ROADMAP.md), the graph write order, and will be ported with it, test by test. | [90869e85](https://github.com/ditojs/objection/commit/90869e85) |
 | `upsertGraph()` relates a `BelongsToOneRelation` model by a key other than its id (#473). | A new feature, not a fix. | [a0acb2a8](https://github.com/ditojs/objection/commit/a0acb2a8) |
+| PostgreSQL field expressions of one key, like `ref('data:a')`, written as `"data"->>'a'` instead of `"data"#>>'{a}'`, so that indexes on `->>` are used (#509). | Each form uses only an index of the same form: on Postgres 19, an index on `(data->>'a')` isn't used for `data#>>'{a}'`, and an index on `(data#>>'{a}')` isn't used for `data->>'a'`. The [jsonb indexing recipe](/recipes/indexing-postgresql-jsonb-columns.md) tells users to index the `#>>` form, so the change would stop those indexes from being used, without an error. | [52d09bff](https://github.com/ditojs/objection/commit/52d09bff) |
 | Strict graph mode (#429). | Feature 1 of the roadmap, after the graph write order. | [43318c5c](https://github.com/ditojs/objection/commit/43318c5c) to [45535d09](https://github.com/ditojs/objection/commit/45535d09) |
