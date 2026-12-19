@@ -4,6 +4,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- With `pickJsonSchemaProperties`, a patch of a field expression like `'meta:color'` is picked by its json column. Before, it was dropped, so the patch failed with knex's "Empty .update() call" error. Props that a model inherits, like `toString`, are no longer picked either. Ported from [ditojs/objection](/fork/dito.md) ([dito #204](https://github.com/ditojs/objection/issues/204)).
+- `upsertGraph()` with a field expression like `'meta:color'` fetches the current rows with the `meta` column. Before, it selected a column named `meta:color`, which failed.
+
 ## 4.12.1 (2026-12-19)
 
 ### Fixes

@@ -1,4 +1,5 @@
 import { asArray, groupBy } from '../../utils/objectUtils';
+import { parseFieldExpression } from '../../utils/parseFieldExpression';
 import { ModelGraph } from '../../model/graph/ModelGraph';
 import { FetchStrategy } from './GraphOptions';
 import { RelationExpression } from '../RelationExpression';
@@ -130,7 +131,11 @@ function createInputColumnSelector(nodes: GraphNode[]): BuilderCallback {
     for (const node of nodes) {
       const databaseJson = node.obj.$toDatabaseJson(builder);
 
-      for (const column of Object.keys(databaseJson)) {
+      for (const key of Object.keys(databaseJson)) {
+        // Select the json column of a field expression like `'meta:a'`
+        // (dito #204).
+        const column = key.includes(':') ? fieldExpressionColumn(key) : key;
+
         if (!shouldSelectColumn(column, selects, node)) {
           continue;
         }
@@ -155,6 +160,15 @@ function createInputColumnSelector(nodes: GraphNode[]): BuilderCallback {
 
     builder.select(selectArr);
   };
+}
+
+function fieldExpressionColumn(key: string): string {
+  try {
+    return parseFieldExpression(key).column;
+  } catch {
+    // Not a valid field expression, which the write reports.
+    return key;
+  }
 }
 
 function shouldSelectColumn(

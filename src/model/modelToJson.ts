@@ -1,6 +1,7 @@
 import { isInternalProp } from '../utils/internalPropUtils';
 import { mergeQueryProps } from './modelQueryProps';
 import { isObject, cloneDeep, isFunction } from '../utils/objectUtils';
+import { parseFieldExpression } from '../utils/parseFieldExpression';
 import type { Model, ModelClass, ModelJson, ToJsonOptions } from './Model';
 import type { QueryBuilder } from '../queryBuilder/QueryBuilder';
 const EMPTY_ARRAY: string[] = [];
@@ -147,7 +148,21 @@ function shouldOmit(opt: ToJsonImplOptions, key: string): boolean {
 }
 
 function shouldPick(opt: ToJsonImplOptions, key: string): boolean {
-  return opt.pick === null || key in opt.pick;
+  return (
+    opt.pick === null ||
+    Object.hasOwn(opt.pick, key) ||
+    (key.includes(':') && isPickedFieldExpression(opt.pick, key))
+  );
+}
+
+// Pick field expressions like `'meta:a'` by their json column (dito #204).
+function isPickedFieldExpression(pick: Record<string, unknown>, key: string): boolean {
+  try {
+    return Object.hasOwn(pick, parseFieldExpression(key).column);
+  } catch {
+    // Not a valid field expression.
+    return false;
+  }
 }
 
 function assignVirtualAttributes(

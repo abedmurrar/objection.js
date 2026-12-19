@@ -72,5 +72,42 @@ module.exports = (session) => {
       await item.$query(knex).patch({ 'meta:color': 'red' });
       expect(item).not.to.have.property('meta:color');
     });
+
+    // From the tests of ditojs/objection 4de76639 (dito #204).
+    describe('with pickJsonSchemaProperties', () => {
+      class PickItem extends Item {
+        static get pickJsonSchemaProperties() {
+          return true;
+        }
+
+        static get jsonSchema() {
+          return {
+            type: 'object',
+            properties: { id: { type: 'integer' }, meta: { type: 'object' } },
+          };
+        }
+      }
+
+      it('patch() should pick a field expression by its json column', async () => {
+        expect(await PickItem.query(knex).patch({ 'meta:color': 'red' }).where('id', 1)).to.equal(
+          1,
+        );
+        await PickItem.query(knex).patch({ 'meta:size': 2, 'other:a': 1 }).where('id', 1);
+        const item = await Item.query(knex).findById(1);
+        expect(item.meta).to.eql({ size: 2, color: 'red' });
+      });
+
+      it('upsertGraph() should write a field expression to the json path', async () => {
+        await PickItem.query(knex).upsertGraph({ id: 1, 'meta:color': 'red' });
+        const item = await Item.query(knex).findById(1);
+        expect(item.meta).to.eql({ size: 1, color: 'red' });
+      });
+    });
+
+    it('upsertGraph() should write a field expression to the json path', async () => {
+      await Item.query(knex).upsertGraph({ id: 1, 'meta:color': 'red' });
+      const item = await Item.query(knex).findById(1);
+      expect(item.meta).to.eql({ size: 1, color: 'red' });
+    });
   });
 };
