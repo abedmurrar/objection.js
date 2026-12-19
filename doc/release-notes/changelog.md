@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Performance
+
+- `withGraphFetched()` no longer collects the related models of each relation into one more array after loading them. Nothing read it. Loading `[pets.toys, movies]` for 10,000 people allocated 3% less.
+
 ## 4.14.1 (2026-12-19)
 
 ### Performance
