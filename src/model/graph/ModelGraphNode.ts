@@ -158,21 +158,6 @@ class ModelGraphNode {
     return null;
   }
 
-  /**
-   * Returns all nodes that are references to this node.
-   */
-  get referencingNodes(): ModelGraphNode[] {
-    const nodes = [];
-
-    for (const edge of this.refEdges) {
-      if (edge.refType === ModelGraphEdge.ReferenceType.Object && edge.isRelatedNode(this)) {
-        nodes.push(edge.ownerNode);
-      }
-    }
-
-    return nodes;
-  }
-
   get descendantRelationNodes(): ModelGraphNode[] {
     return this._collectDescendantRelationNodes([]);
   }
