@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - The rows of a query are copied to their models without an `Object.keys()` array for each row, using `for...in` on plain rows. Loading `[pets.toys, movies]` for 10,000 people allocated 377 MB for five loads instead of 430 MB, on a mocked database. Rows with another prototype, like the `mysql` driver's, and all rows while `Object.prototype` has an enumerable property, are copied as before, so inherited properties never become properties of the models.
 
+## 4.15.0 (2026-12-19)
+
+### Features
+
+- `insertGraph()` and `upsertGraph()` take `strict: true`, which throws an `InvalidGraph` error instead of skipping what the graph doesn't write. With `upsertGraph({ id: 1, pets: [{ name: 'new' }] }, { strict: true, noInsert: true })`, the new pet was skipped without a word; now it throws "the model at pets.0 isn't written in strict mode: noInsert turns off its insert", before anything is written. An option the method doesn't take, like a misspelled `relat`, throws too, and so do relation paths like `noInsert: ['petz']` that name no relation, and the new models below a related model in `insertGraph()`, which it doesn't insert. Without `strict`, nothing changes.
+
 ## 4.14.7 (2026-12-19)
 
 ### Fixes
