@@ -8,6 +8,30 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` sets the foreign key of a model that a `#ref` relates into a `HasManyRelation` or `HasOneRelation`. Before, the row was left without it, and the id of the owner could be cleared, so its join rows failed with a `NotNullViolationError`. Ported from [ditojs/objection](/fork/dito.md) ([dito #311](https://github.com/ditojs/objection/issues/311)).
 
+## 4.12.7 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` resolves a `#ref{}` to a prop of an existing model after the graph fills that prop in, like `#ref{a.bossId}` when the graph gives `a` a new boss. Before, it read the old value. A row that moves to another owner and has `#ref{}` values is no longer written with the `#ref{}` strings themselves. Ported from [ditojs/objection](/fork/dito.md) ([dito #356](https://github.com/ditojs/objection/issues/356)).
+
+## 4.12.6 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` tells apart string ids that contain dots. A root model with the id `'a.files.k_1'` was taken for file 1 of folder `'a'`, so `upsertGraph()` wrote the file's columns into the folder's row. `withGraphJoined()` already kept such ids apart. Ported from [ditojs/objection](/fork/dito.md).
+
+## 4.12.5 (2026-12-19)
+
+### Fixes
+
+- Fetching a relation logs a warning, once, when owner models are missing its join property, as nothing is fetched for them. A relation mapping with a misspelled owner column, like `from: 'meal.MealTypeId'`, gave `null` or `[]` without a word. ([Vincit #2280](https://github.com/Vincit/objection.js/issues/2280))
+
+## 4.12.4 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` patches a key that the graph changes before the writes that read it. A person whose `code` changed was patched after the inserts of its badges with the new `code`, the join rows of its many-to-many relations and the `#ref{}` values that copy it, so their foreign keys failed. See [the order of the writes](/guide/query-examples.md#the-order-of-the-writes). Ported from [ditojs/objection](/fork/dito.md) ([dito #428](https://github.com/ditojs/objection/issues/428), [#491](https://github.com/ditojs/objection/issues/491)).
+
 ## 4.12.3 (2026-12-19)
 
 ### Fixes

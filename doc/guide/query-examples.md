@@ -1157,14 +1157,17 @@ It's also really easy to create a server that doesn't work well with multiple us
 
 [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) decides what to do with each model before the first write, and writes in this order:
 
-1. Relate the rows that move to existing owners of a `HasManyRelation` or `HasOneRelation`, by patching their foreign keys.
+1. Relate the rows that move to existing owners of a `HasManyRelation` or `HasOneRelation`, by patching their foreign keys. Rows with `#ref{}` values wait for step 4, as the inserts resolve them.
 2. Delete or unrelate the removed rows that reference their owners: the rows of `HasManyRelation`s and `HasOneRelation`s, and the join rows of many-to-many relations.
-3. Insert the new rows, and the join rows of many-to-many inserts and relates.
-4. Patch or update the changed rows, relate the remaining rows, and point the owners of `BelongsToOneRelation`s to their new related rows or to `null`.
-5. Delete the removed rows of `BelongsToOneRelation`s.
-6. Upsert the relations of related models, in nested `upsertGraph` calls.
+3. Patch or update the changed rows whose keys other writes read: the key that related rows or join rows store, or that a `#ref{}` copies. A row waits for step 5 instead if its own patch reads a row that the graph inserts, or changes a foreign key to another row.
+4. Insert the new rows, and the join rows of many-to-many inserts and relates.
+5. Patch or update the other changed rows, relate the remaining rows, and point the owners of `BelongsToOneRelation`s to their new related rows or to `null`.
+6. Delete the removed rows of `BelongsToOneRelation`s.
+7. Upsert the relations of related models, in nested `upsertGraph` calls.
 
-So a `BelongsToOneRelation` row that the graph replaces or removes is deleted after its owner stops referencing it, which works with every foreign key: `ON DELETE CASCADE` doesn't delete the owner too. With `noInsert` or `noRelate`, a replacement that the graph skips doesn't replace the current row either, and the row is kept. Removing the row sets the owner's foreign key to `null` first, like [unrelate](/api/query-builder/mutate-methods.html#unrelate): if the owner's [jsonSchema](/api/model/static-properties.html#static-jsonschema) doesn't allow `null`, the validation fails and nothing is deleted, and a `NOT NULL` column makes the patch fail.
+So a person whose `code` the graph changes gets it before the badges that the graph inserts with that `code` as their foreign key. A relate in step 1 to such an owner waits for step 5.
+
+A `BelongsToOneRelation` row that the graph replaces or removes is deleted after its owner stops referencing it, which works with every foreign key: `ON DELETE CASCADE` doesn't delete the owner too. With `noInsert` or `noRelate`, a replacement that the graph skips doesn't replace the current row either, and the row is kept. Removing the row sets the owner's foreign key to `null` first, like [unrelate](/api/query-builder/mutate-methods.html#unrelate): if the owner's [jsonSchema](/api/model/static-properties.html#static-jsonschema) doesn't allow `null`, the validation fails and nothing is deleted, and a `NOT NULL` column makes the patch fail.
 
 A row that the graph leaves out in one place but relates or patches in another, like a pet that moves from one person to another, is moved there, not deleted. Rows that move to another parent are moved before their old parent is deleted, so they survive `ON DELETE CASCADE` and foreign keys without `ON DELETE` action. New and changed rows can take the unique keys of the rows they replace, and a relate into a `HasOneRelation` waits for the removal of the current related model, so it can take its unique foreign key too.
 
