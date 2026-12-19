@@ -64,11 +64,45 @@ function isPatchedFirst(node: GraphNode, graphData: GraphData): boolean {
         continue;
       }
 
-      if (
-        !changesReadByOthers &&
-        edge.refType === ModelGraphEdge.ReferenceType.Property &&
-        edge.refRelatedDataPath
-      ) {
+      if (edge.refType === ModelGraphEdge.ReferenceType.Object) {
+        // A `#ref` model is another place of the row, and the writes of its
+        // relations read the row's keys too (dito #491).
+        const refNode = edge.ownerNode;
+
+        for (const refEdge of refNode.edges) {
+          if (refEdge.type === ModelGraphEdge.Type.Reference) {
+            // A `#ref{}` that copies a prop of the `#ref` model.
+            if (
+              !changesReadByOthers &&
+              refEdge.refType === ModelGraphEdge.ReferenceType.Property &&
+              !refEdge.isOwnerNode(refNode) &&
+              refEdge.refRelatedDataPath
+            ) {
+              changesReadByOthers = changesProp(
+                node,
+                currentNode,
+                idProps,
+                String(refEdge.refRelatedDataPath[0]),
+              );
+            }
+          } else {
+            const read = readsOfRelationEdge(
+              refEdge,
+              refNode,
+              node,
+              currentNode,
+              idProps,
+              changesReadByOthers,
+            );
+
+            if (read === WAITS) {
+              return false;
+            }
+
+            changesReadByOthers ||= read === READS;
+          }
+        }
+      } else if (!changesReadByOthers && edge.refRelatedDataPath) {
         changesReadByOthers = changesProp(
           node,
           currentNode,
@@ -80,27 +114,13 @@ function isPatchedFirst(node: GraphNode, graphData: GraphData): boolean {
       continue;
     }
 
-    const { relation } = edge;
+    const read = readsOfRelationEdge(edge, node, node, currentNode, idProps, changesReadByOthers);
 
-    if (isOwner) {
-      if (relation.isObjectionBelongsToOneRelation) {
-        if (edge.relatedNode.action === 'insert' || edge.relatedNode.isReference) {
-          return false;
-        }
-
-        if (changesProps(node, currentNode, idProps, relation.ownerProp.props)) {
-          return false;
-        }
-      } else if (!changesReadByOthers) {
-        changesReadByOthers = changesProps(node, currentNode, idProps, relation.ownerProp.props);
-      }
-    } else if (relation.isObjectionHasManyRelation) {
-      if (changesProps(node, currentNode, idProps, relation.relatedProp.props)) {
-        return false;
-      }
-    } else if (!changesReadByOthers) {
-      changesReadByOthers = changesProps(node, currentNode, idProps, relation.relatedProp.props);
+    if (read === WAITS) {
+      return false;
     }
+
+    changesReadByOthers ||= read === READS;
   }
 
   if (!changesReadByOthers) {
@@ -109,6 +129,48 @@ function isPatchedFirst(node: GraphNode, graphData: GraphData): boolean {
 
   const { graphOptions } = graphData;
   return graphOptions.shouldPatch(node) || graphOptions.shouldUpdate(node);
+}
+
+const NONE = 0;
+const READS = 1;
+const WAITS = 2;
+
+// What a relation edge of `placeNode`, `node` or one of its `#ref` models,
+// means for the patch of `node`: `WAITS` if the patch changes a key that reads
+// another row, which may be written first, `READS` if other writes read a key
+// that it changes, `NONE` otherwise. `READS` is only tested for while
+// `knownReads` is false, as it runs for every node.
+function readsOfRelationEdge(
+  edge: GraphEdge,
+  placeNode: GraphNode,
+  node: GraphNode,
+  currentNode: GraphNode,
+  idProps: string[],
+  knownReads: boolean,
+): number {
+  const { relation } = edge;
+
+  if (edge.isOwnerNode(placeNode)) {
+    if (relation.isObjectionBelongsToOneRelation) {
+      if (edge.relatedNode.action === 'insert' || edge.relatedNode.isReference) {
+        return WAITS;
+      }
+
+      return changesProps(node, currentNode, idProps, relation.ownerProp.props) ? WAITS : NONE;
+    }
+
+    return !knownReads && changesProps(node, currentNode, idProps, relation.ownerProp.props)
+      ? READS
+      : NONE;
+  }
+
+  if (relation.isObjectionHasManyRelation) {
+    return changesProps(node, currentNode, idProps, relation.relatedProp.props) ? WAITS : NONE;
+  }
+
+  return !knownReads && changesProps(node, currentNode, idProps, relation.relatedProp.props)
+    ? READS
+    : NONE;
 }
 
 // Whether the `#ref{}` of `edge`, owned by the node that it's written into,

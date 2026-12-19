@@ -68,6 +68,16 @@ module.exports = (session) => {
         static tableName = 'kgo_person';
 
         static relationMappings = () => ({
+          mentor: {
+            relation: Model.BelongsToOneRelation,
+            modelClass: Person,
+            join: { from: 'kgo_person.mentorCode', to: 'kgo_person.code' },
+          },
+          parent: {
+            relation: Model.BelongsToOneRelation,
+            modelClass: Person,
+            join: { from: 'kgo_person.parentId', to: 'kgo_person.id' },
+          },
           children: {
             relation: Model.HasManyRelation,
             modelClass: Person,
@@ -229,6 +239,38 @@ module.exports = (session) => {
       );
 
       expect(newBadge(await selectBadges())).to.eql(['code-x']);
+    });
+
+    it('should patch the key before inserting a row that relates a #ref model of it', async () => {
+      await Person.query().upsertGraph(
+        [
+          { '#id': 'p3', id: 3, code: 'x' },
+          { name: 'np', mentor: { '#ref': 'p3' } },
+        ],
+        { allowRefs: true, relate: true },
+      );
+
+      expect(await knex('kgo_person').where('name', 'np').select('mentorCode')).to.eql([
+        { mentorCode: 'x' },
+      ]);
+    });
+
+    it('should patch the key before inserting a row whose #ref{} copies it through a #ref model (#491)', async () => {
+      await Person.query().upsertGraph(
+        [
+          { id: 3, '#id': 'p', code: 'x' },
+          {
+            id: 1,
+            parent: { '#ref': 'p', '#id': 'q' },
+            children: [{ name: 'np', mentorCode: '#ref{q.code}' }],
+          },
+        ],
+        { allowRefs: true },
+      );
+
+      expect(await knex('kgo_person').where('name', 'np').select('mentorCode')).to.eql([
+        { mentorCode: 'x' },
+      ]);
     });
 
     // The rows that a relation leaves out are found by the current key of their

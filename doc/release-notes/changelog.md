@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` relates new rows by the stored key of a row that `noUpdate` doesn't write. With `{ id: 1, code: 'x', badges: [{ name: 'nb' }] }` and `noUpdate`, the new badge got `personCode: 'x'`, a code that no person has, or a foreign key error. It now gets person 1's stored code, which the returned graph shows too. Ported from [ditojs/objection](/fork/dito.md).
 
+## 4.12.14 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` patches a key before the writes that read it through a `#ref` model of the row, like a new person whose `mentor` is `{ '#ref': 'p3' }`, or a `#ref{q.code}` where `q` is a `#ref` model of the patched row. Before, these writes ran first with the new key, and a foreign key failed. Ported from [ditojs/objection](/fork/dito.md) ([dito #491](https://github.com/ditojs/objection/issues/491)).
+
 ## 4.12.13 (2026-12-19)
 
 ### Fixes
