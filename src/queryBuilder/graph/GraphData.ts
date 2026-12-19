@@ -86,6 +86,9 @@ class GraphData {
   declare nodesBeforePruning: GraphNode[];
   // See `keptNodeForRow()`.
   declare _keptNodesByRowKey: Map<string, GraphNode> | null;
+  // See `patchPlacesOfRow()`.
+  declare _patchPlacesByRowKey: Map<string, GraphNode[]> | null;
+  declare _hasRowPatchedInPlaces: boolean;
 
   constructor({ graph, currentGraph, graphOptions, nodeDbExistence }: GraphDataOptions) {
     this.graph = graph;
@@ -95,6 +98,8 @@ class GraphData {
     this.graphOptions = graphOptions;
     this.nodeDbExistence = nodeDbExistence;
     this._keptNodesByRowKey = null;
+    this._patchPlacesByRowKey = null;
+    this._hasRowPatchedInPlaces = false;
   }
 
   // Decides what to do with each node once, before the first write, since the
@@ -172,6 +177,42 @@ class GraphData {
     }
 
     return this._keptNodesByRowKey.get(getRowKey(currentNode)) || null;
+  }
+
+  // The nodes that patch the row of `node`, `node` included if it patches it:
+  // a row can be in several places of the graph. Only call this for a node
+  // that patches its row, after `planActions()`.
+  patchPlacesOfRow(node: GraphNode): GraphNode[] {
+    return this.hasRowPatchedInPlaces()
+      ? (this._patchPlacesByRowKey!.get(getRowKey(node)) ?? [])
+      : [node];
+  }
+
+  // Whether the graph patches a row in more than one place.
+  hasRowPatchedInPlaces(): boolean {
+    if (this._patchPlacesByRowKey === null) {
+      const places = new Map<string, GraphNode[]>();
+      let isRepeated = false;
+
+      for (const place of this.graph.nodes) {
+        if (place.action === 'patch' && !place.isReference && !place.isDbReference) {
+          const key = getRowKey(place);
+          const rowPlaces = places.get(key);
+
+          if (rowPlaces) {
+            rowPlaces.push(place);
+            isRepeated = true;
+          } else {
+            places.set(key, [place]);
+          }
+        }
+      }
+
+      this._patchPlacesByRowKey = places;
+      this._hasRowPatchedInPlaces = isRepeated;
+    }
+
+    return this._hasRowPatchedInPlaces;
   }
 }
 

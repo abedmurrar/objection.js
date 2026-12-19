@@ -36,7 +36,11 @@ class GraphKeyPatch extends GraphOperation {
 // so the cheap tests come first, and the props are tested as the edges are
 // read, without collecting them.
 function isPatchedFirst(node: GraphNode, graphData: GraphData): boolean {
-  if (node.action !== 'patch' || node.isReference || node.edges.length === 0) {
+  if (
+    node.action !== 'patch' ||
+    node.isReference ||
+    (node.edges.length === 0 && !graphData.hasRowPatchedInPlaces())
+  ) {
     return false;
   }
 
@@ -67,41 +71,13 @@ function isPatchedFirst(node: GraphNode, graphData: GraphData): boolean {
       if (edge.refType === ModelGraphEdge.ReferenceType.Object) {
         // A `#ref` model is another place of the row, and the writes of its
         // relations read the row's keys too (dito #491).
-        const refNode = edge.ownerNode;
+        const read = readsOfPlace(edge.ownerNode, node, currentNode, idProps, changesReadByOthers);
 
-        for (const refEdge of refNode.edges) {
-          if (refEdge.type === ModelGraphEdge.Type.Reference) {
-            // A `#ref{}` that copies a prop of the `#ref` model.
-            if (
-              !changesReadByOthers &&
-              refEdge.refType === ModelGraphEdge.ReferenceType.Property &&
-              !refEdge.isOwnerNode(refNode) &&
-              refEdge.refRelatedDataPath
-            ) {
-              changesReadByOthers = changesProp(
-                node,
-                currentNode,
-                idProps,
-                String(refEdge.refRelatedDataPath[0]),
-              );
-            }
-          } else {
-            const read = readsOfRelationEdge(
-              refEdge,
-              refNode,
-              node,
-              currentNode,
-              idProps,
-              changesReadByOthers,
-            );
-
-            if (read === WAITS) {
-              return false;
-            }
-
-            changesReadByOthers ||= read === READS;
-          }
+        if (read === WAITS) {
+          return false;
         }
+
+        changesReadByOthers ||= read === READS;
       } else if (!changesReadByOthers && edge.refRelatedDataPath) {
         changesReadByOthers = changesProp(
           node,
@@ -124,7 +100,24 @@ function isPatchedFirst(node: GraphNode, graphData: GraphData): boolean {
   }
 
   if (!changesReadByOthers) {
-    return false;
+    // The other places of the row read its keys too, like the badges of
+    // `{ id: 3, badges: [{ name: 'nb' }] }` next to `{ id: 3, code: 'x' }`.
+    const places = graphData.hasRowPatchedInPlaces() ? graphData.patchPlacesOfRow(node) : [];
+
+    for (const place of places) {
+      const read = place === node ? NONE : readsOfPlace(place, node, currentNode, idProps, false);
+
+      if (read === WAITS) {
+        return false;
+      } else if (read === READS) {
+        changesReadByOthers = true;
+        break;
+      }
+    }
+
+    if (!changesReadByOthers) {
+      return false;
+    }
   }
 
   const { graphOptions } = graphData;
@@ -135,7 +128,44 @@ const NONE = 0;
 const READS = 1;
 const WAITS = 2;
 
-// What a relation edge of `placeNode`, `node` or one of its `#ref` models,
+// What the writes of `place`, another place of the row of `node` like one of
+// its `#ref` models, mean for the patch of `node`: the relations of `place`
+// and the `#ref{}` values that copy its props read the row's keys, see
+// `readsOfRelationEdge()`.
+function readsOfPlace(
+  place: GraphNode,
+  node: GraphNode,
+  currentNode: GraphNode,
+  idProps: string[],
+  knownReads: boolean,
+): number {
+  let reads = knownReads;
+
+  for (const edge of place.edges) {
+    if (edge.type === ModelGraphEdge.Type.Reference) {
+      if (
+        !reads &&
+        edge.refType === ModelGraphEdge.ReferenceType.Property &&
+        !edge.isOwnerNode(place) &&
+        edge.refRelatedDataPath
+      ) {
+        reads = changesProp(node, currentNode, idProps, String(edge.refRelatedDataPath[0]));
+      }
+    } else {
+      const read = readsOfRelationEdge(edge, place, node, currentNode, idProps, reads);
+
+      if (read === WAITS) {
+        return WAITS;
+      }
+
+      reads ||= read === READS;
+    }
+  }
+
+  return reads && !knownReads ? READS : NONE;
+}
+
+// What a relation edge of `placeNode`, `node` or another place of its row,
 // means for the patch of `node`: `WAITS` if the patch changes a key that reads
 // another row, which may be written first, `READS` if other writes read a key
 // that it changes, `NONE` otherwise. `READS` is only tested for while
