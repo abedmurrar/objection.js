@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` relates the rows of a model's `HasManyRelation` by the key that its `BelongsToOneRelation` relates, like the `siblings` of `{ id: 10, owner: { id: 2 }, siblings: [{ id: 11 }] }`, which follow pet 10 to person 2. They moved first with pet 10's old `ownerId`, as the owner relate writes the new one later, and were lost when that owner was deleted. Ported from [ditojs/objection](/fork/dito.md).
 
+## 4.12.18 (2026-12-19)
+
+### Fixes
+
+- `upsertGraph()` relates new rows by the stored key of a row that `noUpdate` doesn't write. With `{ id: 1, code: 'x', badges: [{ name: 'nb' }] }` and `noUpdate`, the new badge got `personCode: 'x'`, a code that no person has, or a foreign key error. It now gets person 1's stored code, which the returned graph shows too. Ported from [ditojs/objection](/fork/dito.md).
+
 ## 4.12.17 (2026-12-19)
 
 ### Fixes
