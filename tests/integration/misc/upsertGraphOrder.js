@@ -296,6 +296,75 @@ module.exports = (session) => {
           { id: 2, name: 'b', ownerId: 1 },
         ]);
       });
+
+      // The move of pet 1 waits for the insert of person 3, so the insert of
+      // pet 3 into pet 1's slot waits for the move (dito 90869e85).
+      for (const [title, people, pets, expectedPets] of [
+        [
+          'should insert a row into a slot after its current row moves to a new owner',
+          [
+            { id: 1, onePet: { id: 3, name: 'c' } },
+            { id: 3, onePet: { id: 1 } },
+          ],
+          [{ id: 1, name: 'a', ownerId: 1 }],
+          [
+            { id: 1, name: 'a', ownerId: 3 },
+            { id: 3, name: 'c', ownerId: 1 },
+          ],
+        ],
+        [
+          'should insert a row into a slot after a chain of rows moves to a new owner',
+          [
+            { id: 1, onePet: { id: 3, name: 'c' } },
+            { id: 2, onePet: { id: 1 } },
+            { id: 3, onePet: { id: 2 } },
+          ],
+          [
+            { id: 1, name: 'a', ownerId: 1 },
+            { id: 2, name: 'b', ownerId: 2 },
+          ],
+          [
+            { id: 1, name: 'a', ownerId: 2 },
+            { id: 2, name: 'b', ownerId: 3 },
+            { id: 3, name: 'c', ownerId: 1 },
+          ],
+        ],
+      ]) {
+        it(title, async () => {
+          for (const reversed of [false, true]) {
+            await createTables({ uniqueOwner: true });
+            await insertPeople(pets);
+
+            await Person.query().upsertGraph(reversed ? [...people].reverse() : people, {
+              relate: true,
+              insertMissing: true,
+            });
+
+            expect(await selectPets()).to.eql(expectedPets);
+          }
+        });
+      }
+
+      // Person 2 relates the new pet 3 as its favorite, a patch that reads it
+      // before a late insert, so it's inserted with the others, as before, and
+      // the slot is still taken. dito's write scheduler orders this one.
+      it('should keep the order of the inserts when a patch reads the row that goes into a slot', async () => {
+        await createTables({ uniqueOwner: true });
+        await insertPeople([{ id: 1, name: 'a', ownerId: 1 }]);
+
+        const error = await Person.query()
+          .upsertGraph(
+            [
+              { id: 1, onePet: { id: 3, name: 'c', '#id': 'c' } },
+              { id: 2, favoritePet: { '#ref': 'c' } },
+              { id: 3, onePet: { id: 1 } },
+            ],
+            { relate: true, insertMissing: true, allowRefs: true },
+          )
+          .catch((err) => err);
+
+        expect(error).to.be.a(UniqueViolationError);
+      });
     });
 
     describe('unique key with the foreign key of a HasManyRelation', () => {
