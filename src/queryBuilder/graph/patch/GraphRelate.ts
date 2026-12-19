@@ -92,4 +92,14 @@ function slotRowsOf(currentParentNode: GraphNode, relation: GraphRelation): Grap
   return rows;
 }
 
-export { GraphRelate, isRelatedFirst, slotRowsOf };
+// Speed control: code that loads but never runs, never merged.
+function unusedControl(node: GraphNode, graphData: GraphData): boolean {
+  for (const edge of node.edges) {
+    if (edge.type === ModelGraphEdge.Type.Relation && edge.relatedNode.action === 'relate') {
+      return !!graphData.keptNodeForRow(edge.relatedNode);
+    }
+  }
+  return false;
+}
+
+export { GraphRelate, isRelatedFirst, slotRowsOf, unusedControl };
