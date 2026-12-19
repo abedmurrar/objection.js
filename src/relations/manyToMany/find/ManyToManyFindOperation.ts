@@ -55,13 +55,15 @@ class ManyToManyFindOperation extends RelationFindOperation {
   // model into a dictionary, whose properties are read several times slower.
   // A model class without a row writer, e.g. with its own
   // `$parseDatabaseJson()`, is left to the query, which creates its models
-  // with the columns and deletes them later.
+  // with the columns and deletes them later, and so is a query that keeps
+  // them, with the internal option `keepImplicitJoinProps`.
   onRawResult(builder: RelationQueryBuilder, rows: unknown): unknown {
     if (
       !this.assignResultToOwner ||
       !this.owner.isModels ||
       !Array.isArray(rows) ||
-      rows.length === 0
+      rows.length === 0 ||
+      builder.internalOptions().keepImplicitJoinProps
     ) {
       return rows;
     }
