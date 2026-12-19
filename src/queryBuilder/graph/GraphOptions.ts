@@ -1,3 +1,4 @@
+import { ModelGraphEdge } from '../../model/graph/ModelGraphEdge';
 import { getRowKey } from './GraphData';
 import type { GraphData, GraphNode } from './GraphData';
 import type { RelationProperty } from '../../relations/RelationProperty';
@@ -349,18 +350,39 @@ function isInsertedByOtherPlace(node: GraphNode, graphData: GraphData): boolean 
 function isKeptInPlace(currentNode: GraphNode, graphData: GraphData): boolean {
   const parentNode = currentNode.parentNode;
 
-  return (
-    !!parentNode &&
-    graphData.keptNodesForRow(currentNode).some((keptNode) => {
-      const keptParentNode = keptNode.parentNode;
+  if (!parentNode) {
+    return false;
+  }
 
-      return (
-        !!keptParentNode &&
-        keptNode.parentEdge?.relation === currentNode.parentEdge?.relation &&
-        getRowKey(keptParentNode) === getRowKey(parentNode)
-      );
-    })
-  );
+  const relation = currentNode.parentEdge!.relation;
+  const parentRowKey = getRowKey(parentNode);
+
+  return graphData.keptNodesForRow(currentNode).some((keptNode) => {
+    const keptParentNode = keptNode.parentNode;
+
+    if (
+      keptParentNode &&
+      keptNode.parentEdge?.relation === relation &&
+      getRowKey(keptParentNode) === parentRowKey
+    ) {
+      return true;
+    }
+
+    // The row may name the owner itself, through a BelongsToOneRelation on
+    // the same key, like a person whose `parent` is the person whose
+    // `children` leave it out: `{ id: 2, parent: { id: 1, children: [] } }`.
+    return (
+      !!relation.isObjectionHasManyRelation &&
+      keptNode.edges.some(
+        (edge) =>
+          edge.type === ModelGraphEdge.Type.Relation &&
+          edge.relation.isObjectionBelongsToOneRelation &&
+          edge.isOwnerNode(keptNode) &&
+          isSameKey(edge.relation.ownerProp, relation.relatedProp) &&
+          getRowKey(edge.relatedNode) === parentRowKey,
+      )
+    );
+  });
 }
 
 // Whether the graph moves the has-many row of `currentNode` to another owner

@@ -31,6 +31,11 @@ module.exports = (session) => {
 
       static get relationMappings() {
         return {
+          parent: {
+            relation: Model.BelongsToOneRelation,
+            modelClass: Person,
+            join: { from: 'nested_kept_person.parentId', to: 'nested_kept_person.id' },
+          },
           children: {
             relation: Model.HasManyRelation,
             modelClass: Person,
@@ -192,6 +197,20 @@ module.exports = (session) => {
         { id: 10, name: 'a', ownerId: person.id },
         { id: 20, name: 'x', ownerId: person.id },
       ]);
+    });
+
+    // Person 2 names person 1 as its parent, whose children leave it out.
+    it('should keep a row under the parent that it names and whose children leave it out', async () => {
+      await knex('nested_kept_person').where('id', 2).update({ parentId: 1 });
+
+      await Person.query(knex).upsertGraph(
+        { id: 2, parent: { id: 1, children: [] } },
+        { relate: true, unrelate: true },
+      );
+
+      expect(await knex('nested_kept_person').where('id', 2).first('parentId')).to.eql({
+        parentId: 1,
+      });
     });
 
     // A row that the nested graph leaves out, and no other place keeps, is
