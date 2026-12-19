@@ -534,6 +534,29 @@ module.exports = (session) => {
         expect(error).to.be.a(UniqueViolationError);
       });
 
+      // Pet 1 moves to the new person 3, a patch after the inserts, so the new
+      // pet 3 waits for it to go into person 1's slot. Person 3 is a fan of
+      // pet 3: its insert reads pet 3's id.
+      it('should insert a row into a slot whose row moves to a new row that reads the new row', async () => {
+        await createTables({ uniqueOwner: true });
+        await insertPeople([{ id: 1, name: 'a', ownerId: 1 }]);
+
+        await Person.query().upsertGraph(
+          [
+            { id: 1, onePet: { '#id': 'c', id: 3, name: 'c', fans: [{ '#ref': 'p' }] } },
+            { '#id': 'p', id: 3, onePet: { id: 1 } },
+          ],
+          { relate: true, insertMissing: true, allowRefs: true },
+        );
+
+        expect(await selectPets()).to.eql([
+          { id: 1, name: 'a', ownerId: 3 },
+          { id: 3, name: 'c', ownerId: 1 },
+        ]);
+        const person = await knex('graph_order_person').where('id', 3).first();
+        expect(person.favoritePetId).to.equal(3);
+      });
+
       // Pet 1 moves to person 2, which moves to org 2 first. Rows below a
       // related row are written by a nested upsert, after the other writes, so
       // the new pet 3 goes into person 1's slot after it (dito #398).
