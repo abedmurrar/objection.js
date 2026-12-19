@@ -68,6 +68,7 @@ Each row links the original commits, which are by Jürg Lehni unless another aut
 | 4.12.8  | `upsertGraph()` sets the foreign key of a model that a `#ref` relates into a `HasManyRelation` or `HasOneRelation`, and no longer clears the id of its owner (#311). The fork also makes a `#ref` wait for an existing model whose `#ref{}` values the graph fills in, which dito does in 8a7e8999. | [9625e4be](https://github.com/ditojs/objection/commit/9625e4be) |
 | 4.12.9  | `insertGraph()` warns once when it drops new models below a related model (#217). dito throws instead in 198925df, which the fork leaves for 5.0. | [8bdf194d](https://github.com/ditojs/objection/commit/8bdf194d) |
 | 4.12.10 | With `pickJsonSchemaProperties`, field expressions are picked by their json column, inherited props aren't picked, and `upsertGraph()` fetches the json column of field expressions (#204). | [4de76639](https://github.com/ditojs/objection/commit/4de76639) |
+| 5.0.0   | `insertGraph()` throws for new models below a related model (#217), where 4.x warns. | [198925df](https://github.com/ditojs/objection/commit/198925df) |
 | 5.0.0   | `findById()` and `findByIds()` keep their id condition in its own where group, so `orWhere()` can't widen it. Breaking, so it's in 5.0, as in dito's 4.0. | [759d6843](https://github.com/ditojs/objection/commit/759d6843) |
 
 ## Checked, already fixed here
