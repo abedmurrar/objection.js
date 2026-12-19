@@ -288,6 +288,8 @@ function knexIdentifierMapping(colToProp: Record<string, string>): KnexMappers {
 const camelCaseKeys = keyMapper(memoize(camelCase));
 const snakeCaseKeys = keyMapper(memoize(snakeCase));
 
+export type { SnakeCaseOptions, SnakeCaseMappersOptions };
+
 export {
   snakeCase,
   camelCase,
