@@ -1472,6 +1472,6 @@ In strict mode, these throw:
 - a model that no option inserts, relates or patches;
 - an option that the method doesn't take, like `relat: true`, or `unrelate` passed to `insertGraph()`;
 - a relation path in an option that names a relation the model doesn't have, like `noInsert: ['petz']`;
-- in `insertGraph()`, new models below a related model, which it doesn't insert.
+- in `insertGraph()`, new models below a related model, which it doesn't insert. Since 5.0 these throw without `strict: true` too.
 
 Without `strict`, nothing changes.

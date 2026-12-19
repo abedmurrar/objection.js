@@ -322,7 +322,6 @@ function checkForInsertBelowRelateErrors(graphData: GraphData, builder: QueryBui
           !descendantNode.hasId && graphOptions.shouldInsert(descendantNode, graphData),
       );
 
-<<<<<<< HEAD
       if (newNode) {
         throw builder.modelClass().createValidationError({
           type: ValidationErrorType.InvalidGraph,
@@ -332,28 +331,6 @@ function checkForInsertBelowRelateErrors(graphData: GraphData, builder: QueryBui
         });
       }
     }
-=======
-  if (hasInsertBelowRelate && graphOptions.isStrict()) {
-    const node = graph.nodes.find(
-      (node) =>
-        node.edges.length > (node.parentEdge ? 1 : 0) &&
-        graphOptions.shouldRelate(node, graphData) &&
-        node.descendantRelationNodes.some((descendantNode) =>
-          graphOptions.shouldInsert(descendantNode, graphData),
-        ),
-    )!;
-
-    throw node.modelClass.createValidationError({
-      type: ValidationErrorType.InvalidGraph,
-      message: `insertGraph() doesn't insert the new models below the related model at ${dataPathOf(node)} in strict mode. Insert them with a separate query or use upsertGraph() instead.`,
-    });
-  } else if (hasInsertBelowRelate) {
-    deprecate(
-      'insertGraph() ignores new models below related models. ' +
-        'Insert them with a separate query or use upsertGraph() instead. ' +
-        'This will throw in objection 5.0.',
-    );
->>>>>>> origin/main
   }
 }
 

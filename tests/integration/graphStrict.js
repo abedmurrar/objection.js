@@ -121,6 +121,7 @@ module.exports = (session) => {
         );
       });
 
+      // 5.0 throws for these without `strict` too, see insertGraph.js.
       it('should throw for new models below a related model', async () => {
         await expectInvalidGraph(
           Model1.query(session.knex).insertGraph(
@@ -130,7 +131,7 @@ module.exports = (session) => {
             },
             { strict: true, relate: true },
           ),
-          "insertGraph() doesn't insert the new models below the related model at model1Relation1 in strict mode",
+          "insertGraph() can't insert the new model at 'model1Relation1.model1Relation2[0]' below a related model",
         );
 
         expect(await getModel2Ids()).to.eql([1]);

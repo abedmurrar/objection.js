@@ -158,10 +158,6 @@ function parseJsonValue(value: unknown): unknown {
   return value;
 }
 
-<<<<<<< HEAD
-// `parsedJson` tells whether the rows come from a driver that returns JSON
-// columns parsed, see `readsParsedJson()`.
-=======
 // Whether the keys of the rows of a query can be read with `for...in`, which
 // reads the keys that V8 caches for the shape of a row, where `Object.keys()`
 // makes an array for each row: 12% of the memory that an eager load of 10,000
@@ -181,20 +177,22 @@ function readsOwnKeysOnly(rows: unknown[]): boolean {
   );
 }
 
-// `ownKeysOnly` is `readsOwnKeysOnly()` of the rows of the query.
->>>>>>> origin/main
+// `parsedJson` tells whether the rows come from a driver that returns JSON
+// columns parsed, see `readsParsedJson()`, and `ownKeysOnly` is
+// `readsOwnKeysOnly()` of the rows of the query.
 function writeDatabaseRow(
   writer: DatabaseRowWriter,
   model: Model,
   row: object,
-<<<<<<< HEAD
   parsedJson: boolean,
+  ownKeysOnly: boolean,
 ): Model {
   if (writer.mapKey === null) {
     return copyDatabaseRow(
       parsedJson ? writer.parsedJsonAttributeList : writer.jsonAttributeList,
       model,
       row as Record<string, unknown>,
+      ownKeysOnly,
     );
   } else {
     return mapDatabaseRow(
@@ -202,24 +200,7 @@ function writeDatabaseRow(
       writer.mapKey,
       model,
       row as Record<string, unknown>,
-=======
-  ownKeysOnly: boolean,
-): Model {
-  if (writer.mapKey === null) {
-    return copyDatabaseRow(
-      writer.jsonAttributeList,
-      model,
-      row as Record<string, unknown>,
       ownKeysOnly,
-    );
-  } else {
-    return mapDatabaseRow(
-      writer,
-      writer.mapKey,
-      model,
-      row as Record<string, unknown>,
-      ownKeysOnly,
->>>>>>> origin/main
     );
   }
 }
@@ -266,10 +247,6 @@ function mapDatabaseRow(
   row: Record<string, unknown>,
   ownKeysOnly: boolean,
 ): Model {
-<<<<<<< HEAD
-=======
-  const jsonAttributes = writer.jsonAttributes;
-
   if (ownKeysOnly) {
     for (const key in row) {
       mapColumn(jsonAttributes, mapKey, model, key, row[key]);
@@ -278,7 +255,6 @@ function mapDatabaseRow(
     return model;
   }
 
->>>>>>> origin/main
   const keys = Object.keys(row);
 
   for (let i = 0, l = keys.length; i < l; ++i) {
@@ -313,21 +289,14 @@ function createModelsFromDatabaseRows(modelClass: ModelClass, rows: unknown[]): 
     return createModelsWithoutWriter(modelClass, rows, writer);
   }
 
-<<<<<<< HEAD
   const parsedJson = readsParsedJson();
-=======
   const ownKeysOnly = readsOwnKeysOnly(rows);
->>>>>>> origin/main
 
   for (let i = 0, l = rows.length; i < l; ++i) {
     const row = rows[i];
 
     rows[i] = isRow(row)
-<<<<<<< HEAD
-      ? writeDatabaseRow(writer, new modelClass(), row, parsedJson)
-=======
-      ? writeDatabaseRow(writer, new modelClass(), row, ownKeysOnly)
->>>>>>> origin/main
+      ? writeDatabaseRow(writer, new modelClass(), row, parsedJson, ownKeysOnly)
       : modelClass.fromDatabaseJson(row as object);
   }
 
@@ -368,11 +337,7 @@ function createModelsWithoutWriter(
       }
     }
 
-<<<<<<< HEAD
-    rows[i] = writeDatabaseRow(writer, model, row, readsParsedJson());
-=======
-    rows[i] = writeDatabaseRow(writer, model, row, ownKeysOnly);
->>>>>>> origin/main
+    rows[i] = writeDatabaseRow(writer, model, row, readsParsedJson(), ownKeysOnly);
   }
 
   return rows;
