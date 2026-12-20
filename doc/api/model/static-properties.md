@@ -591,7 +591,7 @@ class Person extends Model {
 }
 ```
 
-Alpha. If `true`, the SQL of plain queries of this class is compiled once per shape of query and then run with the new values, which skips building and compiling the query in knex. A shape is what the query does without its values: `Person.query().findById(1)` and `Person.query().findById(2)` have the same shape, and the second one runs the SQL of the first with the id `2`. Defaults to `false`.
+If `true`, the SQL of plain queries of this class is compiled once per shape of query and then run with the new values, which skips building and compiling the query in knex. A shape is what the query does without its values: `Person.query().findById(1)` and `Person.query().findById(2)` have the same shape, and the second one runs the SQL of the first with the id `2`. Defaults to `false`.
 
 Only these are cached, after the `onBuild()` hooks have run:
 

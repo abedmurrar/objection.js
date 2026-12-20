@@ -1,7 +1,7 @@
 const expect = require('expect.js');
 const { Model, raw } = require('../../../');
 
-// `Model.useSqlCache` (alpha): the compiled SQL of plain queries is cached by
+// `Model.useSqlCache`: the compiled SQL of plain queries is cached by
 // their shape and run with the new values.
 module.exports = (session) => {
   describe('Model.useSqlCache', () => {

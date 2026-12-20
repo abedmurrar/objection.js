@@ -7,6 +7,7 @@ const path = require('node:path');
 const knexFactory = require('knex');
 const mysql2 = require('mysql2');
 const {
+  CLIENT,
   connection,
   personRow,
   nestedPerson,
@@ -25,7 +26,7 @@ async function load(variant, lib) {
   return mod.default && mod.default.Model ? mod.default : mod;
 }
 
-async function create({ variant, lib, nativePool }) {
+async function create({ variant, lib, nativePool, sqlCache }) {
   const { Model } = await load(variant, lib);
   const { knex, close } = createKnex(nativePool);
 
@@ -53,6 +54,13 @@ async function create({ variant, lib, nativePool }) {
         join: { from: 'person.id', to: 'pet.ownerId' },
       },
     };
+  }
+
+  // `useSqlCache` reuses the SQL of plain queries of the same shape.
+  if (sqlCache) {
+    for (const modelClass of [Toy, Pet, Person]) {
+      modelClass.useSqlCache = true;
+    }
   }
 
   Model.knex(knex);
@@ -93,7 +101,7 @@ async function create({ variant, lib, nativePool }) {
 
   // Batch inserts return ids on MySQL only in this fork; objection 3.1.5 and
   // 4.4.2 throw for multi-row inserts on MySQL.
-  if (variant !== 'fork') {
+  if (variant !== 'fork' && CLIENT === 'mysql2') {
     scenarios['batch insert 100 rows'] = undefined;
   }
 
@@ -105,7 +113,7 @@ async function create({ variant, lib, nativePool }) {
 // connections.
 function createKnex(nativePool) {
   if (!nativePool) {
-    const knex = knexFactory({ client: 'mysql2', connection, pool: { min: 1, max: 4 } });
+    const knex = knexFactory({ client: CLIENT, connection, pool: { min: 1, max: 4 } });
     return { knex, close: () => knex.destroy() };
   }
 
