@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.0.0-beta.2 (2026-12-20)
+
 ### Breaking changes
 
 - `insertGraph()` and `upsertGraph()` are strict by default: they throw a `ValidationError` before anything is written, instead of skipping a model that no option writes (like a new model below `noInsert`), an option they don't take, or a relation path that names no relation. `strict: false` keeps the skipping of 4.x. See [migration](/release-notes/migration.md) and [Strict graph writes](/guide/query-examples.md#strict-graph-writes).
