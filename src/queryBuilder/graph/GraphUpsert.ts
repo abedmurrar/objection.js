@@ -535,6 +535,11 @@ function checkStrictRelationPaths(graphOptions: GraphOptions, modelClass: ModelC
 
   for (const [optionName, paths] of graphOptions.relationPathOptions()) {
     for (const path of paths) {
+      // The empty path names the root models, like `insertMissing: ['']`.
+      if (path === '') {
+        continue;
+      }
+
       let pathModelClass = modelClass;
 
       for (const name of path.split('.')) {

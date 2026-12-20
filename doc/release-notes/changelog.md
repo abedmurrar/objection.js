@@ -8,6 +8,18 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `'#delete': true` and `'#unrelate': true` on a model of an `upsertGraph()` delete or unrelate its row at its place, whatever the options say for the rest of the graph: `{ id: 1, pets: [{ id: 2, '#delete': true }] }` with `noDelete: true` deletes pet 2 and keeps the other pets. A marker only acts on a row that the relation holds, so it never deletes a row of another owner, and a retry does nothing. The marked models leave the returned graph. A marked root model, a model marked both ways, a marked model without an id, a row marked `#delete` that another place keeps, and markers in `insertGraph()` throw a `ValidationError` before anything is written. Feature 2 of the roadmap, with our own design. See [Deleting or unrelating one row](/guide/query-examples.md#deleting-or-unrelating-one-row).
 
+## 4.16.2 (2026-12-20)
+
+### Fixes
+
+- `upsertGraph()` moves the rows that a `HasManyRelation` keeps below a row with the row in two more cases, where it left them with the replaced owner, which it then deleted, and with them through an `ON DELETE CASCADE` foreign key. With pets related to persons by `ownerId` and `siblings` the pets of the same owner: when another place of the row relates it to a new owner, like `[{ id: 10, owner: { id: 3 } }, { id: 10, siblings: [{ id: 10 }, { id: 11 }] }]` with `insertMissing` and person 3 new, and with `noUpdate`, like `{ id: 10, owner: { id: 2 }, siblings: [{ id: 10 }, { id: 11 }] }`, where the relate moves pet 10 and the kept pet 11 now moves with it. A key that `noUpdate` doesn't write, like a plain `ownerId: 2`, still moves neither.
+
+## 4.16.1 (2026-12-20)
+
+### Fixes
+
+- `upsertGraph()` with `strict: true` no longer rejects the relation path `''`, which names the root models, like `insertMissing: ['']`: it threw `Model has no relation ""`.
+
 ## 4.16.0 (2026-12-19)
 
 ### Features

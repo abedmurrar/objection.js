@@ -5,6 +5,7 @@ import { GraphAction } from '../GraphAction';
 import { isInternalProp } from '../../../utils/internalPropUtils';
 import { difference, groupBy, isObject, jsonEquals } from '../../../utils/objectUtils';
 import { isMySql } from '../../../utils/knexUtils';
+import { ModelGraphEdge } from '../../../model/graph/ModelGraphEdge';
 import * as promiseUtils from '../../../utils/promiseUtils';
 import { isMarkedModel } from '../GraphData';
 import type { GraphData, GraphNode } from '../GraphData';
@@ -116,6 +117,11 @@ class GraphPatchAction extends GraphAction {
       relatedProp.forEach((index: number) => keyCells.push({ prop: relatedProp, index }));
     }
 
+    // The foreign keys of a row that a HasManyRelation keeps follow the key of
+    // its owner that a relate moves, also with `noUpdate`.
+    const changedPropsBecauseOfOwnerMove =
+      shouldPatch || shouldUpdate ? [] : this._handleOwnerKeyMoves(node, currentNode, keyCells);
+
     const handleUpdate = (): boolean => {
       const { changedProps, unchangedProps } = this._findChanges(node);
       const allProps = [...changedProps, ...unchangedProps];
@@ -127,6 +133,7 @@ class GraphPatchAction extends GraphAction {
               ...changedPropsBecauseOfBelongsToOneInsert,
               ...changePropsBecauseOfBelongsToOneDelete,
               ...changedPropsBecauseOfRelate,
+              ...changedPropsBecauseOfOwnerMove,
             ],
 
         // Remove id properties from the props to update. With upsertGraph
@@ -241,6 +248,46 @@ class GraphPatchAction extends GraphAction {
         });
       }
     }
+
+    return updatedProps;
+  }
+
+  // The foreign keys of `node`, a row that a HasManyRelation of its parent
+  // keeps, that change because a relate moves the parent's key: with siblings
+  // the pets of the same owner, `{ id: 10, owner: { id: 2 }, siblings: [{ id:
+  // 11 }] }` moves pet 10 to person 2, and pet 11 with it. A key that no place
+  // of the parent's row writes, like a plain `ownerId` with `noUpdate`, stays.
+  _handleOwnerKeyMoves(
+    node: GraphNode,
+    currentNode: GraphNode | null,
+    keyCells: KeyCell[],
+  ): string[] {
+    const updatedProps: string[] = [];
+    const relation = node.parentEdge?.relation;
+
+    if (
+      node.action !== 'patch' ||
+      !currentNode ||
+      !relation?.isObjectionHasManyRelation ||
+      node.parentNode!.isReference
+    ) {
+      return updatedProps;
+    }
+
+    const { ownerProp, relatedProp } = relation;
+
+    relatedProp.forEach((i: number) => {
+      const value = relatedProp.getProp(node.obj, i);
+
+      if (
+        value !== undefined &&
+        value != relatedProp.getProp(currentNode.obj, i) &&
+        writesKey(this.graphData, node.parentNode!, ownerProp.props[i])
+      ) {
+        updatedProps.push(relatedProp.props[i]);
+        keyCells.push({ prop: relatedProp, index: i });
+      }
+    });
 
     return updatedProps;
   }
@@ -415,6 +462,45 @@ class GraphPatchAction extends GraphAction {
 // relates by the key of the relation alone, without its id, like
 // `{ owner: { code: 'c1' } }` for a relation from `pets.ownerCode` to
 // `persons.code` (dito #473).
+// Whether a place of the row of `node` writes its prop `key` with a relate: a
+// BelongsToOneRelation whose foreign key has it, or a HasManyRelation or
+// HasOneRelation of its parent that relates the row, which both write the key
+// with `noUpdate` too, or with a patch that the options allow.
+function writesKey(graphData: GraphData, node: GraphNode, key: string): boolean {
+  for (const place of graphData.keptPlacesOfRow(node)) {
+    if (place.isReference) {
+      continue;
+    }
+
+    const parentRelation = place.parentEdge?.relation;
+
+    if (
+      (place.action === 'relate' &&
+        parentRelation?.isObjectionHasManyRelation &&
+        parentRelation.relatedProp.props.includes(key)) ||
+      ((graphData.graphOptions.shouldPatch(place) || graphData.graphOptions.shouldUpdate(place)) &&
+        place.obj[key] !== undefined)
+    ) {
+      return true;
+    }
+
+    for (const edge of place.edges) {
+      if (
+        edge.type === ModelGraphEdge.Type.Relation &&
+        edge.relation.isObjectionBelongsToOneRelation &&
+        edge.isOwnerNode(place) &&
+        edge.relatedNode.action !== 'ignore' &&
+        edge.relation.ownerProp.props.includes(key) &&
+        edge.relation.relatedProp.hasProps(edge.relatedNode.obj)
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 function isRelatedByKey(node: GraphNode): boolean {
   const relation = node.parentEdge?.relation;
 
