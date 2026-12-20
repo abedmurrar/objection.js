@@ -1,0 +1,73 @@
+name: count-functions
+
+# Counts the CPU instructions of each function of the benchmark scenarios that
+# match `filter`, in two branches, tags or commits, and lists the functions
+# whose counts differ most (bench/count-functions.js). For a scenario that the
+# speed check of `checks` finds slower, when it isn't clear why. Run it from the
+# Actions tab, or:
+#
+#   gh workflow run count-functions -f head=release/5.0 -f filter='find 1 row'
+#
+# The report is on the run's summary page.
+
+on:
+  workflow_dispatch:
+    inputs:
+      head:
+        description: The branch, tag or commit to count
+        required: true
+      base:
+        description: The branch, tag or commit to compare it with
+        default: main
+      filter:
+        description: A regular expression of the scenario names, as in bench/count.js
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  count-functions:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the two checkouts
+        env:
+          HEAD_REF: ${{ inputs.head }}
+          BASE_REF: ${{ inputs.base }}
+        run: |
+          # A branch is origin/<branch> in this checkout; a tag or commit is itself.
+          resolve() { git rev-parse --verify --quiet "origin/$1^{commit}" || git rev-parse --verify "$1^{commit}"; }
+          # Paths of the same length, as in checks.yml.
+          git worktree add --detach "$RUNNER_TEMP/h" "$(resolve "$HEAD_REF")"
+          git worktree add --detach "$RUNNER_TEMP/b" "$(resolve "$BASE_REF")"
+          for dir in "$RUNNER_TEMP/h" "$RUNNER_TEMP/b"; do
+            ln -s "$PWD/node_modules" "$dir/node_modules"
+            (cd "$dir" && npm run build)
+          done
+
+      - name: Install valgrind
+        uses: ./.github/actions/install-valgrind
+
+      - name: Count the instructions of each function
+        # bash with pipefail, so that a failure isn't hidden by tee.
+        shell: bash
+        env:
+          HEAD_REF: ${{ inputs.head }}
+          BASE_REF: ${{ inputs.base }}
+          FILTER: ${{ inputs.filter }}
+        run: |
+          echo "Before: \`$BASE_REF\` ($(git -C "$RUNNER_TEMP/b" rev-parse --short HEAD)). After: \`$HEAD_REF\` ($(git -C "$RUNNER_TEMP/h" rev-parse --short HEAD))." >> "$GITHUB_STEP_SUMMARY"
+          node bench/count-functions.js --baseline "$RUNNER_TEMP/b" --lib "$RUNNER_TEMP/h" --filter "$FILTER" | tee -a "$GITHUB_STEP_SUMMARY"
