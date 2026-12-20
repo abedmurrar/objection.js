@@ -2330,7 +2330,8 @@ function createModels(result: unknown, builder: QueryBuilder): unknown {
   return readDatabaseRows(builder.unsafeKnex(), createModelsOf, result, modelClass);
 }
 
-// The models of the rows of `result`, whose first row is to be converted.
+// The models of the rows of `result`, whose first row is to be converted:
+// all of them, as the rows of a query are all of the same kind.
 function createModelsOf(result: object, modelClass: ModelClass): unknown {
   if (!Array.isArray(result)) {
     return modelClass.fromDatabaseJson(result);
