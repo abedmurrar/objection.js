@@ -340,6 +340,20 @@ function rowWriterOf(writer: DatabaseRowWriter, parsedJson: boolean): DatabaseRo
     : writer;
 }
 
+// The writer of the rows of the query `builder`, see `rowWriterOf()`. In a
+// function of its own, out of the readers that call it: V8 optimizes a function
+// after running an amount of its bytecode, and the choice written out in
+// `createModelsFromDatabaseRowsWithout()` made it optimize that function after
+// 150 eager queries instead of before (`bench/count-functions.js`).
+function queryRowWriterOf(
+  writer: DatabaseRowWriter,
+  builder: { unsafeKnex(): unknown },
+): DatabaseRowWriter {
+  return writer.parsedJsonAttributeList === writer.jsonAttributeList
+    ? writer
+    : rowWriterOf(writer, driverParsesJson(builder.unsafeKnex()));
+}
+
 function parsedJsonWriterOf(writer: DatabaseRowWriter): DatabaseRowWriter {
   let parsedJsonWriter = parsedJsonWriters.get(writer);
 
@@ -388,11 +402,7 @@ function createModelsFromDatabaseRowsWithout(
   }
 
   const ownKeysOnly = readsOwnKeysOnly(rows);
-  const rowWriter = rowWriterOf(
-    writer,
-    writer.parsedJsonAttributeList !== writer.jsonAttributeList &&
-      driverParsesJson(builder.unsafeKnex()),
-  );
+  const rowWriter = queryRowWriterOf(writer, builder);
 
   for (let i = 0, l = rows.length; i < l; ++i) {
     const row = rows[i];

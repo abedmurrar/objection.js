@@ -2303,26 +2303,22 @@ function runHooksFrom(
   return result;
 }
 
-function createModels(result: unknown, builder: QueryBuilder): unknown {
+function createModels(result: unknown, builder: QueryBuilder, readingRows = false): unknown {
   if (result === null || result === undefined) {
     return null;
   }
 
-  if (builder.isInsert() || typeof result !== 'object') {
+  if (builder.isInsert()) {
     // results are applied to input models in `InsertOperation.onAfter1` instead.
-    // A result that isn't an object, like the count of a delete, has no rows.
     return result;
   }
 
-  if (!readsJsonStrings(builder.resultModelClass())) {
-    return createModelsOf(result, builder);
-  }
-
-  return readDatabaseRows(builder.unsafeKnex(), createModelsOf, result, builder);
-}
-
-function createModelsOf(result: object, builder: QueryBuilder): unknown {
   const modelClass = builder.resultModelClass();
+
+  // A result that isn't an object, like the count of a delete, has no rows.
+  if (!readingRows && typeof result === 'object' && readsJsonStrings(modelClass)) {
+    return readDatabaseRows(builder.unsafeKnex(), createModelsOfRows, result, builder);
+  }
 
   if (Array.isArray(result)) {
     if (result.length > 1 && shouldBeConvertedToModel(result[0], modelClass)) {
@@ -2337,6 +2333,13 @@ function createModelsOf(result: object, builder: QueryBuilder): unknown {
   }
 
   return result;
+}
+
+// `createModels()` for `readDatabaseRows()`, which calls it with the rows. One
+// function for both keeps the queries that don't read JSON strings at a single
+// call, as before 5.0 (`bench/count-functions.js`).
+function createModelsOfRows(result: unknown, builder: QueryBuilder): unknown {
+  return createModels(result, builder, true);
 }
 
 function shouldBeConvertedToModel(obj: unknown, modelClass: ModelClass): boolean {
