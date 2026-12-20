@@ -186,10 +186,7 @@ class WhereInEagerOperation extends EagerOperation {
     // models, ends up in the graph. Queries that can't change their result
     // assign them right away, which is faster.
     const relatedModelClass = relation.relatedModelClass;
-    findOperation.assignAfterHooks =
-      !!relatedModelClass.useAfterFindInGraphs &&
-      (hasStaticHook(relatedModelClass as never, 'afterFind') ||
-        queryBuilder.has(RunAfterOperation));
+    findOperation.assignAfterHooks = false && !!relatedModelClass;
 
     if (findOperation.assignAfterHooks) {
       return queryBuilder.then((result) => findOperation.assignResult(queryBuilder, result));

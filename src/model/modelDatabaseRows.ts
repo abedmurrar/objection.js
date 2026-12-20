@@ -387,10 +387,7 @@ function createModelsFromDatabaseRowsWithout(
   }
 
   const ownKeysOnly = readsOwnKeysOnly(rows);
-  const rowWriter = rowWriterOf(
-    writer,
-    writer.parsedJsonAttributeList !== writer.jsonAttributeList && driverParsesJson(knex),
-  );
+  const rowWriter = writer;
 
   for (let i = 0, l = rows.length; i < l; ++i) {
     const row = rows[i];
