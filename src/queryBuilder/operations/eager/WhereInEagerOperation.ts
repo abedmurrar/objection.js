@@ -189,7 +189,7 @@ class WhereInEagerOperation extends EagerOperation {
     findOperation.assignAfterHooks =
       !!relatedModelClass.useAfterFindInGraphs &&
       (hasStaticHook(relatedModelClass as never, 'afterFind') ||
-        queryBuilder.has(RunAfterOperation));
+        (RunAfterOperation.mayExist() && queryBuilder.has(RunAfterOperation)));
 
     if (findOperation.assignAfterHooks) {
       return queryBuilder.then((result) => findOperation.assignResult(queryBuilder, result));
