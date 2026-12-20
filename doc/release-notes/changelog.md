@@ -7,7 +7,6 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Breaking changes
 
 - `insertGraph()` and `upsertGraph()` are strict by default: they throw a `ValidationError` before anything is written, instead of skipping a model that no option writes (like a new model below `noInsert`), an option they don't take, or a relation path that names no relation. `strict: false` keeps the skipping of 4.x. See [migration](/release-notes/migration.md) and [Strict graph writes](/guide/query-examples.md#strict-graph-writes).
-
 - A string in a JSON column, like `'123'`, is read as that string when the property's schema allows strings. On Postgres, on MySQL with mysql2 and on MariaDB with the mariadb driver, 4.x parsed it a second time, into `123`, and saving the model wrote the number back. Fixes the bug reported in [dito #205](https://github.com/ditojs/objection/issues/205). See the [migration guide](/release-notes/migration.md).
 - `skipUndefined()` is removed, as its deprecation said. An `undefined` argument to a query builder method always throws, and the error no longer says to call `skipUndefined()`. See the [migration guide](/release-notes/migration.md).
 
@@ -17,6 +16,18 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `insertGraph()` throws a `ValidationError` of type `InvalidGraph` for new models below a related model, instead of dropping them with a warning. Models with ids there are left alone, as before. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #217](https://github.com/ditojs/objection/issues/217)).
 - `findById()` and `findByIds()` keep their id condition in its own group, so `orWhere()` can't widen it: `findById(1).orWhere(b)` is `id = 1 and (b)`, where 4.x built `id = 1 or b`. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #271](https://github.com/ditojs/objection/issues/271)).
+
+## 4.16.2 (2026-12-20)
+
+### Fixes
+
+- `upsertGraph()` moves the rows that a `HasManyRelation` keeps below a row with the row in two more cases, where it left them with the replaced owner, which it then deleted, and with them through an `ON DELETE CASCADE` foreign key. With pets related to persons by `ownerId` and `siblings` the pets of the same owner: when another place of the row relates it to a new owner, like `[{ id: 10, owner: { id: 3 } }, { id: 10, siblings: [{ id: 10 }, { id: 11 }] }]` with `insertMissing` and person 3 new, and with `noUpdate`, like `{ id: 10, owner: { id: 2 }, siblings: [{ id: 10 }, { id: 11 }] }`, where the relate moves pet 10 and the kept pet 11 now moves with it. A key that `noUpdate` doesn't write, like a plain `ownerId: 2`, still moves neither.
+
+## 4.16.1 (2026-12-20)
+
+### Fixes
+
+- `upsertGraph()` with `strict: true` no longer rejects the relation path `''`, which names the root models, like `insertMissing: ['']`: it threw `Model has no relation ""`.
 
 ## 4.16.0 (2026-12-19)
 
