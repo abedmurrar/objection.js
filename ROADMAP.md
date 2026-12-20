@@ -95,10 +95,10 @@ Collected until there are enough for a major release. Each needs a migration not
 | 9 | `[x]` **Fixes that change SQL or parsed values**, if they can't be made opt-in: parsing JSON columns once (optimization 4), grouped `findById()` conditions (fix 5, in 5.0.0-beta.1). | The generated SQL or the returned values change. |
 | 10 | `[x]` **`insertGraph()` throws for new models below related models**, a `ValidationError` of type `InvalidGraph` naming their data path. 4.x drops them with a warning. Models with ids below related models are still ignored. (dito 198925df, [dito #217](https://github.com/ditojs/objection/issues/217)) | Graphs that relied on the dropped models throw. |
 
-Before `5.0.0` on `latest`: the speed check of #124 counts `withGraphFetched [pets.toys, movies] x100` at +1.0% to +1.1% over main and `find 1 row` at +0.7% to +1.5%, over the 1% limit. A measurement without 5.0's JSON-string reading of rows, the `runAfter()` check of eager queries and the knex of the many-to-many reader (#201) came out even with main. Deciding the JSON-string check once for the process (06196b6a) made `bindKnex + validated insert` 4.4% faster than main but left these two unchanged, so the cost isn't the work of that check. Rewrites that do the same work moved `find 1 row` by up to 0.7% either way, and a comment-only control (#206) by 0.1%: the next step is a per-function instruction count of both sides in CI, not more guesses. 5.0.0-beta.2 was released with it.
+The speed check of #124 counted `withGraphFetched [pets.toys, movies] x100` at +1.0% to +1.1% over `main` and `find 1 row` at up to +1.5%, over the 1% limit, until 5.0.0-beta.2. The `count-functions` workflow (#207, #208) showed most of it was V8 compiling inside the measured iterations: V8 optimizes a function after running an amount of its bytecode, and 5.0's row reader had grown enough that TurboFan compiled it after the warmup. With the new code in functions of their own (bd2cc516), both count within 0.1% of `main`.
 
 ## Order of work
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-1. 5.0: feedback on the beta, the speed check of withGraphFetched (see the 5.0 section), then `5.0.0` on `latest`.
+1. 5.0: feedback on the beta, then `5.0.0` on `latest`.
