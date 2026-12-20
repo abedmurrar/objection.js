@@ -50,9 +50,9 @@ Tried and dropped, so they aren't tried again:
 
 Bugs that a script reproduced on the fork in the review of the upstream and dito issues (2026-11-18), and that haven't shipped. The numbers stay as they were.
 
-| # | Item | Size | Checked | Notes |
-| --- | --- | --- | --- | --- |
-| 1 | `[~]` **Graph writes run in the wrong order**: an insert runs before the patch of a key it depends on. | large | reproduced ([dito #428](https://github.com/ditojs/objection/issues/428), [#491](https://github.com/ditojs/objection/issues/491)) | Part one shipped in 4.12.4 (#129), and moves onto `NOT NULL` keys with `unrelate` in 4.12.11. Since then, 4.12.12 to 4.12.21 and the stack #159, #160, #155 and #164 fix the moves between `HasOneRelation` slots, the keys of a row in two places, and the relates of a new owner, and 4.14.6 (#170, #171, #174, #185) the keys read through a related or `#ref` model, each with tests in `tests/integration/misc/upsertGraphOrder.js` and `graphKeyOrder.js`. The rows that a `HasManyRelation` keeps below a row now move with it when its `BelongsToOneRelation` moves it, and a row that lists itself in its own relation is tested. The last two known cases are in a PR: a kept row that reads a key which another place of its row relates to a new owner, and the kept rows below a row that its `BelongsToOneRelation` moves under `noUpdate`. In both, the kept rows stayed with the replaced owner, which the upsert deleted, with them through `ON DELETE CASCADE`. We fix these in the fork's own graph code, one reproduced case at a time; other forks' rewrites are a reference, not the plan. |
+None open.
+
+Shipped on 2026-12-20: fix 1, graph writes in the wrong order. It shipped one reproduced case at a time from 4.12.4 (#129) to 4.14.6, and its last two known cases, the rows that a `HasManyRelation` keeps below a row that moves to a new owner, in 4.16.2 (#195). A new case gets a row of its own.
 
 Shipped on 2026-12-19: fix 2, the extra `$beforeUpdate()` (4.12.1); fix 4, field expressions with `pickJsonSchemaProperties` (4.12.10); fix 6, the error for long `withGraphJoined()` aliases says to use `minimize: true` (4.12.3), as the fork already threw instead of letting the database cut them; fix 7, a warning for owner models without the join property (4.12.5). Fix 5, the grouped `findById()`, changes SQL, so it's on the 5.0 branch.
 
@@ -64,9 +64,7 @@ Known and left as they are, the same as upstream:
 
 ## Features
 
-| # | Item | Size | Checked | Notes |
-| --- | --- | --- | --- | --- |
-| 2 | `[~]` **`#unrelate` and `#delete` markers** in an upsert graph: say per row what happens to it, instead of by the options for the whole graph. | medium | idea, in dito | In [#198](https://github.com/abedmurrar/objection.js/pull/198), with our own design and tests in `tests/integration/graphMarkers.js`. |
+None planned. Feature 2, the `#delete` and `#unrelate` markers of an upsert graph, shipped in 4.17.0 (#198).
 
 ## Typings
 
@@ -102,6 +100,4 @@ Collected until there are enough for a major release. Each needs a migration not
 What gets picked next, across the sections, when nothing else is asked for:
 
 1. The SQL cache out of alpha: numbers on MySQL and postgres. The integration suite runs with it on in CI (#166, 4.12.22), and it caches patches by id (#167, 4.13.0).
-2. 5.0 item 4, strict graph mode as the default, on top of `strict: true` (#165, 4.15.0).
-3. Fix 1: its last two known cases are in #195.
-4. 5.0: feedback on the beta, then `5.0.0` on `latest`.
+2. 5.0: feedback on the beta, then `5.0.0` on `latest`. Strict graph mode as the default (5.0 item 4) is on the `release/5.0` branch.
