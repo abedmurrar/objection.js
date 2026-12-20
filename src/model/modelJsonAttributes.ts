@@ -39,7 +39,7 @@ function readsParsedJson(): boolean {
 // The rows of a query cast to a class that isn't a model, like
 // `castTo(Object)`, stay as the driver returns them.
 function readsJsonStrings(modelClass: ModelClass): boolean {
-  return modelClass.isObjectionModelClass && getJsonStringAttributes(modelClass).size !== 0;
+  return modelClass.isObjectionModelClass && hasJsonStringAttributes(modelClass);
 }
 
 function parseJsonAttributes(json: ModelJson, modelClass: ModelClass): ModelJson {
@@ -111,58 +111,94 @@ function getJsonAttributes(modelClass: ModelClass): string[] {
   return jsonAttributes;
 }
 
-// The lists below are cached in hidden properties of the class, like
-// `$$jsonAttributes`, not in a `WeakMap`: every transaction binds new classes
-// (see `bindKnex()`), and a `WeakMap` entry for each of them cost 9% of a
-// validated insert in a transaction. A bound class copies them from the class
-// it's bound from if that class has them, with its schema (see
-// `staticHiddenProps`). A class has its own, as its schema can depend on its
-// knex.
-interface JsonAttributeCaches {
-  $$jsonStringAttributes?: Set<string>;
-  $$parsedJsonAttributes?: string[];
-}
+// Whether a JSON attribute of `modelClass` has a schema that allows strings.
+// Asked for every query and insert, and computed each time instead of cached:
+// every transaction binds new classes (see `bindKnex()`), and caching a value
+// on each of them, in a hidden property or a `WeakMap`, cost 9% of a validated
+// insert in a transaction. A class has its own schema, as it can depend on its
+// knex, so a bound class can't use the one of the class it's bound from.
+function hasJsonStringAttributes(modelClass: ModelClass): boolean {
+  const props = modelClass.getJsonSchema()?.properties;
 
-// The JSON attributes whose schema allows strings.
-function getJsonStringAttributes(modelClass: ModelClass): Set<string> {
-  const caches = modelClass as ModelClass & JsonAttributeCaches;
-
-  if (Object.hasOwn(modelClass, '$$jsonStringAttributes')) {
-    return caches.$$jsonStringAttributes!;
+  if (!props) {
+    return false;
   }
 
-  const props: Record<string, JsonSchema> = modelClass.getJsonSchema()?.properties || {};
-  const attrs = new Set(
-    modelClass
-      .getJsonAttributes()
-      .filter((attr) => props[attr] && schemaTypes(props[attr]).indexOf('string') !== -1),
-  );
+  const jsonAttributes = modelClass.getJsonAttributes();
 
-  defineNonEnumerableProperty(modelClass, '$$jsonStringAttributes', attrs);
-  return attrs;
+  for (let i = 0, l = jsonAttributes.length; i < l; ++i) {
+    const prop = props[jsonAttributes[i]];
+
+    if (prop && allowsString(prop)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+// The `$$parsedJsonAttributes` of a class, see `getParsedJsonAttributes()`.
+interface JsonAttributeCaches {
+  $$parsedJsonAttributes?: string[];
 }
 
 // The JSON attributes to parse in the rows of a driver that returns JSON
 // columns parsed: those whose schema doesn't allow strings. A string from such
 // a driver is the string the column holds, so `'123'` stays a string. A column
 // whose schema doesn't allow strings, like a `text` column that holds objects,
-// is parsed with every driver.
+// is parsed with every driver. When no schema allows strings, the usual case,
+// this is the list of `getJsonAttributes()` itself; otherwise a list cached in
+// a hidden property of the class, which a bound class copies with its schema
+// (see `staticHiddenProps`).
 function getParsedJsonAttributes(modelClass: ModelClass): string[] {
+  const jsonAttributes = modelClass.getJsonAttributes();
+
+  if (!hasJsonStringAttributes(modelClass)) {
+    return jsonAttributes;
+  }
+
   const caches = modelClass as ModelClass & JsonAttributeCaches;
 
   if (Object.hasOwn(modelClass, '$$parsedJsonAttributes')) {
     return caches.$$parsedJsonAttributes!;
   }
 
-  const jsonAttributes = modelClass.getJsonAttributes();
-  const stringAttributes = getJsonStringAttributes(modelClass);
-  const attrs =
-    stringAttributes.size === 0
-      ? jsonAttributes
-      : jsonAttributes.filter((attr) => !stringAttributes.has(attr));
+  const props: Record<string, JsonSchema> = modelClass.getJsonSchema()!.properties!;
+  const attrs = jsonAttributes.filter((attr) => !(props[attr] && allowsString(props[attr])));
 
   defineNonEnumerableProperty(modelClass, '$$parsedJsonAttributes', attrs);
   return attrs;
+}
+
+// Whether a property of a JSON schema allows strings: whether the types that
+// `schemaTypes()` gives it include `'string'`, without creating their arrays.
+function allowsString(prop: JsonSchema): boolean {
+  const type = prop.type;
+
+  if (Array.isArray(type) ? type.some((it) => !!it) : !!type) {
+    return typeIncludesString(type);
+  }
+
+  // `schemaTypes()` takes the types of `anyOf` when they flatten to a list
+  // that isn't empty, even of `undefined` types, and those of `oneOf` if not.
+  if (Array.isArray(prop.anyOf) && prop.anyOf.some(givesTypeEntries)) {
+    return prop.anyOf.some((it: JsonSchema) => typeIncludesString(it.type));
+  }
+
+  if (Array.isArray(prop.oneOf)) {
+    return prop.oneOf.some((it: JsonSchema) => typeIncludesString(it.type));
+  }
+
+  return false;
+}
+
+// Whether a variant of `anyOf` adds an entry to the flattened types.
+function givesTypeEntries(variant: JsonSchema): boolean {
+  return !Array.isArray(variant.type) || variant.type.length !== 0;
+}
+
+function typeIncludesString(type: unknown): boolean {
+  return Array.isArray(type) ? type.includes('string') : type === 'string';
 }
 
 // The types of a property of a JSON schema, with those of its `anyOf` or
@@ -193,7 +229,6 @@ export {
   parseJsonAttributes,
   formatJsonAttributes,
   getJsonAttributes,
-  getJsonStringAttributes,
   getParsedJsonAttributes,
   readDatabaseRows,
   readsParsedJson,
