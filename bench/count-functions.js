@@ -17,7 +17,8 @@
 // counts at those addresses are given to that name. A function's name keeps
 // the tier V8 compiled it to: `~` interpreted, `^` baseline (Sparkplug), `+`
 // Maglev and `*` TurboFan. The bytecode of interpreted functions runs in V8's
-// bytecode handlers (`Builtins_*Handler`), which are counted as such.
+// bytecode handlers (`Builtins_*Handler`), which are counted as such. A first
+// table adds up the JavaScript of each file and the parts of V8.
 //
 // Like count.js, each scenario runs `warmup` times, and `warmup + iterations`
 // times, in new processes, and a function's count per operation is the
@@ -63,6 +64,9 @@ async function profile(testCase, lib, warmup, iterations) {
     '--no-allocation-site-pretenuring',
     '--expose-gc',
     '--perf-basic-prof',
+    // A copy of the interpreter's entry for each interpreted function, in the
+    // map under the function's name, instead of one for all of them.
+    '--interpreted-frames-native-stack',
     // Code stays where it was compiled, at the address in the map.
     '--no-compact-code-space',
     path.join(__dirname, 'count-worker.js'),
@@ -185,7 +189,9 @@ function normalize(name) {
     return `${js[2] || '(anonymous)'} ${js[3]} [${js[1]}]`;
   }
 
-  return rest.replace(/(:\d+)+$/, '');
+  // V8 copies its builtins next to the code it compiles, where they have no
+  // symbol, and names the copies `Builtin:<name>` in the map.
+  return rest.replace(/^Builtin:/, 'Builtins_').replace(/(:\d+)+$/, '');
 }
 
 // The instructions of each function in a callgrind file written with
@@ -220,7 +226,8 @@ async function readCallgrind(file, map) {
       counts.set(key, (counts.get(key) || 0) + count);
       total += count;
     } else if (line.startsWith('fn=')) {
-      fn = line.slice(3);
+      // Without the `'2` that callgrind adds to a function called by itself.
+      fn = line.slice(3).replace(/'\d+$/, '');
       // callgrind names code without a symbol by its address.
       unnamed = /^0x[0-9a-f]+$/.test(fn);
     } else if (line.startsWith('ob=')) {
@@ -241,6 +248,45 @@ async function readCallgrind(file, map) {
 }
 
 const TOTAL = '(all)';
+
+// Where a function's instructions go: the JavaScript of a file, or a part of V8.
+function areaOf(key) {
+  const js = / (\S+\.[cm]?js|node:\S+) \[[^\]]*\]$/.exec(key);
+
+  if (js) {
+    return `JavaScript in ${js[1]}`;
+  }
+
+  if (/^(Builtins_|BytecodeHandler:)/.test(key)) return 'V8 builtins and bytecode handlers';
+  if (/^v8::internal::(compiler|turboshaft)::/.test(key)) return 'V8 compiling, TurboFan';
+  if (/^v8::internal::maglev::/.test(key)) return 'V8 compiling, Maglev';
+  if (/^v8::internal::baseline::/.test(key)) return 'V8 compiling, baseline';
+  if (/Scaveng|MarkCompact|Sweep|heap::|::Heap::|::Factory::|Allocat/.test(key)) {
+    return 'V8 allocating and collecting garbage';
+  }
+  if (/^v8::/.test(key)) return 'V8, other';
+  return 'other native code';
+}
+
+// A C++ name without its arguments and template arguments, which make it long.
+function shortName(key) {
+  if (!/^[\w:<>]*::/.test(key)) {
+    return key.length > 120 ? `${key.slice(0, 119)}…` : key;
+  }
+
+  let name = key;
+  let previous;
+
+  do {
+    previous = name;
+    name = name.replace(/<[^<>]*>/g, '').replace(/\([^()]*\)/g, '');
+  } while (name !== previous);
+
+  return name
+    .replace(/ \[clone [^\]]*\]/g, '')
+    .replace(/^.* (?=\S+$)/, '')
+    .replaceAll('::::', '::');
+}
 
 // The instructions per operation of each function.
 function perOp(warm, full, iterations) {
@@ -302,7 +348,7 @@ function rows(before, after, keyOf) {
     .filter((row) => Math.abs(row.change) >= 0.5)
     .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
     .slice(0, Number(opt.top))
-    .map((row) => [row.key, format(row.before), format(row.after), signed(row.change)]);
+    .map((row) => [shortName(row.key), format(row.before), format(row.after), signed(row.change)]);
 }
 
 async function measure(testCase) {
@@ -338,6 +384,12 @@ async function measure(testCase) {
     '',
     `${iterations} iterations after ${warmup}. Instructions per operation: ${format(totalBefore)} before, ${format(totalAfter)} after (${change >= 0 ? '+' : ''}${change.toFixed(1)}%).`,
     '',
+    'Where they changed:',
+    '',
+    '```',
+    table([['area', 'before', 'after', 'change'], ...rows(before, after, areaOf)]),
+    '```',
+    '',
     'The functions whose instructions per operation changed most, with the tier V8 compiled them to:',
     '',
     '```',
@@ -361,7 +413,11 @@ async function main() {
     process.exit(1);
   }
 
-  roots = [opt.baseline, opt.lib].flatMap((dir) => [path.resolve(dir), fs.realpathSync(dir)]);
+  // With the checkout this runs in, where the checkouts' node_modules may link.
+  roots = [opt.baseline, opt.lib, path.join(__dirname, '..')].flatMap((dir) => [
+    path.resolve(dir),
+    fs.realpathSync(dir),
+  ]);
   const cases = listCases(new RegExp(opt.filter));
 
   if (!cases.length) {
@@ -384,4 +440,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { readCallgrind, readPerfMap, lookUp, normalize };
+module.exports = { readCallgrind, readPerfMap, lookUp, normalize, areaOf, shortName };
