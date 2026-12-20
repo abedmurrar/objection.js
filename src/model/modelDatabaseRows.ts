@@ -362,14 +362,15 @@ function parsedJsonWriterOf(writer: DatabaseRowWriter): DatabaseRowWriter {
 // ManyToManyRelation selects only to find the owners of its rows: deleting
 // them from the models afterwards turned the models into slow dictionaries.
 // Returns false, and changes nothing, if `modelClass` has no writer because it
-// overrides the methods that read rows. `knex` is the query's, whose driver
-// tells which JSON attributes to parse, see `readsParsedJson()`: this runs in
-// `onRawResult()`, before the query reads its rows.
+// overrides the methods that read rows. The driver of the knex of `builder`,
+// the query, tells which JSON attributes to parse, see `readsParsedJson()`:
+// this runs in `onRawResult()`, before the query reads its rows. It's asked
+// only for a class with a JSON attribute that allows strings.
 function createModelsFromDatabaseRowsWithout(
   modelClass: ModelClass,
   rows: unknown[],
   skip: Set<string>,
-  knex: unknown,
+  builder: { unsafeKnex(): unknown },
 ): boolean {
   let writer = cachedDatabaseRowWriter(modelClass);
 
@@ -389,7 +390,8 @@ function createModelsFromDatabaseRowsWithout(
   const ownKeysOnly = readsOwnKeysOnly(rows);
   const rowWriter = rowWriterOf(
     writer,
-    writer.parsedJsonAttributeList !== writer.jsonAttributeList && driverParsesJson(knex),
+    writer.parsedJsonAttributeList !== writer.jsonAttributeList &&
+      driverParsesJson(builder.unsafeKnex()),
   );
 
   for (let i = 0, l = rows.length; i < l; ++i) {

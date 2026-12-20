@@ -2314,26 +2314,34 @@ function createModels(result: unknown, builder: QueryBuilder): unknown {
     return result;
   }
 
-  if (!readsJsonStrings(builder.resultModelClass())) {
-    return createModelsOf(result, builder);
+  const modelClass = builder.resultModelClass();
+  const first = Array.isArray(result) ? result[0] : result;
+
+  // Rows that are models already, like those of a many-to-many query, and
+  // empty results have nothing to read.
+  if (first === undefined || !shouldBeConvertedToModel(first, modelClass)) {
+    return result;
   }
 
-  return readDatabaseRows(builder.unsafeKnex(), createModelsOf, result, builder);
+  if (!readsJsonStrings(modelClass)) {
+    return createModelsOf(result, modelClass);
+  }
+
+  return readDatabaseRows(builder.unsafeKnex(), createModelsOf, result, modelClass);
 }
 
-function createModelsOf(result: object, builder: QueryBuilder): unknown {
-  const modelClass = builder.resultModelClass();
+// The models of the rows of `result`, whose first row is to be converted.
+function createModelsOf(result: object, modelClass: ModelClass): unknown {
+  if (!Array.isArray(result)) {
+    return modelClass.fromDatabaseJson(result);
+  }
 
-  if (Array.isArray(result)) {
-    if (result.length > 1 && shouldBeConvertedToModel(result[0], modelClass)) {
-      createModelsFromDatabaseRows(modelClass, result);
-    } else if (result.length === 1 && shouldBeConvertedToModel(result[0], modelClass)) {
-      // One row costs less through `fromDatabaseJson()` than the lookup of
-      // the writer of its class.
-      result[0] = modelClass.fromDatabaseJson(result[0]);
-    }
-  } else if (shouldBeConvertedToModel(result, modelClass)) {
-    result = modelClass.fromDatabaseJson(result);
+  if (result.length > 1) {
+    createModelsFromDatabaseRows(modelClass, result);
+  } else {
+    // One row costs less through `fromDatabaseJson()` than the lookup of
+    // the writer of its class.
+    result[0] = modelClass.fromDatabaseJson(result[0]);
   }
 
   return result;

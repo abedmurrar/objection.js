@@ -88,7 +88,7 @@ class ManyToManyFindOperation extends RelationFindOperation {
         builder.resultModelClass(),
         rows,
         new Set(aliases),
-        builder.unsafeKnex(),
+        builder,
       )
     ) {
       return rows;
