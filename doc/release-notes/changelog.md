@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- `'#delete': true` and `'#unrelate': true` on a model of an `upsertGraph()` delete or unrelate its row at its place, whatever the options say for the rest of the graph: `{ id: 1, pets: [{ id: 2, '#delete': true }] }` with `noDelete: true` deletes pet 2 and keeps the other pets. A marker only acts on a row that the relation holds, so it never deletes a row of another owner, and a retry does nothing. The marked models leave the returned graph. A marked root model, a model marked both ways, a marked model without an id, a row marked `#delete` that another place keeps, and markers in `insertGraph()` throw a `ValidationError` before anything is written. Feature 2 of the roadmap, with our own design. See [Deleting or unrelating one row](/guide/query-examples.md#deleting-or-unrelating-one-row).
+
 ## 4.16.0 (2026-12-19)
 
 ### Features

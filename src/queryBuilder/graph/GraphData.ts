@@ -69,11 +69,34 @@ interface Graph {
 // nodes of the current graph: 'delete', 'unrelate' or 'keep'.
 type GraphNodeAction = 'insert' | 'relate' | 'patch' | 'ignore' | 'delete' | 'unrelate' | 'keep';
 
+// What a model of the graph marked with `'#delete': true` or
+// `'#unrelate': true` asks for its row at its place, see `takeOutMarkedNodes()`
+// in `GraphUpsert`.
+type RowMarker = 'delete' | 'unrelate';
+
+const DELETE_MARKER = '#delete';
+const UNRELATE_MARKER = '#unrelate';
+
+// Whether a model of the graph is marked. The marked models stay in the
+// objects of the graph until the end of `upsertGraph()`, as a nested
+// `upsertGraph()` below a related model reads their markers.
+function isMarkedModel(obj: unknown): boolean {
+  const model = obj as Record<string, unknown> | null | undefined;
+  return !!model && (model[DELETE_MARKER] === true || model[UNRELATE_MARKER] === true);
+}
+
+// A marked model, taken out of the graph, and its marker.
+interface MarkedRow {
+  node: GraphNode;
+  marker: RowMarker;
+}
+
 interface GraphDataOptions {
   graph: Graph;
   currentGraph: Graph;
   graphOptions: GraphOptions;
   nodeDbExistence: GraphNodeDbExistence;
+  markedRows?: Map<string, MarkedRow> | null;
 }
 
 class GraphData {
@@ -81,6 +104,9 @@ class GraphData {
   declare currentGraph: Graph;
   declare graphOptions: GraphOptions;
   declare nodeDbExistence: GraphNodeDbExistence;
+  // The marked models by the id paths of their rows, or `null` when the graph
+  // has none.
+  declare markedRows: Map<string, MarkedRow> | null;
   // The nodes of `graph` before `upsertGraph()` removes the branches that need
   // no operations, or that a recursive `upsertGraph()` writes. References into
   // those branches are resolved with these.
@@ -91,13 +117,20 @@ class GraphData {
   // Whether a row has several nodes in `_keptNodesByRowKey`.
   declare _hasRepeatedKeptRow: boolean;
 
-  constructor({ graph, currentGraph, graphOptions, nodeDbExistence }: GraphDataOptions) {
+  constructor({
+    graph,
+    currentGraph,
+    graphOptions,
+    nodeDbExistence,
+    markedRows = null,
+  }: GraphDataOptions) {
     this.graph = graph;
     // Pruning replaces `graph.nodes` with a new array, so this one stays whole.
     this.nodesBeforePruning = graph.nodes;
     this.currentGraph = currentGraph;
     this.graphOptions = graphOptions;
     this.nodeDbExistence = nodeDbExistence;
+    this.markedRows = markedRows;
     this._keptNodesByRowKey = null;
     this._placedNodesByRowKey = null;
     this._hasRepeatedKeptRow = false;
@@ -128,10 +161,24 @@ class GraphData {
       }
     }
 
+    const { markedRows } = this;
+
     for (const currentNode of currentGraph.nodes) {
-      currentNode.action = graphOptions.shouldDelete(currentNode, this)
+      // A marked row is deleted or unrelated as its marker says, whatever the
+      // options say for the rest of the graph.
+      const markedRow =
+        markedRows === null || currentNode.idPathKey === null
+          ? null
+          : (markedRows.get(currentNode.idPathKey) ?? null);
+      const marker = markedRow === null ? null : markedRow.marker;
+
+      if (markedRow !== null) {
+        graphOptions.checkMarkedRow(markedRow, currentNode, this);
+      }
+
+      currentNode.action = graphOptions.shouldDelete(currentNode, this, marker)
         ? 'delete'
-        : graphOptions.shouldUnrelate(currentNode, this)
+        : graphOptions.shouldUnrelate(currentNode, this, marker)
           ? 'unrelate'
           : 'keep';
     }
@@ -277,5 +324,14 @@ function getRowKey(node: GraphNode): string {
   return `${node.modelClass.getTableName()}:${node.obj.$idKey()}`;
 }
 
-export { GraphData, getRowKey };
-export type { Graph, GraphEdge, GraphModel, GraphNode, GraphNodeAction, GraphRelation };
+export { GraphData, getRowKey, isMarkedModel, DELETE_MARKER, UNRELATE_MARKER };
+export type {
+  Graph,
+  GraphEdge,
+  GraphModel,
+  GraphNode,
+  GraphNodeAction,
+  GraphRelation,
+  MarkedRow,
+  RowMarker,
+};

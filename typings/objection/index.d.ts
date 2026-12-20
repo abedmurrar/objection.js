@@ -1591,6 +1591,14 @@ declare namespace Objection {
     '#dbRef'?: MaybeCompositeId;
     '#ref'?: string;
     '#id'?: string;
+    /**
+     * Deletes the row at this place of an `upsertGraph()`, whatever the options say.
+     */
+    '#delete'?: boolean;
+    /**
+     * Unrelates the row at this place of an `upsertGraph()`, whatever the options say.
+     */
+    '#unrelate'?: boolean;
   };
 
   /**

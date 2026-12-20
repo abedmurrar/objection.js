@@ -425,7 +425,7 @@ console.log(updatedJennifer.firstName);
 queryBuilder = queryBuilder.upsertGraph(graph, options);
 ```
 
-See the [section about graph upserts](/guide/query-examples.html#graph-upserts).
+See the [section about graph upserts](/guide/query-examples.html#graph-upserts). To delete or unrelate one row whatever the options say, mark it with `'#delete': true` or `'#unrelate': true`, see [deleting or unrelating one row](/guide/query-examples.html#deleting-or-unrelating-one-row).
 
 ::: warning
 WARNING!

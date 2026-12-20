@@ -195,4 +195,13 @@ import { Animal } from '../fixtures/animal';
     name: 'Wolfgang',
     owner: { firstName: 'Jennifer' },
   });
+
+  // `#delete` and `#unrelate` say what happens to a row at its place.
+  await Person.query().upsertGraph(
+    {
+      id: 1,
+      pets: [{ id: 2, '#delete': true }, { id: 3, '#unrelate': true }, { id: 4 }],
+    },
+    { noDelete: true, noUnrelate: true },
+  );
 })();
