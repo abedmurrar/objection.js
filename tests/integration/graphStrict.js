@@ -105,6 +105,17 @@ module.exports = (session) => {
         );
       });
 
+      it('should take the empty relation path, which names the root models', async () => {
+        await Model1.query(session.knex).upsertGraph(
+          { id: 9, model1Prop1: 'inserted root' },
+          { strict: true, insertMissing: [''] },
+        );
+
+        expect((await session.knex('Model1').where('id', 9).first()).model1Prop1).to.equal(
+          'inserted root',
+        );
+      });
+
       it('should still ignore unknown options without strict', async () => {
         await Model1.query(session.knex).upsertGraph({ id: 1 }, { relat: true });
       });

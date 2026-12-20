@@ -1474,4 +1474,6 @@ In strict mode, these throw:
 - a relation path in an option that names a relation the model doesn't have, like `noInsert: ['petz']`;
 - in `insertGraph()`, new models below a related model, which it doesn't insert.
 
+A relation path of `''` names the root models, like `insertMissing: ['']`.
+
 Without `strict`, nothing changes.

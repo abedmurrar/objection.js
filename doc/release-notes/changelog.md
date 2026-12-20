@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` moves the rows that a `HasManyRelation` keeps below a row with the row in two more cases, where it left them with the replaced owner, which it then deleted, and with them through an `ON DELETE CASCADE` foreign key. With pets related to persons by `ownerId` and `siblings` the pets of the same owner: when another place of the row relates it to a new owner, like `[{ id: 10, owner: { id: 3 } }, { id: 10, siblings: [{ id: 10 }, { id: 11 }] }]` with `insertMissing` and person 3 new, and with `noUpdate`, like `{ id: 10, owner: { id: 2 }, siblings: [{ id: 10 }, { id: 11 }] }`, where the relate moves pet 10 and the kept pet 11 now moves with it. A key that `noUpdate` doesn't write, like a plain `ownerId: 2`, still moves neither.
 
+## 4.16.1 (2026-12-20)
+
+### Fixes
+
+- `upsertGraph()` with `strict: true` no longer rejects the relation path `''`, which names the root models, like `insertMissing: ['']`: it threw `Model has no relation ""`.
+
 ## 4.16.0 (2026-12-19)
 
 ### Features
