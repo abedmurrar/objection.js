@@ -115,11 +115,22 @@ class GraphDeleteAction extends GraphAction {
       nodesByRelation.forEach((nodes, relation) => {
         if (!relation.isObjectionManyToManyRelation) {
           series.push(...this._createDeleteBuilders(builder, nodes).map((it) => [it]));
-        } else if (this._canUnrelateInOneQuery(builder, relation, nodes)) {
-          series.push([this._createJoinRowDeleteBuilder(builder, relation, nodes)]);
-        } else {
-          series.push(this._createDeleteBuilders(builder, nodes));
+          return;
         }
+
+        // The deletes and the unrelates of a relation, which markers mix, run
+        // one after another too.
+        const relationSeries: QueryBuilder[] = [];
+
+        for (const actionNodes of splitByAction(nodes)) {
+          if (this._canUnrelateInOneQuery(builder, relation, actionNodes)) {
+            relationSeries.push(this._createJoinRowDeleteBuilder(builder, relation, actionNodes));
+          } else {
+            relationSeries.push(...this._createDeleteBuilders(builder, actionNodes));
+          }
+        }
+
+        series.push(relationSeries);
       });
     } else {
       series.push(...this._createDeleteBuilders(builder, nodesTodelete).map((it) => [it]));
@@ -214,40 +225,74 @@ class GraphDeleteAction extends GraphAction {
       const nodesByParent = groupBy(nodes, getParent);
 
       nodesByParent.forEach((nodes, parentNode) => {
-        const shouldUnrelate = nodes[0].action === 'unrelate';
-
-        // Forked, so that the options set below stay on this query.
-        const builder: QueryBuilder = (
-          this.areReferenced
-            ? parentNode!.obj.$relatedQuery(relation.name)
-            : relation.relatedModelClass.query()
-        ).childQueryOf(parentBuilder, { fork: true });
-
-        if (relation.isObjectionManyToManyRelation) {
-          // The current graph was fetched through the relations, so the
-          // deleted and unrelated rows are known to be related to their
-          // parents. Deletes delete them by their ids only, and unrelates
-          // delete the join rows by the ids of both sides. A subquery that
-          // joins the join table, or reads the related table, deadlocks with
-          // concurrent writes on MySQL.
-          builder.internalOptions({ skipRelationFilter: true });
+        for (const actionNodes of splitByAction(nodes)) {
+          builders.push(
+            this._createDeleteBuilder(parentBuilder, relation, parentNode!, actionNodes),
+          );
         }
-
-        if (!this.areReferenced || !relation.isObjectionBelongsToOneRelation) {
-          // This is useless in case of a referenced BelongsToOneRelation.
-          builder.findByIds(nodes.map((node) => node.obj.$id()));
-        }
-
-        for (const node of nodes) {
-          node.userData.deleted = true;
-        }
-
-        builders.push(shouldUnrelate ? builder.unrelate() : builder.delete());
       });
     });
 
     return builders;
   }
+
+  // The delete or unrelate query of rows of one relation and parent, which
+  // all have the same action.
+  _createDeleteBuilder(
+    parentBuilder: QueryBuilder,
+    relation: GraphRelation,
+    parentNode: GraphNode,
+    nodes: GraphNode[],
+  ): QueryBuilder {
+    const shouldUnrelate = nodes[0].action === 'unrelate';
+
+    // Forked, so that the options set below stay on this query.
+    const builder: QueryBuilder = (
+      this.areReferenced
+        ? parentNode.obj.$relatedQuery(relation.name)
+        : relation.relatedModelClass.query()
+    ).childQueryOf(parentBuilder, { fork: true });
+
+    if (relation.isObjectionManyToManyRelation) {
+      // The current graph was fetched through the relations, so the
+      // deleted and unrelated rows are known to be related to their
+      // parents. Deletes delete them by their ids only, and unrelates
+      // delete the join rows by the ids of both sides. A subquery that
+      // joins the join table, or reads the related table, deadlocks with
+      // concurrent writes on MySQL.
+      builder.internalOptions({ skipRelationFilter: true });
+    }
+
+    if (!this.areReferenced || !relation.isObjectionBelongsToOneRelation) {
+      // This is useless in case of a referenced BelongsToOneRelation.
+      builder.findByIds(nodes.map((node) => node.obj.$id()));
+    }
+
+    for (const node of nodes) {
+      node.userData.deleted = true;
+    }
+
+    return shouldUnrelate ? builder.unrelate() : builder.delete();
+  }
+}
+
+// The rows to delete, then the rows to unrelate, when there are both. The
+// options give all rows of a relation the same action, and only the markers of
+// the rows mix them, see `GraphData.planActions()`.
+function splitByAction(nodes: GraphNode[]): GraphNode[][] {
+  const unrelateCount = nodes.reduce(
+    (count, node) => (node.action === 'unrelate' ? count + 1 : count),
+    0,
+  );
+
+  if (unrelateCount === 0 || unrelateCount === nodes.length) {
+    return [nodes];
+  }
+
+  return [
+    nodes.filter((node) => node.action !== 'unrelate'),
+    nodes.filter((node) => node.action === 'unrelate'),
+  ];
 }
 
 // The values of the join table columns of a node's join row: the owner's, then

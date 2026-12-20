@@ -99,7 +99,7 @@ dito fixes whose bug doesn't reproduce in this fork, found by a test or by readi
 | Patching a field of a `NULL` JSON column (the fork uses `COALESCE`). | [1ece4459](https://github.com/ditojs/objection/commit/1ece4459) |
 | `castText()` of a JSON value on MySQL (the fork returns `JSON_UNQUOTE` without a cast). | [c5f5d4e6](https://github.com/ditojs/objection/commit/c5f5d4e6) |
 | `upsertGraph()` doesn't look up the row of a model whose id is a `#ref{}`. | [99c9f38e](https://github.com/ditojs/objection/commit/99c9f38e) |
-| `upsertGraph()` clears only the key columns of unrelated rows that aren't part of their id, when keys share columns with ids (#561). The case with a `#unrelate` marker doesn't apply: the fork has no graph markers. | [a23234d8](https://github.com/ditojs/objection/commit/a23234d8) |
+| `upsertGraph()` clears only the key columns of unrelated rows that aren't part of their id, when keys share columns with ids (#561). The fork's own `#unrelate` markers unrelate their rows through the same `unrelate()`, so they clear the same columns. | [a23234d8](https://github.com/ditojs/objection/commit/a23234d8) |
 | Two owners that swap their `HasOneRelation` rows under `unrelate`, also with a unique key and with the key inside a JSON column (#489). | [bf9e2ff2](https://github.com/ditojs/objection/commit/bf9e2ff2) |
 
 ## Not ported yet

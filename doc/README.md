@@ -44,6 +44,9 @@ features:
   - title: Conditions on related joins
     details: leftJoinRelated('pets', { on }) adds conditions to the join of the related table, so the rows can be filtered by their owner's columns and every owner stays.
     link: /fork/joins#conditions-on-the-join-of-joinrelated
+  - title: Graph upserts row by row
+    details: "{ id: 2, '#delete': true } or '#unrelate': true in an upsertGraph() deletes or unrelates that row, whatever the options say for the rest of the graph, and only if the relation holds it."
+    link: /guide/query-examples#deleting-or-unrelating-one-row
   - title: Safer queries
     details: Escaped JSON field keys (an SQL injection in objection.js 3.1.5), orWhere() that can't match other owners' rows, a for() that is no longer ignored, strict graph writes that throw instead of skipping models, and patches with joins that only change the rows the joins match.
     link: /fork/breaking-changes

@@ -1454,6 +1454,37 @@ The models below a model that gets related are upserted against the current rela
 
 You can disable updates, inserts, deletes etc. for the whole [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) operation or for individual relations by using the `noUpdate`, `noInsert`, `noDelete` etc. options. See [UpsertGraphOptions](/api/types/#type-upsertgraphoptions) docs for more info.
 
+#### Deleting or unrelating one row
+
+The options say what happens to all the rows of a relation that a graph leaves out. To say it for one row, list the row with its id and `'#delete': true` or `'#unrelate': true`. The marker wins over the options, for that row only:
+
+```js
+await Person.query().upsertGraph(
+  {
+    id: 1,
+    pets: [
+      // Deleted, though noDelete is set.
+      { id: 2, '#delete': true },
+      // Unrelated, though noUnrelate is set.
+      { id: 3, '#unrelate': true },
+      // Kept, and patched as usual.
+      { id: 4, name: 'Fluffy' },
+    ],
+  },
+  { noDelete: true, noUnrelate: true },
+);
+```
+
+With these options, the pets that the list leaves out stay where they are, so a list of only the rows to change is enough: `pets: [{ id: 2, '#delete': true }]` deletes pet 2 and nothing else. Without them, the rows left out are deleted as usual.
+
+How the markers work:
+
+- They work in every kind of relation: in a `BelongsToOneRelation`, `#unrelate` sets the owner's foreign key to null, and in a `ManyToManyRelation` it deletes the join row.
+- A marker only acts on a row that the relation holds. A marked row that isn't there does nothing, so retrying the same graph is safe, and a marker never deletes a row of another owner, whatever its id.
+- The marked models leave the returned graph, like the rows they removed. Their other properties and relations are not written.
+- `false` is the same as no marker.
+- A `ValidationError` of type `InvalidGraph` is thrown, before anything is written, for a marked root model, a model marked both ways, a marked model without an id or with `#id`, `#ref` or `#dbRef`, a row marked `#delete` that another place of the graph keeps, and a marker in [insertGraph](/api/query-builder/mutate-methods.html#insertgraph). A row marked `#unrelate` here can still be related in another place: that moves it.
+
 ## Strict graph writes
 
 [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) throw a `ValidationError` of type `InvalidGraph`, before anything is written, for the parts of a graph that the options don't write: a new model below `noInsert`, a model to relate below `noRelate`, or a misspelled option. This is strict mode, the default since 5.0. In 4.x it took `strict: true`, and the graph methods skipped those parts without a word.

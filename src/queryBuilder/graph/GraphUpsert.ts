@@ -14,9 +14,9 @@ import { GraphOptions } from './GraphOptions';
 import { ValidationErrorType } from '../../model/ValidationError';
 import { RelationExpression } from '../RelationExpression';
 import { GraphNodeDbExistence } from './GraphNodeDbExistence';
-import { GraphData } from './GraphData';
+import { GraphData, DELETE_MARKER, UNRELATE_MARKER } from './GraphData';
 import { uniqBy, asArray, isObject, groupBy } from '../../utils/objectUtils';
-import type { Graph, GraphEdge, GraphModel, GraphNode } from './GraphData';
+import type { Graph, GraphEdge, GraphModel, GraphNode, MarkedRow, RowMarker } from './GraphData';
 import type { GraphOptionsInput } from './GraphOptions';
 import type { QueryBuilder } from '../QueryBuilder';
 import type { RelationProperty } from '../../relations/RelationProperty';
@@ -57,9 +57,10 @@ class GraphUpsert {
     checkStrictRelationPaths(graphOptions, modelClass);
 
     const graph = ModelGraph.create(modelClass, this.objects) as Graph;
+    const markedNodes = takeOutMarkedNodes(graph, graphOptions);
     assignDbRefsAsRelateProps(graph);
 
-    const graphData = await createGraphData(builder, graphOptions, graph);
+    const graphData = await createGraphData(builder, graphOptions, graph, markedNodes);
 
     // The checks look at the whole graph, so they run before it's pruned.
     checkForErrors(graphData, builder);
@@ -70,7 +71,161 @@ class GraphUpsert {
 
     await executeOperations(graphData, builder);
 
+    if (markedNodes !== null) {
+      removeMarkedModels(markedNodes.nodes);
+    }
+
     return this.isArray ? this.objects : this.objects[0];
+  }
+}
+
+// The models marked with `'#delete': true` or `'#unrelate': true`, and the
+// rows they mark by their id paths.
+interface MarkedNodes {
+  nodes: GraphNode[];
+  rows: Map<string, MarkedRow>;
+}
+
+// A model marked with `'#delete': true` deletes its row at its place, and one
+// marked with `'#unrelate': true` unrelates it, whatever the options say for
+// the rest of the graph, like a pet in `{ id: 1, pets: [{ id: 5, '#delete':
+// true }] }` with `noDelete: true`. The marked models leave the graph, with
+// their branches, before the current graph is fetched: the graph then leaves
+// their rows out, and `GraphData.planActions()` gives the rows the actions of
+// their markers. A marked model whose row isn't at its place does nothing, so
+// a marker deletes only a row that the relation holds. Returns `null`, the
+// usual case, when no model is marked.
+function takeOutMarkedNodes(graph: Graph, graphOptions: GraphOptions): MarkedNodes | null {
+  let nodes: GraphNode[] | null = null;
+
+  for (const node of graph.nodes) {
+    if (rowMarkerOf(node) !== null) {
+      (nodes ??= []).push(node);
+    }
+  }
+
+  if (nodes === null) {
+    return null;
+  }
+
+  const rows = new Map<string, MarkedRow>();
+  const nodesToRemove = new Set<GraphNode>();
+
+  for (const node of nodes) {
+    const marker = rowMarkerOf(node)!;
+    checkMarkedNode(node, marker, graphOptions);
+
+    // The id path is read before the node leaves the graph. A model below a
+    // new model has none, and no row at its place.
+    const idPathKey = node.idPathKey;
+    const other = idPathKey === null ? undefined : rows.get(idPathKey);
+
+    if (other && other.marker !== marker) {
+      throw node.modelClass.createValidationError({
+        type: ValidationErrorType.InvalidGraph,
+        message: `the model at ${dataPathOf(node)} is marked #${marker}, and the model at ${dataPathOf(other.node)} marks the same row #${other.marker}`,
+      });
+    }
+
+    if (idPathKey !== null && !other) {
+      rows.set(idPathKey, { node, marker });
+    }
+
+    nodesToRemove.add(node);
+
+    for (const descendantNode of node.descendantRelationNodes) {
+      nodesToRemove.add(descendantNode);
+    }
+  }
+
+  for (const node of nodesToRemove) {
+    for (const edge of node.refEdges) {
+      if (edge.isRelatedNode(node) && !nodesToRemove.has(edge.ownerNode)) {
+        throw node.modelClass.createValidationError({
+          type: ValidationErrorType.InvalidGraph,
+          message: `could not resolve reference ${node.uid} at ${dataPathOf(edge.ownerNode)}: the model with that #id is marked #delete or #unrelate, or is below a marked model`,
+        });
+      }
+    }
+  }
+
+  removeNodesFromGraph(nodesToRemove, graph);
+  return { nodes, rows };
+}
+
+// The marker of a model: `'delete'`, `'unrelate'` or `null`. A marker that's
+// `false` is taken off the model, so that it isn't written as a column.
+function rowMarkerOf(node: GraphNode): RowMarker | null {
+  const obj = node.obj;
+  const shouldDelete = obj[DELETE_MARKER];
+  const shouldUnrelate = obj[UNRELATE_MARKER];
+
+  if (shouldDelete === undefined && shouldUnrelate === undefined) {
+    return null;
+  }
+
+  for (const [marker, value] of [
+    [DELETE_MARKER, shouldDelete],
+    [UNRELATE_MARKER, shouldUnrelate],
+  ] as const) {
+    if (value === false) {
+      delete obj[marker];
+    } else if (value !== undefined && value !== true) {
+      throw node.modelClass.createValidationError({
+        type: ValidationErrorType.InvalidGraph,
+        message: `${marker} of the model at ${dataPathOf(node)} must be true or false`,
+      });
+    }
+  }
+
+  if (shouldDelete === true && shouldUnrelate === true) {
+    throw node.modelClass.createValidationError({
+      type: ValidationErrorType.InvalidGraph,
+      message: `the model at ${dataPathOf(node)} is marked both #delete and #unrelate`,
+    });
+  }
+
+  return shouldDelete === true ? 'delete' : shouldUnrelate === true ? 'unrelate' : null;
+}
+
+function checkMarkedNode(node: GraphNode, marker: RowMarker, graphOptions: GraphOptions): void {
+  let reason: string | null = null;
+
+  if (graphOptions.isInsertOnly()) {
+    reason = 'insertGraph() only inserts and relates. Use upsertGraph() instead';
+  } else if (!node.parentNode) {
+    reason = `upsertGraph() doesn't ${marker} root models`;
+  } else if (node.isReference || node.isDbReference || node.uid !== undefined) {
+    reason = 'a marked model can have no #id, #ref or #dbRef';
+  } else if (!node.hasId) {
+    reason = 'a marked model needs its id, which finds its row';
+  }
+
+  if (reason !== null) {
+    throw node.modelClass.createValidationError({
+      type: ValidationErrorType.InvalidGraph,
+      message: `the model at ${dataPathOf(node)} is marked #${marker}: ${reason}`,
+    });
+  }
+}
+
+// The marked models leave the result, as their rows left their places: a
+// relation that held one is an array without it, or null.
+function removeMarkedModels(nodes: GraphNode[]): void {
+  for (const node of nodes) {
+    const parentObj = node.parentNode!.obj;
+    const relationName = node.parentEdge!.relation.name;
+    const related = parentObj[relationName];
+
+    if (Array.isArray(related)) {
+      const index = related.indexOf(node.obj);
+
+      if (index !== -1) {
+        related.splice(index, 1);
+      }
+    } else if (related === node.obj) {
+      parentObj[relationName] = null;
+    }
   }
 }
 
@@ -96,6 +251,7 @@ async function createGraphData(
   builder: QueryBuilder,
   graphOptions: GraphOptions,
   graph: Graph,
+  markedNodes: MarkedNodes | null,
 ): Promise<GraphData> {
   const currentGraph = await fetchCurrentGraph(builder, graphOptions, graph);
 
@@ -106,7 +262,13 @@ async function createGraphData(
     currentGraph,
   });
 
-  return new GraphData({ graph, currentGraph, graphOptions, nodeDbExistence });
+  return new GraphData({
+    graph,
+    currentGraph,
+    graphOptions,
+    nodeDbExistence,
+    markedRows: markedNodes === null ? null : markedNodes.rows,
+  });
 }
 
 function fetchCurrentGraph(

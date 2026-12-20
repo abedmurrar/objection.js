@@ -7,6 +7,7 @@ import { difference, groupBy, isObject, jsonEquals } from '../../../utils/object
 import { isMySql } from '../../../utils/knexUtils';
 import { ModelGraphEdge } from '../../../model/graph/ModelGraphEdge';
 import * as promiseUtils from '../../../utils/promiseUtils';
+import { isMarkedModel } from '../GraphData';
 import type { GraphData, GraphNode } from '../GraphData';
 import type { RelationProperty } from '../../../relations/RelationProperty';
 import type { QueryBuilder } from '../../QueryBuilder';
@@ -306,7 +307,8 @@ class GraphPatchAction extends GraphAction {
       if (
         edge.isOwnerNode(currentNode) &&
         edge.relation.isObjectionBelongsToOneRelation &&
-        node.obj[edge.relation.name] === null &&
+        // Left out with null, or with a model marked #delete or #unrelate.
+        (node.obj[edge.relation.name] === null || isMarkedModel(node.obj[edge.relation.name])) &&
         edge.relatedNode.action !== 'keep'
       ) {
         const { relation } = edge;

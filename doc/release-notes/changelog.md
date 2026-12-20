@@ -17,6 +17,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `insertGraph()` throws a `ValidationError` of type `InvalidGraph` for new models below a related model, instead of dropping them with a warning. Models with ids there are left alone, as before. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #217](https://github.com/ditojs/objection/issues/217)).
 - `findById()` and `findByIds()` keep their id condition in its own group, so `orWhere()` can't widen it: `findById(1).orWhere(b)` is `id = 1 and (b)`, where 4.x built `id = 1 or b`. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #271](https://github.com/ditojs/objection/issues/271)).
 
+## 4.17.0 (2026-12-20)
+
+### Features
+
+- `'#delete': true` and `'#unrelate': true` on a model of an `upsertGraph()` delete or unrelate its row at its place, whatever the options say for the rest of the graph: `{ id: 1, pets: [{ id: 2, '#delete': true }] }` with `noDelete: true` deletes pet 2 and keeps the other pets. A marker only acts on a row that the relation holds, so it never deletes a row of another owner, and a retry does nothing. The marked models leave the returned graph. A marked root model, a model marked both ways, a marked model without an id, a row marked `#delete` that another place keeps, and markers in `insertGraph()` throw a `ValidationError` before anything is written. Feature 2 of the roadmap, with our own design. See [Deleting or unrelating one row](/guide/query-examples.md#deleting-or-unrelating-one-row).
+
 ## 4.16.2 (2026-12-20)
 
 ### Fixes

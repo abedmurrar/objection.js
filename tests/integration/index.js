@@ -146,6 +146,7 @@ describe('integration tests', () => {
       require('./insertGraph')(session);
       require('./upsertGraph')(session);
       require('./graphStrict')(session);
+      require('./graphMarkers')(session);
       require('./update')(session);
       require('./patch')(session);
       require('./delete')(session);

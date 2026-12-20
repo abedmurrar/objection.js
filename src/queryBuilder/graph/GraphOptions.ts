@@ -1,6 +1,7 @@
 import { ModelGraphEdge } from '../../model/graph/ModelGraphEdge';
+import { ValidationErrorType } from '../../model/ValidationError';
 import { getRowKey } from './GraphData';
-import type { GraphData, GraphNode } from './GraphData';
+import type { GraphData, GraphNode, MarkedRow, RowMarker } from './GraphData';
 import type { RelationProperty } from '../../relations/RelationProperty';
 
 // The options of insertGraph and upsertGraph: booleans or arrays of relation paths.
@@ -260,31 +261,64 @@ class GraphOptions {
     return this._hasOption(currentNode, UNRELATE);
   }
 
-  shouldUnrelate(currentNode: GraphNode, graphData: GraphData): boolean {
+  // `marker` is the marker of the row at this place, see
+  // `GraphData.planActions()`: it replaces the options.
+  shouldUnrelate(
+    currentNode: GraphNode,
+    graphData: GraphData,
+    marker: RowMarker | null = null,
+  ): boolean {
     return (
       !getNode(currentNode, graphData.graph) &&
       !hasIgnoredOtherModel(currentNode, graphData) &&
-      !this._hasOption(currentNode, NO_UNRELATE) &&
-      (this.shouldUnrelateIgnoreDisable(currentNode)
+      !this._hasRowOption(currentNode, NO_UNRELATE, marker) &&
+      (this._hasRowOption(currentNode, UNRELATE, marker)
         ? // The row of a HasOneRelation is still unrelated, which frees its
           // slot when the foreign key is unique.
           !isKeptInPlace(currentNode, graphData) &&
           (!isMovedByRelate(currentNode, graphData) ||
             currentNode.parentEdge!.relation.isOneToOne())
         : // The unrelate replaces a delete, so `noDelete` disables it too.
-          !this._hasOption(currentNode, NO_DELETE) && shouldUnrelateKeptRow(currentNode, graphData))
+          !this._hasRowOption(currentNode, NO_DELETE, marker) &&
+          shouldUnrelateKeptRow(currentNode, graphData))
     );
   }
 
-  shouldDelete(currentNode: GraphNode, graphData: GraphData): boolean {
+  shouldDelete(
+    currentNode: GraphNode,
+    graphData: GraphData,
+    marker: RowMarker | null = null,
+  ): boolean {
     return (
       !getNode(currentNode, graphData.graph) &&
       !hasIgnoredOtherModel(currentNode, graphData) &&
-      !this._hasOption(currentNode, NO_DELETE) &&
-      !this.shouldUnrelateIgnoreDisable(currentNode) &&
+      !this._hasRowOption(currentNode, NO_DELETE, marker) &&
+      !this._hasRowOption(currentNode, UNRELATE, marker) &&
       // Rows that the graph keeps in another place must not be deleted (#214).
       !graphData.keptNodeForRow(currentNode)
     );
+  }
+
+  // A marked row must not be kept by the graph where its marker deletes or
+  // unrelates it: in the same place, like `[{ id: 5, '#delete': true },
+  // { id: 5 }]`, or, for `#delete`, in any other place. A row that another
+  // place moves to another owner can be unrelated here: that's a move.
+  checkMarkedRow(markedRow: MarkedRow, currentNode: GraphNode, graphData: GraphData): void {
+    const { node, marker } = markedRow;
+    const keptNode =
+      getNode(currentNode, graphData.graph) ??
+      (marker === 'delete'
+        ? graphData.keptNodeForRow(currentNode)
+        : isKeptInPlace(currentNode, graphData)
+          ? graphData.keptNodeForRow(currentNode)
+          : null);
+
+    if (keptNode !== null) {
+      throw node.modelClass.createValidationError({
+        type: ValidationErrorType.InvalidGraph,
+        message: `the model at ${node.dataPath.join('.')} is marked #${marker}, but the graph keeps its row at ${keptNode.dataPath.join('.') || 'the root'}`,
+      });
+    }
   }
 
   shouldInsertOrRelate(node: GraphNode, graphData: GraphData): boolean {
@@ -337,6 +371,15 @@ class GraphOptions {
     options.options = newOpt;
     options.outerGraphData = outerGraphData;
     return options;
+  }
+
+  // Like `_hasOption()` for the delete and unrelate options of a current node,
+  // which its marker replaces: `#unrelate` is the `unrelate` option, and
+  // `#delete` none of them.
+  _hasRowOption(node: GraphNode, optionName: string, marker: RowMarker | null): boolean {
+    return marker === null
+      ? this._hasOption(node, optionName)
+      : optionName === UNRELATE && marker === 'unrelate';
   }
 
   _hasOption(node: GraphNode, optionName: string): boolean {
