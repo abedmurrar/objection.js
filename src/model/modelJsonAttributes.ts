@@ -118,18 +118,13 @@ function getJsonAttributes(modelClass: ModelClass): string[] {
 // queried only through bound classes never does. Caching the value in a hidden
 // property of each bound class cost 9% of a validated insert in a transaction.
 function hasJsonStringAttributes(modelClass: ModelClass): boolean {
-  // Most classes have no JSON attributes: their schema isn't read.
-  const jsonAttributes = modelClass.getJsonAttributes();
-
-  if (jsonAttributes.length === 0) {
-    return false;
-  }
-
   const props = modelClass.getJsonSchema()?.properties;
 
   if (!props) {
     return false;
   }
+
+  const jsonAttributes = modelClass.getJsonAttributes();
 
   for (let i = 0, l = jsonAttributes.length; i < l; ++i) {
     const prop = props[jsonAttributes[i]];
