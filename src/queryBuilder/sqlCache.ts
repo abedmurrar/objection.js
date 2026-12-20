@@ -1,4 +1,4 @@
-// The SQL cache of `Model.useSqlCache` (alpha). Most of the time of a small query
+// The SQL cache of `Model.useSqlCache`. Most of the time of a small query
 // like `findById()` goes into building the knex query and compiling it to SQL.
 // For the same shape of query, that SQL is the same every time and only the
 // values differ, so the compiled SQL is cached by the shape and run with the new

@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Performance
+
+- `useSqlCache` is no longer alpha. The integration suite runs with it on, and on MySQL 8.4 and postgres 18 it saves 12% and 8% of a `findById()` with the round trip, and 10% and 6% of a `deleteById()`. See [the SQL cache](/fork/performance.md#the-sql-cache).
+
 ## 4.17.0 (2026-12-20)
 
 ### Features

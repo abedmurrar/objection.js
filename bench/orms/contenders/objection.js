@@ -56,7 +56,7 @@ async function create({ variant, lib, nativePool, sqlCache }) {
     };
   }
 
-  // `useSqlCache` (alpha) reuses the SQL of plain queries of the same shape.
+  // `useSqlCache` reuses the SQL of plain queries of the same shape.
   if (sqlCache) {
     for (const modelClass of [Toy, Pet, Person]) {
       modelClass.useSqlCache = true;
