@@ -21,7 +21,7 @@ How to read the marks:
 
 ## In review
 
-- [#124](https://github.com/abedmurrar/objection.js/pull/124): 5.0, on the `release/5.0` branch. Published as `5.0.0-beta.0` on the `next` dist-tag. Since then the branch also groups the id condition of `findById()` (fix 5) and throws in `insertGraph()` for new models below related models (5.0 item 10).
+- [#124](https://github.com/abedmurrar/objection.js/pull/124): 5.0, on the `release/5.0` branch. Published as `5.0.0-beta.1` on the `next` dist-tag. Since then the branch also makes strict graph mode the default (5.0 item 4), and reads the JSON of many-to-many models as the driver returns it.
 
 ## Optimizations
 
@@ -89,7 +89,7 @@ Collected until there are enough for a major release. Each needs a migration not
 | 1 | `[x]` **Graph writes validate with relations.** Today `insertGraph()` and `upsertGraph()` validate a copy of each model without its relations, and `insert()` validates with them. Promised for 5.0 in the validation guide. | Validators that look at relations start to see them in graph writes. |
 | 2 | `[x]` **`snakeCaseMappers({ preserveJsonKeys })` defaults to `true`**, so the keys inside JSON columns are left alone. Enable the skipped test "update with json references" in `tests/integration/snakeCase.js` with it. | Apps whose JSON columns have snake_case keys written through field expressions. |
 | 3 | `[x]` **The type of `toJSON()`** becomes a recursive JSON type: related models are plain objects, and `this.toJSON().name` works inside a model's own methods. ([Vincit #2380](https://github.com/Vincit/objection.js/issues/2380), [#1861](https://github.com/Vincit/objection.js/issues/1861)) | Code that passes `toJSON()` where a `ModelObject<T>` is expected stops compiling. |
-| 4 | `[ ]` **Strict graph mode becomes the default.** | Graphs that relied on ignored nodes throw. |
+| 4 | `[x]` **Strict graph mode becomes the default.** `strict: false` skips as 4.x did. | Graphs that relied on ignored nodes, unknown options or relation paths that name no relation throw. |
 | 5 | `[x]` **Remove public but undocumented code**: `QueryBuilder.graphModifiersAtPath`, `toSql` and `findLastOperation`; the `AllSelector`, `OnSelector` and `OrderBySelector` getters; `QueryBuilderOperation.hasHook` and `hasOnAdd`; the `camelCaseKeys`, `snakeCaseKeys` and `knexIdentifierMappers` exports; `Model.getDefaultGraphOptions`, `getRelatedFindQueryMutates` and `getRelatedInsertQueryMutates`. | Code that calls them. |
 | 6 | `[x]` **`traverseAsync()` resolves nothing**, as its typings say. Today it resolves an array. | JavaScript callers that read the array. |
 | 7 | `[x]` **`Model.ModifierNotFoundError`** becomes a documented, typed class to check with `instanceof`. | Additive, but it changes what the drift check treats as internal. |
@@ -102,6 +102,5 @@ Collected until there are enough for a major release. Each needs a migration not
 What gets picked next, across the sections, when nothing else is asked for:
 
 1. The SQL cache out of alpha: numbers on MySQL and postgres. The integration suite runs with it on in CI (#166, 4.12.22), and it caches patches by id (#167, 4.13.0).
-2. 5.0 item 4, strict graph mode as the default, on top of `strict: true` (#165, 4.15.0).
-3. Fix 1: its last two known cases are in #195.
-4. 5.0: feedback on the beta, then `5.0.0` on `latest`.
+2. Fix 1: its last two known cases are in #195.
+3. 5.0: feedback on the beta, then `5.0.0` on `latest`.

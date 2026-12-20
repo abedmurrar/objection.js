@@ -51,7 +51,7 @@ Every pull request is checked against objection.js 3.1.5: the [benchmark scenari
 
 - **`orWhere()` through a relation** is grouped, so it can't match the rows of other owners. See [`orWhere` no longer escapes the conditions objection adds](./breaking-changes.md#orwhere-no-longer-escapes-the-conditions-objection-adds).
 - **Batch inserts** (`insert([...])`) work on MySQL and SQLite, where 3.1.5 throws. `insertGraph()` and `upsertGraph()` on MySQL insert the new rows of a table together, instead of one query per row, 100 rows per insert or as many as the `insertBatchSize` option says. On MariaDB, the batches whose ids can't be computed read them with `INSERT ... RETURNING`. See [batch inserts](./mysql.md#batch-inserts).
-- **Strict graph writes** are new: `insertGraph()` and `upsertGraph()` with `strict: true` throw instead of skipping the models and options they don't write. See [strict graph writes](../guide/query-examples.md#strict-graph-writes).
+- **Strict graph writes** are new: `insertGraph()` and `upsertGraph()` throw instead of skipping the models and options they don't write. It's the default since 5.0; 4.15.0 added it as `strict: true`, and `strict: false` turns it off. See [strict graph writes](../guide/query-examples.md#strict-graph-writes).
 - **Expression methods** like `ref('age').gte(18)` are new. See [expressions](./expressions.md#expression-methods).
 
 A difference that isn't on this list fails the check.

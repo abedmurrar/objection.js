@@ -478,7 +478,7 @@ module.exports = (session) => {
               },
             ],
           },
-          { noInsert: ['model1Relation2'] },
+          { noInsert: ['model1Relation2'], strict: false },
         );
 
         const [model1Rows, model2Rows] = await Promise.all([
@@ -509,7 +509,11 @@ module.exports = (session) => {
 
             model1Relation3: [{ '#ref': 'referenced' }],
           },
-          { allowRefs: true, noInsert: ['model1Relation1', 'model1Relation1.model1Relation1'] },
+          {
+            allowRefs: true,
+            noInsert: ['model1Relation1', 'model1Relation1.model1Relation1'],
+            strict: false,
+          },
         );
 
         const result = await Model1.query().findById(model.id).withGraphFetched('model1Relation3');
@@ -533,7 +537,7 @@ module.exports = (session) => {
               model1Relation2: [{ '#id': 'referenced', model2Prop1: 'referenced' }],
             },
           },
-          { allowRefs: true, noInsert: ['model1Relation1'] },
+          { allowRefs: true, noInsert: ['model1Relation1'], strict: false },
         );
 
         const [row] = await session.knex('model2').where('model2_prop1', 'referenced');
