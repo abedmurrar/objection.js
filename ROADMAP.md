@@ -34,7 +34,7 @@ The goal is the fastest ORM on Node.js. Where the time of a small query goes tod
 | 11% | `JSON.parse` of the two JSON columns of the row |
 | 20% | the benchmark harness, Node.js, garbage collection |
 
-So there is no hot spot of our own left in small queries. The large gain that remained was not building the same SQL again, which `static useSqlCache` (alpha, 4.12.0) does for plain queries; see [the SQL cache](doc/fork/performance.md#the-sql-cache).
+So there is no hot spot of our own left in small queries. The large gain that remained was not building the same SQL again, which `static useSqlCache` (4.12.0) does for plain queries; see [the SQL cache](doc/fork/performance.md#the-sql-cache).
 
 | # | Item | Size | Checked | Notes |
 | --- | --- | --- | --- | --- |
@@ -99,5 +99,4 @@ Collected until there are enough for a major release. Each needs a migration not
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-1. The SQL cache out of alpha: numbers on MySQL and postgres. The integration suite runs with it on in CI (#166, 4.12.22), and it caches patches by id (#167, 4.13.0).
-2. 5.0: feedback on the beta, then `5.0.0` on `latest`.
+1. 5.0: feedback on the beta, then `5.0.0` on `latest`.

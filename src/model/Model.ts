@@ -178,7 +178,7 @@ class Model {
   // `withGraphJoined()` and `withGraphFetched()`. On by default since 5.0.
   declare static useAfterFindInGraphs: boolean;
   // Caches the compiled SQL of plain queries by their shape, see
-  // `queryBuilder/sqlCache.ts`. Alpha, off by default.
+  // `queryBuilder/sqlCache.ts`. Off by default.
   declare static useSqlCache: boolean;
   declare static columnNameMappers: ColumnNameMappers | null;
   declare static relatedFindQueryMutates: boolean;

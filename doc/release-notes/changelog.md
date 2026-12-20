@@ -17,6 +17,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `insertGraph()` throws a `ValidationError` of type `InvalidGraph` for new models below a related model, instead of dropping them with a warning. Models with ids there are left alone, as before. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #217](https://github.com/ditojs/objection/issues/217)).
 - `findById()` and `findByIds()` keep their id condition in its own group, so `orWhere()` can't widen it: `findById(1).orWhere(b)` is `id = 1 and (b)`, where 4.x built `id = 1 or b`. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #271](https://github.com/ditojs/objection/issues/271)).
 
+## 4.17.1 (2026-12-20)
+
+### Performance
+
+- `useSqlCache` is no longer alpha. The integration suite runs with it on, and on MySQL 8.4 and postgres 18 it saves 12% and 8% of a `findById()` with the round trip, and 10% and 6% of a `deleteById()`. See [the SQL cache](/fork/performance.md#the-sql-cache).
+
 ## 4.17.0 (2026-12-20)
 
 ### Features

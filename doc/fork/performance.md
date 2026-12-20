@@ -69,7 +69,7 @@ The scenarios that are dominated by rows, graphs and validation are unchanged by
 
 ## The SQL cache
 
-`static useSqlCache = true` on a model class (alpha, off by default) caches the compiled SQL of its plain queries by their shape, and runs a query of a known shape with its new values, without building and compiling it in knex again. A shape is what the query does without its values: `findById(1)` and `findById(2)` have the same shape. Only `findById()`, `where()` of a column with a plain value, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, and `patch()` and `update()` of plain values are cached, and the first run of each shape checks that knex bound exactly the values the cache read. See [useSqlCache](/api/model/static-properties.md#static-usesqlcache) for what is cached and what isn't.
+`static useSqlCache = true` on a model class (off by default) caches the compiled SQL of its plain queries by their shape, and runs a query of a known shape with its new values, without building and compiling it in knex again. A shape is what the query does without its values: `findById(1)` and `findById(2)` have the same shape. Only `findById()`, `where()` of a column with a plain value, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, and `patch()` and `update()` of plain values are cached, and the first run of each shape checks that knex bound exactly the values the cache read. See [useSqlCache](/api/model/static-properties.md#static-usesqlcache) for what is cached and what isn't.
 
 On MySQL 8.4 through mysql2, with one connection, the median of 7 rounds of 3000 queries each, measured against knex building the same query:
 
@@ -79,6 +79,19 @@ On MySQL 8.4 through mysql2, with one connection, the median of 7 rounds of 3000
 | `where()`, `orderBy()`, `limit()` of 10 rows | 111.3 µs | 124.9 µs (+13.6 µs) | 117.7 µs (+6.5 µs) |          6% |
 
 With the cache, a `findById()` takes 1.2 µs more than knex instead of 4.1 µs, 72% less; the find of 10 rows takes 53% less on top of knex. A first run of the same benchmark gave 4% and 7% less in all. The time of a query on a real database is mostly the round trip, so the cache matters most for many small queries.
+
+With the round trip, through `bench/orms` with `--contenders fork,fork-sql-cache` on 4.17.0 (2026-12-20), median of 5 rounds, MySQL 8.4 and postgres 18 in Docker:
+
+| Scenario         | MySQL, without | MySQL, with | postgres, without | postgres, with |
+| ---------------- | -------------: | ----------: | ----------------: | -------------: |
+| `findById()`     |       277.6 µs | 247.2 µs (-12%) |      187.4 µs | 173.0 µs (-8%) |
+| Find 100 rows    |       441.3 µs | 384.7 µs (-13%) |      397.6 µs | 391.6 µs (-2%) |
+| Find 1000 rows   |       941.2 µs | 876.3 µs (-7%) |       1.12 ms |  1.11 ms (-1%) |
+| Update by id     |        3.74 ms | 3.69 ms (-1%) |        224.6 µs | 210.1 µs (-6%) |
+| `deleteById()`   |       276.2 µs | 251.4 µs (-10%) |      184.9 µs | 173.1 µs (-6%) |
+| `upsertGraph()`  |       16.33 ms | 15.43 ms (-6%) |        2.72 ms |  2.72 ms (0%) |
+
+Inserts aren't cached, and took the same time with and without the cache over 9 rounds. The writes on MySQL wait for the disk, which hides what the cache saves there.
 
 ## Compared with other ORMs
 

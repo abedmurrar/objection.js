@@ -4094,7 +4094,7 @@ declare namespace Objection {
     static useAfterFindInGraphs: boolean;
     /**
      * Caches the compiled SQL of plain queries, like `findById()`, by their
-     * shape, and runs it with the new values. Alpha. Defaults to `false`.
+     * shape, and runs it with the new values. Defaults to `false`.
      */
     static useSqlCache: boolean;
     static cloneObjectAttributes: boolean;

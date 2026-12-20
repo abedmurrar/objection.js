@@ -10,19 +10,27 @@
 // The database is `bench_orms` on 127.0.0.1:3306 as root (the MySQL 8.4 of
 // docker-compose.yml). BENCH_HOST, BENCH_PORT, BENCH_USER, BENCH_PASSWORD and
 // BENCH_DB override it.
+//
+// BENCH_CLIENT=pg runs on postgres instead (port 5432 as postgres), with the
+// contenders that list `pg` in their `clients`: this checkout, with and
+// without `useSqlCache`.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { parseArgs, median, mad, formatTime } = require('../harness');
-const { SCENARIOS, seed } = require('./common');
+const { CLIENT, SCENARIOS, seed } = require('./common');
 const { CONTENDERS } = require('./contenders');
+
+function runsOn(name) {
+  return (CONTENDERS[name].clients || ['mysql2']).includes(CLIENT);
+}
 
 const opt = parseArgs(process.argv.slice(2), {
   lib: path.join(__dirname, '..', '..'),
   filter: '',
   contenders: Object.keys(CONTENDERS)
-    .filter((name) => !CONTENDERS[name].optIn)
+    .filter((name) => !CONTENDERS[name].optIn && runsOn(name))
     .join(','),
   rounds: 3,
   samples: 7,
@@ -37,6 +45,9 @@ async function main() {
   const contenders = opt.contenders.split(',').filter((name) => {
     if (!CONTENDERS[name]) {
       throw new Error(`unknown contender ${name}, known: ${Object.keys(CONTENDERS).join(', ')}`);
+    }
+    if (!runsOn(name)) {
+      throw new Error(`contender ${name} doesn't run on ${CLIENT}`);
     }
     return true;
   });
