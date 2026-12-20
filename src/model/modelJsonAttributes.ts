@@ -39,7 +39,36 @@ function readsParsedJson(): boolean {
 // The rows of a query cast to a class that isn't a model, like
 // `castTo(Object)`, stay as the driver returns them.
 function readsJsonStrings(modelClass: ModelClass): boolean {
-  return modelClass.isObjectionModelClass && hasJsonStringAttributes(modelClass);
+  if (!modelClass.isObjectionModelClass) {
+    return false;
+  }
+
+  // Computes the JSON attributes and the schema of the class, if they aren't
+  // yet, which notes whether they allow strings.
+  modelClass.getJsonAttributes();
+  return jsonStringAttributesSeen && hasJsonStringAttributes(modelClass);
+}
+
+// Whether a class has had JSON attributes and a schema of which one allows
+// strings, see `noteJsonStringAttributes()`. Until one has, no class reads
+// JSON strings, and the queries skip `hasJsonStringAttributes()`.
+let jsonStringAttributesSeen = false;
+
+// Notes whether one of `jsonAttributes` has a schema in `schema` that allows
+// strings. Called whenever a class computes its JSON attributes, which reads
+// its schema first: so a class that has its JSON attributes has its schema
+// too, and a class bound to a knex copies both from the class it's bound from
+// or neither (see `copyHiddenProperties()`).
+function noteJsonStringAttributes(jsonAttributes: unknown, schema: JsonSchema | null): void {
+  const props = schema?.properties;
+
+  if (jsonStringAttributesSeen || !props || !Array.isArray(jsonAttributes)) {
+    return;
+  }
+
+  jsonStringAttributesSeen = jsonAttributes.some(
+    (attr: string) => props[attr] !== undefined && allowsString(props[attr]),
+  );
 }
 
 function parseJsonAttributes(json: ModelJson, modelClass: ModelClass): ModelJson {
@@ -89,15 +118,17 @@ function formatJsonAttributes(json: ModelJson, modelClass: ModelClass): ModelJso
 
 function getJsonAttributes(modelClass: ModelClass): string[] {
   let jsonAttributes = modelClass.jsonAttributes;
+  const schema = modelClass.getJsonSchema();
 
   if (Array.isArray(jsonAttributes)) {
+    noteJsonStringAttributes(jsonAttributes, schema);
     return jsonAttributes;
   }
 
   jsonAttributes = [];
 
-  if (modelClass.getJsonSchema()) {
-    const props: Record<string, JsonSchema> = modelClass.getJsonSchema()!.properties || {};
+  if (schema) {
+    const props: Record<string, JsonSchema> = schema.properties || {};
 
     for (const propName of Object.keys(props)) {
       const types = schemaTypes(props[propName]);
@@ -108,11 +139,13 @@ function getJsonAttributes(modelClass: ModelClass): string[] {
     }
   }
 
+  noteJsonStringAttributes(jsonAttributes, schema);
   return jsonAttributes;
 }
 
 // Whether a JSON attribute of `modelClass` has a schema that allows strings.
-// Asked for every query and insert, and computed each time instead of cached:
+// Asked by the queries and inserts once a class with such an attribute exists
+// (see `jsonStringAttributesSeen`), and computed each time instead of cached:
 // every transaction binds new classes (see `bindKnex()`), which copy the
 // caches of the class they're bound from only if it has them, and a class
 // queried only through bound classes never does. Caching the value in a hidden
