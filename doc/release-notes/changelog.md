@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- `upsertGraph()` with `strict: true` no longer rejects the relation path `''`, which names the root models, like `insertMissing: ['']`: it threw `Model has no relation ""`.
+
 ## 4.16.0 (2026-12-19)
 
 ### Features
