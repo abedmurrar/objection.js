@@ -78,6 +78,8 @@ GitHub's runners don't have the hardware counters `perf` needs, so CI counts wit
 
 `fork-sql-cache` is this checkout with [`useSqlCache`](../doc/api/model/static-properties.md#static-usesqlcache) (alpha) on for every model, which runs the SQL of a query of the same shape again instead of building it. It isn't run by default either: compare it with `--contenders fork,fork-sql-cache`.
 
+`BENCH_CLIENT=pg` runs the benchmark on postgres instead of MySQL, on port 5432 as `postgres` unless `BENCH_PORT` and `BENCH_USER` say otherwise. Only this checkout runs there, with and without `useSqlCache`: `BENCH_CLIENT=pg npm run bench:orms -- --contenders fork,fork-sql-cache`.
+
 ```sh
 npm --prefix bench/orms install          # its dependencies, kept out of the root package
 docker compose up -d mysql

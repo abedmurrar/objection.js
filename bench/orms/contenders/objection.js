@@ -7,6 +7,7 @@ const path = require('node:path');
 const knexFactory = require('knex');
 const mysql2 = require('mysql2');
 const {
+  CLIENT,
   connection,
   personRow,
   nestedPerson,
@@ -100,7 +101,7 @@ async function create({ variant, lib, nativePool, sqlCache }) {
 
   // Batch inserts return ids on MySQL only in this fork; objection 3.1.5 and
   // 4.4.2 throw for multi-row inserts on MySQL.
-  if (variant !== 'fork') {
+  if (variant !== 'fork' && CLIENT === 'mysql2') {
     scenarios['batch insert 100 rows'] = undefined;
   }
 
@@ -112,7 +113,7 @@ async function create({ variant, lib, nativePool, sqlCache }) {
 // connections.
 function createKnex(nativePool) {
   if (!nativePool) {
-    const knex = knexFactory({ client: 'mysql2', connection, pool: { min: 1, max: 4 } });
+    const knex = knexFactory({ client: CLIENT, connection, pool: { min: 1, max: 4 } });
     return { knex, close: () => knex.destroy() };
   }
 

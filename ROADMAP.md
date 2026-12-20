@@ -99,5 +99,17 @@ Collected until there are enough for a major release. Each needs a migration not
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-1. The SQL cache out of alpha: numbers on postgres. The integration suite runs with it on in CI (#166, 4.12.22), and it caches patches by id (#167, 4.13.0). On MySQL 8.4 (`bench/orms`, `--contenders fork,fork-sql-cache`, 2026-12-20, 4.17.0) it saves 12% of a `findById()` (278 to 247 µs), 13% of a find of 100 rows (441 to 385 µs), 7% of a find of 1000 rows, 10% of a `deleteById()` and 6% of an `upsertGraph()`; inserts, which it doesn't cache, are unchanged (4.01 and 4.03 ms over 9 rounds). The round spread of the finds is 6 to 13%. `bench/orms` runs on MySQL only, so postgres needs a client option there first.
+1. The SQL cache out of alpha. The integration suite runs with it on in CI (#166, 4.12.22), and it caches patches by id (#167, 4.13.0). `bench/orms` with `--contenders fork,fork-sql-cache` on 4.17.0 (2026-12-20, 5 rounds):
+
+   | Scenario | MySQL 8.4 | postgres 18 |
+   | --- | --- | --- |
+   | `findById()` | 278 to 247 µs (-12%) | 187 to 173 µs (-8%) |
+   | find 100 rows | 441 to 385 µs (-13%) | 398 to 392 µs (-2%) |
+   | find 1000 rows | 941 to 876 µs (-7%) | 1.12 to 1.11 ms (-1%) |
+   | update by id | 3.74 to 3.69 ms (-1%) | 225 to 210 µs (-6%) |
+   | `deleteById()` | 276 to 251 µs (-10%) | 185 to 173 µs (-6%) |
+   | `upsertGraph()` | 16.33 to 15.43 ms (-6%) | 2.72 to 2.72 ms (0%) |
+   | insert 1 row, 9 rounds | 4.01 and 4.03 ms | 211 and 216 µs, within the ±5% spread |
+
+   Inserts aren't cached. The MySQL writes wait for the disk, which hides what the cache saves there.
 2. 5.0: feedback on the beta, then `5.0.0` on `latest`. Strict graph mode as the default (5.0 item 4) is on the `release/5.0` branch.

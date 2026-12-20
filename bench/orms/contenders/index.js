@@ -1,11 +1,13 @@
 'use strict';
 
 // The contenders, in display order. `fork` is the checkout given with `--lib`.
+// `clients` are the `BENCH_CLIENT`s a contender runs on, `mysql2` if not given.
 const CONTENDERS = {
   fork: {
     file: 'objection.js',
     options: { variant: 'fork' },
     label: '@abedmurrar/objection (this checkout)',
+    clients: ['mysql2', 'pg'],
   },
   'fork-native-pool': {
     file: 'objection.js',
@@ -18,6 +20,7 @@ const CONTENDERS = {
     file: 'objection.js',
     options: { variant: 'fork', sqlCache: true },
     label: '@abedmurrar/objection with useSqlCache',
+    clients: ['mysql2', 'pg'],
     optIn: true,
   },
   'objection-4.4.2': {

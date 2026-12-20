@@ -7,10 +7,19 @@ const knexFactory = require('knex');
 
 const DATABASE = process.env.BENCH_DB || 'bench_orms';
 
+// The knex client: `mysql2`, or `pg` for postgres, which only the contenders
+// that list it in `clients` run on.
+const CLIENT = process.env.BENCH_CLIENT || 'mysql2';
+const POSTGRES = CLIENT === 'pg';
+
+if (CLIENT !== 'mysql2' && !POSTGRES) {
+  throw new Error(`BENCH_CLIENT must be mysql2 or pg, not ${CLIENT}`);
+}
+
 const connection = {
   host: process.env.BENCH_HOST || '127.0.0.1',
-  port: Number(process.env.BENCH_PORT || 3306),
-  user: process.env.BENCH_USER || 'root',
+  port: Number(process.env.BENCH_PORT || (POSTGRES ? 5432 : 3306)),
+  user: process.env.BENCH_USER || (POSTGRES ? 'postgres' : 'root'),
   password: process.env.BENCH_PASSWORD || '',
   database: DATABASE,
 };
@@ -56,11 +65,15 @@ function personRow(i) {
 
 async function createDatabase() {
   const knex = knexFactory({
-    client: 'mysql2',
-    connection: { ...connection, database: undefined },
+    client: CLIENT,
+    connection: { ...connection, database: POSTGRES ? 'postgres' : undefined },
   });
   try {
-    await knex.raw('CREATE DATABASE IF NOT EXISTS ??', [DATABASE]);
+    if (!POSTGRES) {
+      await knex.raw('CREATE DATABASE IF NOT EXISTS ??', [DATABASE]);
+    } else if (!(await knex('pg_database').where('datname', DATABASE).first())) {
+      await knex.raw('CREATE DATABASE ??', [DATABASE]);
+    }
   } finally {
     await knex.destroy();
   }
@@ -70,10 +83,9 @@ const TABLES = ['person', 'pet', 'toy'];
 
 // Builds the template tables `seed_person`, `seed_pet` and `seed_toy` once.
 async function createTemplates(knex) {
-  const [[{ count }]] = await knex.raw(
-    "select count(*) as count from information_schema.tables where table_schema = ? and table_name = 'seed_toy'",
-    [DATABASE],
-  );
+  const [{ count }] = await knex('information_schema.tables')
+    .where({ table_schema: POSTGRES ? 'public' : DATABASE, table_name: 'seed_toy' })
+    .count('* as count');
 
   if (Number(count) > 0) {
     return;
@@ -83,25 +95,9 @@ async function createTemplates(knex) {
     await knex.schema.dropTableIfExists(`seed_${table}`);
   }
 
-  await knex.schema.createTable('seed_person', (t) => {
-    t.increments('id').primary();
-    t.string('firstName', 100);
-    t.string('lastName', 100);
-    t.integer('age');
-    t.index('age');
-  });
-  await knex.schema.createTable('seed_pet', (t) => {
-    t.increments('id').primary();
-    t.integer('ownerId').unsigned().index();
-    t.string('name', 100);
-    t.string('species', 50);
-  });
-  await knex.schema.createTable('seed_toy', (t) => {
-    t.increments('id').primary();
-    t.integer('petId').unsigned().index();
-    t.string('name', 100);
-    t.integer('price');
-  });
+  for (const table of TABLES) {
+    await createTable(knex, table, `seed_${table}`);
+  }
 
   const persons = [];
   const pets = [];
@@ -126,19 +122,58 @@ async function createTemplates(knex) {
   await knex.batchInsert('seed_toy', toys, 500);
 }
 
+// The columns of `table`, in a table named `name`.
+const COLUMNS = {
+  person: (t) => {
+    t.increments('id').primary();
+    t.string('firstName', 100);
+    t.string('lastName', 100);
+    t.integer('age');
+    t.index('age');
+  },
+  pet: (t) => {
+    t.increments('id').primary();
+    t.integer('ownerId').unsigned().index();
+    t.string('name', 100);
+    t.string('species', 50);
+  },
+  toy: (t) => {
+    t.increments('id').primary();
+    t.integer('petId').unsigned().index();
+    t.string('name', 100);
+    t.integer('price');
+  },
+};
+
+function createTable(knex, table, name) {
+  return knex.schema.createTable(name, COLUMNS[table]);
+}
+
 // Recreates the tables from the templates, so every run starts from the same
 // state, including the auto increment counters.
 async function seed() {
   await createDatabase();
-  const knex = knexFactory({ client: 'mysql2', connection });
+  const knex = knexFactory({ client: CLIENT, connection });
 
   try {
     await createTemplates(knex);
 
     for (const table of TABLES) {
       await knex.raw('DROP TABLE IF EXISTS ??', [table]);
-      await knex.raw('CREATE TABLE ?? LIKE ??', [table, `seed_${table}`]);
-      await knex.raw('INSERT INTO ?? SELECT * FROM ??', [table, `seed_${table}`]);
+
+      if (POSTGRES) {
+        // `LIKE` would share the template's id sequence, so the table is
+        // created with its own, which starts after the copied ids.
+        await createTable(knex, table, table);
+        await knex.raw('INSERT INTO ?? SELECT * FROM ??', [table, `seed_${table}`]);
+        await knex.raw("SELECT setval(pg_get_serial_sequence(?, 'id'), (SELECT max(id) FROM ??))", [
+          table,
+          table,
+        ]);
+      } else {
+        await knex.raw('CREATE TABLE ?? LIKE ??', [table, `seed_${table}`]);
+        await knex.raw('INSERT INTO ?? SELECT * FROM ??', [table, `seed_${table}`]);
+      }
     }
   } finally {
     await knex.destroy();
@@ -178,6 +213,7 @@ function hundredRows(i) {
 }
 
 module.exports = {
+  CLIENT,
   connection,
   DATABASE,
   PERSONS,
