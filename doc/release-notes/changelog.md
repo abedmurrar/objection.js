@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.0.0-beta.3 (2026-12-20)
+
 ### Performance
 
 - Queries that read rows, like `find()` and `withGraphFetched()`, ran up to 1.1% more instructions than in 4.17 since 5.0.0-beta.1, from the reading of JSON strings: V8 optimized the functions that read rows later, as they had grown. The new code is in functions of their own, and both count within 0.1% of 4.17. A validated insert in a transaction runs 4.6% fewer instructions than in 4.17, as whether a class has a JSON attribute that allows strings is decided once for the process.
