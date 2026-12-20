@@ -43,9 +43,7 @@ function readsJsonStrings(modelClass: ModelClass): boolean {
 }
 
 function parseJsonAttributes(json: ModelJson, modelClass: ModelClass): ModelJson {
-  const jsonAttr = readingParsedJson
-    ? getParsedJsonAttributes(modelClass)
-    : modelClass.getJsonAttributes();
+  const jsonAttr = modelClass.getJsonAttributes();
 
   if (jsonAttr.length) {
     // JSON attributes may be returned as strings depending on the database and

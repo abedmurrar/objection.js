@@ -417,7 +417,7 @@ function createModelsFromDatabaseRows(modelClass: ModelClass, rows: unknown[]): 
     return createModelsWithoutWriter(modelClass, rows, writer);
   }
 
-  const rowWriter = rowWriterOf(writer, readsParsedJson());
+  const rowWriter = writer;
   const ownKeysOnly = readsOwnKeysOnly(rows);
 
   for (let i = 0, l = rows.length; i < l; ++i) {

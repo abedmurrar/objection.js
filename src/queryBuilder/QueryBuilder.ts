@@ -55,7 +55,6 @@ import { FromOperation } from './operations/FromOperation';
 import { KnexOperation } from './operations/KnexOperation';
 
 import { createModelsFromDatabaseRows } from '../model/modelDatabaseRows';
-import { readDatabaseRows, readsJsonStrings } from '../model/modelJsonAttributes';
 import type { KnexLike, ModelClass, Operation } from './QueryBuilderOperationSupport';
 import type { FindOptions } from './operations/types';
 import { HookBits, QueryBuilderOperation } from './operations/QueryBuilderOperation';
@@ -2314,11 +2313,7 @@ function createModels(result: unknown, builder: QueryBuilder): unknown {
     return result;
   }
 
-  if (!readsJsonStrings(builder.resultModelClass())) {
-    return createModelsOf(result, builder);
-  }
-
-  return readDatabaseRows(builder.unsafeKnex(), createModelsOf, result, builder);
+  return createModelsOf(result, builder);
 }
 
 function createModelsOf(result: object, builder: QueryBuilder): unknown {
