@@ -76,6 +76,8 @@ GitHub's runners don't have the hardware counters `perf` needs, so CI counts wit
 
 `fork-native-pool` is this checkout on mysql2's own pool, through knex's `connectionPool` option, instead of knex's pool. It isn't run by default: add it with `--contenders`. See [mysql2's own connection pool](../doc/fork/mysql.md#mysql2-s-own-connection-pool).
 
+`fork-sql-cache` is this checkout with [`useSqlCache`](../doc/api/model/static-properties.md#static-usesqlcache) (alpha) on for every model, which runs the SQL of a query of the same shape again instead of building it. It isn't run by default either: compare it with `--contenders fork,fork-sql-cache`.
+
 ```sh
 npm --prefix bench/orms install          # its dependencies, kept out of the root package
 docker compose up -d mysql

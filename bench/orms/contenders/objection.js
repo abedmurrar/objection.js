@@ -25,7 +25,7 @@ async function load(variant, lib) {
   return mod.default && mod.default.Model ? mod.default : mod;
 }
 
-async function create({ variant, lib, nativePool }) {
+async function create({ variant, lib, nativePool, sqlCache }) {
   const { Model } = await load(variant, lib);
   const { knex, close } = createKnex(nativePool);
 
@@ -53,6 +53,13 @@ async function create({ variant, lib, nativePool }) {
         join: { from: 'person.id', to: 'pet.ownerId' },
       },
     };
+  }
+
+  // `useSqlCache` (alpha) reuses the SQL of plain queries of the same shape.
+  if (sqlCache) {
+    for (const modelClass of [Toy, Pet, Person]) {
+      modelClass.useSqlCache = true;
+    }
   }
 
   Model.knex(knex);

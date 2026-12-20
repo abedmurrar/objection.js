@@ -14,6 +14,12 @@ const CONTENDERS = {
     // Only run when named with --contenders.
     optIn: true,
   },
+  'fork-sql-cache': {
+    file: 'objection.js',
+    options: { variant: 'fork', sqlCache: true },
+    label: '@abedmurrar/objection with useSqlCache',
+    optIn: true,
+  },
   'objection-4.4.2': {
     file: 'objection.js',
     options: { variant: 'objection-4.4.2' },
