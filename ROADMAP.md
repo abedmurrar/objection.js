@@ -66,7 +66,7 @@ Known and left as they are, the same as upstream:
 
 | # | Item | Size | Checked | Notes |
 | --- | --- | --- | --- | --- |
-| 2 | `[~]` **`#unrelate` and `#delete` markers** in an upsert graph: say per row what happens to it, instead of by the options for the whole graph. | medium | idea, in dito | In a pull request, with our own design and tests in `tests/integration/graphMarkers.js`. |
+| 2 | `[~]` **`#unrelate` and `#delete` markers** in an upsert graph: say per row what happens to it, instead of by the options for the whole graph. | medium | idea, in dito | In [#198](https://github.com/abedmurrar/objection.js/pull/198), with our own design and tests in `tests/integration/graphMarkers.js`. |
 
 ## Typings
 
