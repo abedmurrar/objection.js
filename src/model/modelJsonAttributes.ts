@@ -113,10 +113,10 @@ function getJsonAttributes(modelClass: ModelClass): string[] {
 
 // Whether a JSON attribute of `modelClass` has a schema that allows strings.
 // Asked for every query and insert, and computed each time instead of cached:
-// every transaction binds new classes (see `bindKnex()`), and caching a value
-// on each of them, in a hidden property or a `WeakMap`, cost 9% of a validated
-// insert in a transaction. A class has its own schema, as it can depend on its
-// knex, so a bound class can't use the one of the class it's bound from.
+// every transaction binds new classes (see `bindKnex()`), which copy the
+// caches of the class they're bound from only if it has them, and a class
+// queried only through bound classes never does. Caching the value in a hidden
+// property of each bound class cost 9% of a validated insert in a transaction.
 function hasJsonStringAttributes(modelClass: ModelClass): boolean {
   const props = modelClass.getJsonSchema()?.properties;
 

@@ -178,26 +178,25 @@ function readsOwnKeysOnly(rows: unknown[]): boolean {
   );
 }
 
-// `parsedJson` tells whether the rows come from a driver that returns JSON
-// columns parsed, see `readsParsedJson()`, and `ownKeysOnly` is
-// `readsOwnKeysOnly()` of the rows of the query.
+// `ownKeysOnly` is `readsOwnKeysOnly()` of the rows of the query. The rows of
+// a driver that returns JSON columns parsed are written by the writer that
+// `rowWriterOf()` gives, which parses the JSON attributes of that driver.
 function writeDatabaseRow(
   writer: DatabaseRowWriter,
   model: Model,
   row: object,
-  parsedJson: boolean,
   ownKeysOnly: boolean,
 ): Model {
   if (writer.mapKey === null) {
     return copyDatabaseRow(
-      parsedJson ? writer.parsedJsonAttributeList : writer.jsonAttributeList,
+      writer.jsonAttributeList,
       model,
       row as Record<string, unknown>,
       ownKeysOnly,
     );
   } else {
     return mapDatabaseRow(
-      parsedJson ? writer.parsedJsonAttributes : writer.jsonAttributes,
+      writer,
       writer.mapKey,
       model,
       row as Record<string, unknown>,
@@ -242,12 +241,14 @@ function copyDatabaseRow(
 }
 
 function mapDatabaseRow(
-  jsonAttributes: Set<string> | null,
+  writer: DatabaseRowWriter,
   mapKey: (key: string) => string,
   model: Model,
   row: Record<string, unknown>,
   ownKeysOnly: boolean,
 ): Model {
+  const jsonAttributes = writer.jsonAttributes;
+
   if (ownKeysOnly) {
     for (const key in row) {
       mapColumn(jsonAttributes, mapKey, model, key, row[key]);
@@ -328,6 +329,17 @@ function writeColumn(writer: DatabaseRowWriter, model: Model, key: string, value
 // by the same code: see `getParsedJsonAttributes()`.
 const parsedJsonWriters = new WeakMap<DatabaseRowWriter, DatabaseRowWriter>();
 
+// The writer of the rows of a query: `writer` itself, unless the rows come
+// from a driver that returns JSON columns parsed (`parsedJson`) and a JSON
+// attribute of the class allows strings, which the two lists differ by.
+// Chosen once for the rows of a query: a choice for each row made reading
+// them about a third slower.
+function rowWriterOf(writer: DatabaseRowWriter, parsedJson: boolean): DatabaseRowWriter {
+  return parsedJson && writer.parsedJsonAttributeList !== writer.jsonAttributeList
+    ? parsedJsonWriterOf(writer)
+    : writer;
+}
+
 function parsedJsonWriterOf(writer: DatabaseRowWriter): DatabaseRowWriter {
   let parsedJsonWriter = parsedJsonWriters.get(writer);
 
@@ -375,11 +387,10 @@ function createModelsFromDatabaseRowsWithout(
   }
 
   const ownKeysOnly = readsOwnKeysOnly(rows);
-  // The lists differ only if a JSON attribute allows strings.
-  const rowWriter =
-    writer.parsedJsonAttributeList !== writer.jsonAttributeList && driverParsesJson(knex)
-      ? parsedJsonWriterOf(writer)
-      : writer;
+  const rowWriter = rowWriterOf(
+    writer,
+    writer.parsedJsonAttributeList !== writer.jsonAttributeList && driverParsesJson(knex),
+  );
 
   for (let i = 0, l = rows.length; i < l; ++i) {
     const row = rows[i];
@@ -406,14 +417,14 @@ function createModelsFromDatabaseRows(modelClass: ModelClass, rows: unknown[]): 
     return createModelsWithoutWriter(modelClass, rows, writer);
   }
 
-  const parsedJson = readsParsedJson();
+  const rowWriter = rowWriterOf(writer, readsParsedJson());
   const ownKeysOnly = readsOwnKeysOnly(rows);
 
   for (let i = 0, l = rows.length; i < l; ++i) {
     const row = rows[i];
 
     rows[i] = isRow(row)
-      ? writeDatabaseRow(writer, new modelClass(), row, parsedJson, ownKeysOnly)
+      ? writeDatabaseRow(rowWriter, new modelClass(), row, ownKeysOnly)
       : modelClass.fromDatabaseJson(row as object);
   }
 
@@ -427,6 +438,7 @@ function createModelsWithoutWriter(
   rows: unknown[],
   writer: DatabaseRowWriter | null | undefined,
 ): unknown[] {
+  const parsedJson = readsParsedJson();
   const ownKeysOnly = readsOwnKeysOnly(rows);
 
   if (writer === undefined && !hasDefaultFromDatabaseJson(modelClass)) {
@@ -454,7 +466,7 @@ function createModelsWithoutWriter(
       }
     }
 
-    rows[i] = writeDatabaseRow(writer, model, row, readsParsedJson(), ownKeysOnly);
+    rows[i] = writeDatabaseRow(rowWriterOf(writer, parsedJson), model, row, ownKeysOnly);
   }
 
   return rows;
