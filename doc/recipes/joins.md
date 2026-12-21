@@ -3,19 +3,19 @@
 Again, [do as you would with a knex query builder](https://knexjs.org/guide/query-builder.html#join):
 
 ```js
-const people = await Person.query()
-  .select('persons.*', 'parent.firstName as parentName')
-  .join('persons as parent', 'persons.parentId', 'parent.id');
+const movies = await Movie.query()
+  .select('movies.*', 'director.name as directorName')
+  .join('people as director', 'movies.directorId', 'director.id');
 
-console.log(people[0].parentName);
+console.log(movies[0].directorName);
 ```
 
 Objection also has helpers like the [joinRelated](/api/query-builder/join-methods.html#joinrelated) method family:
 
 ```js
 const people = await Person.query()
-  .select('parent:parent.name as grandParentName')
-  .joinRelated('parent.parent');
+  .select('people.name', 'mentor:mentor.name as mentorOfMentor')
+  .joinRelated('mentor.mentor');
 
-console.log(people[0].grandParentName);
+console.log(people[0].mentorOfMentor);
 ```
