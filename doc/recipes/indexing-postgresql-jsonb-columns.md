@@ -2,113 +2,73 @@
 
 This recipe is about postgres. On MySQL, [`whereJsonOverlaps()`](/fork/mysql.md#wherejsonoverlaps-and-wherejsonnotoverlaps) can use multi-valued indexes.
 
-Good reading on the subject:
+The examples use the JSONB columns of the [example schema](/guide/example-schema.md): `movies.metadata`, an object with `budget`, `boxOffice`, `genres` and other keys, and `people.contact`, an object with `email` and `phone`.
 
-- [JSONB type performance in PostgreSQL 9.4](https://www.enterprisedb.com/blog/jsonb-type-performance-postgresql-94) and
-- [Postgres 9.4 feature highlight - Indexing JSON data with jsonb data type](http://paquier.xyz/postgresql-2/postgres-9-4-feature-highlight-indexing-jsonb/).
+## Index the expression that objection queries
 
-## General Inverted Indexes a.k.a. GIN
+Objection doesn't compare a JSON column itself, but a field expression of it. `whereJsonSupersetOf('metadata', value)` compiles to `("metadata"#>'{}')::jsonb @> ...`, and `whereJsonSupersetOf('metadata:genres', value)` to `("metadata"#>'{genres}')::jsonb @> ...`. Postgres only uses an index for a query when the index is on the same expression, so index `(metadata #> '{}')`, not `metadata`: a GIN index on the plain column isn't used by these methods.
 
-This is the index type which makes all JSONB set operations fast. All `whereJsonSupersetOf()`, `whereJsonHasAny()` and `whereJsonHasAll()` queries can use this index to speed ’em up. Usually this is the index you want and it may take around 30% extra space on the DB server.
+## GIN indexes
 
-Objection doesn't compare the column itself in these queries, but the field expression of the column. `whereJsonSupersetOf('details', value)` compiles to `("details"#>'{}')::jsonb @> ...`, and `whereJsonSupersetOf('details:tags', value)` to `("details"#>'{tags}')::jsonb @> ...`. Postgres only uses an index for this when the index is on the same expression, so index `(details #> '{}')`, not `details`. A GIN index on the plain column isn't used by these methods.
+A GIN index is the one that speeds up `whereJsonSupersetOf()`, `whereJsonSubsetOf()`, `whereJsonHasAny()` and `whereJsonHasAll()`. It can take around 30% of the size of the table.
 
-If one likes to use only the superset operator with faster and smaller index one can give an extra `path_ops` parameter when creating the index: [“The path_ops index supports only the search path operator `@>` (see below), but produces a smaller and faster index for these kinds of searches.”](https://wiki.postgresql.org/wiki/What's_new_in_PostgreSQL_9.4). According to Marco Nenciarini’s post the speed up can be over 600% compared to full GIN index and the size of the index is reduced from ~30% -> ~20%.
-
-Full GIN index to speed up all type of json queries:
+A GIN index on the whole object serves all of them:
 
 ```js
-.raw("CREATE INDEX on ?? USING GIN ((?? #> '{}'))", ['Hero', 'details'])
+await knex.raw("CREATE INDEX movies_metadata_gin ON movies USING GIN ((metadata #> '{}'))");
+
+// Uses movies_metadata_gin.
+await Movie.query().whereJsonSupersetOf('metadata', { genres: ['drama'] });
+await Movie.query().whereJsonHasAny('metadata', ['budget', 'language']);
 ```
-
-Partial GIN index to speed up all superset type of json queries:
-
-```js
-.raw("CREATE INDEX on ?? USING GIN ((?? #> '{}') jsonb_path_ops)", ['Place', 'details'])
-```
-
-## Index on Expression
-
-Another type of index one may use for JSONB field is to create an expression index for example for a certain JSON field inside a column.
-
-You might want to use these if you are using lots of `.where(ref('jsonColumn:details.name').castText(), 'marilyn')` type of queries, which cannot be sped up with GIN index.
-
-Use of these indexes are more limited, but they are also somewhat faster than using GIN and querying e.g. `{ field: value }` with subset operator. GIN indices also takes a lot of space in compared to expression index for certain field. So if you want to make just certain query to go extra fast you may consider using index on expression.
-
-An expression index referring an internal `details.name` attribute of an object stored in `jsonColumn`:
-
-```js
-.raw("CREATE INDEX on ?? ((??#>>'{details,name}'))", ['Hero', 'jsonColumn'])
-```
-
-## Complete Migration Example and Created Tables / Indexes
-
-Complete example how to try out different index choices.
-
-Migration:
-
-```js
-exports.up = knex => {
-  return knex.schema
-    .createTable('Place', table => {
-      table.increments('id').primary();
-      table.string('name');
-      table.jsonb('details');
-    })
-    .raw("CREATE INDEX on ?? USING GIN ((?? #> '{}') jsonb_path_ops)", [
-      'Place',
-      'details'
-    ])
-    .createTable('Hero', table => {
-      table.increments('id').primary();
-      table.string('name');
-      table.jsonb('details');
-      table
-        .integer('homeId')
-        .unsigned()
-        .references('id')
-        .inTable('Place');
-    })
-    .raw("CREATE INDEX on ?? USING GIN ((?? #> '{}'))", ['Hero', 'details'])
-    .raw("CREATE INDEX on ?? ((??#>>'{type}'))", ['Hero', 'details']);
-};
-```
-
-Results following schema:
 
 ```sql
-objection-jsonb-example=# \d "Hero"
-            Table "public.Hero"
- Column  |          Type
----------+------------------------
- id      | integer
- name    | character varying(255)
- details | jsonb
- homeId  | integer
-Indexes:
-    "Hero_pkey" PRIMARY KEY, btree (id)
-    "Hero_expr_idx" gin ((details #> '{}'::text[]))
-    "Hero_expr_idx1" btree ((details #>> '{type}'::text[]))
-
-objection-jsonb-example=# \d "Place"
-           Table "public.Place"
- Column  |          Type
----------+------------------------
- id      | integer
- name    | character varying(255)
- details | jsonb
-Indexes:
-    "Place_pkey" PRIMARY KEY, btree (id)
-    "Place_expr_idx" gin ((details #> '{}'::text[]) jsonb_path_ops)
+select "movies".* from "movies" where ( "metadata"#>'{}' )::jsonb @> '{"genres":["drama"]}'::jsonb
 ```
 
-Expression index is used for example for following query:
+The `jsonb_path_ops` operator class makes a smaller and faster index, which only serves the superset operator `@>`, so `whereJsonSupersetOf()` only. Index the path that your queries use:
+
+```js
+await knex.raw(
+  "CREATE INDEX movies_metadata_genres_gin ON movies USING GIN ((metadata #> '{genres}') jsonb_path_ops)"
+);
+
+// Uses movies_metadata_genres_gin.
+await Movie.query().whereJsonSupersetOf('metadata:genres', ['drama']);
+```
 
 ```sql
-explain select * from "Hero" where details#>>'{type}' = 'Hero';
-
-                           QUERY PLAN
-----------------------------------------------------------------
- Index Scan using "Hero_expr_idx1" on "Hero"
-   Index Cond: ((details #>> '{type}'::text[]) = 'Hero'::text)
+select "movies".* from "movies" where ( "metadata"#>'{genres}' )::jsonb @> '["drama"]'::jsonb
 ```
+
+## Expression indexes
+
+A GIN index doesn't serve a comparison of one field, like `where(ref('contact:email').castText(), 'ada@example.com')`. A B-tree index on the field's text does, and it's smaller and faster than a GIN index for that one query:
+
+```js
+await knex.raw("CREATE INDEX people_contact_email ON people ((contact #>> '{email}'))");
+
+// Uses people_contact_email.
+await Person.query().where(ref('contact:email').castText(), 'ada@example.com');
+```
+
+```sql
+select "people".* from "people" where CAST("contact"#>>'{email}' AS text) = 'ada@example.com'
+```
+
+`castText()` compiles to `#>>`, the text of the field, so the index has to use `#>>` too. Another cast, like `castInt()` for `metadata:budget`, needs an index on the same cast: `((CAST(metadata #>> '{budget}' AS integer)))`.
+
+## Checking that a query uses an index
+
+Run the query with `explain` in `psql`. A small table is scanned whatever its indexes, so turn sequential scans off to see whether an index can be used:
+
+```sql
+set enable_seqscan = off;
+explain select "movies".* from "movies" where ( "metadata"#>'{genres}' )::jsonb @> '["drama"]'::jsonb;
+
+--  Bitmap Heap Scan on movies
+--    Recheck Cond: ((metadata #> '{genres}'::text[]) @> '["drama"]'::jsonb)
+--    ->  Bitmap Index Scan on movies_metadata_genres_gin
+```
+
+Further reading: [JSON types](https://www.postgresql.org/docs/current/datatype-json.html#JSON-INDEXING) and [GIN indexes](https://www.postgresql.org/docs/current/gin.html) in the postgres manual.
