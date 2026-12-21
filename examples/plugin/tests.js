@@ -21,7 +21,7 @@ describe('example plugin tests', () => {
   });
 
   before(() => {
-    return knex.schema.createTable('Person', (table) => {
+    return knex.schema.createTable('people', (table) => {
       table.increments('id').primary();
       table.string('name');
       table.string('createdBy');
@@ -32,7 +32,7 @@ describe('example plugin tests', () => {
   });
 
   after(() => {
-    return knex.schema.dropTable('Person');
+    return knex.schema.dropTable('people');
   });
 
   after(() => {
@@ -40,7 +40,7 @@ describe('example plugin tests', () => {
   });
 
   beforeEach(() => {
-    return knex('Person').delete();
+    return knex('people').delete();
   });
 
   it('should add `createdBy` and `createdAt` properties automatically on insert', () => {
@@ -50,37 +50,37 @@ describe('example plugin tests', () => {
 
     class Person extends sessionPlugin(Model) {
       static get tableName() {
-        return 'Person';
+        return 'people';
       }
     }
 
     return Person.query(knex)
       .session(session)
-      .insert({ name: 'Jennifer' })
-      .then((jennifer) => {
-        expect(jennifer.createdBy).to.equal(session.userId);
-        expect(jennifer.createdAt).to.match(ISO_DATE_REGEX);
+      .insert({ name: 'Sam Reed' })
+      .then((sam) => {
+        expect(sam.createdBy).to.equal(session.userId);
+        expect(sam.createdAt).to.match(ISO_DATE_REGEX);
       });
   });
 
   it('should add `modifiedBy` and `modifiedAt` properties automatically on update', () => {
     class Person extends sessionPlugin(Model) {
       static get tableName() {
-        return 'Person';
+        return 'people';
       }
     }
 
     return Person.query(knex)
       .session({ userId: 'foo' })
-      .insert({ name: 'Jennifer' })
-      .then((jennifer) => {
-        return jennifer.$query(knex).session({ userId: 'bar' }).patchAndFetch({ name: 'Jonnifer' });
+      .insert({ name: 'Sam Reed' })
+      .then((sam) => {
+        return sam.$query(knex).session({ userId: 'bar' }).patchAndFetch({ name: 'Samuel Reed' });
       })
-      .then((jonnifer) => {
-        expect(jonnifer.createdBy).to.equal('foo');
-        expect(jonnifer.createdAt).to.match(ISO_DATE_REGEX);
-        expect(jonnifer.modifiedBy).to.equal('bar');
-        expect(jonnifer.modifiedAt).to.match(ISO_DATE_REGEX);
+      .then((samuel) => {
+        expect(samuel.createdBy).to.equal('foo');
+        expect(samuel.createdAt).to.match(ISO_DATE_REGEX);
+        expect(samuel.modifiedBy).to.equal('bar');
+        expect(samuel.modifiedAt).to.match(ISO_DATE_REGEX);
       });
   });
 });
