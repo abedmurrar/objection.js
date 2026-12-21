@@ -17,7 +17,7 @@ class BaseModel extends Model {
 }
 
 class Person extends BaseModel {
-  static override tableName = 'persons';
+  static override tableName = 'people';
   static override jsonSchema = {
     type: 'object',
     properties: { id: { type: 'integer' }, name: { type: 'string' } },
