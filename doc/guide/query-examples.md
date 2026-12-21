@@ -1443,7 +1443,7 @@ How the markers work:
 
 ## Strict graph writes
 
-[insertGraph](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) throw a `ValidationError` of type `InvalidGraph`, before anything is written, for the parts of a graph that the options don't write: a new model below `noInsert`, a model to relate below `noRelate`, or a misspelled option. This is strict mode, the default since 5.0. In 4.x it took `strict: true`, and the graph methods skipped those parts without a word.
+[insertGraph](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) throw a `ValidationError` of type `InvalidGraph`, before anything is written, for the parts of a graph that the options don't write, like a new model below `noInsert` or a model to relate below `noRelate`. A misspelled option throws an `Error`, as it's a mistake in the code rather than in the graph. This is strict mode, the default since 5.0. In 4.x it took `strict: true`, and the graph methods skipped those parts without a word.
 
 ```js
 await Person.query().upsertGraph(

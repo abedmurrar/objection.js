@@ -189,6 +189,13 @@ export default defineConfig({
         plugins: 'TypeScript plugins',
         'ternary-relationships': 'Ternary relationships',
         'indexing-postgresql-jsonb-columns': 'Indexing PostgreSQL JSONB columns',
+        'latest-rows-per-parent': 'The latest rows of each parent',
+        'syncing-a-relation': 'Syncing a relation with upsertGraph()',
+        'sql-cache': 'Caching the SQL of small queries',
+        'large-graph-inserts': 'Inserting large graphs',
+        'json-string-columns': 'JSON columns that hold strings',
+        'testing-sql': 'Testing the SQL of a query',
+        tips: 'Tips that are easy to miss',
       }),
 
       '/fork/': section('Fork Additions', '/fork/', {
