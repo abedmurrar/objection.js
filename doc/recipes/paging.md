@@ -49,7 +49,7 @@ const result = await Movie.query()
 
 3. On updates and deletes, which have no rows to count. Use `limit()` and `offset()` there, which pick the rows like they do in a find:
 
-<!-- doc-test: throws: can't be used with a delete query -->
+<!-- doc-test: throws: page() and range() can only be used in a find query -->
 
 ```js
 // Throws: page() and range() can only be used in a find query.
@@ -58,6 +58,11 @@ await Review.query().delete().page(2, 10);
 // Deletes the third page of the bad reviews, by their ids.
 await Review.query().delete().where('score', '<', 3).orderBy('id').limit(10).offset(20);
 ```
+
+<!-- doc-test: run
+// The block above stops at its first line, which throws: this runs the second.
+await Review.query().delete().where('score', '<', 3).orderBy('id').limit(10).offset(20);
+-->
 
 ## Cursor pagination
 
