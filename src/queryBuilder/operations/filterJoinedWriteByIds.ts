@@ -9,6 +9,7 @@ interface BuilderClass {
 
 const OrderSelector = /^orderBy/;
 const OrderAndRangeSelector = /^(orderBy\w*|limit|offset)$/;
+const RangeSelector = /^(limit|offset)$/;
 
 // knex leaves the joins out of updates on every database but MySQL, so an
 // update with joins changed every row that its where clauses matched without
@@ -46,7 +47,7 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
       ? selector
       : (op: { name: string | null }) =>
           selector.test(op.name as string) && !contextOperations.has(op as never);
-  const subquery = modelClass
+  let subquery = modelClass
     .query()
     .childQueryOf(builder)
     .copyFrom(builder, notFromContext(builderClass.JoinSelector))
@@ -60,6 +61,16 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   }
 
   subquery.select(idProp.refs(subquery));
+
+  // MySQL and MariaDB have no limit in an `in` subquery ("This version of
+  // MariaDB doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'"), and
+  // knex compiles an offset with a limit there. In a derived table they have
+  // one. The subquery has no references to the write, so it can be one. MySQL
+  // got it from WrapMysqlModifySubqueryTransformation, which MariaDB 10.3.2+
+  // skips, as it allows subqueries of the same table.
+  if (withRange && isMySql(builder.unsafeKnex()) && subquery.has(RangeSelector)) {
+    subquery = modelClass.query().childQueryOf(builder).from(subquery.as('objection_limited_ids'));
+  }
 
   builder.clear(builderClass.WhereSelector);
   builder.clear(builderClass.JoinSelector);
