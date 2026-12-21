@@ -2,23 +2,43 @@
 
 A curated list of plugins and modules for objection. Only plugins that follow [the best practices](/guide/plugins.html#plugin-development-best-practices) are accepted on this list. Other modules like plugins for other frameworks and things that cannot be implemented following the best practices are an exception to this rule. If you are a developer of or otherwise know of a good plugin/module for objection, please create a pull request or an issue to get it added to this list.
 
-These plugins are written for objection.js. A plugin that imports from `'objection'` only uses this package when it is installed under that name, as described in [Installation](/guide/installation.html).
+These plugins are written for objection.js 3 or older. Each one below was run against this package (5.1.0) on SQLite, and the list says which ones work.
+
+To use them, install this package under the name `objection`, as described in [Installation](/guide/installation.html), and add an `overrides` entry to your `package.json`:
+
+```json
+{
+  "dependencies": {
+    "objection": "npm:@abedmurrar/objection@^5.1.0",
+    "objection-filter": "^4.4.0"
+  },
+  "overrides": {
+    "objection": "$objection"
+  }
+}
+```
+
+Without the alias, a plugin that imports from `'objection'`, like objection-filter and objectionjs-graphql, gets objection.js 3 installed next to this package as its peer dependency, and uses that one. Without `overrides`, `npm install` stops with `ERESOLVE`, because the plugins ask for `objection@^3` or older.
 
 ## 3rd party plugins
 
-- [objection-authorize](https://github.com/JaneJeon/objection-authorize) - integrate access control into Objection queries
-- [objection-dynamic-finder](https://github.com/snlamm/objection-dynamic-finder) - dynamic finders for your models
-- [objection-guid](https://github.com/seegno/objection-guid) - automatic guid for your models
-- [objection-password](https://github.com/scoutforpets/objection-password) - automatic password hashing for your models
-- [objection-soft-delete](https://github.com/griffinpp/objection-soft-delete) - Soft delete functionality with minimal configuration
-- [objection-unique](https://github.com/seegno/objection-unique) - Unique validation for your models
-- [objection-visibility](https://github.com/oscaroox/objection-visibility) - whitelist/blacklist your model properties
+| Plugin | What it does | With this package |
+| --- | --- | --- |
+| [objection-authorize](https://github.com/JaneJeon/objection-authorize) | Access control in queries, with `@casl/ability` | Works: `authorize()` on reads and writes, `fetchResourceContextFromDB()`, `authorizeRead()` |
+| [objection-dynamic-finder](https://github.com/snlamm/objection-dynamic-finder) | Dynamic finders like `finder.firstNameAndEmail(...)` | Works |
+| [objection-guid](https://github.com/seegno/objection-guid) | A guid for new rows | Works, also in `insertGraph()` |
+| [objection-password](https://github.com/scoutforpets/objection-password) | Password hashing with bcrypt | Works: hashing on insert and patch, `verifyPassword()` |
+| [objection-unique](https://github.com/seegno/objection-unique) | Unique validation | Works, also in transactions |
+| [objection-visibility](https://github.com/oscaroox/objection-visibility) | Hidden and visible properties in JSON | Works |
+| [objection-soft-delete](https://github.com/griffinpp/objection-soft-delete) | Soft deletes | **Doesn't work** with objection.js 3 or later: `delete()` calls `mergeContext()`, which 3.0 removed, and its `deleted` and `notDeleted` filters use `namedFilters`, which `modifiers` replaced. See the [soft deletes recipe](/recipes/soft-deletes.md) instead. |
 
 ## Other 3rd party modules
 
-- [objection-filter](https://github.com/tandg-digital/objection-filter) - API filtering on data and related models
-- [objection-graphql](https://github.com/vincit/objection-graphql) - Automatically generates rich graphql schema for objection models
-- [objectionjs-graphql](https://www.npmjs.com/package/objectionjs-graphql) - Automatically generates GraphQl schema for objection models compatible with Objection 3.x (Graph fetch support)
+| Module | What it does | With this package |
+| --- | --- | --- |
+| [objection-filter](https://github.com/tandg-digital/objection-filter) | API filtering on data and related models | Works: `$where` on the model and its relations, `order`, `limit`, `fields`, `count()` |
+| [objectionjs-graphql](https://www.npmjs.com/package/objectionjs-graphql) | A GraphQL schema for objection models, with graph fetching | Works. Its root fields are named like `allMovies` and `movy(id: 1)`, and the GraphQL context must have the request's `body`, as with Express |
+| [objection-graphql](https://github.com/vincit/objection-graphql) | A GraphQL schema for objection models | **Doesn't work** with objection.js 3 or later: it calls `eager()`, which 3.0 removed. objectionjs-graphql is its maintained fork. |
 
 ## Plugin development best practices
 
