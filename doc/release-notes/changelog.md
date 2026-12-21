@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.2.0 (2026-12-21)
+
 ### Behaviour changes
 
 - A relation expression in object notation throws a `ValidationError` for a key that starts with `$` but isn't `$relation`, `$modify`, `$recursive` or `$allRecursive`, like `{ actors: { $modfy: 'orderByName' } }`, and for a value of the wrong type, like `{ director: 1 }` or `$recursive: 'yes'`. The message names the key and its path: `unknown key "$modfy" at "actors"`. A misspelled key was ignored, so the relation loaded without its modifier, and a wrong value threw a `TypeError` or did nothing.
