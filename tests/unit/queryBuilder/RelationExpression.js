@@ -861,8 +861,69 @@ describe('RelationExpression', () => {
       );
     });
 
+    it('should ignore whitespace around an expression that is not a list', () => {
+      const parsed = {
+        $name: null,
+        $relation: null,
+        $modify: [],
+        $recursive: false,
+        $allRecursive: false,
+
+        a: {
+          $name: 'a',
+          $relation: 'a',
+          $modify: ['x'],
+          $recursive: false,
+          $allRecursive: false,
+
+          b: {
+            $name: 'b',
+            $relation: 'b',
+            $modify: [],
+            $recursive: false,
+            $allRecursive: false,
+          },
+
+          c: {
+            $name: 'c',
+            $relation: 'c',
+            $modify: [],
+            $recursive: false,
+            $allRecursive: false,
+          },
+        },
+      };
+
+      // Like a relation expression in a template string that starts on the
+      // next line.
+      testParse('\n  a(x).[\n    b,\n    c\n  ]\n', parsed);
+      testParse(' a(x).[b, c]', parsed);
+      testParse('a(x).[b, c] ', parsed);
+      testParse('\t\r\na(x) . [b, c]\n', parsed);
+    });
+
+    it('should ignore whitespace around a single relation', () => {
+      testParse(' a ', {
+        $name: null,
+        $relation: null,
+        $modify: [],
+        $recursive: false,
+        $allRecursive: false,
+
+        a: {
+          $name: 'a',
+          $relation: 'a',
+          $modify: [],
+          $recursive: false,
+          $allRecursive: false,
+        },
+      });
+    });
+
     it('should throw with invalid input', () => {
       testParseFail('.');
+      testParseFail('a b');
+      testParseFail(' a b ');
       testParseFail('..');
       testParseFail('a.');
       testParseFail('.a');

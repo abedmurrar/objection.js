@@ -21,7 +21,7 @@
 }
 
 start =
-  expr:expression {
+  ws* expr:expression ws* {
     const node = newNode()
 
     if (expr.$name === '*') {
