@@ -74,6 +74,7 @@ async function up(knex) {
     table.integer('score').notNullable();
     table.text('body');
     table.timestamp('createdAt').defaultTo(knex.fn.now());
+    table.timestamp('updatedAt').nullable();
     table.foreign('movieId').references('movies.id').onDelete('CASCADE');
   });
 
