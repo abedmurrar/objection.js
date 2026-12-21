@@ -203,8 +203,7 @@ export default defineConfig({
         ...section('Models', '/recipes/', {
           'custom-id-column': 'Custom id column',
           'composite-keys': 'Composite keys',
-          timestamps: 'Timestamps',
-          'default-values': 'Default values',
+          timestamps: 'Timestamps and default values',
           'custom-validation': 'Custom validation',
           'snake-case-to-camel-case-conversion': 'Snake case to camel case conversion',
           plugins: 'TypeScript plugins',
