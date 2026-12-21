@@ -89,13 +89,13 @@ const paperMoons = await Movie.query().findOne({ title: 'Paper Moons' });
 await paperMoons.$query().patch({ title: 'The Longest Night' });
 ```
 
-Each instance hook is passed the [context](/api/query-builder/other-methods.html#context) object as the only argument. The context contains whatever data you have installed using the [context](/api/query-builder/other-methods.html#context) method. In addition to that, it always contains the `transaction` property that holds the parent query's transaction.
+Each instance hook of a query is passed the [context](/api/query-builder/other-methods.html#context) object as its last argument: `$beforeInsert(context)`, `$afterInsert(context)`, `$afterFind(context)`, `$beforeDelete(context)` and `$afterDelete(context)` get only the context, and `$beforeUpdate(opt, context)` and `$afterUpdate(opt, context)` get the [update options](/api/model/instance-methods.html#beforeupdate) first. The context contains whatever data you have installed using the [context](/api/query-builder/other-methods.html#context) method. In addition to that, it always contains the `transaction` property that holds the parent query's transaction.
 
 ```js
 class Person extends Model {
   static tableName = 'people';
 
-  $beforeUpdate(context) {
+  $beforeUpdate(opt, context) {
     console.log(context.hello);
   }
 }
