@@ -86,6 +86,10 @@ await Movie.transaction(async (trx) => {
 
 A graph that a client sends can name relations you didn't mean to let it write, like `director` or `reviews`. Limit what it can reach with [allowGraph()](/api/query-builder/eager-methods.html#allowgraph):
 
+<!-- doc-test: run
+const graphFromTheRequest = { id: 1, actors: [{ id: 2 }, { name: 'Rosa Lind', characterName: 'Ines' }] };
+-->
+
 ```js
 await Movie.query()
   .allowGraph('actors')

@@ -17,6 +17,11 @@ for await (const movie of Movie.query().where('releaseYear', '>', 2000).orderBy(
 out.end();
 ```
 
+<!-- doc-test: run
+await once(out, 'close');
+fs.unlinkSync('movies.csv');
+-->
+
 The query reads the next rows only as the loop asks for them, so a slow loop body slows the query down instead of filling up the memory. In a test with 200,000 rows on MySQL 8.4, `stream()` used at most 10 MB of heap where awaiting the query used 48 MB, and the difference grows with the number of rows. `stream()` took 1.5 times as long as awaiting the query, so await the query when the result fits in memory.
 
 The models are created and their `$afterFind()` hooks run as when the query is awaited. Breaking out of the loop, or an error, ends the query and releases the connection. Iterate with `for await`, or call `return()` on the iterator if you stop calling `next()`, so that the connection is released.
@@ -43,6 +48,10 @@ The models are created and their `$afterFind()` hooks run as when the query is a
 
 To load relations for streamed models, fetch them for each batch of models yourself, with [fetchGraph](/api/model/static-methods.html#static-fetchgraph):
 
+<!-- doc-test: run
+async function exportMovies(batch) {}
+-->
+
 ```js
 // exportMovies() is your own code, which writes a batch of movies somewhere.
 let batch = [];
@@ -66,6 +75,8 @@ The connection of the stream is busy until the loop ends, so the other queries i
 ## In a transaction
 
 A stream can run in a transaction like any other query. It uses the connection of the transaction until the loop ends, and the database driver queues the other queries of that connection until then. So a query of the same transaction inside the loop waits for the loop, which waits for the query: it hangs, on MySQL, MariaDB and PostgreSQL alike.
+
+<!-- doc-test: skip: hangs, as it says -->
 
 ```js
 await Movie.transaction(async (trx) => {

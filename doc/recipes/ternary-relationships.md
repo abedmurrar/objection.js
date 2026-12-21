@@ -17,6 +17,15 @@ await knex.schema.createTable('movie_crew', (table) => {
 });
 ```
 
+<!-- doc-test: run
+await knex('jobs').insert([{ name: 'editor' }, { name: 'composer' }]);
+await knex('movie_crew').insert([
+  { movieId: 1, personId: 2, jobId: 1, credited: true },
+  { movieId: 1, personId: 2, jobId: 2, credited: true },
+  { movieId: 1, personId: 3, jobId: 2, credited: false },
+]);
+-->
+
 `credited` is an extra column of the join table. Each pair of the three tables gets a `ManyToManyRelation` through `movie_crew`, and the join table gets a model of its own, with a `BelongsToOneRelation` to each table:
 
 ```js

@@ -67,6 +67,8 @@ const all = await FilteredReview.query().withDeleted().page(0, 10);
 
 If you want to set the custom query builder for all model classes you can just set the [QueryBuilder](/api/model/static-properties.html#static-querybuilder) property of the [Model](/api/model/) base class. A cleaner option would be to create your own Model subclass, set its [QueryBuilder](/api/query-builder/) property and inherit all your models from the custom Model class.
 
+<!-- doc-test: skip: the files of an app -->
+
 ```js
 // BaseModel.js
 const { Model } = require('objection');

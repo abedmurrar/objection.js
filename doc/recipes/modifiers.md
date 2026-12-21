@@ -42,6 +42,12 @@ const recentMovies = await Movie.query()
 
 You can pass modifier names as "arguments" to the relation names in [relation expressions](/api/types/#type-relationexpression). See the [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) and [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) methods' docs for more info and examples.
 
+<!-- doc-test: run
+// The movies that Person relates to get the modifiers of this page.
+Person.getRelation('directedMovies').relatedModelClass.modifiers = Movie.modifiers;
+Review.modifiers = { highScores: (query) => query.where('score', '>=', 8) };
+-->
+
 ```js
 const people = await Person.query().withGraphFetched(
   'directedMovies(defaultSelects)'
@@ -91,6 +97,13 @@ Query builder [modifiers](/api/query-builder/other-methods.md#modifiers) can als
 
 You can refer to column names using strings just like we did in the previous example and you won't run into trouble in most cases. In some cases however modifiers may be used in contexts where it's not clear to which table the column names refer and objection doesn't (and in many cases could not) deduce that information from the query. A query that joins another table with an `id` column is one:
 
+<!-- doc-test: run
+// The movies with relations: those of the example schema, with the modifiers above.
+Movie = Person.getRelation('directedMovies').relatedModelClass;
+-->
+
+<!-- doc-test: throws: ambiguous -->
+
 ```js
 // Throws on every database: column reference "id" is ambiguous
 // select "id", "title" from "movies" inner join "people" as "director" on ...
@@ -116,6 +129,12 @@ class Movie extends Model {
   };
 }
 ```
+
+<!-- doc-test: run
+// With ref(), the query that threw above works.
+Person.getRelation('directedMovies').relatedModelClass.modifiers = Movie.modifiers;
+await Person.getRelation('directedMovies').relatedModelClass.query().joinRelated('director').modify('defaultSelects');
+-->
 
 When `ref` is used, the modifiers work in joined queries, and also when you have specified an alias for a table in a query: `Movie.query().alias('m').modify('defaultSelects')` selects `"m"."id", "m"."title"`.
 

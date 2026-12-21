@@ -29,6 +29,8 @@ await Movie.query().findById(1).patch({
 });
 ```
 
+<!-- doc-test: only postgres sqlite -->
+
 ```js
 const { raw } = require('objection');
 
@@ -44,6 +46,8 @@ console.log(runtimes[0].totalMinutes);
 
 Also see the [fn](/api/objection/#fn) helper for calling SQL functions. The following example is equivalent to the previous one.
 
+<!-- doc-test: only postgres sqlite -->
+
 ```js
 const { fn, ref } = require('objection');
 
@@ -56,6 +60,8 @@ console.log(runtimes[0].totalMinutes);
 ```
 
 Binding arguments can be other [raw](/api/objection/#raw) instances, [QueryBuilders](/api/query-builder/) or pretty much anything you can think of.
+
+<!-- doc-test: only postgres -->
 
 ```js
 const { raw, ref } = require('objection');
