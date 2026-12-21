@@ -1,0 +1,88 @@
+# The latest rows of each parent
+
+A list page often shows a few related rows of each item: the three latest reviews of each movie, or the two top-billed actors. `limit()` can't do it in a query of many owners, and [limitPerParent()](/api/query-builder/find-methods.html#limitperparent) can. The examples use the [example schema](/guide/example-schema.md).
+
+## Why limit() isn't enough
+
+In a modifier of `withGraphFetched()`, the related rows of all the movies are read with one query, so `limit()` limits them all together:
+
+```js
+// Wrong: 3 reviews in all, not 3 of each movie.
+const movies = await Movie.query()
+  .withGraphFetched('reviews(latest)')
+  .modifiers({
+    latest: (query) => query.orderBy('createdAt', 'desc').limit(3),
+  });
+```
+
+## limitPerParent()
+
+`limitPerParent(n)` keeps the first `n` rows of each owner, in the order of the query:
+
+```js
+const movies = await Movie.query()
+  .withGraphFetched('reviews(latest)')
+  .modifiers({
+    latest: (query) => query.orderBy('createdAt', 'desc').orderBy('id', 'desc').limitPerParent(3),
+  });
+
+for (const movie of movies) {
+  console.log(movie.title, movie.reviews.map((review) => review.score));
+}
+```
+
+The database numbers the reviews of each movie with `row_number()` in a subquery, and the query returns only the first three of each, so the other reviews aren't sent or made into models:
+
+```sql
+select "reviews".* from "reviews"
+where "reviews"."movieId" in (1, 2, 3)
+and "reviews"."id" in (
+  select "objectiontmpnumbered"."objectiontmpkey0" from (
+    select "reviews"."id" as "objectiontmpkey0",
+      row_number() over (partition by "reviews"."movieId" order by "reviews"."createdAt" desc, "reviews"."id" desc) as "objectiontmprownum"
+    from "reviews" where "reviews"."movieId" in (1, 2, 3)
+  ) as "objectiontmpnumbered"
+  where "objectiontmpnumbered"."objectiontmprownum" <= 3
+)
+order by "createdAt" desc, "id" desc
+```
+
+Order by a column that tells the rows apart, here `id` after `createdAt`: rows with the same `createdAt` come in any order, and the first three could change from one query to the next.
+
+## For some movies
+
+The same works with [relatedQuery()](/api/model/static-methods.html#static-relatedquery) and `for()`, when you have the ids, and returns the reviews without their movies:
+
+```js
+const reviews = await Movie.relatedQuery('reviews')
+  .for([1, 2])
+  .orderBy('score', 'desc')
+  .orderBy('id')
+  .limitPerParent(1);
+
+console.log(reviews.map((review) => `${review.movieId}: ${review.score}`));
+```
+
+## Many-to-many relations
+
+In a many-to-many relation, the query can order by the extra columns of the join table. The two top-billed actors of each movie:
+
+```js
+const movies = await Movie.query()
+  .withGraphFetched('actors(topBilled)')
+  .modifiers({
+    topBilled: (query) => query.orderBy('movie_actors.billingOrder').limitPerParent(2),
+  });
+
+for (const movie of movies) {
+  console.log(movie.title, movie.actors.map((actor) => `${actor.name} as ${actor.characterName}`));
+}
+```
+
+A person who acts in several of the movies counts for each of them.
+
+## What it needs
+
+- A query of a relation: a modifier of `withGraphFetched()`, `$relatedQuery()`, or `relatedQuery()` with `for()`. It throws in a query of a model class, or a modifier of `withGraphJoined()`, whose rows aren't one per model.
+- Window functions: MySQL 8, MariaDB 10.2, SQLite 3.25 or Postgres.
+- Order by columns, not by the names of computed selections, which the numbering doesn't have.
