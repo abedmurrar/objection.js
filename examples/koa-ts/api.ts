@@ -8,6 +8,14 @@ import type KoaRouter from '@koa/router';
 // `unknown`), so the routes cast it. objection validates it against the
 // `jsonSchema` of the models before anything is written.
 
+// `?select=id,name` or `?select=id&select=name`.
+function columnsOf(select: string | string[]): string[] {
+  return (Array.isArray(select) ? select : [select])
+    .flatMap((it) => it.split(','))
+    .map((it) => it.trim())
+    .filter(Boolean);
+}
+
 export default (router: KoaRouter) => {
   /**
    * Create a new Person.
@@ -54,7 +62,7 @@ export default (router: KoaRouter) => {
     const query = Person.query();
 
     if (ctx.query.select) {
-      query.select(ctx.query.select);
+      query.select(columnsOf(ctx.query.select));
     }
 
     if (ctx.query.name) {
@@ -148,7 +156,7 @@ export default (router: KoaRouter) => {
     const query = Person.relatedQuery('mentees').for(ctx.params.id);
 
     if (ctx.query.select) {
-      query.select(ctx.query.select);
+      query.select(columnsOf(ctx.query.select));
     }
 
     if (ctx.query.name) {

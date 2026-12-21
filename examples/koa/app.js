@@ -43,6 +43,7 @@ async function errorHandler(ctx, next) {
       ctx.status = 400;
       ctx.body = {
         error: 'ValidationError',
+        message: err.message,
         errors: err.data,
       };
     } else if (err instanceof ForeignKeyViolationError) {
