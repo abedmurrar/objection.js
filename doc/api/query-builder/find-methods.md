@@ -29,7 +29,12 @@ const person = await Person.query().findById(1);
 Composite key:
 
 ```js
-const person = await Person.query().findById([1, '10']);
+class MovieActor extends Model {
+  static tableName = 'movie_actors';
+  static idColumn = ['movieId', 'personId'];
+}
+
+const actor = await MovieActor.query().findById([1, 2]);
 ```
 
 `findById` can be used together with `patch`, `delete` and any other query method. All it does is adds the needed `where` clauses to the query.
@@ -37,17 +42,17 @@ const person = await Person.query().findById([1, '10']);
 ```js
 await Person.query()
   .findById(someId)
-  .patch({ firstName: 'Jennifer' });
+  .patch({ name: 'Ada Brook' });
 ```
 
 The other `where` clauses of the query can't widen the id condition, not even `orWhere`: they are wrapped in parentheses when they need to be. See [Breaking changes](/fork/breaking-changes.md#orwhere-no-longer-escapes-the-conditions-objection-adds).
 
 ```js
-// where "persons"."id" = 1 and ("firstName" = 'Jennifer' or "lastName" = 'Aniston')
+// where "people"."id" = 1 and ("name" = 'Ada Brook' or "mentorId" = 2)
 await Person.query()
   .findById(1)
-  .where('firstName', 'Jennifer')
-  .orWhere('lastName', 'Aniston');
+  .where('name', 'Ada Brook')
+  .orWhere('mentorId', 2);
 ```
 
 ## findByIds()
@@ -79,9 +84,9 @@ const [person1, person2] = await Person.query().findByIds([1, 2]);
 Composite key:
 
 ```js
-const [person1, person2] = await Person.query().findByIds([
-  [1, '10'],
-  [2, '10']
+const [actor1, actor2] = await MovieActor.query().findByIds([
+  [1, 2],
+  [1, 3]
 ]);
 ```
 
@@ -111,13 +116,13 @@ NOTE: [`.first()`](/api/query-builder/other-methods.md#first) doesn't add `limit
 
 ```js
 const person = await Person.query().findOne({
-  firstName: 'Jennifer',
-  lastName: 'Lawrence'
+  name: 'Lia Park',
+  birthDate: '1992-11-05'
 });
 ```
 
 ```js
-const person = await Person.query().findOne('age', '>', 20);
+const person = await Person.query().findOne('birthDate', '>', '1990-01-01');
 ```
 
 ```js
@@ -150,7 +155,7 @@ Give an alias for the table to be used in the query.
 await Person.query()
   .alias('p')
   .where('p.id', 1)
-  .join('persons as parent', 'parent.id', 'p.parentId');
+  .join('people as mentor', 'mentor.id', 'p.mentorId');
 ```
 
 ## aliasFor()
@@ -178,21 +183,20 @@ Give an alias for any table in the query.
 
 ```js
 // This query uses joinRelated to join a many-to-many relation which also joins
-// the join table `persons_movies`. We specify that the `persons_movies` table
-// should be called `pm` instead of the default `movies_join`.
+// the join table `movie_actors`. We specify that the `movie_actors` table
+// should be called `ma` instead of the default `actedIn_join`.
 await Person.query()
-  .aliasFor('persons_movies', 'pm')
-  .joinRelated('movies')
-  .where('pm.someProp', 100);
+  .aliasFor('movie_actors', 'ma')
+  .joinRelated('actedIn')
+  .where('ma.billingOrder', 1);
 ```
 
 Model class can be used instead of table name
 
 ```js
 await Person.query()
-  .aliasFor(Movie, 'm')
-  .joinRelated('movies')
-  .where('m.name', 'The Room');
+  .aliasFor(Person, 'p')
+  .where('p.name', 'Ada Brook');
 ```
 
 ## select()
@@ -412,7 +416,7 @@ Takes a table name or a model class, like [from](/api/query-builder/find-methods
 See [knex documentation](https://knexjs.org/guide/query-builder.html#distinct)
 
 
-Without columns, `distinct()` makes the selected rows distinct, like `Person.query().select('name').distinct()`, which is `select distinct "name" from "persons"`. A query that selects nothing else selects all the columns of its table, as `select distinct "persons".* from "persons"`.
+Without columns, `distinct()` makes the selected rows distinct, like `Person.query().select('name').distinct()`, which is `select distinct "name" from "people"`. A query that selects nothing else selects all the columns of its table, as `select distinct "people".* from "people"`.
 ##### Return value
 
 | Type                                | Description                        |
@@ -846,7 +850,7 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#orderby)
 The array form takes [ref](/api/objection/#ref) and [raw](/api/objection/#raw) too, alone or as the `column` of an object:
 
 ```js
-await Person.query().orderBy([ref('lastName'), { column: ref('age'), order: 'desc' }]);
+await Person.query().orderBy([ref('name'), { column: ref('birthDate'), order: 'desc' }]);
 ```
 
 ##### Return value
@@ -1104,10 +1108,10 @@ Adds an SQL comment before the query: `/* monthly report */ select ...`. See [kn
 ## hintComment()
 
 ```js
-queryBuilder = queryBuilder.hintComment(['NO_ICP(persons)']);
+queryBuilder = queryBuilder.hintComment(['NO_ICP(people)']);
 ```
 
-Adds optimizer hints to the query: `select /*+ NO_ICP(persons) */ ...`. MySQL and Oracle use the hints. Other databases read them as plain comments. Takes a string or an array of strings. See [knex documentation](https://knexjs.org/guide/query-builder.html#hintcomment) and [knex methods](/fork/knex.md#new-methods).
+Adds optimizer hints to the query: `select /*+ NO_ICP(people) */ ...`. MySQL and Oracle use the hints. Other databases read them as plain comments. Takes a string or an array of strings. See [knex documentation](https://knexjs.org/guide/query-builder.html#hintcomment) and [knex methods](/fork/knex.md#new-methods).
 
 ##### Return value
 
@@ -1144,15 +1148,15 @@ queryBuilder = queryBuilder.limitPerParent(limit);
 ```
 
 ```js
-// The three largest pets of each person.
+// The two latest movies of each director.
 const people = await Person.query()
-  .withGraphFetched('pets(largest)')
+  .withGraphFetched('directedMovies(latest)')
   .modifiers({
-    largest: (query) => query.orderBy('weight', 'desc').limitPerParent(3),
+    latest: (query) => query.orderBy('releaseYear', 'desc').limitPerParent(2),
   });
 
-// The latest comment of each post.
-const comments = await Post.relatedQuery('comments')
+// The latest review of each movie.
+const reviews = await Movie.relatedQuery('reviews')
   .for([1, 2, 3])
   .orderBy('createdAt', 'desc')
   .limitPerParent(1);
@@ -1305,7 +1309,7 @@ queryBuilder = queryBuilder.whereComposite(columns, operator, values);
 ##### Examples
 
 ```js
-builder.whereComposite(['id', 'name'], '=', [1, 'Jennifer']);
+builder.whereComposite(['id', 'name'], '=', [1, 'Ada Brook']);
 ```
 
 This method also works with a single column - value pair:
@@ -1490,21 +1494,20 @@ Works on postgres (`@>`) and MySQL (`JSON_CONTAINS()`), and throws on other data
 ##### Examples
 
 ```js
-const people = await Person.query().whereJsonSupersetOf(
-  'additionalData:myDogs',
-  'additionalData:dogsAtHome'
+const people = await Person.query()
+  .joinRelated('mentor')
+  .whereJsonSupersetOf('people.awards', 'mentor.awards');
+
+// These people have won all the awards of their mentor. They might have won
+// some additional awards too since their awards are a superset of the mentor's.
+
+const movies = await Movie.query().whereJsonSupersetOf(
+  'metadata',
+  { genres: ['drama'] }
 );
 
-// These people have all or some of their dogs at home. Person might have some
-// additional dogs in their custody since myDogs is superset of dogsAtHome.
-
-const people = await Person.query().whereJsonSupersetOf(
-  'additionalData:myDogs[0]',
-  { name: 'peter' }
-);
-
-// These people's first dog name is "peter", but the dog might have
-// additional attributes as well.
+// These movies have the genre "drama", but they might have additional
+// genres and other metadata as well.
 ```
 
 Object and array are always their own supersets.
@@ -1755,7 +1758,7 @@ MySQL only. Where the json field and the json value or reference overlap: two ar
 ##### Examples
 
 ```js
-const jobs = await Job.query().whereJsonOverlaps('attributes:countryCodes', ['FI', 'SE']);
+const movies = await Movie.query().whereJsonOverlaps('metadata:genres', ['comedy', 'thriller']);
 ```
 
 ## orWhereJsonOverlaps()
@@ -1771,8 +1774,8 @@ The same as [whereJsonOverlaps](/api/query-builder/find-methods.html#wherejsonov
 MySQL only. The negation of [whereJsonOverlaps](/api/query-builder/find-methods.html#wherejsonoverlaps). A NULL or missing field doesn't overlap anything, so rows without the field are found.
 
 ```js
-// Jobs that aren't restricted to any of the countries.
-const jobs = await Job.query().whereJsonNotOverlaps('attributes:countryCodes', ['FI', 'SE']);
+// Movies that have none of the genres.
+const movies = await Movie.query().whereJsonNotOverlaps('metadata:genres', ['comedy', 'thriller']);
 ```
 
 ## andWhereJsonNotOverlaps()
