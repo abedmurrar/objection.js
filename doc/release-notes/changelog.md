@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.2.1 (2026-12-21)
+
 ### Bug fixes
 
 - `asFindQuery().patch()` in a static `beforeDelete()` hook, the soft delete that the [hooks guide](/guide/hooks.md#static-query-hooks) shows, works for the deletes of relations and graphs: `$relatedQuery('reviews').delete()`, `relatedQuery('reviews').for(1).delete()` and the rows that `upsertGraph()` removes. It threw `related is not iterable`, and on many-to-many relations the update joined the join table twice. A delete with conditions resolves to the count that the patch returns, like `2`, instead of `[2]`. objection 3 has the same bugs.
