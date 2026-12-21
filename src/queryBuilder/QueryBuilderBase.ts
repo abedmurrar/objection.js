@@ -2,7 +2,6 @@ import { QueryBuilderOperationSupport } from './QueryBuilderOperationSupport';
 import { isSqlite, isMsSql } from '../utils/knexUtils';
 
 import { KnexOperation } from './operations/KnexOperation';
-import { KnexColumnFirstOperation } from './operations/KnexColumnFirstOperation';
 import { expression } from './expressions';
 import { MergeOperation } from './operations/MergeOperation';
 import { SelectOperation } from './operations/select/SelectOperation';
@@ -131,27 +130,27 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   where(...args: unknown[]): this {
-    return this.addOperation(new KnexColumnFirstOperation('where'), args);
+    return this.addOperation(new KnexOperation('where'), args);
   }
 
   andWhere(...args: unknown[]): this {
-    return this.addOperation(new KnexColumnFirstOperation('andWhere'), args);
+    return this.addOperation(new KnexOperation('andWhere'), args);
   }
 
   orWhere(...args: unknown[]): this {
-    return this.addOperation(new KnexColumnFirstOperation('orWhere'), args);
+    return this.addOperation(new KnexOperation('orWhere'), args);
   }
 
   whereNot(...args: unknown[]): this {
-    return this.addOperation(new KnexColumnFirstOperation('whereNot'), args);
+    return this.addOperation(new KnexOperation('whereNot'), args);
   }
 
   andWhereNot(...args: unknown[]): this {
-    return this.addOperation(new KnexColumnFirstOperation('andWhereNot'), args);
+    return this.addOperation(new KnexOperation('andWhereNot'), args);
   }
 
   orWhereNot(...args: unknown[]): this {
-    return this.addOperation(new KnexColumnFirstOperation('orWhereNot'), args);
+    return this.addOperation(new KnexOperation('orWhereNot'), args);
   }
 
   // Makes the query match no rows.
@@ -308,7 +307,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   having(...args: unknown[]): this {
-    return this.addOperation(new KnexColumnFirstOperation('having'), args);
+    return this.addOperation(new KnexOperation('having'), args);
   }
 
   // Like clearSelect() and clearWhere(), these remove the operations, so that
@@ -322,7 +321,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   orHaving(...args: unknown[]): this {
-    return this.addOperation(new KnexColumnFirstOperation('orHaving'), args);
+    return this.addOperation(new KnexOperation('orHaving'), args);
   }
 
   havingIn(...args: unknown[]): this {
@@ -390,7 +389,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   andHaving(...args: unknown[]): this {
-    return this.addOperation(new KnexColumnFirstOperation('andHaving'), args);
+    return this.addOperation(new KnexOperation('andHaving'), args);
   }
 
   andHavingIn(...args: unknown[]): this {

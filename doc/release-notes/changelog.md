@@ -6,7 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Bug fixes
 
-- A subquery as the column of `where()`, like `Movie.query().where(Movie.relatedQuery('reviews').count(), '>=', 2)`, overflowed the stack: knex took it for a `where({ column: value })` object and recursed through its fields ([knex#3490](https://github.com/knex/knex/issues/3490)). `andWhere()`, `orWhere()`, `whereNot()`, `andWhereNot()` and `orWhereNot()` too. `having()` with a subquery column compiled without parentheses, which is invalid SQL. objection passes such a subquery to knex as a binding of `raw('?')` now, which compiles it in parentheses with its bindings.
+- A subquery as the column of `where()`, like `Movie.query().where(Movie.relatedQuery('reviews').count(), '>=', 2)`, overflowed the stack: knex took it for a `where({ column: value })` object and recursed through its fields ([knex#3490](https://github.com/knex/knex/issues/3490)). `andWhere()`, `orWhere()`, `whereNot()`, `andWhereNot()` and `orWhereNot()` too. `having()` with a subquery column compiled without parentheses, which is invalid SQL. objection passes such a subquery, an objection or a knex query builder, to knex as a binding of `raw('?')` now, which compiles it in parentheses with its bindings.
 - A relation expression that isn't a list can start and end with whitespace, like a template string that starts on the next line: `` withGraphFetched(`\n  actors.[agency, mentor]\n`) `` threw `Expected "[" or [ \t\r\n] but "a" found`, and `'actors '` threw too. A list like `' [actors]'` already worked.
 
 ## 5.0.0 (2026-12-21)

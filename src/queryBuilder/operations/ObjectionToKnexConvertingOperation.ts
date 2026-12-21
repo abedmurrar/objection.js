@@ -69,12 +69,26 @@ function assertNoUndefinedArgs(opName: string | null, args: unknown[]): void {
   }
 }
 
+// The operations whose first argument is a column, which can be a subquery,
+// like `where(Movie.relatedQuery('reviews').count(), '>', 2)`.
+const ColumnFirstOperations = new Set([
+  'where',
+  'andWhere',
+  'orWhere',
+  'whereNot',
+  'andWhereNot',
+  'orWhereNot',
+  'having',
+  'orHaving',
+  'andHaving',
+]);
+
 function convertArgs(opName: string | null, builder: QueryBuilder, args: unknown[]): unknown[] {
   return args.map((arg, i) => {
     if (hasToKnexRawMethod(arg)) {
       return convertToKnexRaw(arg, builder);
     } else if (isObjectionQueryBuilderBase(arg)) {
-      return convertQueryBuilderBase(arg, builder);
+      return subqueryAsColumn(opName, builder, args, i, convertQueryBuilderBase(arg, builder));
     } else if (isArray(arg)) {
       return convertArray(arg, builder, i, opName);
     } else if (isModelClass(arg)) {
@@ -87,10 +101,30 @@ function convertArgs(opName: string | null, builder: QueryBuilder, args: unknown
       return convertModel(arg as { $toDatabaseJson(): unknown });
     } else if (isPlainObject(arg)) {
       return convertPlainObject(arg, builder, i, opName);
+    } else if (i === 0 && typeof arg === 'object' && arg !== null && isKnexQueryBuilder(arg)) {
+      return subqueryAsColumn(opName, builder, args, i, arg);
     } else {
       return arg;
     }
   });
+}
+
+// knex takes a query builder in the column of `where()` for a callback, and
+// recursed until the stack overflowed, and `having()` compiled it without
+// parentheses (knex#3490). As a binding of a raw, knex compiles it in
+// parentheses, with the subquery's bindings as parameters.
+function subqueryAsColumn(
+  opName: string | null,
+  builder: QueryBuilder,
+  args: unknown[],
+  i: number,
+  subquery: unknown,
+): unknown {
+  if (i === 0 && args.length >= 2 && ColumnFirstOperations.has(opName as string)) {
+    return builder.knex().raw('?', [subquery as KnexBuilder]);
+  }
+
+  return subquery;
 }
 
 function isUndefined(item: unknown): item is undefined {
