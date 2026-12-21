@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.0.1 (2026-12-21)
+
 ### Bug fixes
 
 - `bindKnex()` returned the bound class of another model when two classes had the same name and table, like a `Movie` defined in a test next to the app's `Movie`: the bound classes were cached by `` `${tableName}_${name}` `` (`uniqueTag()`). The second class then ran with the first one's hooks, validation, column name mappers and relations. They're cached by the class now, so overriding `uniqueTag()`, the workaround given in [Vincit/objection.js#1719](https://github.com/Vincit/objection.js/issues/1719) where this was reported, isn't needed anymore. A bound class shares the table metadata cache of its class, like its validator, so metadata that one of them fetches is found by the others.
