@@ -30,10 +30,10 @@ class BaseModel extends Model {
 }
 
 class Person extends BaseModel {
-  static tableName = 'persons';
+  static tableName = 'people';
 
   id!: number;
-  firstName!: string;
+  name!: string;
   deletedAt!: Date | null;
 }
 

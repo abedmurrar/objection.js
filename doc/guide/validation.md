@@ -11,33 +11,33 @@ See [the recipe book](/recipes/custom-validation.html) for instructions if you w
 All these will trigger the validation:
 
 ```js
-Person.fromJson({ firstName: 'jennifer', lastName: 'Lawrence' });
-await Person.query().insert({ firstName: 'jennifer', lastName: 'Lawrence' });
-await Person.query()
-  .update({ firstName: 'jennifer', lastName: 'Lawrence' })
-  .where('id', 10);
+Movie.fromJson({ title: 'Paper Moons', releaseYear: 2021 });
+await Movie.query().insert({ title: 'Paper Moons', releaseYear: 2021 });
+await Movie.query()
+  .update({ title: 'Paper Moons', releaseYear: 2021 })
+  .where('id', 3);
 
 // Patch operation ignores the `required` property of the schema
 // and only validates the given properties. This allows a subset
 // of model's properties to be updated.
-await Person.query()
-  .patch({ age: 24 })
-  .where('age', '<', 24);
+await Movie.query()
+  .patch({ runtimeMinutes: 90 })
+  .where('runtimeMinutes', '<', 90);
 
-await Person.query().insertGraph({
-  firstName: 'Jennifer',
-  pets: [
+await Movie.query().insertGraph({
+  title: 'Silver Coast',
+  reviews: [
     {
-      name: 'Fluffy'
+      score: 8
     }
   ]
 });
 
-await Person.query().upsertGraph({
+await Movie.query().upsertGraph({
   id: 1,
-  pets: [
+  reviews: [
     {
-      name: 'Fluffy II'
+      score: 9
     }
   ]
 });
@@ -47,10 +47,10 @@ Validation errors provide detailed error message:
 
 ```js
 try {
-  await Person.query().insert({ firstName: 'jennifer' });
+  await Person.query().insert({ birthDate: '1990-04-12' });
 } catch (err) {
   console.log(err instanceof objection.ValidationError); // --> true
-  console.log(err.data); // --> {lastName: [{message: "must have required property 'lastName'", ...}]}
+  console.log(err.data); // --> {name: [{message: "must have required property 'name'", ...}]}
 }
 ```
 
@@ -58,19 +58,19 @@ Error parameters returned by [ValidationError](/api/types/#class-validationerror
 
 ```js
 try {
-  await Person.query().insert({ firstName: 'jennifer' });
+  await Person.query().insert({ birthDate: '1990-04-12' });
 } catch (err) {
-  let lastNameErrors = err.data.lastName;
+  let nameErrors = err.data.name;
 
-  for (let i = 0; i < lastNameErrors.length; ++i) {
-    let lastNameError = lastNameErrors[i];
+  for (let i = 0; i < nameErrors.length; ++i) {
+    let nameError = nameErrors[i];
 
-    if (lastNameError.keyword === 'required') {
+    if (nameError.keyword === 'required') {
       console.log('This field is required!');
-    } else if (lastNameError.keyword === 'minLength') {
-      console.log('Must be longer than ' + lastNameError.params.limit);
+    } else if (nameError.keyword === 'minLength') {
+      console.log('Must be longer than ' + nameError.params.limit);
     } else {
-      console.log(lastNameError.message); // Fallback to default error message
+      console.log(nameError.message); // Fallback to default error message
     }
   }
 }
@@ -80,17 +80,17 @@ try {
 
 [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) validate each model in the graph with the relations it has in the graph, like [insert](/api/query-builder/mutate-methods.html#insert) and [patch](/api/query-builder/mutate-methods.html#patch) validate their input. So a schema rule or a [\$beforeValidate](/api/model/instance-methods.html#beforevalidate) check on a relation property works the same in both:
 
-| `Person` has                       | `insert()`, `insertGraph()`, `upsertGraph()`                |
-| ---------------------------------- | ----------------------------------------------------------- |
-| `required: ['pets']`               | passes when `pets` is given                                 |
-| `properties.pets: { minItems: 2 }` | checked                                                     |
-| `$beforeValidate(schema, json)`    | `json.pets` is the array of pets                            |
+| `Movie` has                          | `insert()`, `insertGraph()`, `upsertGraph()`                |
+| ------------------------------------ | ----------------------------------------------------------- |
+| `required: ['actors']`               | passes when `actors` is given                               |
+| `properties.actors: { minItems: 2 }` | checked                                                     |
+| `$beforeValidate(schema, json)`      | `json.actors` is the array of actors                        |
 
-In a graph write, `json.pets` holds the related models of the graph themselves, not copies, and each of them is also validated with its own model's schema.
+In a graph write, `json.actors` holds the related models of the graph themselves, not copies, and each of them is also validated with its own model's schema.
 
 If a validator replaces a relation property in the json, the model keeps its own related models, which the graph is built from.
 
-Before 5.0, graph writes validated each model without its relation properties, so `required: ['pets']` always failed there and `minItems` was never checked. See [Migration from 4.x to 5.0](/release-notes/migration.html#migration-from-4-x-to-5-0).
+Before 5.0, graph writes validated each model without its relation properties, so `required: ['actors']` always failed there and `minItems` was never checked. See [Migration from 4.x to 5.0](/release-notes/migration.html#migration-from-4-x-to-5-0).
 
 ### `upsertGraph()` with `update: true`
 
@@ -101,23 +101,25 @@ By default `upsertGraph()` patches the rows it changes, and a patch only validat
 - A node that doesn't differ from the database isn't updated, so it isn't validated either.
 
 ```js
-class Person extends Model {
+class Studio extends Model {
+  static tableName = 'studios';
+
   static jsonSchema = {
     type: 'object',
     required: ['name'],
     properties: {
       name: { type: 'string' },
-      status: { type: 'string', default: 'new' },
+      country: { type: 'string', default: 'USA' },
     },
   };
 }
 
-// In the database: { id: 1, name: 'Jennifer', status: 'active' }
+// In the database: { id: 1, name: 'North Pictures', country: 'Canada' }
 
-await Person.query().upsertGraph({ id: 1, name: 'Jen' }, { update: true });
-// The row is now { id: 1, name: 'Jen', status: 'new' }: the default replaced
-// 'active'. Without `update: true`, the patch would keep 'active'.
+await Studio.query().upsertGraph({ id: 1, name: 'North Pictures Ltd' }, { update: true });
+// The row is now { id: 1, name: 'North Pictures Ltd', country: 'USA' }: the default
+// replaced 'Canada'. Without `update: true`, the patch would keep 'Canada'.
 
-await Person.query().upsertGraph({ id: 1, name: 'Jen' }, { update: true });
+await Studio.query().upsertGraph({ id: 1, name: 'North Pictures Ltd' }, { update: true });
 // Nothing differs from the database, so nothing is updated or validated.
 ```

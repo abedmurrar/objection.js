@@ -15,35 +15,35 @@ import {
 import { expectType } from '../_utils/expect';
 
 class Person extends Model {
-  static tableName = 'persons';
+  static tableName = 'people';
 
   id!: number;
-  firstName!: string;
-  momId!: number | null;
-  address!: { street: string; city: string } | null;
-  tags!: string[];
+  name!: string;
+  mentorId!: number | null;
+  contact!: { email: string; phone: string } | null;
+  awards!: string[];
 
   static relationMappings = defineRelations(() => ({
-    pets: {
+    directedMovies: {
       relation: Model.HasManyRelation,
-      modelClass: Animal,
-      join: { from: 'persons.id', to: 'animals.ownerId' },
+      modelClass: Movie,
+      join: { from: 'people.id', to: 'movies.directorId' },
     },
-    mom: {
+    mentor: {
       relation: Model.BelongsToOneRelation,
       modelClass: Person,
-      join: { from: 'persons.momId', to: 'persons.id' },
+      join: { from: 'people.mentorId', to: 'people.id' },
     },
-    movies: {
+    producedMovies: {
       relation: Model.ManyToManyRelation,
       modelClass: () => Movie,
       join: {
-        from: 'persons.id',
+        from: 'people.id',
         through: {
-          modelClass: PersonMovie,
-          from: 'persons_movies.personId',
-          to: 'persons_movies.movieId',
-          extra: ['role'],
+          modelClass: MovieProducer,
+          from: 'movie_producers.personId',
+          to: 'movie_producers.movieId',
+          extra: ['credit'],
         },
         to: 'movies.id',
       },
@@ -51,99 +51,95 @@ class Person extends Model {
   }));
 }
 
-class Animal extends Model {
-  static tableName = 'animals';
-
-  id!: number;
-  name!: string;
-  species!: string;
-  ownerId!: number | null;
-
-  static relationMappings = defineRelations(() => ({
-    owner: {
-      relation: Model.BelongsToOneRelation,
-      modelClass: Person,
-      join: { from: 'animals.ownerId', to: 'persons.id' },
-    },
-    toys: {
-      relation: Model.HasManyRelation,
-      modelClass: Toy,
-      join: { from: 'animals.id', to: 'toys.animalId' },
-    },
-  }));
-}
-
-class Toy extends Model {
-  static tableName = 'toys';
-
-  id!: number;
-  name!: string;
-  animalId!: number;
-}
-
 class Movie extends Model {
   static tableName = 'movies';
 
   id!: number;
   title!: string;
+  releaseYear!: number | null;
+  directorId!: number | null;
+
+  static relationMappings = defineRelations(() => ({
+    director: {
+      relation: Model.BelongsToOneRelation,
+      modelClass: Person,
+      join: { from: 'movies.directorId', to: 'people.id' },
+    },
+    reviews: {
+      relation: Model.HasManyRelation,
+      modelClass: Review,
+      join: { from: 'movies.id', to: 'reviews.movieId' },
+    },
+  }));
 }
 
-class PersonMovie extends Model {
-  static tableName = 'persons_movies';
+class Review extends Model {
+  static tableName = 'reviews';
+
+  id!: number;
+  movieId!: number;
+  score!: number;
+  body!: string | null;
+  createdAt!: Date;
+}
+
+class MovieProducer extends Model {
+  static tableName = 'movie_producers';
 
   personId!: number;
   movieId!: number;
-  role!: 'actor' | 'director';
+  credit!: 'producer' | 'executive producer';
 }
 
 // The types the comments of the page refer to.
 type PersonModel = ModelInstance<typeof Person>;
-type AnimalModel = ModelInstance<typeof Animal>;
+type MovieModel = ModelInstance<typeof Movie>;
 type PersonRow = ModelRow<PersonModel>;
-type AnimalRow = ModelRow<AnimalModel>;
-type ToyRow = ModelRow<Toy>;
-type MovieRow = ModelRow<Movie>;
+type MovieRow = ModelRow<MovieModel>;
+type ReviewRow = ModelRow<Review>;
 
 // Relations inferred from `relationMappings`.
 export function inferred() {
-  const person = Person.fromJson({ firstName: 'Jennifer' });
+  const person = Person.fromJson({ name: 'Ada Brook' });
 
-  expectType<AnimalModel[] | undefined>()(person.pets);
-  expectType<PersonModel | null | undefined>()(person.mom);
-  expectType<(Movie & { role: PersonMovie['role'] })[] | undefined>()(person.movies);
+  expectType<MovieModel[] | undefined>()(person.directedMovies);
+  expectType<PersonModel | null | undefined>()(person.mentor);
+  expectType<(MovieModel & { credit: MovieProducer['credit'] })[] | undefined>()(
+    person.producedMovies,
+  );
 
   const created: PersonModel = new Person();
-  expectType<AnimalModel[] | undefined>()(created.pets);
+  expectType<MovieModel[] | undefined>()(created.directedMovies);
 }
 
 export async function extraColumns() {
-  const movies = await Person.relatedQuery('movies').for(1);
-  expectType<(MovieRow & { role: 'actor' | 'director' })[]>()(movies);
+  const movies = await Person.relatedQuery('producedMovies').for(1);
+  expectType<(MovieRow & { credit: 'producer' | 'executive producer' })[]>()(movies);
 
-  const directed = movies.filter((movie) => movie.role === 'director');
-  expectType<string[]>()(directed.map((movie) => movie.title));
+  const executive = movies.filter((movie) => movie.credit === 'executive producer');
+  expectType<string[]>()(executive.map((movie) => movie.title));
 }
 
 // Checked relation names in `relatedQuery()`.
 export async function relatedQueries(relationName: string) {
-  const dogs = await Person.relatedQuery('pets').for([1, 2]).where('species', 'dog');
-  expectType<AnimalRow[]>()(dogs);
+  const recent = await Person.relatedQuery('directedMovies').for([1, 2]).where('releaseYear', 2024);
+  expectType<MovieRow[]>()(recent);
 
   const person = await Person.query().findById(1).throwIfNotFound();
 
-  const mom = await person.$relatedQuery('mom');
-  expectType<PersonRow | undefined>()(mom);
+  const mentor = await person.$relatedQuery('mentor');
+  expectType<PersonRow | undefined>()(mentor);
 
-  const surelyMom = await person.$relatedQuery('mom').throwIfNotFound();
-  expectType<PersonRow>()(surelyMom);
+  const surelyMentor = await person.$relatedQuery('mentor').throwIfNotFound();
+  expectType<PersonRow>()(surelyMentor);
 
-  const related = await person.$relatedQuery<Animal>(relationName);
-  expectType<ModelRow<Animal>[]>()(related);
+  const related = await person.$relatedQuery<Movie>(relationName);
+  expectType<ModelRow<Movie>[]>()(related);
 }
 
 // Results only contain the relations the query loaded.
 function greet(person: Person) {
-  return `Hello, ${person.firstName}`;
+  return `Hello, ${person.name}`;
 }
 
 export async function rows() {
@@ -156,149 +152,144 @@ export async function rows() {
 export async function graphs() {
   const person = await Person.query().findById(1).throwIfNotFound();
 
-  const withPets = await Person.query()
-    .withGraphFetched('[pets.owner, mom]')
+  const withMovies = await Person.query()
+    .withGraphFetched('[directedMovies.director, mentor]')
     .findById(1)
     .throwIfNotFound();
 
-  expectType<PersonRow | null>()(withPets.pets[0].owner);
-  expectType<PersonRow | null>()(withPets.mom);
+  expectType<PersonRow | null>()(withMovies.directedMovies[0].director);
+  expectType<PersonRow | null>()(withMovies.mentor);
 
-  const fetched = await person.$fetchGraph('pets');
-  expectType<AnimalRow[]>()(fetched.pets);
+  const fetched = await person.$fetchGraph('directedMovies');
+  expectType<MovieRow[]>()(fetched.directedMovies);
 }
 
-async function findWithPets(id: number): Promise<Loaded<PersonModel, 'pets.toys'> | undefined> {
-  return Person.query().findById(id).withGraphFetched('pets.toys');
+async function findWithMovies(
+  id: number,
+): Promise<Loaded<PersonModel, 'directedMovies.reviews'> | undefined> {
+  return Person.query().findById(id).withGraphFetched('directedMovies.reviews');
 }
 
-type PersonWithFamily = Loaded<PersonModel, '[pets.toys, mom]'>;
+type PersonWithCareer = Loaded<PersonModel, '[directedMovies.reviews, mentor]'>;
 
-function toyNames(person: PersonWithFamily): string[] {
-  return person.pets.flatMap((pet) => pet.toys.map((toy) => toy.name));
+function reviewScores(person: PersonWithCareer): number[] {
+  return person.directedMovies.flatMap((movie) => movie.reviews.map((review) => review.score));
 }
 
-function momName(person: PersonWithFamily): string | undefined {
-  return person.mom?.firstName;
+function mentorName(person: PersonWithCareer): string | undefined {
+  return person.mentor?.name;
 }
 
 export async function loaded() {
-  const found = await findWithPets(1);
-  expectType<ToyRow[] | undefined>()(found?.pets[0].toys);
+  const found = await findWithMovies(1);
+  expectType<ReviewRow[] | undefined>()(found?.directedMovies[0].reviews);
 
-  const people = await Person.query().withGraphFetched('[pets.toys, mom]');
-  expectType<string[][]>()(people.map(toyNames));
-  expectType<(string | undefined)[]>()(people.map(momName));
+  const people = await Person.query().withGraphFetched('[directedMovies.reviews, mentor]');
+  expectType<number[][]>()(people.map(reviewScores));
+  expectType<(string | undefined)[]>()(people.map(mentorName));
 }
 
 export async function modifyGraph() {
-  const owners = await Person.query()
-    .withGraphFetched('pets.toys')
-    .modifyGraph('pets', (query) => query.where('species', 'dog').orderBy('name'))
-    .modifyGraph('pets.toys', (query) => query.select('id', 'name'));
+  const directors = await Person.query()
+    .withGraphFetched('directedMovies.reviews')
+    .modifyGraph('directedMovies', (query) => query.where('releaseYear', 2024).orderBy('title'))
+    .modifyGraph('directedMovies.reviews', (query) => query.select('id', 'score'));
 
-  expectType<ToyRow[]>()(owners[0].pets[0].toys);
+  expectType<ReviewRow[]>()(directors[0].directedMovies[0].reviews);
 
-  const dogOwners = await Person.query()
-    .withGraphJoined('pets')
-    .where('pets.species', 'dog')
-    .orderBy('persons.id');
+  const recentDirectors = await Person.query()
+    .withGraphJoined('directedMovies')
+    .where('directedMovies.releaseYear', 2024)
+    .orderBy('people.id');
 
-  expectType<AnimalRow[]>()(dogOwners[0].pets);
+  expectType<MovieRow[]>()(recentDirectors[0].directedMovies);
 }
 
-export async function conditionalLoading(includePets: boolean) {
+export async function conditionalLoading(includeMovies: boolean) {
   const query: QueryBuilder<PersonModel> = Person.query();
 
-  if (includePets) {
-    query.withGraphFetched('pets');
+  if (includeMovies) {
+    query.withGraphFetched('directedMovies');
   }
 
   const people = await query;
-  expectType<AnimalModel[] | undefined>()(people[0].pets);
+  expectType<MovieModel[] | undefined>()(people[0].directedMovies);
 }
 
 // `Model.ref()` checks columns.
 export async function refs() {
-  expectType<ReferenceBuilder<string>>()(Person.ref('firstName'));
-  expectType<ReferenceBuilder<number | null>>()(Person.ref('address:street').castInt());
+  expectType<ReferenceBuilder<string>>()(Person.ref('name'));
+  expectType<ReferenceBuilder<number | null>>()(Person.ref('contact:phone').castInt());
 
   await Person.query()
-    .select('id', Person.ref('address:city').castText().as('city'))
-    .where(Person.ref('address:city').castText(), 'Helsinki')
-    .orderBy(Person.ref('firstName'));
+    .select('id', Person.ref('contact:email').castText().as('email'))
+    .where(Person.ref('contact:email').castText(), 'ada@example.com')
+    .orderBy(Person.ref('name'));
 
   Person.ref<'legacy_column'>('legacy_column');
 }
 
 // JSON field expressions in patches.
 export async function jsonPatches() {
-  await Person.query().patch({ 'address:street': 'Main street' });
-  await Person.query().findById(1).patch({ 'tags:[0]': 'first' });
+  await Person.query().patch({ 'contact:email': 'ada@example.com' });
+  await Person.query().findById(1).patch({ 'awards:[0]': 'Best Director' });
 }
 
 // Typed `fn` and `ref`.
-class Event extends Model {
-  static tableName = 'events';
-
-  id!: number;
-  startsAt!: Date;
-}
-
 export async function typedFn(ids: number[]) {
-  expectType<FunctionBuilder<string | null>>()(fn.dateFormat(Event.ref('startsAt'), '%Y-%m'));
+  expectType<FunctionBuilder<string | null>>()(fn.dateFormat(Review.ref('createdAt'), '%Y-%m'));
   expectType<FunctionBuilder<number | null>>()(
-    fn.timestampDiff('day', Event.ref('startsAt'), fn.now()),
+    fn.timestampDiff('day', Review.ref('createdAt'), fn.now()),
   );
 
-  fn.timestampDiff('day', Event.ref('startsAt'), fn.now()).gt(30);
+  fn.timestampDiff('day', Review.ref('createdAt'), fn.now()).gt(30);
 
-  expectType<FunctionBuilder<'manual' | 'scraped'>>()(
-    fn.case().when(Event.ref('id').in(ids), 'manual').else('scraped'),
+  expectType<FunctionBuilder<'featured' | 'regular'>>()(
+    fn.case().when(Movie.ref('id').in(ids), 'featured').else('regular'),
   );
-  const withoutElse = fn.case().when(Event.ref('id').in(ids), 'manual');
-  expectType<CaseBuilder<'manual'>>()(withoutElse);
-  const asFunction: FunctionBuilder<'manual' | null> = withoutElse;
+  const withoutElse = fn.case().when(Movie.ref('id').in(ids), 'featured');
+  expectType<CaseBuilder<'featured'>>()(withoutElse);
+  const asFunction: FunctionBuilder<'featured' | null> = withoutElse;
 
   // select() doesn't change the result type.
-  const months = await Event.query().select(
-    fn.dateFormat(Event.ref('startsAt'), '%Y-%m').as('month'),
+  const months = await Review.query().select(
+    fn.dateFormat(Review.ref('createdAt'), '%Y-%m').as('month'),
   );
-  expectType<ModelRow<Event>[]>()(months);
+  expectType<ModelRow<Review>[]>()(months);
 }
 
 // `runAfter()` and `castTo<T>()` set the result type.
-type Row = { id: number; firstName: string };
-type SpeciesCount = { species: string; count: number | string };
+type Row = { id: number; name: string };
+type DirectorCount = { directorId: number | null; count: number | string };
 
 export async function resultTypes() {
-  const names = await Person.query().runAfter((people) => people.map((it) => it.firstName));
+  const names = await Person.query().runAfter((people) => people.map((it) => it.name));
   expectType<string[]>()(names);
 
   const row = await Person.query().castTo<Row[]>().first();
   expectType<Row | undefined>()(row);
 
-  const counts = await Animal.query()
-    .select('species')
+  const counts = await Movie.query()
+    .select('directorId')
     .count('* as count')
-    .groupBy('species')
+    .groupBy('directorId')
     .orderBy('count', 'desc')
-    .castTo<SpeciesCount[]>();
-  expectType<SpeciesCount[]>()(counts);
+    .castTo<DirectorCount[]>();
+  expectType<DirectorCount[]>()(counts);
 
-  const mostCommon = await Animal.query()
-    .select('species')
+  const busiest = await Movie.query()
+    .select('directorId')
     .count('* as count')
-    .groupBy('species')
+    .groupBy('directorId')
     .orderBy('count', 'desc')
-    .castTo<SpeciesCount[]>()
+    .castTo<DirectorCount[]>()
     .first();
-  expectType<SpeciesCount | undefined>()(mostCommon);
+  expectType<DirectorCount | undefined>()(busiest);
 }
 
 // `AnyQueryBuilder<M>`.
 export function byName(query: AnyQueryBuilder<Person>, name: string) {
-  query.where('firstName', name);
+  query.where('name', name);
 }
 
 function paginate<QB extends AnyQueryBuilder>(query: QB, page: number): QB {
@@ -306,7 +297,7 @@ function paginate<QB extends AnyQueryBuilder>(query: QB, page: number): QB {
 }
 
 export async function anyQueryBuilder() {
-  await Person.query().findById(1).modify(byName, 'Jennifer');
+  await Person.query().findById(1).modify(byName, 'Ada Brook');
 
   const third = await paginate(Person.query().orderBy('id'), 2);
   expectType<PersonRow[]>()(third);

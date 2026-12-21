@@ -2,34 +2,35 @@
 import { defineRelations, Model, type QueryBuilder } from '../../';
 
 class Person extends Model {
-  static tableName = 'persons';
+  static tableName = 'people';
 
   id!: number;
-  firstName!: string;
-  gender!: 'male' | 'female';
+  name!: string;
+  birthDate!: string | null;
+  mentorId!: number | null;
 
   static relationMappings = defineRelations(() => ({
-    children: {
+    mentees: {
       relation: Model.HasManyRelation,
       modelClass: Person,
-      join: { from: 'persons.id', to: 'persons.parentId' },
+      join: { from: 'people.id', to: 'people.mentorId' },
     },
   }));
 
   static modifiers = {
-    filterGender(query: QueryBuilder<Person>, gender: 'male' | 'female') {
-      query.where(Person.ref('gender'), gender);
+    orderByBirthDate(query: QueryBuilder<Person>, direction: 'asc' | 'desc') {
+      query.orderBy(Person.ref('birthDate'), direction);
     },
     orderByName(query: QueryBuilder<Person>) {
-      query.orderBy('firstName');
+      query.orderBy('name');
     },
   };
 }
 
-Person.query().modify('filterGender', 'female');
-// @error: Argument of type '"x"' is not assignable to parameter of type '"female" | "male"'.
-Person.query().modify('filterGender', 'x');
-// @error: Unknown modifier \"filterGendr\"
-Person.query().modify('filterGendr');
-// @error: Unknown modifier \"filterGendr\" for \"children\"
-Person.query().withGraphFetched('children(filterGendr)');
+Person.query().modify('orderByBirthDate', 'desc');
+// @error: Argument of type '"x"' is not assignable to parameter of type
+Person.query().modify('orderByBirthDate', 'x');
+// @error: Unknown modifier \"orderByBirthDat\"
+Person.query().modify('orderByBirthDat');
+// @error: Unknown modifier \"orderByBirthDat\" for \"mentees\"
+Person.query().withGraphFetched('mentees(orderByBirthDat)');
