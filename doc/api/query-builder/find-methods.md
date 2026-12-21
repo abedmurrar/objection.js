@@ -1211,8 +1211,10 @@ const reviews = await Movie.relatedQuery('reviews')
 
 ```js [Function]
 // The two latest movies of each director.
+const latestTwo = (query) => query.orderBy('releaseYear', 'desc').limitPerParent(2);
+
 const people = await Person.query().withGraphFetched({
-  directedMovies: { $modify: (query) => query.orderBy('releaseYear', 'desc').limitPerParent(2) },
+  directedMovies: { $modify: latestTwo },
 });
 
 // The latest review of each movie.

@@ -297,12 +297,12 @@ Person.query().withGraphFetched({
 
 ```js [Functions]
 // The same filters as functions, without the model's modifiers.
+const recentByTitle = (builder) => builder.where('releaseYear', '>=', 2020).orderBy('title');
+const goodReviews = (builder) => builder.where('score', '>=', 7);
+
 Person.query().withGraphFetched({
-  actedIn: {
-    $modify: (builder) => builder.where('releaseYear', '>=', 2020).orderBy('title'),
-    actors: true,
-  },
-  directedMovies: { reviews: { $modify: (builder) => builder.where('score', '>=', 7) } },
+  actedIn: { $modify: recentByTitle, actors: true },
+  directedMovies: { reviews: { $modify: goodReviews } },
 });
 ```
 

@@ -305,10 +305,13 @@ Person.query().withGraphFetched({
 
 ```js [Functions]
 // `$modify` also takes functions, which the string can't.
+const orderByName = (query) => query.orderBy('name');
+const selectIdAndName = (query) => query.select('id', 'name');
+
 Person.query().withGraphFetched({
   mentees: {
-    $modify: [(query) => query.orderBy('name'), 'arg2'],
-    actedIn: { actors: { $modify: (query) => query.select('id', 'name') } },
+    $modify: [orderByName, 'arg2'],
+    actedIn: { actors: { $modify: selectIdAndName } },
     directedMovies: true,
   },
 });
