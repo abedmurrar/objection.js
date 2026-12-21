@@ -21,7 +21,7 @@ How to read the marks:
 
 ## In review
 
-- [#124](https://github.com/abedmurrar/objection.js/pull/124): 5.0, on the `release/5.0` branch. Published as `5.0.0-beta.0` on the `next` dist-tag. Since then the branch also groups the id condition of `findById()` (fix 5) and throws in `insertGraph()` for new models below related models (5.0 item 10).
+- [#124](https://github.com/abedmurrar/objection.js/pull/124): 5.0, on the `release/5.0` branch. Published as `5.0.0-beta.1` on the `next` dist-tag. Since then the branch also makes strict graph mode the default (5.0 item 4), and reads the JSON of many-to-many models as the driver returns it.
 
 ## Optimizations
 
@@ -38,7 +38,7 @@ So there is no hot spot of our own left in small queries. The large gain that re
 
 | # | Item | Size | Checked | Notes |
 | --- | --- | --- | --- | --- |
-| 4 | `[ ]` **Parse JSON columns once.** When the driver already parsed a JSON column, or the model is read again, skip the second parse. | medium | idea, from [dito #205](https://github.com/ditojs/objection/issues/205) | Changes what a string in a JSON column becomes, so it may belong in 5.0. Measure first. |
+| 4 | `[x]` **Parse JSON columns once.** When the driver already parsed a JSON column, skip the second parse of the strings the schema allows. | medium | on `release/5.0`, from [dito #205](https://github.com/ditojs/objection/issues/205) | A correctness fix more than a speed one: `'123'` came back as `123` on Postgres and MySQL. In 5.0, since it changes what a string in a JSON column becomes. |
 
 Tried and dropped, so they aren't tried again:
 
@@ -80,23 +80,25 @@ The type of `toJSON()` is in [5.0](#50-breaking-changes).
 
 ## 5.0: breaking changes
 
-Collected until there are enough for a major release. Each needs a migration note in [doc/release-notes/migration.md](doc/release-notes/migration.md). The items marked `[~]` are on the `release/5.0` branch ([#124](https://github.com/abedmurrar/objection.js/pull/124)) and in `5.0.0-beta.0`, published on the `next` dist-tag.
+Collected until there are enough for a major release. Each needs a migration note in [doc/release-notes/migration.md](doc/release-notes/migration.md). `[x]` items are done on the `release/5.0` branch, with their migration notes.
 
 | # | Item | Why it breaks |
 | --- | --- | --- |
-| 1 | `[~]` **Graph writes validate with relations.** Today `insertGraph()` and `upsertGraph()` validate a copy of each model without its relations, and `insert()` validates with them. Promised for 5.0 in the validation guide. | Validators that look at relations start to see them in graph writes. |
-| 2 | `[~]` **`snakeCaseMappers({ preserveJsonKeys })` defaults to `true`**, so the keys inside JSON columns are left alone. Enable the skipped test "update with json references" in `tests/integration/snakeCase.js` with it. | Apps whose JSON columns have snake_case keys written through field expressions. |
-| 3 | `[~]` **The type of `toJSON()`** becomes a recursive JSON type: related models are plain objects, and `this.toJSON().name` works inside a model's own methods. ([Vincit #2380](https://github.com/Vincit/objection.js/issues/2380), [#1861](https://github.com/Vincit/objection.js/issues/1861)) | Code that passes `toJSON()` where a `ModelObject<T>` is expected stops compiling. |
-| 4 | `[ ]` **Strict graph mode becomes the default.** | Graphs that relied on ignored nodes throw. |
-| 5 | `[~]` **Remove public but undocumented code**: `QueryBuilder.graphModifiersAtPath`, `toSql` and `findLastOperation`; the `AllSelector`, `OnSelector` and `OrderBySelector` getters; `QueryBuilderOperation.hasHook` and `hasOnAdd`; the `camelCaseKeys`, `snakeCaseKeys` and `knexIdentifierMappers` exports; `Model.getDefaultGraphOptions`, `getRelatedFindQueryMutates` and `getRelatedInsertQueryMutates`. | Code that calls them. |
-| 6 | `[~]` **`traverseAsync()` resolves nothing**, as its typings say. Today it resolves an array. | JavaScript callers that read the array. |
-| 7 | `[~]` **`Model.ModifierNotFoundError`** becomes a documented, typed class to check with `instanceof`. | Additive, but it changes what the drift check treats as internal. |
-| 8 | `[~]` **A duplicate relation in a relation expression throws**, like `[a, a.b]` where `a.b` belongs inside `a.[b]`. Today the parser only prints a `console.warn`, which still says it "will cause an error in objection 2.0"; the code that throws is there but commented out (`src/queryBuilder/parsers/relationExpressionParser.pegjs`). Enable the skipped test in `tests/integration/withGraph.js` with it. | Expressions that load with a warning today fail with a `ValidationError`. |
-| 9 | `[ ]` **Fixes that change SQL or parsed values**, if they can't be made opt-in: parsing JSON columns once (optimization 4), grouped `findById()` conditions (fix 5). | The generated SQL or the returned values change. |
-| 10 | `[~]` **`insertGraph()` throws for new models below related models**, a `ValidationError` of type `InvalidGraph` naming their data path. 4.x drops them with a warning. Models with ids below related models are still ignored. (dito 198925df, [dito #217](https://github.com/ditojs/objection/issues/217)) | Graphs that relied on the dropped models throw. |
+| 1 | `[x]` **Graph writes validate with relations.** Today `insertGraph()` and `upsertGraph()` validate a copy of each model without its relations, and `insert()` validates with them. Promised for 5.0 in the validation guide. | Validators that look at relations start to see them in graph writes. |
+| 2 | `[x]` **`snakeCaseMappers({ preserveJsonKeys })` defaults to `true`**, so the keys inside JSON columns are left alone. Enable the skipped test "update with json references" in `tests/integration/snakeCase.js` with it. | Apps whose JSON columns have snake_case keys written through field expressions. |
+| 3 | `[x]` **The type of `toJSON()`** becomes a recursive JSON type: related models are plain objects, and `this.toJSON().name` works inside a model's own methods. ([Vincit #2380](https://github.com/Vincit/objection.js/issues/2380), [#1861](https://github.com/Vincit/objection.js/issues/1861)) | Code that passes `toJSON()` where a `ModelObject<T>` is expected stops compiling. |
+| 4 | `[x]` **Strict graph mode becomes the default.** `strict: false` skips as 4.x did. | Graphs that relied on ignored nodes, unknown options or relation paths that name no relation throw. |
+| 5 | `[x]` **Remove public but undocumented code**: `QueryBuilder.graphModifiersAtPath`, `toSql` and `findLastOperation`; the `AllSelector`, `OnSelector` and `OrderBySelector` getters; `QueryBuilderOperation.hasHook` and `hasOnAdd`; the `camelCaseKeys`, `snakeCaseKeys` and `knexIdentifierMappers` exports; `Model.getDefaultGraphOptions`, `getRelatedFindQueryMutates` and `getRelatedInsertQueryMutates`. | Code that calls them. |
+| 6 | `[x]` **`traverseAsync()` resolves nothing**, as its typings say. Today it resolves an array. | JavaScript callers that read the array. |
+| 7 | `[x]` **`Model.ModifierNotFoundError`** becomes a documented, typed class to check with `instanceof`. | Additive, but it changes what the drift check treats as internal. |
+| 8 | `[x]` **A duplicate relation in a relation expression throws**, like `[a, a.b]` where `a.b` belongs inside `a.[b]`. Today the parser only prints a `console.warn`, which still says it "will cause an error in objection 2.0"; the code that throws is there but commented out (`src/queryBuilder/parsers/relationExpressionParser.pegjs`). Enable the skipped test in `tests/integration/withGraph.js` with it. | Expressions that load with a warning today fail with a `ValidationError`. |
+| 9 | `[x]` **Fixes that change SQL or parsed values**, if they can't be made opt-in: parsing JSON columns once (optimization 4), grouped `findById()` conditions (fix 5, in 5.0.0-beta.1). | The generated SQL or the returned values change. |
+| 10 | `[x]` **`insertGraph()` throws for new models below related models**, a `ValidationError` of type `InvalidGraph` naming their data path. 4.x drops them with a warning. Models with ids below related models are still ignored. (dito 198925df, [dito #217](https://github.com/ditojs/objection/issues/217)) | Graphs that relied on the dropped models throw. |
+
+The speed check of #124 counted `withGraphFetched [pets.toys, movies] x100` at +1.0% to +1.1% over `main` and `find 1 row` at up to +1.5%, over the 1% limit, until 5.0.0-beta.2. The `count-functions` workflow (#207, #208) showed most of it was V8 compiling inside the measured iterations: V8 optimizes a function after running an amount of its bytecode, and 5.0's row reader had grown enough that TurboFan compiled it after the warmup. With the new code in functions of their own (bd2cc516), both count within 0.1% of `main`.
 
 ## Order of work
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-1. 5.0: feedback on the beta, then `5.0.0` on `latest`. Strict graph mode as the default (5.0 item 4) is on the `release/5.0` branch.
+1. 5.0: feedback on the beta, then `5.0.0` on `latest`.

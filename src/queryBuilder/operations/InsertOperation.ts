@@ -4,10 +4,21 @@ import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { callStaticBeforeHook, callStaticAfterHook, hasStaticHook } from '../StaticHookArguments';
 import { getModel } from '../../model/getModel';
 import { after, mapAfterAllReturn } from '../../utils/promiseUtils';
-import { getDialect, isSqlite, isMySql, mariaDbReturnsInsertedRows } from '../../utils/knexUtils';
+import {
+  driverParsesJson,
+  getDialect,
+  isSqlite,
+  isMySql,
+  mariaDbReturnsInsertedRows,
+} from '../../utils/knexUtils';
 import { isObject, isString } from '../../utils/objectUtils';
 import type { KnexBuilder, Model, ModelOptions, OperationOptions, QueryBuilder } from './types';
 import { removeOverriddenValues } from '../../model/modelQueryProps';
+import {
+  readDatabaseRows,
+  readsJsonStrings,
+  readsParsedJson,
+} from '../../model/modelJsonAttributes';
 
 // The id of an inserted row as the database driver returns it.
 type InsertedId = number | bigint | string;
@@ -25,6 +36,27 @@ const autoIncrementColumns = new WeakMap<object, Map<string, boolean>>();
 const innoDbTables = new WeakMap<object, Map<string, boolean>>();
 
 // Base class for all insert operations.
+// Whether the rows that an insert returned are merged to its models while
+// reading the rows of its driver, see `readDatabaseRows()`: if its class has
+// JSON attributes that allow strings, its driver returns JSON columns parsed,
+// and the merge doesn't run inside the read already. The merge stays in
+// `onAfter1()`: moved out of it into a function of its own, inserts that
+// return rows, like postgres graph inserts, ran 1.2% more instructions.
+function mergesWhileReading(builder: QueryBuilder): boolean {
+  return (
+    readsJsonStrings(builder.modelClass()) &&
+    !readsParsedJson() &&
+    driverParsesJson(builder.unsafeKnex())
+  );
+}
+
+function mergeWhileReading(
+  op: InsertOperation,
+  args: { builder: QueryBuilder; ret: unknown },
+): Model[] | PromiseLike<Model[]> {
+  return op.onAfter1(args.builder, args.ret);
+}
+
 class InsertOperation extends QueryBuilderOperation {
   // `null` until `onAdd()`, which runs before all the other hooks.
   declare models: Model[];
@@ -264,6 +296,12 @@ class InsertOperation extends QueryBuilderOperation {
     if (!Array.isArray(ret) || !ret.length || ret === this.models) {
       // Early exit if there is nothing to do.
       return this.models;
+    }
+
+    // The returned rows of a class whose JSON attributes allow strings are
+    // merged while reading the rows of the driver, see `mergesWhileReading()`.
+    if (isObject(ret[0]) && mergesWhileReading(builder)) {
+      return readDatabaseRows(builder.unsafeKnex(), mergeWhileReading, this, { builder, ret });
     }
 
     const isOnConflict = builder.has('onConflict');

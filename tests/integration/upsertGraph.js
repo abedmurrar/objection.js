@@ -427,7 +427,7 @@ module.exports = (session) => {
               model1Relation2: [{ model2Prop1: 'hasMany of skipped' }],
             },
           },
-          { fetchStrategy, noInsert: ['model1Relation1'] },
+          { fetchStrategy, noInsert: ['model1Relation1'], strict: false },
         );
 
         const [model1Rows, model2Rows] = await Promise.all([
@@ -514,6 +514,7 @@ module.exports = (session) => {
               noUpdate: ['model1Relation1'],
               noDelete: ['model1Relation2'],
               noInsert: ['model1Relation2.model2Relation1'],
+              strict: false,
             })
             .then(() => {
               // Fetch the graph from the database.
@@ -1308,6 +1309,7 @@ module.exports = (session) => {
               relate: true,
               noUnrelate: ['model1Relation2'],
               noRelate: ['model1Relation2.model2Relation1'],
+              strict: false,
             })
             .then((result) => {
               // Fetch the graph from the database.

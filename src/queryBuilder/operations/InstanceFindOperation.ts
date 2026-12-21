@@ -1,4 +1,3 @@
-import { withWhereScope } from '../whereScopes';
 import { FindOperation } from './FindOperation';
 import { assertHasId } from '../../utils/assert';
 import type { Model, OperationOptions, QueryBuilder } from './types';
@@ -13,7 +12,7 @@ class InstanceFindOperation extends FindOperation {
 
   onBuild(builder: QueryBuilder): void {
     assertHasId(this.instance);
-    withWhereScope(builder, () => builder.findById(this.instance.$id()));
+    builder.findById(this.instance.$id());
   }
 }
 

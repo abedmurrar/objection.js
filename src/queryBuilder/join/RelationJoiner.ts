@@ -4,6 +4,7 @@ import type { SelectOperation } from '../operations/select/SelectOperation';
 import { createModifier } from '../../utils/createModifier';
 import { map as mapPromise } from '../../utils/promiseUtils';
 import { ValidationErrorType } from '../../model/ValidationError';
+import { readDatabaseRows } from '../../model/modelJsonAttributes';
 import type { RelationExpression } from '../RelationExpression';
 import type { JoinOperationOfCall } from '../operations/eager/EagerOperation';
 import type { JoinCondition, Relation } from '../../relations/Relation';
@@ -154,7 +155,7 @@ class RelationJoiner {
       omitColumnAliases: this.internalSelections!.map((it) => it.alias),
     });
 
-    return parser.parse(flatRows);
+    return readDatabaseRows(builder.unsafeKnex(), parseRows, parser, flatRows);
   }
 
   _getTableTree(builder: QueryBuilder): TableTree {
@@ -540,6 +541,10 @@ function containsPath(expression: RelationExpression, path: string[]): boolean {
   }
 
   return true;
+}
+
+function parseRows(parser: JoinResultParser, flatRows: unknown): unknown {
+  return parser.parse(flatRows);
 }
 
 export { RelationJoiner, type FlatRow, type JoinModel, type JoinOptions, type JoinRelation };

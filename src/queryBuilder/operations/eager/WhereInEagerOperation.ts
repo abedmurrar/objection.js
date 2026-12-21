@@ -7,6 +7,8 @@ import { ValidationErrorType } from '../../../model/ValidationError';
 import { createModifier } from '../../../utils/createModifier';
 import { RelationDoesNotExistError } from '../../../model/RelationDoesNotExistError';
 import { RelationOwner } from '../../../relations/RelationOwner';
+import { hasStaticHook } from '../../StaticHookArguments';
+import { RunAfterOperation } from '../RunAfterOperation';
 import type {
   KnexInstance,
   Model,
@@ -153,9 +155,6 @@ class WhereInEagerOperation extends EagerOperation {
     findOperation.assignResultToOwner = true;
     findOperation.relationProperty = expr.node.$name!;
     findOperation.eager = true;
-    // The related models are assigned after the hooks of the query, so that
-    // what `afterFind()` returns, e.g. filtered models, ends up in the graph.
-    findOperation.assignAfterHooks = !!relation.relatedModelClass.useAfterFindInGraphs;
 
     queryBuilder.addOperation(findOperation, []);
 
@@ -181,6 +180,16 @@ class WhereInEagerOperation extends EagerOperation {
         }
       }
     }
+
+    // The related models are assigned after the hooks of the query, so that
+    // what `afterFind()` or a `runAfter()` of a modifier returns, e.g. filtered
+    // models, ends up in the graph. Queries that can't change their result
+    // assign them right away, which is faster.
+    const relatedModelClass = relation.relatedModelClass;
+    findOperation.assignAfterHooks =
+      !!relatedModelClass.useAfterFindInGraphs &&
+      (hasStaticHook(relatedModelClass as never, 'afterFind') ||
+        (RunAfterOperation.mayExist() && queryBuilder.has(RunAfterOperation)));
 
     if (findOperation.assignAfterHooks) {
       return queryBuilder.then((result) => findOperation.assignResult(queryBuilder, result));

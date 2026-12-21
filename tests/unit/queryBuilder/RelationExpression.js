@@ -2,6 +2,7 @@ const chai = require('chai');
 chai.use(require('chai-subset'));
 const expect = require('expect.js');
 const { RelationExpression } = require('../../../');
+const { DuplicateRelationError } = require('../../../lib/queryBuilder/RelationExpression');
 
 describe('RelationExpression', () => {
   describe('parse', () => {
@@ -1173,31 +1174,16 @@ describe('RelationExpression', () => {
       ).to.equal('a(f).b(g)');
     });
 
-    it('duplicate relations are loaded once', () => {
-      const warn = console.warn;
-      console.warn = () => {};
-
-      try {
-        expect(RelationExpression.create('[a, a]').toString()).to.equal('a');
-      } finally {
-        console.warn = warn;
-      }
-    });
-
-    it('warn that a duplicate relation will throw in 5.0', () => {
-      const warn = console.warn;
-      const warnings = [];
-      console.warn = (msg) => warnings.push(msg);
-
-      try {
-        RelationExpression.create('[dupWarn, dupWarn.b]');
-      } finally {
-        console.warn = warn;
+    it('throw for a duplicate relation', () => {
+      for (const expr of ['[dup, dup.b]', '[dup.b, dup.c]', 'a.[dup, dup]']) {
+        expect(() => RelationExpression.create(expr)).to.throwException((err) => {
+          expect(err).to.be.a(DuplicateRelationError);
+          expect(err.relationName).to.equal('dup');
+        });
       }
 
-      expect(warnings).to.eql([
-        'Duplicate relation "dupWarn" in a relation expression. Use "a.[b, c]" instead of "[a.b, a.c]". This will throw an error in 5.0.',
-      ]);
+      // The same relation under different aliases isn't a duplicate.
+      expect(() => RelationExpression.create('[dup as x, dup as y]')).to.not.throwException();
     });
 
     it('parse right once the cache is full', () => {

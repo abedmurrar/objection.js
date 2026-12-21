@@ -121,7 +121,7 @@ export default defineConfig({
         text: 'Release Notes',
         items: [
           { text: 'Changelog', link: '/release-notes/changelog' },
-          { text: 'Migration to 4.0', link: '/release-notes/migration' },
+          { text: 'Migration to 4.0 and 5.0', link: '/release-notes/migration' },
         ],
       },
     ],
