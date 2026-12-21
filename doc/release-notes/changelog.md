@@ -6,7 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Typings
 
-- The type error for a relation name that can't be checked suggests `relatedQuery<Movie>(name)`, a model of the docs' example schema, instead of `relatedQuery<Pet>(name)`.
+- The type error for a relation name that can't be checked suggests `relatedQuery<Movie>(name)`, a model of the docs' example schema, instead of `relatedQuery<Pet>(name)`, and the examples in the typings' comments, which editors show on hover, use the movie schema too.
 
 ## 5.0.0 (2026-12-21)
 
