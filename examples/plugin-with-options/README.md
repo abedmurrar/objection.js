@@ -22,7 +22,7 @@ const Session = require('path/to/this/example')({
 
 class Person extends Session(Model) {
   static get tableName() {
-    return 'Person';
+    return 'people';
   }
 }
 
@@ -31,7 +31,7 @@ module.exports = Person;
 
 ```js
 // expressjs route.
-router.post('/persons', (req, res) => {
+router.post('/people', (req, res) => {
   return (
     Person.query()
       // The following method was added by our plugin.
