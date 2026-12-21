@@ -12,6 +12,8 @@ Model classes have the static [modifiers](/api/model/static-properties.md#static
 
 ```js
 class Movie extends Model {
+  static tableName = 'movies';
+
   static modifiers = {
     defaultSelects(query) {
       query.select('id', 'title');
@@ -67,8 +69,17 @@ const people = await Person.query()
 ## Usage in joinRelated
 
 ```js
-const directors = await Person.query().joinRelated('directedMovies(defaultSelects)');
+const credits = await Person.query()
+  .select('people.name', 'directedMovies.title')
+  .joinRelated('directedMovies(defaultSelects)');
+// [{ name: 'Ada Brook', title: 'The Long Night' }, { name: 'Ada Brook', title: 'Northern Lights' }, ...]
 ```
+
+```sql
+select "people"."name", "directedMovies"."title" from "people" inner join (select "id", "title", "movies"."directorId" from "movies") as "directedMovies" on "directedMovies"."directorId" = "people"."id"
+```
+
+The modifier selects from `movies` in a subquery, so a person is joined to one row of each of their movies.
 
 Query builder [modifiers](/api/query-builder/other-methods.md#modifiers) can also be used with `joinRelated` just like with `withGraphFetched` and `withGraphJoined`.
 
@@ -78,10 +89,20 @@ Query builder [modifiers](/api/query-builder/other-methods.md#modifiers) can als
 
 ## Modifier best practices
 
-You can refer to column names using strings just like we did in the previous example and you won't run into trouble in most cases. In some cases however modifiers may be used in contexts where it's not clear to which table the column names refer and objection doesn't (and in many cases could not) deduce that information from the query. If you want to play it safe, and make the modifiers usable in as many situations as possible, you can use the [Model.ref](/api/model/static-methods.md#static-ref) helper refer to columns. Like this:
+You can refer to column names using strings just like we did in the previous example and you won't run into trouble in most cases. In some cases however modifiers may be used in contexts where it's not clear to which table the column names refer and objection doesn't (and in many cases could not) deduce that information from the query. A query that joins another table with an `id` column is one:
+
+```js
+// Throws on every database: column reference "id" is ambiguous
+// select "id", "title" from "movies" inner join "people" as "director" on ...
+await Movie.query().joinRelated('director').modify('defaultSelects');
+```
+
+If you want to play it safe, and make the modifiers usable in as many situations as possible, you can use the [Model.ref](/api/model/static-methods.md#static-ref) helper to refer to columns. Like this:
 
 ```js
 class Movie extends Model {
+  static tableName = 'movies';
+
   static modifiers = {
     defaultSelects(query) {
       const { ref } = Movie;
@@ -96,7 +117,7 @@ class Movie extends Model {
 }
 ```
 
-When `ref` is used, the modifiers work even when you have specified an alias for a table in a query.
+When `ref` is used, the modifiers work in joined queries, and also when you have specified an alias for a table in a query: `Movie.query().alias('m').modify('defaultSelects')` selects `"m"."id", "m"."title"`.
 
 ## TypeScript
 
@@ -104,6 +125,8 @@ The names and the arguments of named modifiers are checked when the types can kn
 
 ```ts
 class Movie extends Model {
+  static tableName = 'movies';
+
   static modifiers = {
     releasedAfter(query: QueryBuilder<Movie>, year: number) {
       query.where(Movie.ref('releaseYear'), '>', year);

@@ -3,6 +3,9 @@
 [stream()](/api/query-builder/other-methods.html#stream) runs a query and yields the found models one at a time, as the database sends the rows. Use it for results too large to hold in memory at once, like an export:
 
 ```js
+const fs = require('node:fs');
+const { once } = require('node:events');
+
 const out = fs.createWriteStream('movies.csv');
 
 for await (const movie of Movie.query().where('releaseYear', '>', 2000).orderBy('id').stream()) {
@@ -41,6 +44,7 @@ The models are created and their `$afterFind()` hooks run as when the query is a
 To load relations for streamed models, fetch them for each batch of models yourself, with [fetchGraph](/api/model/static-methods.html#static-fetchgraph):
 
 ```js
+// exportMovies() is your own code, which writes a batch of movies somewhere.
 let batch = [];
 
 for await (const movie of Movie.query().orderBy('id').stream()) {

@@ -94,7 +94,7 @@ async function createSchema() {
     table.increments('id').primary();
     table.string('title');
     table.integer('releaseYear');
-    table.integer('directorId').references('people.id');
+    table.integer('directorId').unsigned().references('people.id');
   });
 }
 
