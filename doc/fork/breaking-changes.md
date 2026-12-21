@@ -185,7 +185,7 @@ knex leaves the joins out of updates on every database but MySQL. In objection.j
 await Person.query().patch({ mentorId: null }).joinRelated('directedMovies');
 ```
 
-Updates with joins on those databases, and deletes with joins on SQLite, where they didn't compile, now filter their rows by their ids in a subquery that has the joins and the where clauses. A model without an [idColumn](/api/model/static-properties.html#static-idcolumn) throws instead. On MySQL and MariaDB, which compile the joins, the columns that an update sets are qualified with its table, so a column of the same name in a joined table, like `name`, isn't ambiguous anymore.
+Updates with joins on those databases, and deletes with joins on SQLite, where they didn't compile, now filter their rows by their ids in a subquery that has the joins and the where clauses. A model without an [idColumn](/api/model/static-properties.html#static-idcolumn) throws instead. On MySQL and MariaDB, which compile the joins, the columns that an update sets are qualified with its table, so a column of the same name in a joined table, like `name`, isn't ambiguous anymore. A value that reads a joined table, like `patch({ mentorId: ref('actedIn.directorId') })`, works on the other databases too: it's read from a query of the updated row with the joins.
 
 ## `select()` applies to the fetch of `patchAndFetch()` and friends
 
