@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Bug fixes
+
+- On Postgres and SQLite, the values of an update with joins can read the joined tables, like `Person.query().joinRelated('actedIn').where('actedIn.title', 'The Long Night').patch({ mentorId: ref('actedIn.directorId') })`. The joins of those updates are in a subquery that filters the rows by their ids, so the value named a table that wasn't in the update (`missing FROM-clause entry for table "actedIn"`). Each SQL value is now read from a query of the updated row with the joins; plain values are written as before. Like MySQL's `update ... join`, a row that the joins match several times gets the value of one of them.
+
 ## 5.0.0 (2026-12-21)
 
 The first stable 5.0 release, the same code as 5.0.0-beta.3. This section gathers the entries of the four 5.0.0 betas below. See [Migration from 4.x to 5.0](/release-notes/migration.md#migration-from-4-x-to-5-0) for how to keep the 4.x behaviour where that's possible.

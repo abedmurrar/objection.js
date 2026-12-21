@@ -1,6 +1,7 @@
 import { withWhereScope } from '../whereScopes';
 import { isMySql, isSqlite } from '../../utils/knexUtils';
 import type { QueryBuilder } from './types';
+import { UpdateOperation } from './UpdateOperation';
 
 interface BuilderClass {
   JoinSelector: RegExp;
@@ -45,11 +46,45 @@ function filterJoinedWriteByIds(builder: QueryBuilder): void {
 
   subquery.select(idProp.refs(subquery));
 
+  if (builder.isUpdate()) {
+    setJoinedValueQuery(builder, idProp, notFromContext);
+  }
+
   builder.clear(builderClass.WhereSelector);
   builder.clear(builderClass.JoinSelector);
 
   withWhereScope(builder, () => builder.whereInComposite(idProp.refs(builder), subquery));
 }
+
+// The values of an update can read the joined tables, like
+// `patch({ mentorId: ref('actedIn.directorId') })`. They're read from a query
+// of the same row with the joins: the table is aliased there, and the row is
+// the one whose id is the id of the updated row.
+function setJoinedValueQuery(
+  builder: QueryBuilder,
+  idProp: ReturnType<ReturnType<QueryBuilder['modelClass']>['getIdRelationProperty']>,
+  notFromContext: (selector: RegExp) => RegExp | ((op: { name: string | null }) => boolean),
+): void {
+  const builderClass = builder.constructor as unknown as BuilderClass;
+  const modelClass = builder.modelClass();
+  // Forked, so that the alias doesn't become the alias of the update too.
+  const valueQuery = modelClass
+    .query()
+    .childQueryOf(builder, { fork: true })
+    .alias(JOINED_ROW_ALIAS)
+    .copyFrom(builder, notFromContext(builderClass.JoinSelector))
+    .copyFrom(builder, notFromContext(builderClass.WhereSelector));
+
+  valueQuery.whereComposite(idProp.refs(valueQuery), idProp.refs(builder));
+
+  builder.forEachOperation(true, (op) => {
+    if (op instanceof UpdateOperation) {
+      op.joinedValueQuery = valueQuery;
+    }
+  });
+}
+
+const JOINED_ROW_ALIAS = 'objection_joined_row';
 
 // Runs after the `onBuild()` hooks of a write with joins. Those of the
 // many-to-many writes have moved their joins to a subquery already.
