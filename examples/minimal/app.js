@@ -15,13 +15,13 @@ const knex = Knex(knexConfig.development);
 Model.knex(knex);
 
 async function main() {
-  // Delete all persons from the db.
+  // Delete all people from the db.
   await Person.query().delete();
 
   // Insert one row to the database.
   await Person.query().insert({
-    firstName: 'Jennifer',
-    lastName: 'Aniston',
+    name: 'Ada Brook',
+    birthDate: '1970-03-02',
   });
 
   // Read all rows from the db.

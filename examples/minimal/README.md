@@ -2,7 +2,7 @@
 
 This example has the bare minimum to get you running queries and testing out things with objection. If you want to see a more realistic example, with multiple models, relations, a REST API etc. check out the [koa example](https://github.com/abedmurrar/objection.js/tree/main/examples/koa)
 
-The example depends on `@abedmurrar/objection` under the name `objection` (`"objection": "npm:@abedmurrar/objection@^4.0.3"`), so the code imports it from `'objection'`.
+The example depends on `@abedmurrar/objection` under the name `objection` (`"objection": "npm:@abedmurrar/objection@^5.0.0"`), so the code imports it from `'objection'`.
 
 # Install and run
 
