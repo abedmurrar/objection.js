@@ -1,7 +1,14 @@
 // A named import: `import * as` of a JavaScript module wraps it in an object
 // of getters (tsc's __importStar), which is slow to call through.
 import { parse as parseRelationExpression } from './parsers/relationExpressionParser';
-import { isObject, isNumber, isString, union } from '../utils/objectUtils';
+import {
+  isFunction,
+  isObject,
+  isNumber,
+  isPlainObject,
+  isString,
+  union,
+} from '../utils/objectUtils';
 import { RelationDoesNotExistError } from '../model/RelationDoesNotExistError';
 import { BoundedCache } from '../utils/boundedCache';
 
@@ -85,6 +92,7 @@ class RelationExpression {
       if ((expr as RelationExpression).isObjectionRelationExpression) {
         return expr as RelationExpression;
       } else {
+        checkObjectNode(expr as Record<string, unknown>, '');
         return new RelationExpression(normalizeNode(expr as RelationNodeInput));
       }
     } else if (isString(expr)) {
@@ -272,8 +280,9 @@ function parse(str: string): RelationNode {
   }
 }
 
-// All enumerable properties of a node that don't start with `$`
-// are child nodes.
+// All enumerable properties of a node that don't start with `$` are child
+// nodes, except those that are `false` or `undefined`, like the relations of
+// `{ actors: true, reviews: withReviews }` when `withReviews` is false.
 function getChildNames(node: RelationNodeInput | null): string[] {
   if (!node) {
     return [];
@@ -283,11 +292,108 @@ function getChildNames(node: RelationNodeInput | null): string[] {
 
   for (const key of Object.keys(node)) {
     if (key[0] !== '$') {
-      childNames.push(key);
+      const child = node[key];
+
+      if (child !== false && child !== undefined) {
+        childNames.push(key);
+      }
     }
   }
 
   return childNames;
+}
+
+// The `$` keys of a node in object notation. `$name` and `$childNames` are in
+// the nodes of `toPojo()`, which can be passed back in.
+const nodeKeys = new Set([
+  '$relation',
+  '$modify',
+  '$recursive',
+  '$allRecursive',
+  '$name',
+  '$childNames',
+]);
+
+// Checks an expression in object notation, so that a misspelled key or a value
+// that can't be a node throws, instead of being ignored or failing later with a
+// TypeError. `path` is the path of the node, like `actors.agency`.
+function checkObjectNode(node: Record<string, unknown>, path: string): void {
+  for (const key of Object.keys(node)) {
+    const value = node[key];
+
+    if (key[0] === '$') {
+      if (!nodeKeys.has(key)) {
+        throw new RelationExpressionParseError(
+          `unknown key "${key}"${atPath(path)}. The keys of a node are $relation, $modify, $recursive and $allRecursive`,
+        );
+      }
+
+      checkNodeKey(key, value, path);
+    } else {
+      const childPath = path ? `${path}.${key}` : key;
+
+      if (isObject(value) && !Array.isArray(value)) {
+        checkObjectNode(value as Record<string, unknown>, childPath);
+      } else if (value !== true && value !== false && value !== undefined) {
+        throw new RelationExpressionParseError(
+          `the value of "${childPath}" must be true, false or an object, not ${describe(value)}`,
+        );
+      }
+    }
+  }
+}
+
+function checkNodeKey(key: string, value: unknown, path: string): void {
+  let valid: boolean;
+
+  if (key === '$relation' || key === '$name') {
+    valid = value == null || isString(value);
+  } else if (key === '$modify') {
+    valid = value == null || (Array.isArray(value) ? value.every(isModifier) : isModifier(value));
+  } else if (key === '$recursive') {
+    valid =
+      value == null ||
+      typeof value === 'boolean' ||
+      (Number.isInteger(value) && (value as number) >= 0);
+  } else if (key === '$allRecursive') {
+    valid = value == null || typeof value === 'boolean';
+  } else {
+    valid = value == null || (Array.isArray(value) && value.every(isString));
+  }
+
+  if (!valid) {
+    const expected =
+      key === '$modify'
+        ? 'a modifier name, a function, an object or an array of them'
+        : key === '$recursive'
+          ? 'true, false or a depth'
+          : key === '$allRecursive'
+            ? 'true or false'
+            : key === '$childNames'
+              ? 'an array of names'
+              : 'a string';
+
+    throw new RelationExpressionParseError(
+      `${key}${atPath(path)} must be ${expected}, not ${describe(value)}`,
+    );
+  }
+}
+
+// What `modify()` takes, as a value of `$modify`.
+function isModifier(value: unknown): boolean {
+  return isString(value) || isFunction(value) || isPlainObject(value);
+}
+
+function atPath(path: string): string {
+  return path ? ` at "${path}"` : ' at the root';
+}
+
+function describe(value: unknown): string {
+  return isString(value)
+    ? JSON.stringify(value)
+    : Array.isArray(value)
+      ? 'an array'
+      : String(value);
 }
 
 function toString(node: RelationNode): string | null {

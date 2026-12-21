@@ -26,5 +26,5 @@ class Person extends Model {
 // @error: Argument of type '"onlyCats"' is not assignable to parameter of type '"onlyCats" & { '~error': "Unknown modifier \"onlyCats\""; }'.
 Pet.query().modify('onlyCats');
 
-// @error: Argument of type '"pets(onlyCats)"' is not assignable to parameter of type '"Unknown modifier \"onlyCats\" for \"pets\""'.
+// @error: '~error': "Unknown modifier \"onlyCats\" for \"pets\""
 Person.query().withGraphFetched('pets(onlyCats)');

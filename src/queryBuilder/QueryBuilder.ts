@@ -1518,9 +1518,13 @@ function parseRelationExpression(modelClass: ModelClass, exp: unknown): Relation
         message: `Duplicate relation name "${err.relationName}" in relation expression "${exp}". For example, use "${err.relationName}.[foo, bar]" instead of "[${err.relationName}.foo, ${err.relationName}.bar]".`,
       });
     } else {
+      // The checks of object notation say what is wrong; a string is shown as is.
       throw modelClass.createValidationError({
         type: ValidationErrorType.RelationExpression,
-        message: `Invalid relation expression "${exp}"`,
+        message:
+          typeof exp === 'string'
+            ? `Invalid relation expression "${exp}"`
+            : `Invalid relation expression: ${(err as Error).message}`,
       });
     }
   }
