@@ -7,85 +7,85 @@ Objection 3.1.5 treated a lot of features as postgres-only. On MySQL 8.0.17 or n
 [Field expressions](../api/types/#type-fieldexpression) (`'column:path'`) now work on MySQL `json` columns: in selects, wheres, joins and orderBys, and as keys in `patch()`, `update()` and `onConflict().merge()`. The path is always sent as a binding.
 
 ```js
-// `payload` is a json column like { "courseId": 5, "course": { "name": "..." } }.
-await Notification.query()
+// `metadata` is a json column like { "budget": 40000000, "genres": ["drama", "thriller"] }.
+await Movie.query()
   // castText() returns the string without its JSON quotes.
-  .select(ref('payload:course.name').castText().as('courseName'))
+  .select(ref('metadata:genres[0]').castText().as('mainGenre'))
   // castInt() makes the comparison numeric.
-  .where(ref('payload:courseId').castInt(), 5);
+  .where(ref('metadata:budget').castInt(), 40000000);
 
-// Only changes the courseName key. The rest of the payload is kept.
-await Notification.query()
-  .patch({ 'payload:courseName': 'Physics' })
-  .where(ref('payload:courseId').castInt(), 5);
+// Only changes the boxOffice key. The rest of the metadata is kept.
+await Movie.query()
+  .patch({ 'metadata:boxOffice': 95000000 })
+  .where(ref('metadata:budget').castInt(), 40000000);
 ```
 
 ```sql
-select JSON_UNQUOTE(JSON_EXTRACT(`payload`, '$."course"."name"')) as `courseName`
-from `notifications`
-where CAST(JSON_UNQUOTE(JSON_EXTRACT(`payload`, '$."courseId"')) AS SIGNED) = 5
+select JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."genres"[0]')) as `mainGenre`
+from `movies`
+where CAST(JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."budget"')) AS SIGNED) = 40000000
 
-update `notifications`
-set `payload` = JSON_SET(COALESCE(`payload`, JSON_OBJECT()), '$."courseName"', CAST('"Physics"' AS JSON))
-where CAST(JSON_UNQUOTE(JSON_EXTRACT(`payload`, '$."courseId"')) AS SIGNED) = 5
+update `movies`
+set `metadata` = JSON_SET(COALESCE(`metadata`, JSON_OBJECT()), '$."boxOffice"', CAST('95000000' AS JSON))
+where CAST(JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."budget"')) AS SIGNED) = 40000000
 ```
 
-The paths, like `'$."courseId"'`, are sent as bindings. They are shown inline here.
+The paths, like `'$."budget"'`, are sent as bindings. They are shown inline here.
 
-A product search on a `json` column `attributes`, which holds objects like `{ "color": "red", "inStock": true, "tags": ["outdoor"], "dimensions": { "weightKg": 2.5 } }`:
+A movie search on the `json` column `metadata`, whose objects can hold more than the budget and the genres, like `{ "budget": 40000000, "genres": ["drama", "thriller"], "language": "en", "streaming": true, "rating": { "imdb": 7.9 } }`:
 
 ```js
-const products = await Product.query()
+const movies = await Movie.query()
   .select(
     'id',
-    'name',
-    ref('attributes:color').castText().as('color'),
-    ref('attributes:dimensions.weightKg').castDecimal().as('weightKg'),
+    'title',
+    ref('metadata:language').castText().as('language'),
+    ref('metadata:rating.imdb').castDecimal().as('imdbRating'),
   )
-  .where(ref('attributes:color').castText(), 'red')
+  .where(ref('metadata:language').castText(), 'en')
   // JSON true and the string 'true' both count as true.
-  .where(ref('attributes:inStock').castBool(), true)
-  // The tags array contains 'outdoor'.
-  .whereJsonSupersetOf('attributes:tags', ['outdoor'])
-  // The object has a discount or a clearance key.
-  .whereJsonHasAny('attributes', ['discount', 'clearance'])
+  .where(ref('metadata:streaming').castBool(), true)
+  // The genres array contains 'drama'.
+  .whereJsonSupersetOf('metadata:genres', ['drama'])
+  // The object has a sequelOf or a remakeOf key.
+  .whereJsonHasAny('metadata', ['sequelOf', 'remakeOf'])
   // Sort as numbers, not as JSON text.
-  .orderBy(ref('attributes:dimensions.weightKg').castDecimal(), 'desc');
+  .orderBy(ref('metadata:rating.imdb').castDecimal(), 'desc');
 ```
 
 ```sql
-select `id`, `name`,
-  JSON_UNQUOTE(JSON_EXTRACT(`attributes`, '$."color"')) as `color`,
-  CAST(JSON_UNQUOTE(JSON_EXTRACT(`attributes`, '$."dimensions"."weightKg"')) AS DECIMAL(65,30)) as `weightKg`
-from `products`
-where JSON_UNQUOTE(JSON_EXTRACT(`attributes`, '$."color"')) = 'red'
-  and (JSON_UNQUOTE(JSON_EXTRACT(`attributes`, '$."inStock"')) IN ('true', '1')) = true
-  and JSON_CONTAINS(JSON_EXTRACT(`attributes`, '$."tags"'), CAST('["outdoor"]' AS JSON))
-  and (CASE JSON_TYPE(`attributes`)
-    WHEN 'OBJECT' THEN JSON_CONTAINS_PATH(`attributes`, 'one', '$."discount"', '$."clearance"')
-    WHEN 'ARRAY' THEN JSON_OVERLAPS(`attributes`, CAST('["discount","clearance"]' AS JSON))
-    WHEN 'STRING' THEN (JSON_UNQUOTE(`attributes`) = 'discount' OR JSON_UNQUOTE(`attributes`) = 'clearance')
+select `id`, `title`,
+  JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."language"')) as `language`,
+  CAST(JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."rating"."imdb"')) AS DECIMAL(65,30)) as `imdbRating`
+from `movies`
+where JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."language"')) = 'en'
+  and (JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."streaming"')) IN ('true', '1')) = true
+  and JSON_CONTAINS(JSON_EXTRACT(`metadata`, '$."genres"'), CAST('["drama"]' AS JSON))
+  and (CASE JSON_TYPE(`metadata`)
+    WHEN 'OBJECT' THEN JSON_CONTAINS_PATH(`metadata`, 'one', '$."sequelOf"', '$."remakeOf"')
+    WHEN 'ARRAY' THEN JSON_OVERLAPS(`metadata`, CAST('["sequelOf","remakeOf"]' AS JSON))
+    WHEN 'STRING' THEN (JSON_UNQUOTE(`metadata`) = 'sequelOf' OR JSON_UNQUOTE(`metadata`) = 'remakeOf')
     ELSE FALSE END)
-order by CAST(JSON_UNQUOTE(JSON_EXTRACT(`attributes`, '$."dimensions"."weightKg"')) AS DECIMAL(65,30)) desc
+order by CAST(JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."rating"."imdb"')) AS DECIMAL(65,30)) desc
 ```
 
 One patch can set several fields. Each one becomes a `JSON_SET()` around the previous one, so they are all written in one `UPDATE`:
 
 ```js
-await Product.query()
+await Movie.query()
   .patch({
-    'attributes:inStock': false,
-    'attributes:dimensions.weightKg': 2.5,
+    'metadata:streaming': false,
+    'metadata:rating.imdb': 7.9,
   })
-  .findById(7);
+  .findById(1);
 ```
 
 ```sql
-update `products`
-set `attributes` = JSON_SET(
-  JSON_SET(COALESCE(`attributes`, JSON_OBJECT()), '$."inStock"', CAST('false' AS JSON)),
-  '$."dimensions"."weightKg"', CAST('2.5' AS JSON))
-where `products`.`id` = 7
+update `movies`
+set `metadata` = JSON_SET(
+  JSON_SET(COALESCE(`metadata`, JSON_OBJECT()), '$."streaming"', CAST('false' AS JSON)),
+  '$."rating"."imdb"', CAST('7.9' AS JSON))
+where `movies`.`id` = 1
 ```
 
 | Expression          | postgres                                | MySQL                                              |
@@ -115,9 +115,9 @@ The casts of `ref()` and `val()` now use types MySQL accepts. For example, `CAST
 On MySQL, `val()` of an object or an array is cast to `JSON`. Without the cast, MySQL compares a JSON column with a string as two strings.
 
 ```js
-// Rows whose tags are exactly ["a", "b"].
-await Person.query().where('tags', val(['a', 'b']));
-// select `persons`.* from `persons` where `tags` = CAST('["a","b"]' AS JSON)
+// People whose awards are exactly ["Best Director"].
+await Person.query().where('awards', val(['Best Director']));
+// select `people`.* from `people` where `awards` = CAST('["Best Director"]' AS JSON)
 ```
 
 ## The `whereJson*` methods
@@ -132,21 +132,21 @@ await Person.query().where('tags', val(['a', 'b']));
 These are new and MySQL-only. They use `JSON_OVERLAPS()`, which can use multi-valued indexes. Two values overlap when two arrays share an item, two objects share a key and value, or an array contains a scalar.
 
 ```js
-// Jobs open to Finland or Sweden (or both).
-const jobs = await Job.query().whereJsonOverlaps('attributes:countryCodes', [
-  'FI',
-  'SE',
+// Movies that are dramas or thrillers (or both).
+const movies = await Movie.query().whereJsonOverlaps('metadata:genres', [
+  'drama',
+  'thriller',
 ]);
-// select `jobs`.* from `jobs`
-// where JSON_OVERLAPS(JSON_EXTRACT(`attributes`, '$."countryCodes"'), CAST('["FI","SE"]' AS JSON))
+// select `movies`.* from `movies`
+// where JSON_OVERLAPS(JSON_EXTRACT(`metadata`, '$."genres"'), CAST('["drama","thriller"]' AS JSON))
 
 // A NULL or missing field doesn't overlap anything, so rows without the field are found.
-const unrestricted = await Job.query().whereJsonNotOverlaps(
-  'attributes:countryCodes',
-  ['FI', 'SE'],
+const others = await Movie.query().whereJsonNotOverlaps(
+  'metadata:genres',
+  ['drama', 'thriller'],
 );
-// select `jobs`.* from `jobs`
-// where NOT COALESCE(JSON_OVERLAPS(JSON_EXTRACT(`attributes`, '$."countryCodes"'), CAST('["FI","SE"]' AS JSON)), FALSE)
+// select `movies`.* from `movies`
+// where NOT COALESCE(JSON_OVERLAPS(JSON_EXTRACT(`metadata`, '$."genres"'), CAST('["drama","thriller"]' AS JSON)), FALSE)
 ```
 
 On postgres, they throw `whereJsonOverlaps is only supported on mysql.`
@@ -160,8 +160,8 @@ On postgres, they throw `whereJsonOverlaps is only supported on mysql.`
 ```js
 // One INSERT with two rows. The result is an array of Person models.
 const people = await Person.query().insert([
-  { firstName: 'Arnold', lastName: 'Schwarzenegger' },
-  { firstName: 'Sylvester', lastName: 'Stallone' },
+  { name: 'Lia Park', birthDate: '1992-11-05' },
+  { name: 'Omar Hale', birthDate: '1966-01-30' },
 ]);
 
 people.map((it) => it.id); // the ids of both rows, like [1, 2]
@@ -179,7 +179,7 @@ people.map((it) => it.id); // the ids of both rows, like [1, 2]
 Since 4.11.0, the `insertBatchSize` option of `insertGraph()` and `upsertGraph()` sets how many rows of a table one insert statement writes:
 
 ```js
-// 10,000 persons: 10 inserts instead of 100.
+// 10,000 people: 10 inserts instead of 100.
 await Person.query().insertGraph(people, { insertBatchSize: 1000 });
 ```
 
@@ -194,8 +194,8 @@ await Person.query().insertGraph(people, { insertBatchSize: 1000 });
 MariaDB 10.5 and newer can return the rows of an insert, `INSERT ... RETURNING`, which MySQL can't. Since 4.10.0, objection uses it for the inserts whose ids the insert id doesn't give. It adds `returning` with the id columns, and the columns of `onConflict()`, unless the query has its own `returning()`:
 
 ```js
-// insert into `persons` (`firstName`, `id`) values (?, ?), (?, DEFAULT) returning `id`
-const people = await Person.query().insert([{ id: 50, firstName: 'Arnold' }, { firstName: 'Sylvester' }]);
+// insert into `people` (`id`, `name`) values (?, ?), (DEFAULT, ?) returning `id`
+const people = await Person.query().insert([{ id: 50, name: 'Lia Park' }, { name: 'Omar Hale' }]);
 
 people.map((it) => it.id); // [50, 51]
 ```
@@ -220,13 +220,13 @@ people.map((it) => it.id); // [50, 51]
 `unrelate()` and patches with join table extras only modify the join rows that match the filters (since 4.1.4). The join rows are filtered by a subquery for each join row, which MySQL and MariaDB run in the same single statement as postgres:
 
 ```js
-await course.$relatedQuery('students').unrelate().where('enrollments.status', 'dropped');
+await movie.$relatedQuery('actors').unrelate().where('movie_actors.billingOrder', '>', 1);
 ```
 
 ```sql
-delete from `enrollments` where `enrollments`.`courseId` in (7) and exists (
-  select 1 from `students` where `students`.`id` = `enrollments`.`studentId`
-  and `enrollments`.`status` = 'dropped')
+delete from `movie_actors` where `movie_actors`.`movieId` in (1) and exists (
+  select 1 from `people` where `people`.`id` = `movie_actors`.`personId`
+  and `movie_actors`.`billingOrder` > 1)
 ```
 
 MySQL doesn't allow a statement to read the table it modifies in a subquery, so two cases take a second query that fetches the ids of the matching join rows first:
@@ -239,7 +239,7 @@ The ids can't tell apart join rows that differ only in their other columns, so i
 `upsertGraph()` has just fetched the rows it unrelates through the relation, so since 4.2.3 it deletes their join rows by the ids of both sides in one statement, without the subquery, on every database:
 
 ```sql
-delete from `enrollments` where `enrollments`.`courseId` in (7) and `enrollments`.`studentId` in (3, 4)
+delete from `movie_actors` where `movie_actors`.`movieId` in (1) and `movie_actors`.`personId` in (2, 3)
 ```
 
 Before, MySQL and MariaDB took the second query here too. The subquery isn't only slower: it locks the related rows, and deadlocked with concurrent deletes of them that cascade to the join table. This applies when the relation has no `modify` or `filter` of its own and joins the id columns of the related table. Other relations keep the subquery.
@@ -249,19 +249,19 @@ Before, MySQL and MariaDB took the second query here too. The subquery isn't onl
 `insert(...).onConflict(columns).merge()` compiles to `ON DUPLICATE KEY UPDATE` on MySQL. MySQL decides on its own which unique index conflicts, so the columns passed to `onConflict()` don't appear in the SQL. They are still needed for postgres and SQLite.
 
 ```js
-// Insert the product, or add to its stock if a product with the sku exists.
-await Product.query()
-  .insert({ sku: 'A-1', name: 'Tent', stock: 5 })
-  .onConflict('sku')
-  .merge({ stock: Product.ref('stock').plus(fn.excluded('stock')) });
+// Insert the movie, or add to its runtime if a movie with the id exists.
+await Movie.query()
+  .insert({ id: 1, title: 'The Long Night', runtimeMinutes: 13 })
+  .onConflict('id')
+  .merge({ runtimeMinutes: Movie.ref('runtimeMinutes').plus(fn.excluded('runtimeMinutes')) });
 ```
 
 ```sql
-insert into `products` (`name`, `sku`, `stock`) values ('Tent', 'A-1', 5)
-on duplicate key update `stock` = (`products`.`stock` + VALUES(`stock`))
+insert into `movies` (`id`, `runtimeMinutes`, `title`) values (1, 13, 'The Long Night')
+on duplicate key update `runtimeMinutes` = (`movies`.`runtimeMinutes` + VALUES(`runtimeMinutes`))
 ```
 
-`fn.excluded('stock')` is `VALUES(stock)` here. See [`fn.excluded()`](./expressions.md#fn-excluded) and [Upserts](./knex.md#upserts).
+`fn.excluded('runtimeMinutes')` is `VALUES(runtimeMinutes)` here. See [`fn.excluded()`](./expressions.md#fn-excluded) and [Upserts](./knex.md#upserts).
 
 ## Graph operations run 4 queries at a time
 
@@ -297,33 +297,33 @@ The page at row 50,000 took 0.99 ms with `cursorPage()` and 31 ms with `page()` 
 ```js
 const { fn, ref } = require('objection');
 
-await Event.query()
+await Person.query()
   .select(
-    fn.dateFormat(Event.ref('startsAt'), '%Y-%m').as('month'),
+    fn.dateFormat(Person.ref('birthDate'), '%Y-%m').as('month'),
     fn
-      .groupConcat(Event.ref('name'), {
-        orderBy: [Event.ref('name'), 'desc'],
+      .groupConcat(Person.ref('name'), {
+        orderBy: [Person.ref('name'), 'desc'],
         separator: ', ',
       })
       .as('names'),
-    fn.jsonArrayAgg(Event.ref('id')).as('ids'),
+    fn.jsonArrayAgg(Person.ref('id')).as('ids'),
   )
-  .where(fn.timestampDiff('day', Event.ref('createdAt'), fn.now()), '<', 30)
-  .whereNot(fn.jsonOverlaps(Event.ref('tags'), ['hidden', 'draft']), 1)
+  .where(fn.timestampDiff('year', Person.ref('birthDate'), fn.now()), '<', 30)
+  .whereNot(fn.jsonOverlaps(Person.ref('awards'), ['Best Director', 'Best Actress']), 1)
   .groupBy('month');
 ```
 
 ```sql
-select DATE_FORMAT(`events`.`startsAt`, '%Y-%m') as `month`,
-  GROUP_CONCAT(`events`.`name` ORDER BY `events`.`name` DESC SEPARATOR ', ') as `names`,
-  JSON_ARRAYAGG(`events`.`id`) as `ids`
-from `events`
-where TIMESTAMPDIFF(DAY, `events`.`createdAt`, CURRENT_TIMESTAMP(6)) < 30
-  and not JSON_OVERLAPS(`events`.`tags`, CAST('["hidden","draft"]' AS JSON)) = 1
+select DATE_FORMAT(`people`.`birthDate`, '%Y-%m') as `month`,
+  GROUP_CONCAT(`people`.`name` ORDER BY `people`.`name` DESC SEPARATOR ', ') as `names`,
+  JSON_ARRAYAGG(`people`.`id`) as `ids`
+from `people`
+where TIMESTAMPDIFF(YEAR, `people`.`birthDate`, CURRENT_TIMESTAMP(6)) < 30
+  and not JSON_OVERLAPS(`people`.`awards`, CAST('["Best Director","Best Actress"]' AS JSON)) = 1
 group by `month`
 ```
 
-This lists the events of the last 30 days per month, without the hidden and draft ones. The format string `'%Y-%m'` and the separator are bindings, and the unit `DAY` is a checked keyword.
+This lists the people under 30 per birth month, without the ones who won Best Director or Best Actress. The format string `'%Y-%m'` and the separator are bindings, and the unit `YEAR` is a checked keyword.
 
 | Category                | Examples                                                                                                       |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -348,8 +348,8 @@ Objects and arrays passed as JSON documents are cast to JSON:
 
 ```js
 fn.jsonObject({ id: ref('id'), name: ref('name') }); // JSON_OBJECT('id', `id`, 'name', `name`)
-fn.jsonContains(ref('tags'), ['a']); // JSON_CONTAINS(`tags`, CAST('["a"]' AS JSON))
-fn.memberOf('a', ref('tags')); // ('a' MEMBER OF(`tags`))
+fn.jsonContains(ref('awards'), ['Best Director']); // JSON_CONTAINS(`awards`, CAST('["Best Director"]' AS JSON))
+fn.memberOf('Best Director', ref('awards')); // ('Best Director' MEMBER OF(`awards`))
 ```
 
 ### Keyword arguments
@@ -504,12 +504,12 @@ With knex's `mariadb` client, `returning()` works on MariaDB as on postgres wher
 | An update or delete with a join                 | no             | no                               |
 
 ```js
-// delete from `persons` where `id` = ? returning *
+// delete from `people` where `people`.`id` = ? returning *
 const deleted = await Person.query().deleteById(1).returning('*');
 
 // On MariaDB 13 and newer:
-// update `persons` set `firstName` = ? where `id` = ? returning *
-const jenn = await Person.query().patch({ firstName: 'Jenn' }).where('id', 2).returning('*').first();
+// update `people` set `name` = ? where `id` = ? returning *
+const sam = await Person.query().patch({ name: 'Samuel Reed' }).where('id', 2).returning('*').first();
 ```
 
 - **Where there's no `RETURNING`, knex leaves it out** and logs `.returning() is not supported for ... and will not have any effect.` The query returns what it would without it: the number of updated or deleted rows, and the models for an insert.
