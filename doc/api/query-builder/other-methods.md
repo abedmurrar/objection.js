@@ -29,7 +29,7 @@ In some rare cases the knex query cannot be built synchronously. In these cases 
 ```js
 const { initialize } = require('objection');
 
-await initialize([Person, Pet, Movie, SomeOtherModelClass]);
+await initialize([Person, Movie, Studio, Review, Poster, Agency]);
 ```
 
 ## for()
@@ -55,10 +55,10 @@ The query is rejected (and `toKnexQuery()` throws) without running any hooks or 
 
 ```js
 // OK
-await Person.relatedQuery('pets').for(1).delete();
+await Person.relatedQuery('directedMovies').for(1).delete();
 
 // Rejected
-await Person.relatedQuery('pets').delete().for(1);
+await Person.relatedQuery('directedMovies').delete().for(1);
 await Person.query().for(1).delete();
 ```
 
@@ -127,7 +127,7 @@ For example the `withGraphFetched` method causes multiple queries to be executed
 
 ```js
 Person.query()
-  .withGraphFetched('[movies, children.movies]')
+  .withGraphFetched('[actedIn, mentees.actedIn]')
   .context({
     onBuild(builder) {
       builder.withSchema('someSchema');
@@ -195,7 +195,7 @@ value for example in case an alias has been given.
 
 ```js
 const tableName = queryBuilder.tableName();
-queryBuilder = queryBuilder.tableName('persons_archive');
+queryBuilder = queryBuilder.tableName('people_archive');
 ```
 
 Without an argument, returns the name of the model's table in the query: the one that [table](/api/query-builder/find-methods.html#table) or `tableName(name)` set, or the model's [tableName](/api/model/static-properties.html#static-tablename). With a name, the query uses that table for the model and returns the query builder. It's `tableNameFor(this.modelClass())`.
@@ -215,9 +215,9 @@ const tableRef = queryBuilder.tableRef();
 Returns the name that the query uses for the model's table: its alias, if [alias](/api/query-builder/other-methods.html#alias) gave it one, else its table name. It's `tableRefFor(this.modelClass())`. Use it to qualify columns in custom query builders and modifiers:
 
 ```js
-class PersonQueryBuilder extends QueryBuilder {
-  adults() {
-    return this.where(`${this.tableRef()}.age`, '>=', 18);
+class MovieQueryBuilder extends QueryBuilder {
+  featureLength() {
+    return this.where(`${this.tableRef()}.runtimeMinutes`, '>=', 40);
   }
 }
 ```
@@ -498,7 +498,7 @@ Removes all operations in the query that match the given selector.
 ```js
 console.log(
   Person.query()
-    .orderBy('firstName')
+    .orderBy('name')
     .clear('orderBy')
     .has('orderBy')
 );
@@ -701,14 +701,14 @@ query
     return models;
   })
   .runAfter(async (models, queryBuilder) => {
-    models.push(Person.fromJson({ firstName: 'Jennifer' }));
+    models.push(Person.fromJson({ name: 'Iris Vale' }));
     return models;
   });
 
 const models = await query;
 ```
 
-The return value of the callback replaces the result. In TypeScript, it also becomes the result type, so `Person.query().runAfter((people) => people.map((it) => it.firstName))` is a `string[]`. A callback that returns nothing makes the result `undefined`. See [runAfter() and castTo&lt;T&gt;() set the result type](/fork/typescript.md#runafter-and-castto-t-set-the-result-type).
+The return value of the callback replaces the result. In TypeScript, it also becomes the result type, so `Person.query().runAfter((people) => people.map((it) => it.name))` is a `string[]`. A callback that returns nothing makes the result `undefined`. See [runAfter() and castTo&lt;T&gt;() set the result type](/fork/typescript.md#runafter-and-castto-t-set-the-result-type).
 
 ## onError()
 
@@ -746,7 +746,7 @@ query
       return Promise.reject(error);
     }
   })
-  .where('age', '>', 30);
+  .where('birthDate', '<', '1990-01-01');
 ```
 
 ## castTo()
@@ -777,14 +777,14 @@ result type to the provided type.
 ##### Examples
 
 The following example creates a query through `Person`, joins a bunch of relations, selects
-only the related `Animal`'s columns and returns the results as `Animal` instances instead
+only the related `Movie`'s columns and returns the results as `Movie` instances instead
 of `Person` instances.
 
 ```js
-const animals = await Person.query()
-  .joinRelated('children.children.pets')
-  .select('children:children:pets.*')
-  .castTo(Animal);
+const movies = await Person.query()
+  .joinRelated('mentees.mentees.actedIn')
+  .select('mentees:mentees:actedIn.*')
+  .castTo(Movie);
 ```
 
 If you don't provide any arguments for the method, but provide a generic type argument, the
@@ -795,14 +795,14 @@ interface Named {
   name: string;
 }
 
-const result = await Person.query()
-  .select('firstName as name')
+const result = await Movie.query()
+  .select('title as name')
   .castTo<Named[]>();
 
 console.log(result[0].name);
 ```
 
-The rows are still `Person` instances at runtime. Methods called after `castTo<T>()`, like `first()` and `throwIfNotFound()`, start from the type `T`. After `castTo(ModelClass)`, relation expressions aren't checked and the result has all relations as optional properties. See [runAfter() and castTo&lt;T&gt;() set the result type](/fork/typescript.md#runafter-and-castto-t-set-the-result-type).
+The rows are still `Movie` instances at runtime. Methods called after `castTo<T>()`, like `first()` and `throwIfNotFound()`, start from the type `T`. After `castTo(ModelClass)`, relation expressions aren't checked and the result has all relations as optional properties. See [runAfter() and castTo&lt;T&gt;() set the result type](/fork/typescript.md#runafter-and-castto-t-set-the-result-type).
 
 ## modelClass()
 
@@ -891,8 +891,8 @@ for await (const model of queryBuilder.stream()) {
 Runs the query and yields the found models one at a time, as the database sends the rows. Memory stays flat however many rows the query finds, so a query can export or process millions of rows:
 
 ```js
-for await (const person of Person.query().where('active', true).orderBy('id').stream()) {
-  await csv.write([person.id, person.firstName, person.lastName]);
+for await (const person of Person.query().whereNotNull('birthDate').orderBy('id').stream()) {
+  await csv.write([person.id, person.name, person.birthDate]);
 }
 ```
 
@@ -988,7 +988,7 @@ This method is often more convenient than `count` which returns an array of obje
 ##### Examples
 
 ```js
-const query = Person.query().where('age', '>', 20);
+const query = Movie.query().where('releaseYear', '>=', 2000);
 
 const [total, models] = await Promise.all([
   query.resultSize(),
@@ -1003,8 +1003,8 @@ queryBuilder = queryBuilder.page(page, pageSize);
 ```
 
 ```js
-const result = await Person.query()
-  .where('age', '>', 20)
+const result = await Movie.query()
+  .where('releaseYear', '>=', 2000)
   .page(5, 100);
 
 console.log(result.results.length); // --> 100
@@ -1039,14 +1039,14 @@ queryBuilder = queryBuilder.cursorPage(limit, after);
 ```
 
 ```js
-const first = await Person.query().where('age', '>', 20).orderBy('lastName').cursorPage(100);
+const first = await Movie.query().where('releaseYear', '>=', 2000).orderBy('title').cursorPage(100);
 
 console.log(first.results.length); // --> 100
-console.log(first.next); // --> 'WyJCcm93biIsMzQ1XQ' or null on the last page
+console.log(first.next); // --> 'WyJOb3J0aGVybiBMaWdodHMiLDJd' or null on the last page
 
-const second = await Person.query()
-  .where('age', '>', 20)
-  .orderBy('lastName')
+const second = await Movie.query()
+  .where('releaseYear', '>=', 2000)
+  .orderBy('title')
   .cursorPage(100, first.next);
 ```
 
@@ -1056,7 +1056,7 @@ The order is the order of the query's `orderBy()` calls, followed by the id colu
 
 The cursor is the values of the sort columns of the last row of the page, encoded as base64url JSON. Pass it back with the same query to get the next page. `next` is `null` on the last page. The values of a cursor are always bound as values, never put in the SQL, and a cursor that `cursorPage()` didn't make for the query's sort columns is rejected with a [ValidationError](/api/types/#class-validationerror) of type `InvalidCursor` and status code 400, before the query runs. A cursor isn't signed: it only tells where a page starts, so the query must still filter the rows the user may see.
 
-Only plain column names can be sort columns, with `'asc'` or `'desc'`, also as an array like `orderBy([{ column: 'lastName', order: 'desc' }, 'firstName'])`. The sort columns must be columns of the query's table, selected, and can't be `null`: their values are read from the models, which don't have the columns of joined tables. A timestamp is compared with the precision of the column, also with microseconds, which a JavaScript `Date` doesn't have: the query selects the sort columns once more as text for the cursor, and those columns aren't part of the models. `cursorPage()` sets the limit itself, so it can't be combined with `limit()`, `offset()`, `page()`, `range()` or `first()`. It can't be used with `withGraphJoined()`, whose rows aren't one per model; [withGraphFetched()](/api/query-builder/eager-methods.html#withgraphfetched) works, and loads the relations of the page only.
+Only plain column names can be sort columns, with `'asc'` or `'desc'`, also as an array like `orderBy([{ column: 'releaseYear', order: 'desc' }, 'title'])`. The sort columns must be columns of the query's table, selected, and can't be `null`: their values are read from the models, which don't have the columns of joined tables. A timestamp is compared with the precision of the column, also with microseconds, which a JavaScript `Date` doesn't have: the query selects the sort columns once more as text for the cursor, and those columns aren't part of the models. `cursorPage()` sets the limit itself, so it can't be combined with `limit()`, `offset()`, `page()`, `range()` or `first()`. It can't be used with `withGraphJoined()`, whose rows aren't one per model; [withGraphFetched()](/api/query-builder/eager-methods.html#withgraphfetched) works, and loads the relations of the page only.
 
 See also [Paging](/recipes/paging.html#cursor-pagination).
 
@@ -1105,8 +1105,8 @@ Postgresql has window functions that can be used to get the total count like thi
 ##### Examples
 
 ```js
-const result = await Person.query()
-  .where('age', '>', 20)
+const result = await Movie.query()
+  .where('releaseYear', '>=', 2000)
   .range(0, 100);
 
 console.log(result.results.length); // --> 101
@@ -1116,8 +1116,8 @@ console.log(result.total); // --> 3341
 `range` can be called without arguments if you want to specify the limit and offset explicitly:
 
 ```js
-const result = await Person.query()
-  .where('age', '>', 20)
+const result = await Movie.query()
+  .where('releaseYear', '>=', 2000)
   .limit(10)
   .range();
 
@@ -1148,7 +1148,7 @@ Also see [findById](/api/query-builder/find-methods.html#findbyid) and [findOne]
 ```js
 const firstPerson = await Person.query().first();
 
-console.log(firstPerson.age);
+console.log(firstPerson.name);
 ```
 
 ## throwIfNotFound()
@@ -1177,16 +1177,16 @@ You can replace `Model.NotFoundError` with your own error by implementing the st
 
 ```js
 try {
-  await Language.query()
-    .where('name', 'Java')
-    .andWhere('isModern', true)
+  await Movie.query()
+    .where('title', 'Low Tide')
+    .andWhere('releaseYear', 2024)
     .throwIfNotFound({
       message: `Custom message returned`,
       type: `Custom type`
     });
 } catch (err) {
   // No results found.
-  console.log(err instanceof Language.NotFoundError); // --> true
+  console.log(err instanceof Movie.NotFoundError); // --> true
 }
 ```
 
@@ -1293,13 +1293,13 @@ See the [modifier recipe](/recipes/modifiers.html) for more info and examples.
 const people = await Person.query()
   .modifiers({
     selectFields: query => query.select('id', 'name'),
-    // In the following modifier, `filterGender` is a modifier
+    // In the following modifier, `bornAfter` is a modifier
     // registered in Person.modifiers object. Query modifiers
     // can be used to bind arguments to model modifiers like this.
-    filterWomen: query => query.modify('filterGender', 'female')
+    bornAfter1980: query => query.modify('bornAfter', '1980-01-01')
   })
   .modify('selectFields')
-  .withGraphFetched('children(selectFields, filterWomen)');
+  .withGraphFetched('mentees(selectFields, bornAfter1980)');
 ```
 
 You can get the currently registered modifiers by calling the method without arguments.

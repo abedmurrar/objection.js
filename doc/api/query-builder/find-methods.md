@@ -452,12 +452,12 @@ queryBuilder = queryBuilder.none();
 Makes the query match no rows by adding `where (1 = 0)`. Useful in modifiers when there is nothing to match:
 
 ```js
-function forUsers(query, userIds) {
-  if (userIds.length === 0) {
+function forStudios(query, studioIds) {
+  if (studioIds.length === 0) {
     return query.none();
   }
 
-  query.whereIn('userId', userIds);
+  query.whereIn('studioId', studioIds);
 }
 ```
 
