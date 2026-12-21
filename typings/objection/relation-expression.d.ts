@@ -1,8 +1,8 @@
 // Parses relation expressions at compile time, like objection does at runtime
 // (lib/queryBuilder/parsers/relationExpressionParser.pegjs):
 //
-//   '[pets(onlyDogs).toys, mom as mother.^]'
-//   { pets: { $modify: onlyDogs, toys: true }, mother: { $relation: 'mom', $recursive: true } }
+//   '[actedIn(onlyDramas).reviews, mentor as teacher.^]'
+//   { actedIn: { $modify: onlyDramas, reviews: true }, teacher: { $relation: 'mentor', $recursive: true } }
 //
 // Both give a `GraphNode` whose children are the relations to load. Checking the
 // relation names against the models is done in index.d.ts.
