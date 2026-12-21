@@ -50,13 +50,13 @@ The base class of the operations a query is made of. Every operation matches it,
 ```js
 const { QueryBuilderOperation } = require('objection');
 
-const query = Person.query().where('age', '>', 20).orderBy('lastName');
+const query = Movie.query().where('releaseYear', '>', 2020).orderBy('title');
 
 query.has('where'); // true
 query.has(/order/); // true
 query.has(QueryBuilderOperation); // true, the query has operations
 
-// select `persons`.* from `persons` where `age` > 20
+// select `movies`.* from `movies` where `releaseYear` > 2020
 query.clear('orderBy');
 ```
 
@@ -88,19 +88,23 @@ The class of parsed [relation expressions](/api/types/#type-relationexpression).
 ```js
 const { RelationExpression } = require('objection');
 
-const expr = RelationExpression.create('[pets, movies.actors]');
+const expr = RelationExpression.create('[directedMovies, actedIn.actors]');
 
 // Is an expression inside another one?
-expr.isSubExpression('movies.actors'); // true
-expr.isSubExpression('[pets, movies]'); // true
-expr.isSubExpression('pets.owner'); // false
+expr.isSubExpression('actedIn.actors'); // true
+expr.isSubExpression('[directedMovies, actedIn]'); // true
+expr.isSubExpression('directedMovies.reviews'); // false
 
 // Merge two expressions.
-RelationExpression.create('pets').merge('movies.actors').toString(); // '[pets, movies.actors]'
+RelationExpression.create('directedMovies').merge('actedIn.actors').toString(); // '[directedMovies, actedIn.actors]'
 
 // The relations a graph of models has.
-const graph = Person.fromJson({ firstName: 'Jennifer', pets: [{ name: 'Fluffy' }], movies: [{ name: 'Mother!', actors: [] }] });
-RelationExpression.fromModelGraph(graph).toString(); // '[pets, movies.actors]'
+const graph = Person.fromJson({
+  name: 'Ada Brook',
+  directedMovies: [{ title: 'The Long Night' }],
+  actedIn: [{ title: 'Paper Moons', actors: [] }],
+});
+RelationExpression.fromModelGraph(graph).toString(); // '[directedMovies, actedIn.actors]'
 ```
 
 To limit the relations that a query loads or a graph inserts, use [allowGraph()](/api/query-builder/eager-methods.html#allowgraph) instead of checking expressions yourself.
@@ -119,18 +123,18 @@ Returns the relation mappings it's given, unchanged. It only exists for TypeScri
 import { Model, defineRelations } from 'objection';
 
 class Person extends Model {
-  static tableName = 'persons';
+  static tableName = 'people';
 
   static relationMappings = defineRelations(() => ({
-    movies: {
+    actedIn: {
       relation: Model.ManyToManyRelation,
       modelClass: Movie,
       join: {
-        from: 'persons.id',
+        from: 'people.id',
         through: {
-          from: 'persons_movies.personId',
-          to: 'persons_movies.movieId',
-          extra: ['role'],
+          from: 'movie_actors.personId',
+          to: 'movie_actors.movieId',
+          extra: ['characterName', 'billingOrder'],
         },
         to: 'movies.id',
       },
@@ -156,7 +160,7 @@ You can also call this function if you want to be in control of when these async
 ```js
 const { initialize } = require('objection');
 
-await initialize(knex, [Person, Movie, Pet, SomeOtherModelClass]);
+await initialize(knex, [Person, Movie, Studio, Review]);
 ```
 
 If knex has been installed for the `Model` globally, you can omit the first argument.
@@ -164,7 +168,7 @@ If knex has been installed for the `Model` globally, you can omit the first argu
 ```js
 const { initialize } = require('objection');
 
-await initialize([Person, Movie, Pet, SomeOtherModelClass]);
+await initialize([Person, Movie, Studio, Review]);
 ```
 
 ## transaction
@@ -182,11 +186,11 @@ Pass model classes to get copies of them bound to the transaction. Every query o
 ```js
 const { transaction } = require('objection');
 
-const jennifer = await transaction(Person, Pet, async (Person, Pet) => {
-  const jennifer = await Person.query().insert({ firstName: 'Jennifer', lastName: 'Lawrence' });
-  await Pet.query().insert({ name: 'Fluffy', ownerId: jennifer.id });
+const ada = await transaction(Person, Movie, async (Person, Movie) => {
+  const ada = await Person.query().insert({ name: 'Ada Brook' });
+  await Movie.query().insert({ title: 'The Long Night', directorId: ada.id });
 
-  return jennifer;
+  return ada;
 });
 ```
 
@@ -195,7 +199,7 @@ Or pass a knex instance, and pass the transaction to each query:
 ```js
 try {
   await transaction(Person.knex(), async (trx) => {
-    await Person.query(trx).insert({ firstName: 'Sylvester' });
+    await Person.query(trx).insert({ name: 'Sam Reed' });
     throw new Error('Something went wrong');
   });
 } catch (err) {
@@ -209,7 +213,7 @@ try {
 const trx = await transaction.start(Person);
 
 try {
-  await Person.query(trx).insert({ firstName: 'Arnold' });
+  await Person.query(trx).insert({ name: 'Lia Park' });
   await trx.commit();
 } catch (err) {
   await trx.rollback();
@@ -227,70 +231,71 @@ Factory function that returns a [ReferenceBuilder](/api/types/#class-referencebu
 
 See [FieldExpression](/api/types/#type-fieldexpression) for more information about how to refer to json fields. JSON field expressions work on postgres and [MySQL](/fork/mysql.html#json-field-expressions), and throw an error on other databases. The keys of the path are escaped.
 
-`Model.ref()` refers to a column of the model and qualifies it with the model's table, or the alias of the table in the query. In TypeScript the column must be a property of the model: `Person.ref('firstName')`, `Person.ref('p.firstName')`, `Person.ref('address:street')` or `Person.ref('*')`. Pass the expression as a type argument for columns the model doesn't declare: `Person.ref<'legacy_column'>('legacy_column')`.
+`Model.ref()` refers to a column of the model and qualifies it with the model's table, or the alias of the table in the query. In TypeScript the column must be a property of the model: `Person.ref('name')`, `Person.ref('p.name')`, `Person.ref('contact:email')` or `Person.ref('*')`. Pass the expression as a type argument for columns the model doesn't declare: `Person.ref<'legacy_column'>('legacy_column')`.
 
 ##### Examples
 
 ```js
 const { ref } = require('objection');
 
-await Model.query()
+await Movie.query()
   .select([
-    'id',
-    ref('Model.jsonColumn:details.name')
+    'movies.id',
+    ref('movies.metadata:genres[0]')
       .castText()
-      .as('name'),
-    ref('Model.jsonColumn:details.age')
+      .as('genre'),
+    ref('movies.metadata:budget')
       .castInt()
-      .as('age')
+      .as('budget')
   ])
   .join(
-    'OtherModel',
-    ref('Model.jsonColumn:details.name').castText(),
+    'studios',
+    ref('movies.studioId'),
     '=',
-    ref('OtherModel.name')
+    ref('studios.id')
   )
-  .where('age', '>', ref('OtherModel.ageLimit'));
+  .where(ref('movies.metadata:boxOffice').castInt(), '>', ref('movies.metadata:budget').castInt());
 ```
 
 A string on the right side of `where()` is a value. Use `ref()` to compare two columns, or to set a column to another column:
 
 ```js
-// select `firstName` from `persons` where `updatedAt` > `createdAt`
-await Person.query().select('firstName').where('updatedAt', '>', ref('createdAt'));
+// select `people`.`name` from `people` inner join `people` as `mentor` on `mentor`.`id` = `people`.`mentorId`
+// where `people`.`birthDate` < `mentor`.`birthDate`
+await Person.query().select('people.name').joinRelated('mentor').where('people.birthDate', '<', ref('mentor.birthDate'));
 
-// update `persons` set `nickname` = `firstName` where `nickname` is null
-await Person.query().patch({ nickname: ref('firstName') }).whereNull('nickname');
+// update `movies` set `originalTitle` = `title` where `originalTitle` is null
+await Movie.query().patch({ originalTitle: ref('title') }).whereNull('originalTitle');
 ```
 
 `Model.ref()` follows the alias of the table, so the same code works with and without `alias()`:
 
 ```js
-// select `p`.`id`, `p`.`firstName`, `pets`.`name` as `petName`
-// from `persons` as `p` inner join `pets` on `pets`.`ownerId` = `p`.`id`
-await Person.query()
-  .alias('p')
-  .joinRelated('pets')
-  .select(Person.ref('id'), Person.ref('firstName'), Pet.ref('name').as('petName'));
+// select `m`.`id`, `m`.`title`, `reviews`.`score` as `reviewScore`
+// from `movies` as `m` inner join `reviews` on `reviews`.`movieId` = `m`.`id`
+await Movie.query()
+  .alias('m')
+  .joinRelated('reviews')
+  .select(Movie.ref('id'), Movie.ref('title'), Review.ref('score').as('reviewScore'));
 ```
 
 `withGraphJoined` and `joinRelated` methods also use `:` as a separator which can lead to ambiquous queries when combined with json references. For example:
 
 ```
-jsonColumn:details.name
+contact:address.city
 ```
 
 Can mean two things:
 
-1. column `name` of the relation `jsonColumn.details`
-2. field `name` of the `details` object inside `jsonColumn` column
+1. column `city` of the relation `contact.address`
+2. field `city` of the `address` object inside `contact` column
 
 When used with `withGraphJoined` and `joinRelated` you can use the `from` method of the `ReferenceBuilder` to specify the table:
 
 ```js
 await Person.query()
-  .withGraphJoined('children.children')
-  .where(ref('jsonColumn:details.name').from('children:children'), 'Jennifer');
+  .withGraphJoined('mentees.mentees')
+  .where(ref('contact:email').from('mentees:mentees'), 'nina@example.com');
 ```
 
 ## raw
@@ -312,37 +317,37 @@ You can use `??` as a placeholder for identifiers (column names, aliases etc.) a
 ```js
 const { raw } = require('objection');
 
-const result = await Person.query()
-  .select(raw('coalesce(sum(??), 0) as ??', ['age', 'ageSum']))
-  .where('age', '<', raw('? + ?', [50, 25]));
+const result = await Review.query()
+  .select(raw('coalesce(sum(??), 0) as ??', ['score', 'scoreSum']))
+  .where('score', '<', raw('? + ?', [5, 3]));
 
-console.log(result[0].ageSum);
+console.log(result[0].scoreSum);
 ```
 
 You can use `raw` in insert and update queries too:
 
 ```js
-await Person.query().patch({
-  age: raw('age + ?', 10)
+await Review.query().patch({
+  score: raw('score + ?', 1)
 });
 ```
 
 You can also use named placeholders. `:someName:` for identifiers (column names, aliases etc.) and `:someName` for values.
 
 ```js
-await Person.query()
+await Review.query()
   .select(
     raw('coalesce(sum(:sumColumn:), 0) as :alias:', {
-      sumColumn: 'age',
-      alias: 'ageSum'
+      sumColumn: 'score',
+      alias: 'scoreSum'
     })
   )
   .where(
-    'age',
+    'score',
     '<',
     raw(':value1 + :value2', {
-      value1: 50,
-      value2: 25
+      value1: 5,
+      value2: 3
     })
   );
 ```
@@ -352,15 +357,15 @@ You can nest `ref`, `raw`, `val` and query builders (both knex and objection) in
 ```js
 const { val } = require('objection')
 
-await Person
+await Review
   .query()
   .select(raw('coalesce(:sumQuery, 0) as :alias:', {
-    sumQuery: Person.query().sum('age'),
-    alias: 'ageSum'
+    sumQuery: Review.query().sum('score'),
+    alias: 'scoreSum'
   }))
-  .where('age', '<', raw(':value1 + :value2', {
-    value1: val(50),
-    value2: knex.raw('25')
+  .where('score', '<', raw(':value1 + :value2', {
+    value1: val(5),
+    value2: knex.raw('3')
   }));
 ```
 
@@ -378,10 +383,10 @@ Factory function that returns a [ValueBuilder](/api/types/#class-valuebuilder) i
 const { val, ref } = require('objection');
 
 // Compare json objects
-await Model.query().where(
-  ref('Model.jsonColumn:details'),
+await Person.query().where(
+  ref('people.contact'),
   '=',
-  val({ name: 'Jennifer', age: 29 })
+  val({ email: 'lia@example.com' })
 );
 
 // Insert an array (postgres).
@@ -395,11 +400,11 @@ await Model.query().insert({
 Select a constant, for example to tell the rows of a union apart:
 
 ```js
-// select `id`, `firstName` as `name`, 'person' as `type` from `persons`
-// union all select `id`, `name`, 'pet' as `type` from `pets`
+// select `id`, `name`, 'person' as `type` from `people`
+// union all select `id`, `title` as `name`, 'movie' as `type` from `movies`
 const rows = await Person.query()
-  .select('id', 'firstName as name', val('person').as('type'))
-  .unionAll(Pet.query().select('id', 'name', val('pet').as('type')));
+  .select('id', 'name', val('person').as('type'))
+  .unionAll(Movie.query().select('id', 'title as name', val('movie').as('type')));
 ```
 
 ## fn
@@ -417,7 +422,7 @@ const functionBuilder = fn(functionName, ...args);
 For example:
 
 ```js
-fn('coalesce', ref('age'), 0);
+fn('coalesce', ref('runtimeMinutes'), 0);
 ```
 
 The `fn` function also has shortcuts for most common functions:
@@ -445,14 +450,15 @@ All arguments are interpreted as values by default. Use `ref` to refer to column
 ```js
 const { fn, ref } = require('objection');
 
-await Event.query()
+await Movie.query()
+  .joinRelated('reviews')
   .select(
-    fn.dateFormat(Event.ref('startsAt'), '%Y-%m').as('month'),
-    fn.groupConcat(Event.ref('name'), { orderBy: [Event.ref('name'), 'desc'], separator: ', ' }).as('names'),
-    fn.jsonArrayAgg(Event.ref('id')).as('ids'),
+    fn.dateFormat(Review.ref('createdAt'), '%Y-%m').as('month'),
+    fn.groupConcat(Movie.ref('title'), { orderBy: [Movie.ref('title'), 'desc'], separator: ', ' }).as('titles'),
+    fn.jsonArrayAgg(Review.ref('id')).as('reviewIds'),
   )
-  .where(fn.timestampDiff('day', Event.ref('createdAt'), fn.now()), '<', 30)
-  .whereNot(fn.jsonOverlaps(Event.ref('tags'), ['hidden', 'draft']), 1)
+  .where(fn.timestampDiff('day', Review.ref('createdAt'), fn.now()), '<', 30)
+  .whereNot(fn.jsonOverlaps(Movie.ref('metadata:genres'), ['horror', 'comedy']), 1)
   .groupBy('month');
 ```
 
@@ -467,34 +473,34 @@ await Event.query()
 const { fn, ref } = require('objection');
 
 // Compare nullable numbers
-await Model.query().where(fn('coalesce', ref('age'), 0), '>', 30);
+await Movie.query().where(fn('coalesce', ref('runtimeMinutes'), 0), '>', 100);
 
 // The same example using the fn.coalesce shortcut
-await Model.query().where(fn.coalesce(ref('age'), 0), '>', 30);
+await Movie.query().where(fn.coalesce(ref('runtimeMinutes'), 0), '>', 100);
 
 // The same example using an expression
-await Model.query().where(fn.coalesce(ref('age'), 0).gt(30));
+await Movie.query().where(fn.coalesce(ref('runtimeMinutes'), 0).gt(100));
 ```
 
 Functions work in `select()` with `as()`, and in `orderBy()`:
 
 ```js
-// select `id`, UPPER(`firstName`) as `upperName` from `persons` order by LOWER(`lastName`) asc
+// select `id`, UPPER(`name`) as `upperName` from `people` order by LOWER(`name`) asc
 await Person.query()
-  .select('id', fn.upper(ref('firstName')).as('upperName'))
-  .orderBy(fn.lower(ref('lastName')));
+  .select('id', fn.upper(ref('name')).as('upperName'))
+  .orderBy(fn.lower(ref('name')));
 
-// Count the pets of each person, zero included
+// Count the movies each person directed, zero included
 await Person.query()
-  .select('persons.id', fn.count(ref('pets.id')).as('petCount'))
-  .leftJoinRelated('pets')
-  .groupBy('persons.id');
+  .select('people.id', fn.count(ref('directedMovies.id')).as('movieCount'))
+  .leftJoinRelated('directedMovies')
+  .groupBy('people.id');
 ```
 
 `fn.now()` is `CURRENT_TIMESTAMP(6)`, and `fn.now(precision)` sets the number of fractional digits. SQLite has no precision: there `fn.now()` is `CURRENT_TIMESTAMP`, to the second, and a select returns it as text like `'2026-11-12 09:30:00'`.
 
 ```js
-await Person.query().patch({ updatedAt: fn.now() }).where('id', 1);
+await Review.query().patch({ createdAt: fn.now() }).where('id', 1);
 ```
 
 ## Expressions
@@ -504,23 +510,23 @@ await Person.query().patch({ updatedAt: fn.now() }).where('id', 1);
 ```js
 const { fn, ref, val } = require('objection');
 
-await Lesson.query()
+await Review.query()
   .select(
     'id',
-    val('lesson').as('type'),
-    Lesson.ref('body').isNotBlank().or(Lesson.ref('mediaUrl').isNotBlank()).as('hasContent'),
-    Submission.ref('grade').gt(2).as('passed'),
+    val('review').as('type'),
+    Review.ref('body').isNotBlank().or(Review.ref('score').gte(9)).as('featured'),
+    Review.ref('score').gt(5).as('positive'),
   )
-  .where(Lesson.ref('order').between(1, 10))
-  .orderBy(Lesson.ref('courseId').eq(preferredCourseId), 'desc');
+  .where(Review.ref('score').between(1, 10))
+  .orderBy(Review.ref('movieId').eq(movie.id), 'desc');
 
-// Move lessons down by one
-await Lesson.query()
-  .patch({ order: Lesson.ref('order').plus(1) })
-  .where('order', '>=', newOrder);
+// Add the five minutes of the end credits
+await Movie.query()
+  .patch({ runtimeMinutes: Movie.ref('runtimeMinutes').plus(5) })
+  .where('releaseYear', '>=', 2020);
 
-// Never go below zero
-await Comment.query().patch({ replyCount: fn.greatest(Comment.ref('replyCount').minus(1), 0) });
+// Never go below the lowest score
+await Review.query().patch({ score: fn.greatest(Review.ref('score').minus(1), 1) });
 ```
 
 | Method                                                | SQL                              |
@@ -534,7 +540,7 @@ await Comment.query().patch({ replyCount: fn.greatest(Comment.ref('replyCount').
 | `and(...conditions)`, `or(...conditions)`, `not()`    | `(a AND b AND ...)`, `(a OR b OR ...)`, `(NOT a)` |
 | `plus(value)`, `minus(value)`, `times(value)`, `div(value)` | `(a + value)` ...           |
 
-The SQL of every method is wrapped in parentheses, so expressions can be nested without thinking about operator precedence. Like the arguments of `fn()`, strings are values: use `ref()` or `Model.ref()` for columns. In TypeScript the values are checked against the type of the column: `Lesson.ref('order').eq('2')` is an error when `order` is a number. Dates can also be compared with strings.
+The SQL of every method is wrapped in parentheses, so expressions can be nested without thinking about operator precedence. Like the arguments of `fn()`, strings are values: use `ref()` or `Model.ref()` for columns. In TypeScript the values are checked against the type of the column: `Movie.ref('releaseYear').eq('2024')` is an error when `releaseYear` is a number. Dates can also be compared with strings.
 
 Conditions are booleans on postgres and `0` or `1` on MySQL and SQLite. See [Expressions](/fork/expressions.html) for more examples and the SQL they generate.
 
@@ -543,25 +549,25 @@ Conditions are booleans on postgres and `0` or `1` on MySQL and SQLite. See [Exp
 `fn.case()` builds `CASE WHEN condition THEN result ... ELSE result END`, and `fn.case(value)` builds `CASE value WHEN other THEN result ... END`. Without `else()` the result is `NULL` when nothing matches.
 
 ```js
-await Job.query().select(
+await Movie.query().select(
   fn
-    .case(Job.ref('typeCode'))
-    .when(JobType.FULL_TIME, 3)
-    .when(JobType.PART_TIME, 1)
+    .case(Movie.ref('studioId'))
+    .when(1, 3)
+    .when(2, 1)
     .else(0)
-    .as('typeScore'),
-  fn.case().when(Job.ref('id').in(manualJobIds), 'manual').else('scraped').as('source'),
+    .as('studioScore'),
+  fn.case().when(Movie.ref('runtimeMinutes').gt(120), 'long').else('short').as('length'),
 );
 ```
 
-In TypeScript the type of the result is the union of the results: `'manual' | 'scraped'` above.
+In TypeScript the type of the result is the union of the results: `'long' | 'short'` above.
 
 ##### fn.exists()
 
 `fn.exists(query)` is `(EXISTS (query))`.
 
 ```js
-await Quiz.query().select('id', fn.exists(Quiz.relatedQuery('questions')).as('hasContent'));
+await Movie.query().select('id', fn.exists(Movie.relatedQuery('reviews')).as('hasReviews'));
 ```
 
 ##### Filtered aggregates
@@ -569,15 +575,15 @@ await Quiz.query().select('id', fn.exists(Quiz.relatedQuery('questions')).as('ha
 `filter(condition)` of the aggregate functions (`fn.count()`, `fn.sum()`, `fn.avg()`, `fn.min()`, `fn.max()`, `fn.countDistinct()`, `fn.groupConcat()`, `fn.jsonArrayAgg()`, `fn.std()`, `fn.variance()`...) only aggregates the rows that match the condition. It's written as `CASE WHEN condition THEN value END`, which works on every database. Calling `filter()` again adds a condition with `AND`. `fn.count()` without arguments is `COUNT(*)`.
 
 ```js
-await EventUser.query()
+await Review.query()
   .select(
-    'eventId',
-    fn.count().as('registrants'),
-    fn.count().filter(EventUser.ref('hasAttended')).as('attended'),
-    fn.countDistinct(EventUser.ref('userId')).filter(EventUser.ref('statusCode').eq(ACCEPTED)).as('accepted'),
-    fn.avg(Submission.ref('grade')).filter(Submission.ref('grade').isNotNull()).as('averageGrade'),
+    'movieId',
+    fn.count().as('reviews'),
+    fn.count().filter(Review.ref('score').gte(8)).as('positive'),
+    fn.countDistinct(Review.ref('score')).filter(Review.ref('body').isNotNull()).as('distinctScores'),
+    fn.avg(Review.ref('score')).filter(Review.ref('body').isNotBlank()).as('averageWrittenScore'),
   )
-  .groupBy('eventId')
+  .groupBy('movieId')
   .having(fn.count().gt(0));
 ```
 
@@ -586,19 +592,19 @@ await EventUser.query()
 `over({ partitionBy, orderBy })` turns an aggregate or a window function into a window function call. Strings in `partitionBy` and `orderBy` are column names. `orderBy` takes a column, `[column, 'desc']`, or a list of them. The window functions are `fn.rowNumber()`, `fn.rank()`, `fn.denseRank()`, `fn.percentRank()`, `fn.cumeDist()`, `fn.ntile(buckets)`, `fn.lag(x, offset, default)`, `fn.lead(x, offset, default)`, `fn.firstValue(x)`, `fn.lastValue(x)` and `fn.nthValue(x, n)`, and they can only be used with `over()`. They work on postgres, MySQL 8 and SQLite 3.25 or newer.
 
 ```js
-// The first three attendees of each event
-await EventUser.query()
+// The first two reviews of each movie
+await Review.query()
   .from(
-    EventUser.query()
+    Review.query()
       .select(
-        'event_users.*',
-        fn.rowNumber().over({ partitionBy: 'eventId', orderBy: ['createdAt', 'asc'] }).as('rn'),
+        'reviews.*',
+        fn.rowNumber().over({ partitionBy: 'movieId', orderBy: ['createdAt', 'asc'] }).as('rn'),
       )
-      .as('event_users'),
+      .as('reviews'),
   )
-  .where('rn', '<=', 3);
+  .where('rn', '<=', 2);
 
-await Payment.query().select('id', fn.sum(Payment.ref('amount')).over({ partitionBy: 'ownerId' }).as('ownerTotal'));
+await Movie.query().select('id', fn.sum(Movie.ref('runtimeMinutes')).over({ partitionBy: 'studioId' }).as('studioRuntime'));
 ```
 
 ##### fn.excluded()
@@ -606,15 +612,15 @@ await Payment.query().select('id', fn.sum(Payment.ref('amount')).over({ partitio
 `fn.excluded(column)` is the value an upsert tried to insert: `VALUES(column)` on MySQL and `excluded.column` on postgres and SQLite.
 
 ```js
-await CourseUser.query()
-  .insert({ userId, courseId, type })
-  .onConflict(['userId', 'courseId'])
+await Poster.query()
+  .insert({ movieId: 1, url: 'https://example.com/long-night-2.jpg' })
+  .onConflict('movieId')
   .merge({
-    // Keep instructors instructors.
-    type: fn
+    // Keep the posters of our own CDN.
+    url: fn
       .case()
-      .when(CourseUser.ref('type').eq(CourseUserType.INSTRUCTOR), CourseUser.ref('type'))
-      .else(fn.excluded('type')),
+      .when(Poster.ref('url').like('https://cdn.example.com/%'), Poster.ref('url'))
+      .else(fn.excluded('url')),
   });
 ```
 
@@ -665,13 +671,13 @@ const LowerCase =
       }
     };
 
-class Person extends mixin(Model, [Timestamps(), LowerCase('email')]) {
-  static tableName = 'persons';
+class Critic extends mixin(Model, [Timestamps(), LowerCase('email')]) {
+  static tableName = 'critics';
 }
 
-// insert into `persons` (`createdAt`, `email`, `firstName`, `updatedAt`)
-// values ('2026-11-11 12:00:00.000', 'jennifer@example.com', 'Jennifer', '2026-11-11 12:00:00.000')
-await Person.query().insert({ firstName: 'Jennifer', email: 'Jennifer@Example.com' });
+// insert into `critics` (`createdAt`, `email`, `name`, `updatedAt`)
+// values ('2026-11-11 12:00:00.000', 'lia@example.com', 'Lia Park', '2026-11-11 12:00:00.000')
+await Critic.query().insert({ name: 'Lia Park', email: 'Lia@Example.com' });
 ```
 
 The hooks return what `super` returns instead of being `async`. An `async` hook works too, but objection only waits for hooks that return a promise, so the query then waits where it wouldn't have to. See "Hooks run without promises" in [What is faster](/fork/performance.html#what-is-faster).
@@ -693,12 +699,12 @@ const { compose, Model } = require('objection');
 
 const plugins = compose(Timestamps(), LowerCase('email'));
 
-class Person extends plugins(Model) {
-  static tableName = 'persons';
+class Critic extends plugins(Model) {
+  static tableName = 'critics';
 }
 
-class Admin extends plugins(Model) {
-  static tableName = 'admins';
+class Festival extends plugins(Model) {
+  static tableName = 'festivals';
 }
 ```
 
@@ -733,14 +739,14 @@ class Person extends Model {
 The JSON keys of field expressions are kept as written. Convert them too, as before 5.0:
 
 ```js
-class Person extends Model {
+class Movie extends Model {
   static get columnNameMappers() {
     return snakeCaseMappers({ preserveJsonKeys: false });
   }
 }
 
-// update persons set json_data = ... '{some_key}' ...
-await Person.query().patch({ 'jsonData:someKey': 1 }).where('id', 1);
+// update movies set metadata = ... '{box_office}' ...
+await Movie.query().patch({ 'metadata:boxOffice': 95000000 }).where('id', 1);
 ```
 
 If your columns are UPPER_SNAKE_CASE
@@ -760,15 +766,15 @@ The mappers have a `format()` that turns properties into columns and a `parse()`
 ```js
 const { format, parse } = snakeCaseMappers({ underscoreBeforeDigits: true });
 
-format({ firstName: 'Jennifer', addressLine1: 'Main Street 1' });
-// { first_name: 'Jennifer', address_line_1: 'Main Street 1' }
+format({ releaseYear: 2024, trailer1Url: 'https://example.com/trailer.mp4' });
+// { release_year: 2024, trailer_1_url: 'https://example.com/trailer.mp4' }
 
-parse({ address_line_1: 'Main Street 1' });
-// { addressLine1: 'Main Street 1' }
+parse({ trailer_1_url: 'https://example.com/trailer.mp4' });
+// { trailer1Url: 'https://example.com/trailer.mp4' }
 
-// Without the option, `addressLine1` is `address_line1`.
-snakeCaseMappers().format({ addressLine1: 'Main Street 1' });
-// { address_line1: 'Main Street 1' }
+// Without the option, `trailer1Url` is `trailer1_url`.
+snakeCaseMappers().format({ trailer1Url: 'https://example.com/trailer.mp4' });
+// { trailer1_url: 'https://example.com/trailer.mp4' }
 ```
 
 ## knexSnakeCaseMappers
@@ -918,10 +924,15 @@ const addFormats = require('ajv-formats');
 class Person extends Model {
   static jsonSchema = {
     type: 'object',
-    required: ['firstName'],
+    required: ['name'],
     properties: {
-      firstName: { type: 'string', minLength: 1 },
-      email: { type: 'string', format: 'email' },
+      name: { type: 'string', minLength: 1 },
+      contact: {
+        type: 'object',
+        properties: {
+          email: { type: 'string', format: 'email' },
+        },
+      },
     },
   };
 
@@ -950,13 +961,13 @@ With the `Person` of the [AjvValidator](#ajvvalidator) example:
 
 ```js
 try {
-  await Person.query().insert({ firstName: '', email: 'not an email' });
+  await Person.query().insert({ name: '', contact: { email: 'not an email' } });
 } catch (err) {
   if (err instanceof ValidationError) {
     console.log(err.data);
     // {
-    //   firstName: [{ message: 'must NOT have fewer than 1 characters', keyword: 'minLength', params: { limit: 1 } }],
-    //   email: [{ message: 'must match format "email"', keyword: 'format', params: { format: 'email' } }]
+    //   name: [{ message: 'must NOT have fewer than 1 characters', keyword: 'minLength', params: { limit: 1 } }],
+    //   'contact.email': [{ message: 'must match format "email"', keyword: 'format', params: { format: 'email' } }]
     // }
   }
 }
@@ -999,11 +1010,12 @@ The [DBError](https://github.com/Vincit/db-errors#dberror) from [db-errors](http
 const { UniqueViolationError, ForeignKeyViolationError } = require('objection');
 
 try {
-  await Person.query().insert({ email: 'taken@example.com' });
+  // The Long Night has a poster already.
+  await Poster.query().insert({ movieId: 1, url: 'https://example.com/long-night-2.jpg' });
 } catch (err) {
   if (err instanceof UniqueViolationError) {
-    // On postgres: err.table is 'persons', err.columns is ['email']
-    // and err.constraint is 'persons_email_unique'.
+    // On postgres: err.table is 'posters', err.columns is ['movieId']
+    // and err.constraint is 'posters_movieid_unique'.
   } else if (err instanceof ForeignKeyViolationError) {
     // ...
   }
@@ -1017,7 +1029,7 @@ Which properties are set depends on the database:
 | `UniqueViolationError`     | `table`, `columns`, `constraint`  | `constraint`         | `table`, `columns`  |
 | `ForeignKeyViolationError` | `table`, `constraint`             | `table`, `constraint` | none               |
 
-On MySQL and MariaDB the `constraint` of a unique violation is the name of the unique index, as the database reports it: `persons.persons_email_unique` on MySQL 8.4 and `persons_email_unique` on MariaDB 11.4.
+On MySQL and MariaDB the `constraint` of a unique violation is the name of the unique index, as the database reports it: `posters.posters_movieid_unique` on MySQL 8.4 and `posters_movieid_unique` on MariaDB 11.4.
 
 ## ConstraintViolationError
 
