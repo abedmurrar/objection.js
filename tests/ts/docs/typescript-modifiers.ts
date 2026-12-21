@@ -3,35 +3,35 @@ import { defineRelations, Model, type ModelInstance, type QueryBuilder } from '.
 import { expectType } from '../_utils/expect';
 
 class Person extends Model {
-  static tableName = 'persons';
+  static tableName = 'people';
 
   id!: number;
-  firstName!: string;
-  gender!: 'male' | 'female';
-  parentId!: number | null;
+  name!: string;
+  birthDate!: string | null;
+  mentorId!: number | null;
 
   static relationMappings = defineRelations(() => ({
-    children: {
+    mentees: {
       relation: Model.HasManyRelation,
       modelClass: Person,
-      join: { from: 'persons.id', to: 'persons.parentId' },
+      join: { from: 'people.id', to: 'people.mentorId' },
     },
   }));
 
   static modifiers = {
-    filterGender(query: QueryBuilder<Person>, gender: 'male' | 'female') {
-      query.where(Person.ref('gender'), gender);
+    orderByBirthDate(query: QueryBuilder<Person>, direction: 'asc' | 'desc') {
+      query.orderBy(Person.ref('birthDate'), direction);
     },
     orderByName(query: QueryBuilder<Person>) {
-      query.orderBy('firstName');
+      query.orderBy('name');
     },
   };
 }
 
 export async function modifiers() {
-  await Person.query().modify('filterGender', 'female');
-  await Person.query().modify('orderByName').modify('filterGender', 'male');
+  await Person.query().modify('orderByBirthDate', 'desc');
+  await Person.query().modify('orderByName').modify('orderByBirthDate', 'asc');
 
-  const people = await Person.query().withGraphFetched('children(orderByName)');
-  expectType<ModelInstance<typeof Person>[]>()(people[0].children);
+  const people = await Person.query().withGraphFetched('mentees(orderByName)');
+  expectType<ModelInstance<typeof Person>[]>()(people[0].mentees);
 }

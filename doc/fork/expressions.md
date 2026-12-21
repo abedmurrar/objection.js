@@ -20,46 +20,46 @@ The fork can build conditions, comparisons and arithmetic without raw SQL. Every
 ```js
 const { fn, ref, val } = require('objection');
 
-await Lesson.query()
+await Review.query()
   .select(
     'id',
-    // A constant column: 'lesson' as "type"
-    val('lesson').as('type'),
-    // true when the lesson has a body or a media URL that isn't blank
-    Lesson.ref('body')
+    // A constant column: 'review' as "type"
+    val('review').as('type'),
+    // true when the review has a body that isn't blank, or the top score
+    Review.ref('body')
       .isNotBlank()
-      .or(Lesson.ref('mediaUrl').isNotBlank())
-      .as('hasContent'),
+      .or(Review.ref('score').eq(10))
+      .as('isFeatured'),
   )
-  .where(Lesson.ref('order').between(1, 10))
-  // The lessons of the preferred course first: true sorts after false, so
+  .where(Review.ref('score').between(5, 10))
+  // The reviews of the preferred movie first: true sorts after false, so
   // with desc they come first.
-  .orderBy(Lesson.ref('courseId').eq(preferredCourseId), 'desc');
+  .orderBy(Review.ref('movieId').eq(preferredMovieId), 'desc');
 ```
 
 ```sql
--- postgres, with preferredCourseId = 7
-select "id", 'lesson' as "type",
-  ((COALESCE(TRIM("lessons"."body"), '') <> '') OR (COALESCE(TRIM("lessons"."mediaUrl"), '') <> '')) as "hasContent"
-from "lessons"
-where ("lessons"."order" BETWEEN 1 AND 10)
-order by ("lessons"."courseId" = 7) desc
+-- postgres, with preferredMovieId = 1
+select "id", 'review' as "type",
+  ((COALESCE(TRIM("reviews"."body"), '') <> '') OR ("reviews"."score" = 10)) as "isFeatured"
+from "reviews"
+where ("reviews"."score" BETWEEN 5 AND 10)
+order by ("reviews"."movieId" = 1) desc
 ```
 
 Expressions are also values in `patch()`, so the database computes the new value from the current one. Nothing is read first, so concurrent updates don't overwrite each other:
 
 ```js
-// Move lessons down by one. With newOrder = 3:
-// update "lessons" set "order" = ("lessons"."order" + 1) where "order" >= 3
-await Lesson.query()
-  .patch({ order: Lesson.ref('order').plus(1) })
-  .where('order', '>=', newOrder);
+// Push the releases back by a year. With fromYear = 2024:
+// update "movies" set "releaseYear" = ("movies"."releaseYear" + 1) where "releaseYear" >= 2024
+await Movie.query()
+  .patch({ releaseYear: Movie.ref('releaseYear').plus(1) })
+  .where('releaseYear', '>=', fromYear);
 
-// Never go below zero. With commentId = 5:
-// update "comments" set "replyCount" = GREATEST(("comments"."replyCount" - 1), 0) where "comments"."id" = 5
-await Comment.query()
-  .patch({ replyCount: fn.greatest(Comment.ref('replyCount').minus(1), 0) })
-  .findById(commentId);
+// Never go below the lowest score, 1. With reviewId = 4:
+// update "reviews" set "score" = GREATEST(("reviews"."score" - 1), 1) where "reviews"."id" = 4
+await Review.query()
+  .patch({ score: fn.greatest(Review.ref('score').minus(1), 1) })
+  .findById(reviewId);
 ```
 
 `GREATEST()` exists on postgres and MySQL. On SQLite, use `fn.max(a, b)`, which is its scalar `max()` with two arguments.
@@ -67,79 +67,79 @@ await Comment.query()
 Conditions can be combined with `and()`, `or()` and `not()`, and used in `where()`:
 
 ```js
-// Orders of 50 or more, or refunded orders, of customers other than 2 and 3.
-const orders = await Order.query()
+// Movies of two hours or more, or released before 2020, of studios other than 2 and 3.
+const movies = await Movie.query()
   .select('id')
-  .where(Order.ref('total').gte(50).or(Order.ref('status').eq('refunded')))
-  .where(Order.ref('customerId').in([2, 3]).not());
+  .where(Movie.ref('runtimeMinutes').gte(120).or(Movie.ref('releaseYear').lt(2020)))
+  .where(Movie.ref('studioId').in([2, 3]).not());
 ```
 
 ```sql
-select "id" from "orders"
-where (("orders"."total" >= 50) OR ("orders"."status" = 'refunded'))
-  and (NOT ("orders"."customerId" IN (2, 3)))
+select "id" from "movies"
+where (("movies"."runtimeMinutes" >= 120) OR ("movies"."releaseYear" < 2020))
+  and (NOT ("movies"."studioId" IN (2, 3)))
 ```
 
 `isBlank()` is handy for text columns that can be `NULL`, empty or only spaces:
 
 ```js
-// Lessons whose body is NULL, '' or '   '.
-const empty = await Lesson.query().where(Lesson.ref('body').isBlank());
-// select "lessons".* from "lessons" where (COALESCE(TRIM("lessons"."body"), '') = '')
+// Reviews whose body is NULL, '' or '   '.
+const empty = await Review.query().where(Review.ref('body').isBlank());
+// select "reviews".* from "reviews" where (COALESCE(TRIM("reviews"."body"), '') = '')
 ```
 
 - Each method's SQL is wrapped in parentheses, so nesting expressions doesn't need any thought about operator precedence.
 - Strings are values, the same as `fn()` arguments. For columns, use `ref()` or `Model.ref()`.
 - Conditions are booleans on postgres, and `0` or `1` on MySQL and SQLite.
 - Expressions don't trigger the [where-scope grouping](./breaking-changes.md#orwhere-no-longer-escapes-the-conditions-objection-adds) unless their arguments contain raw SQL.
-- In TypeScript, values are checked against the type of the column: `Lesson.ref('order').eq('2')` is an error when `order` is a number. Dates can also be compared with strings.
+- In TypeScript, values are checked against the type of the column: `Movie.ref('releaseYear').eq('2024')` is an error when `releaseYear` is a number. Dates can also be compared with strings.
 
 ## `fn.case()`
 
 `fn.case()` builds `CASE WHEN condition THEN result ... ELSE result END`. `fn.case(value)` builds `CASE value WHEN other THEN result ... END`. Without `else()`, the result is `NULL` when nothing matches. At least one `when()` is required.
 
 ```js
-await Job.query().select(
-  // CASE value WHEN ...: compares typeCode with each value.
+await Movie.query().select(
+  // CASE value WHEN ...: compares studioId with each value.
   fn
-    .case(Job.ref('typeCode'))
-    .when(JobType.FULL_TIME, 3)
-    .when(JobType.PART_TIME, 1)
+    .case(Movie.ref('studioId'))
+    .when(Studios.NORTH_PICTURES, 3)
+    .when(Studios.HARBOR_FILMS, 1)
     .else(0)
-    .as('typeScore'),
+    .as('studioScore'),
   // CASE WHEN ...: each when() takes a condition.
   fn
     .case()
-    .when(Job.ref('id').in(manualJobIds), 'manual')
-    .else('scraped')
-    .as('source'),
+    .when(Movie.ref('id').in(featuredMovieIds), 'featured')
+    .else('regular')
+    .as('placement'),
 );
 ```
 
 ```sql
--- postgres, with FULL_TIME = 1, PART_TIME = 2 and manualJobIds = [4, 5]
-select (CASE "jobs"."typeCode" WHEN 1 THEN 3 WHEN 2 THEN 1 ELSE 0 END) as "typeScore",
-  (CASE WHEN ("jobs"."id" IN (4, 5)) THEN 'manual' ELSE 'scraped' END) as "source"
-from "jobs"
+-- postgres, with NORTH_PICTURES = 1, HARBOR_FILMS = 2 and featuredMovieIds = [1, 3]
+select (CASE "movies"."studioId" WHEN 1 THEN 3 WHEN 2 THEN 1 ELSE 0 END) as "studioScore",
+  (CASE WHEN ("movies"."id" IN (1, 3)) THEN 'featured' ELSE 'regular' END) as "placement"
+from "movies"
 ```
 
-In TypeScript, the result type is the union of the results. For `source` above, that's `'manual' | 'scraped'`.
+In TypeScript, the result type is the union of the results. For `placement` above, that's `'featured' | 'regular'`.
 
 `fn.case()` in `orderBy()` sorts in an order that isn't alphabetical:
 
 ```js
-// Pending orders first, then paid ones, then everything else.
-const orders = await Order.query()
-  .select('id', 'status')
+// Studios in Canada first, then the ones in the USA, then everything else.
+const studios = await Studio.query()
+  .select('id', 'country')
   .orderBy(
-    fn.case(Order.ref('status')).when('pending', 0).when('paid', 1).else(2),
+    fn.case(Studio.ref('country')).when('Canada', 0).when('USA', 1).else(2),
   )
   .orderBy('id');
 ```
 
 ```sql
-select "id", "status" from "orders"
-order by (CASE "orders"."status" WHEN 'pending' THEN 0 WHEN 'paid' THEN 1 ELSE 2 END) asc, "id" asc
+select "id", "country" from "studios"
+order by (CASE "studios"."country" WHEN 'Canada' THEN 0 WHEN 'USA' THEN 1 ELSE 2 END) asc, "id" asc
 ```
 
 ## `fn.exists()`
@@ -147,29 +147,29 @@ order by (CASE "orders"."status" WHEN 'pending' THEN 0 WHEN 'paid' THEN 1 ELSE 2
 `fn.exists(query)` is `(EXISTS (query))`.
 
 ```js
-// The static relatedQuery() as a subquery refers to the quiz of each row.
-await Quiz.query().select(
+// The static relatedQuery() as a subquery refers to the movie of each row.
+await Movie.query().select(
   'id',
-  fn.exists(Quiz.relatedQuery('questions')).as('hasContent'),
+  fn.exists(Movie.relatedQuery('reviews')).as('hasReviews'),
 );
-// select "id", (EXISTS (select "questions".* from "questions"
-//   where "questions"."quizId" = "quizzes"."id")) as "hasContent" from "quizzes"
+// select "id", (EXISTS (select "reviews".* from "reviews"
+//   where "reviews"."movieId" = "movies"."id")) as "hasReviews" from "movies"
 
 // The subquery can have conditions of its own.
-await Quiz.query().select(
+await Movie.query().select(
   'id',
   fn
-    .exists(Quiz.relatedQuery('questions').where('published', true))
-    .as('hasPublished'),
+    .exists(Movie.relatedQuery('reviews').where('score', '>=', 8))
+    .as('hasGoodReviews'),
 );
 
-// Quizzes without any questions.
-await Quiz.query().where(fn.exists(Quiz.relatedQuery('questions')).not());
-// select "quizzes".* from "quizzes" where (NOT (EXISTS (select "questions".*
-//   from "questions" where "questions"."quizId" = "quizzes"."id")))
+// Movies without any reviews.
+await Movie.query().where(fn.exists(Movie.relatedQuery('reviews')).not());
+// select "movies".* from "movies" where (NOT (EXISTS (select "reviews".*
+//   from "reviews" where "reviews"."movieId" = "movies"."id")))
 ```
 
-On SQLite and MySQL, `hasContent` and `hasPublished` are `0` or `1`. On postgres they are booleans.
+On SQLite and MySQL, `hasReviews` and `hasGoodReviews` are `0` or `1`. On postgres they are booleans.
 
 ## Filtered aggregates
 
@@ -178,86 +178,86 @@ Aggregate functions have a `filter(condition)` method that only aggregates the r
 `fn.count()` without arguments is `COUNT(*)`.
 
 ```js
-await EventUser.query()
+await Movie.query()
   .select(
-    'eventId',
-    // All rows of the event.
-    fn.count().as('registrants'),
-    // Only the rows where hasAttended is true.
-    fn.count().filter(EventUser.ref('hasAttended')).as('attended'),
-    // The distinct users whose status is ACCEPTED.
+    'directorId',
+    // All movies of the director.
+    fn.count().as('movies'),
+    // Only the movies that have a studio.
+    fn.count().filter(Movie.ref('studioId').isNotNull()).as('withStudio'),
+    // The distinct studios of the movies released since 2020.
     fn
-      .countDistinct(EventUser.ref('userId'))
-      .filter(EventUser.ref('statusCode').eq(ACCEPTED))
-      .as('accepted'),
+      .countDistinct(Movie.ref('studioId'))
+      .filter(Movie.ref('releaseYear').gte(2020))
+      .as('recentStudios'),
   )
-  .groupBy('eventId')
+  .groupBy('directorId')
   .having(fn.count().gt(0));
 ```
 
 ```sql
--- MySQL, with ACCEPTED = 2
-select `eventId`,
-  COUNT(*) as `registrants`,
-  COUNT(CASE WHEN `event_users`.`hasAttended` THEN 1 END) as `attended`,
-  COUNT(DISTINCT CASE WHEN (`event_users`.`statusCode` = 2) THEN `event_users`.`userId` END) as `accepted`
-from `event_users`
-group by `eventId`
+-- MySQL
+select `directorId`,
+  COUNT(*) as `movies`,
+  COUNT(CASE WHEN (`movies`.`studioId` IS NOT NULL) THEN 1 END) as `withStudio`,
+  COUNT(DISTINCT CASE WHEN (`movies`.`releaseYear` >= 2020) THEN `movies`.`studioId` END) as `recentStudios`
+from `movies`
+group by `directorId`
 having (COUNT(*) > 0)
 ```
 
-A report of orders per customer, which only lists the customers with at least one paid order:
+A report of reviews per movie, which only lists the movies with at least one good review:
 
 ```js
-const isPaid = Order.ref('status').eq('paid');
+const isGood = Review.ref('score').gte(7);
 
-const customers = await Order.query()
+const movies = await Review.query()
   .select(
-    'customerId',
-    fn.count().as('orders'),
-    fn.count().filter(isPaid).as('paidOrders'),
-    // SUM() of no rows is NULL, so customers without paid orders get null.
-    fn.sum(Order.ref('total')).filter(isPaid).as('paidTotal'),
+    'movieId',
+    fn.count().as('reviews'),
+    fn.count().filter(isGood).as('goodReviews'),
+    // SUM() of no rows is NULL, so movies without good reviews get null.
+    fn.sum(Review.ref('score')).filter(isGood).as('goodScoreTotal'),
   )
-  .groupBy('customerId')
+  .groupBy('movieId')
   // A filtered aggregate works in having() too.
-  .having(fn.count().filter(isPaid).gt(0))
-  .orderBy('paidTotal', 'desc');
+  .having(fn.count().filter(isGood).gt(0))
+  .orderBy('goodScoreTotal', 'desc');
 ```
 
 ```sql
 -- postgres
-select "customerId",
-  COUNT(*) as "orders",
-  COUNT(CASE WHEN ("orders"."status" = 'paid') THEN 1 END) as "paidOrders",
-  SUM(CASE WHEN ("orders"."status" = 'paid') THEN "orders"."total" END) as "paidTotal"
-from "orders"
-group by "customerId"
-having (COUNT(CASE WHEN ("orders"."status" = 'paid') THEN 1 END) > 0)
-order by "paidTotal" desc
+select "movieId",
+  COUNT(*) as "reviews",
+  COUNT(CASE WHEN ("reviews"."score" >= 7) THEN 1 END) as "goodReviews",
+  SUM(CASE WHEN ("reviews"."score" >= 7) THEN "reviews"."score" END) as "goodScoreTotal"
+from "reviews"
+group by "movieId"
+having (COUNT(CASE WHEN ("reviews"."score" >= 7) THEN 1 END) > 0)
+order by "goodScoreTotal" desc
 ```
 
-With these orders:
+With these reviews:
 
-| id  | customerId | status   | total |
-| --- | ---------- | -------- | ----- |
-| 1   | 1          | paid     | 40    |
-| 2   | 1          | paid     | 60    |
-| 3   | 1          | refunded | 25    |
-| 4   | 2          | paid     | 90    |
-| 5   | 2          | pending  | 30    |
-| 6   | 3          | pending  | 15    |
+| id  | movieId | score |
+| --- | ------- | ----- |
+| 1   | 1       | 9     |
+| 2   | 1       | 7     |
+| 3   | 1       | 4     |
+| 4   | 2       | 8     |
+| 5   | 2       | 6     |
+| 6   | 3       | 5     |
 
 the result on SQLite is:
 
 ```js
 [
-  { customerId: 1, orders: 3, paidOrders: 2, paidTotal: 100 },
-  { customerId: 2, orders: 2, paidOrders: 1, paidTotal: 90 },
+  { movieId: 1, reviews: 3, goodReviews: 2, goodScoreTotal: 16 },
+  { movieId: 2, reviews: 2, goodReviews: 1, goodScoreTotal: 8 },
 ];
 ```
 
-Customer 3 has no paid orders, so `having()` leaves it out. The rows are `Order` instances with only the selected columns. On postgres, the `pg` driver returns the counts, and the sum of an `integer` column, as strings, because they are `bigint` values there.
+Movie 3 has no good reviews, so `having()` leaves it out. The rows are `Review` instances with only the selected columns. On postgres, the `pg` driver returns the counts, and the sum of an `integer` column, as strings, because they are `bigint` values there.
 
 ## Window functions
 
@@ -273,163 +273,163 @@ The window functions are:
 They only work with `over()`, and throw without it. They work on postgres, MySQL 8 and SQLite 3.25 or newer.
 
 ```js
-// The first three attendees of each event.
-await EventUser.query()
+// The first three reviews of each movie.
+await Review.query()
   // Window functions can't be used in where(), so number the rows in a
   // subquery and filter on the number outside of it. The subquery gets the
-  // table's name as its alias, so the rows still read as event_users.
+  // table's name as its alias, so the rows still read as reviews.
   .from(
-    EventUser.query()
+    Review.query()
       .select(
-        'event_users.*',
+        'reviews.*',
         fn
           .rowNumber()
-          .over({ partitionBy: 'eventId', orderBy: ['createdAt', 'asc'] })
+          .over({ partitionBy: 'movieId', orderBy: ['createdAt', 'asc'] })
           .as('rn'),
       )
-      .as('event_users'),
+      .as('reviews'),
   )
   .where('rn', '<=', 3);
 ```
 
 ```sql
 select * from (
-  select "event_users".*, ROW_NUMBER() OVER (PARTITION BY "eventId" ORDER BY "createdAt" ASC) as "rn"
-  from "event_users"
-) as "event_users"
+  select "reviews".*, ROW_NUMBER() OVER (PARTITION BY "movieId" ORDER BY "createdAt" ASC) as "rn"
+  from "reviews"
+) as "reviews"
 where "rn" <= 3
 ```
 
 ```js
-// The total of all payments of the owner, next to each payment.
-await Payment.query().select(
+// The total runtime of the director's movies, next to each movie.
+await Movie.query().select(
   'id',
   fn
-    .sum(Payment.ref('amount'))
-    .over({ partitionBy: 'ownerId' })
-    .as('ownerTotal'),
+    .sum(Movie.ref('runtimeMinutes'))
+    .over({ partitionBy: 'directorId' })
+    .as('directorMinutes'),
 );
-// select "id", SUM("payments"."amount") OVER (PARTITION BY "ownerId") as "ownerTotal" from "payments"
+// select "id", SUM("movies"."runtimeMinutes") OVER (PARTITION BY "directorId") as "directorMinutes" from "movies"
 ```
 
 With an `orderBy`, an aggregate only covers the rows up to the current one (and the rows with the same `orderBy` value), which makes a running total. `fn.lag()` reads a column of the previous row:
 
 ```js
-const orders = await Order.query()
+const reviews = await Review.query()
   .select(
     'id',
-    'customerId',
-    'total',
-    // The total of the customer's previous order, or 0 for their first one.
+    'movieId',
+    'score',
+    // The score of the movie's previous review, or 0 for its first one.
     fn
-      .lag(Order.ref('total'), 1, 0)
-      .over({ partitionBy: 'customerId', orderBy: 'createdAt' })
-      .as('previousTotal'),
-    // The sum of the customer's orders so far.
+      .lag(Review.ref('score'), 1, 0)
+      .over({ partitionBy: 'movieId', orderBy: 'createdAt' })
+      .as('previousScore'),
+    // The sum of the movie's scores so far.
     fn
-      .sum(Order.ref('total'))
-      .over({ partitionBy: 'customerId', orderBy: 'createdAt' })
+      .sum(Review.ref('score'))
+      .over({ partitionBy: 'movieId', orderBy: 'createdAt' })
       .as('runningTotal'),
-    // 1 for the customer's largest order. Ties get the same rank.
+    // 1 for the movie's highest score. Ties get the same rank.
     fn
       .rank()
-      .over({ partitionBy: 'customerId', orderBy: ['total', 'desc'] })
-      .as('rankByTotal'),
+      .over({ partitionBy: 'movieId', orderBy: ['score', 'desc'] })
+      .as('rankByScore'),
   )
-  .orderBy(['customerId', 'createdAt']);
+  .orderBy(['movieId', 'createdAt']);
 ```
 
 ```sql
 -- postgres
-select "id", "customerId", "total",
-  LAG("orders"."total", 1, 0) OVER (PARTITION BY "customerId" ORDER BY "createdAt") as "previousTotal",
-  SUM("orders"."total") OVER (PARTITION BY "customerId" ORDER BY "createdAt") as "runningTotal",
-  RANK() OVER (PARTITION BY "customerId" ORDER BY "total" DESC) as "rankByTotal"
-from "orders"
-order by "customerId" asc, "createdAt" asc
+select "id", "movieId", "score",
+  LAG("reviews"."score", 1, 0) OVER (PARTITION BY "movieId" ORDER BY "createdAt") as "previousScore",
+  SUM("reviews"."score") OVER (PARTITION BY "movieId" ORDER BY "createdAt") as "runningTotal",
+  RANK() OVER (PARTITION BY "movieId" ORDER BY "score" DESC) as "rankByScore"
+from "reviews"
+order by "movieId" asc, "createdAt" asc
 ```
 
-With the orders of the [report above](#filtered-aggregates), where each customer's orders were created in the order of their ids, the result on SQLite is:
+With the reviews of the [report above](#filtered-aggregates), where each movie's reviews were created in the order of their ids, the result on SQLite is:
 
-| id  | customerId | total | previousTotal | runningTotal | rankByTotal |
-| --- | ---------- | ----- | ------------- | ------------ | ----------- |
-| 1   | 1          | 40    | 0             | 40           | 2           |
-| 2   | 1          | 60    | 40            | 100          | 1           |
-| 3   | 1          | 25    | 60            | 125          | 3           |
-| 4   | 2          | 90    | 0             | 90           | 1           |
-| 5   | 2          | 30    | 90            | 120          | 2           |
-| 6   | 3          | 15    | 0             | 15           | 1           |
+| id  | movieId | score | previousScore | runningTotal | rankByScore |
+| --- | ------- | ----- | ------------- | ------------ | ----------- |
+| 1   | 1       | 9     | 0             | 9            | 1           |
+| 2   | 1       | 7     | 9             | 16           | 2           |
+| 3   | 1       | 4     | 7             | 20           | 3           |
+| 4   | 2       | 8     | 0             | 8            | 1           |
+| 5   | 2       | 6     | 8             | 14           | 2           |
+| 6   | 3       | 5     | 0             | 5            | 1           |
 
 ## `fn.excluded()`
 
 `fn.excluded(column)` is the value an upsert tried to insert. That's `VALUES(column)` on MySQL, and `excluded.column` on postgres and SQLite.
 
 ```js
-await CourseUser.query()
-  .insert({ userId, courseId, type })
-  .onConflict(['userId', 'courseId'])
+await MovieProducer.query()
+  .insert({ movieId, personId, credit })
+  .onConflict(['movieId', 'personId'])
   .merge({
-    // Instructors stay instructors.
-    type: fn
+    // Executive producers stay executive producers.
+    credit: fn
       .case()
       .when(
-        CourseUser.ref('type').eq(CourseUserType.INSTRUCTOR),
-        CourseUser.ref('type'),
+        MovieProducer.ref('credit').eq('executive producer'),
+        MovieProducer.ref('credit'),
       )
-      .else(fn.excluded('type')),
+      .else(fn.excluded('credit')),
   });
 ```
 
 ```sql
--- postgres, with userId = 1, courseId = 2 and type = 'student'
-insert into "course_users" ("courseId", "type", "userId") values (2, 'student', 1)
-on conflict ("userId", "courseId") do update set
-  "type" = (CASE WHEN ("course_users"."type" = 'instructor') THEN "course_users"."type" ELSE "excluded"."type" END)
-returning "id"
+-- postgres, with movieId = 1, personId = 4 and credit = 'producer'
+insert into "movie_producers" ("credit", "movieId", "personId") values ('producer', 1, 4)
+on conflict ("movieId", "personId") do update set
+  "credit" = (CASE WHEN ("movie_producers"."credit" = 'executive producer') THEN "movie_producers"."credit" ELSE "excluded"."credit" END)
+returning "movieId", "personId"
 
 -- MySQL
-insert into `course_users` (`courseId`, `type`, `userId`) values (2, 'student', 1)
+insert into `movie_producers` (`credit`, `movieId`, `personId`) values ('producer', 1, 4)
 on duplicate key update
-  `type` = (CASE WHEN (`course_users`.`type` = 'instructor') THEN `course_users`.`type` ELSE VALUES(`type`) END)
+  `credit` = (CASE WHEN (`movie_producers`.`credit` = 'executive producer') THEN `movie_producers`.`credit` ELSE VALUES(`credit`) END)
 ```
 
 Combined with the expression methods, `fn.excluded()` adds to the existing value instead of replacing it:
 
 ```js
-// Receive stock: insert the product, or add to its stock if the sku exists.
-await Product.query()
-  .insert({ sku: 'A-1', name: 'Tent', stock: 5 })
-  .onConflict('sku')
-  .merge({ stock: Product.ref('stock').plus(fn.excluded('stock')) });
+// Add an extended cut: insert the movie, or add to its runtime if the id exists.
+await Movie.query()
+  .insert({ id: 1, title: 'The Long Night', runtimeMinutes: 13 })
+  .onConflict('id')
+  .merge({ runtimeMinutes: Movie.ref('runtimeMinutes').plus(fn.excluded('runtimeMinutes')) });
 ```
 
 ```sql
 -- postgres
-insert into "products" ("name", "sku", "stock") values ('Tent', 'A-1', 5)
-on conflict ("sku") do update set "stock" = ("products"."stock" + "excluded"."stock")
+insert into "movies" ("id", "runtimeMinutes", "title") values (1, 13, 'The Long Night')
+on conflict ("id") do update set "runtimeMinutes" = ("movies"."runtimeMinutes" + "excluded"."runtimeMinutes")
 returning "id"
 ```
 
-On SQLite, a product with `stock: 5` has `stock: 8` after an upsert with `stock: 3`. The model the query returns has the values that were passed to `insert()`, not the merged ones. See [Upserts](./knex.md#upserts) for how to get the stored row.
+On SQLite, a movie with `runtimeMinutes: 128` has `runtimeMinutes: 141` after an upsert with `runtimeMinutes: 13`. The model the query returns has the values that were passed to `insert()`, not the merged ones. See [Upserts](./knex.md#upserts) for how to get the stored row.
 
 ## `none()`
 
 `none()` makes a query match no rows by adding `where (1 = 0)`. It's useful in modifiers when there's nothing to match:
 
 ```js
-function forUsers(query, userIds) {
-  if (userIds.length === 0) {
+function forMovies(query, movieIds) {
+  if (movieIds.length === 0) {
     return query.none();
   }
 
-  query.whereIn('userId', userIds);
+  query.whereIn('movieId', movieIds);
 }
 ```
 
 ```js
-// select "lessons".* from "lessons" where (1 = 0)
-await Lesson.query().modify(forUsers, []); // []
-await Lesson.query().modify(forUsers, []).resultSize(); // 0
+// select "reviews".* from "reviews" where (1 = 0)
+await Review.query().modify(forMovies, []); // []
+await Review.query().modify(forMovies, []).resultSize(); // 0
 ```
 
-On relation queries the owner condition is kept: `where "pets"."ownerId" in (1) and (1 = 0)`.
+On relation queries the owner condition is kept: `where "reviews"."movieId" in (1) and (1 = 0)`.
