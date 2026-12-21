@@ -4,7 +4,7 @@ const chai = require('chai');
 const expect = require('expect.js');
 const { inheritModel } = require('../../lib/model/inheritModel');
 const { expectPartialEqual: expectPartEql } = require('./../../testUtils/testUtils');
-const { Model, QueryBuilder, ValidationError, raw } = require('../../');
+const { Model, QueryBuilder, ValidationError, raw, ref } = require('../../');
 const { isPostgres, isSqlite } = require('../../lib/utils/knexUtils');
 const mockKnexFactory = require('../../testUtils/mockKnex');
 
@@ -182,6 +182,78 @@ module.exports = (session) => {
             expectPartEql(rows[1], { id: 2, model1Prop1: 'updated text' });
             expectPartEql(rows[2], { id: 3, model1Prop1: 'hello 3' });
           });
+      });
+
+      // knex compiles the limit of updates only on MySQL, and their offset
+      // nowhere, so the update changed every matching row. The rows are
+      // filtered by their ids in a subquery with the order, the limit and the
+      // offset instead.
+      it('should only patch the rows that an order, a limit and an offset pick', async () => {
+        const props = async () =>
+          (await session.knex('Model1').orderBy('id')).map((it) => it.model1Prop1);
+
+        expect(
+          await Model1.query().patch({ model1Prop1: 'last' }).orderBy('id', 'desc').limit(1),
+        ).to.equal(1);
+        expect(await props()).to.eql(['hello 1', 'hello 2', 'last']);
+
+        expect(
+          await Model1.query().patch({ model1Prop1: 'second' }).orderBy('id').limit(1).offset(1),
+        ).to.equal(1);
+        expect(await props()).to.eql(['hello 1', 'second', 'last']);
+
+        expect(
+          await Model1.query().patch({ model1Prop1: 'first' }).orderBy('id').limit(1).offset(0),
+        ).to.equal(1);
+        expect(await props()).to.eql(['first', 'second', 'last']);
+
+        // page() and range() count the rows that a query finds, which a write doesn't have.
+        const err = await Model1.query()
+          .patch({ model1Prop1: 'x' })
+          .page(0, 1)
+          .catch((err) => err);
+        expect(err.message).to.match(/^page\(\) and range\(\) can only be used in a find query/);
+        expect(await props()).to.eql(['first', 'second', 'last']);
+      });
+
+      it('should only patch the rows with joins that a limit picks', async () => {
+        const numUpdated = await Model1.query()
+          .patch({ model1Prop1: 'joined' })
+          .joinRelated('model1Relation2')
+          .orderBy('model1Relation2.id_col', 'desc')
+          .limit(1);
+
+        expect(numUpdated).to.equal(1);
+        const rows = await session.knex('Model1').orderBy('id');
+        expect(rows.map((it) => it.model1Prop1)).to.eql(['joined', 'hello 2', 'hello 3']);
+      });
+
+      // MySQL and MariaDB keep the joins in the update, and the values read the
+      // joined row there. Elsewhere they read it from a query of their own.
+      it('should read the joined tables in the values of a patch that a limit picks', async () => {
+        const numUpdated = await Model1.query()
+          .patch({ model1Prop1: ref('model1Relation2.model2_prop1') })
+          .joinRelated('model1Relation2')
+          .where('model1Relation2.id_col', 2)
+          .orderBy('Model1.id', 'desc')
+          .limit(1);
+
+        expect(numUpdated).to.equal(1);
+        const rows = await session.knex('Model1').orderBy('id');
+        expect(rows.map((it) => it.model1Prop1)).to.eql(['text 2', 'hello 2', 'hello 3']);
+      });
+
+      it('should only patch the related rows that an order and a limit pick', async () => {
+        const model1 = await Model1.query().findById(1);
+        const numUpdated = await model1
+          .$relatedQuery('model1Relation2')
+          .patch({ model2Prop1: 'last' })
+          .orderBy('id_col', 'desc')
+          .limit(1);
+
+        expect(numUpdated).to.equal(1);
+        const rows = await session.knex('model2').orderBy('id_col');
+        expect(rows.map((it) => it.model2_prop1)).to.eql(['text 1', 'last']);
       });
 
       it('should accept subqueries for the same table in where groups and join clauses', async () => {

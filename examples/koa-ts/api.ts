@@ -31,7 +31,14 @@ export default (router: KoaRouter) => {
     const insertedGraph = await Person.transaction(async (trx) => {
       const insertedGraph = await Person.query(trx)
         // For security reasons, limit the relations that can be inserted.
-        .allowGraph('[directedMovies.reviews, actedIn, mentees, mentor]')
+        // The object notation of '[directedMovies.reviews, actedIn, mentees, mentor]'.
+        // Both notations work in every method that takes a relation expression.
+        .allowGraph({
+          directedMovies: { reviews: true },
+          actedIn: true,
+          mentees: true,
+          mentor: true,
+        })
         .insertGraph(ctx.request.body as PartialModelGraph<ModelInstance<typeof Person>>);
 
       return insertedGraph;

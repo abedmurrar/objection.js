@@ -532,11 +532,6 @@ module.exports = (session) => {
       });
 
       it('should only patch the join rows of the related rows that limit() picks', async function () {
-        // Only MySQL supports a limit in updates.
-        if (!session.isMySql()) {
-          this.skip();
-        }
-
         const model = await owner(1);
         const numUpdated = await model
           .$relatedQuery('model1Relation3')
@@ -559,11 +554,6 @@ module.exports = (session) => {
       });
 
       it('should count the related rows and not their join rows with limit()', async function () {
-        // Only MySQL supports a limit in updates.
-        if (!session.isMySql()) {
-          this.skip();
-        }
-
         // Model2 1 has two join rows, so it's picked once.
         const model = await owner(1);
         const numUpdated = await model
@@ -599,11 +589,6 @@ module.exports = (session) => {
       });
 
       it('should only patch the join table extras of the related rows that limit() and offset() pick', async function () {
-        // Only MySQL supports a limit in updates.
-        if (!session.isMySql()) {
-          this.skip();
-        }
-
         const model = await owner(1);
         const numUpdated = await model
           .$relatedQuery('model1Relation3')
@@ -620,11 +605,6 @@ module.exports = (session) => {
       });
 
       it('should pick the related rows by a join table column with limit()', async function () {
-        // Only MySQL supports a limit in updates.
-        if (!session.isMySql()) {
-          this.skip();
-        }
-
         const model = await owner(1);
         const numUpdated = await model
           .$relatedQuery('model1Relation3')
@@ -646,11 +626,7 @@ module.exports = (session) => {
       });
 
       it('should order by a related column that the join table shares with limit()', async function () {
-        // Only MySQL supports a limit in updates. Both Model1 and the join
-        // table have `id` and `model1Id` columns.
-        if (!session.isMySql()) {
-          this.skip();
-        }
+        // Both Model1 and the join table have `id` and `model1Id` columns.
 
         const model = await Model2.query().findById(2);
         const numUpdated = await model
@@ -785,11 +761,6 @@ module.exports = (session) => {
         });
 
         it('should patch the related rows that limit() picks and their join rows in batches', async function () {
-          // Only MySQL supports a limit in updates.
-          if (!session.isMySql()) {
-            this.skip();
-          }
-
           ManyToManyUpdateOperationBase.maxBatchValues = 500;
           const someIds = ids.slice(0, 600);
           const model = await owner(1);

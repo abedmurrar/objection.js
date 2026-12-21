@@ -16,7 +16,9 @@ There are some cases where [page](/api/query-builder/other-methods.html#page) an
 
 1. In [modifyGraph](/api/query-builder/eager-methods.html#modifygraph) or modifiers:
 
-```js
+::: code-group
+
+```js [String]
 // This doesn't work because the query `qb` fetches the
 // `reviews` for all movies at once. Paging that query
 // will not fetch 10 results for each movie, but
@@ -26,17 +28,41 @@ const result = await Movie.query()
   .modifyGraph('reviews', qb => qb.page(0, 10));
 ```
 
+```js [Object]
+// This doesn't work because the query `qb` fetches the
+// `reviews` for all movies at once. Paging that query
+// will not fetch 10 results for each movie, but
+// 10 results in total.
+const result = await Movie.query().withGraphFetched({
+  reviews: { $modify: (qb) => qb.page(0, 10) },
+});
+```
+
+:::
+
 To load the first rows of each parent, use [limitPerParent](/api/query-builder/find-methods.html#limitperparent) in the modifier instead:
 
-```js
+::: code-group
+
+```js [String]
 const movies = await Movie.query()
   .withGraphFetched('reviews')
   .modifyGraph('reviews', qb => qb.orderBy('score', 'desc').limitPerParent(10));
 ```
 
+```js [Object]
+const movies = await Movie.query().withGraphFetched({
+  reviews: { $modify: (qb) => qb.orderBy('score', 'desc').limitPerParent(10) },
+});
+```
+
+:::
+
 2. When `withGraphJoined` is used:
 
-```js
+::: code-group
+
+```js [String]
 // This doesn't work because of the way SQL joins work.
 // Databases return the nested relations as a flattened
 // list of records. Paging the query will page the
@@ -47,20 +73,35 @@ const result = await Movie.query()
   .page(0, 10);
 ```
 
-3. On delete queries:
+```js [Object]
+// This doesn't work because of the way SQL joins work.
+// Databases return the nested relations as a flattened
+// list of records. Paging the query will page the
+// flattened results which has alot more rows than
+// the root query.
+const result = await Movie.query()
+  .withGraphJoined({ reviews: true })
+  .page(0, 10);
+```
 
-<!-- doc-test: throws: can't be used with a delete query -->
+:::
+
+3. On updates and deletes, which have no rows to count. Use `limit()` and `offset()` there, which pick the rows like they do in a find:
+
+<!-- doc-test: throws: page() and range() can only be used in a find query -->
 
 ```js
-// Throws: offset() can't be used with a delete query.
-// Deletes have no offset, so the query would delete the wrong rows.
+// Throws: page() and range() can only be used in a find query.
 await Review.query().delete().page(2, 10);
 
-// MySQL: page 0 has no offset, so this works like limit(10).
-// postgres and SQLite: knex rejects a limit on a delete with
-// "Aborted query compilation: `limit` has no effect on a `delete` statement".
-await Review.query().delete().page(0, 10);
+// Deletes the third page of the bad reviews, by their ids.
+await Review.query().delete().where('score', '<', 3).orderBy('id').limit(10).offset(20);
 ```
+
+<!-- doc-test: run
+// The block above stops at its first line, which throws: this runs the second.
+await Review.query().delete().where('score', '<', 3).orderBy('id').limit(10).offset(20);
+-->
 
 To let the client filter and sort the list too, see [filtering and sorting from a request](/recipes/filtering-and-sorting.md).
 

@@ -95,7 +95,9 @@ Only finds are filtered. A `patch()` also changes deleted rows, which is what ma
 
 A relation whose `modelClass` has the mixin hides the deleted rows as well, with `withGraphFetched()`, `withGraphJoined()`, `joinRelated()` and `relatedQuery()`:
 
-```js
+::: code-group
+
+```js [String]
 await Review.query().deleteById(1);
 
 const movie = await Movie.query().findById(1).withGraphFetched('reviews');
@@ -105,6 +107,18 @@ const joined = await Movie.query().findById(1).withGraphJoined('reviews');
 console.log(joined.reviews.length); // 0
 ```
 
+```js [Object]
+await Review.query().deleteById(1);
+
+const movie = await Movie.query().findById(1).withGraphFetched({ reviews: true });
+console.log(movie.reviews.length); // 0
+
+const joined = await Movie.query().findById(1).withGraphJoined({ reviews: true });
+console.log(joined.reviews.length); // 0
+```
+
+:::
+
 <!-- doc-test: run
 if (movie.reviews.length !== 0 || joined.reviews.length !== 0) {
   throw new Error('the deleted reviews should be hidden');
@@ -113,7 +127,9 @@ if (movie.reviews.length !== 0 || joined.reviews.length !== 0) {
 
 To load them, call `withDeleted()` in a modifier:
 
-```js
+::: code-group
+
+```js [String]
 const withHistory = await Movie.query()
   .findById(1)
   .withGraphFetched('reviews(all)')
@@ -121,6 +137,25 @@ const withHistory = await Movie.query()
 
 console.log(withHistory.reviews.length); // 1
 ```
+
+```js [Object]
+const withHistory = await Movie.query()
+  .findById(1)
+  .withGraphFetched({ reviews: { $modify: 'all' } })
+  .modifiers({ all: (query) => query.withDeleted() });
+
+console.log(withHistory.reviews.length); // 1
+```
+
+```js [Function]
+const withHistory = await Movie.query()
+  .findById(1)
+  .withGraphFetched({ reviews: { $modify: (query) => query.withDeleted() } });
+
+console.log(withHistory.reviews.length); // 1
+```
+
+:::
 
 A soft delete doesn't cascade. `ON DELETE CASCADE` only runs for real deletes, so the reviews of a soft-deleted movie stay visible in `Review.query()`. Delete them in the same transaction if they should go too.
 

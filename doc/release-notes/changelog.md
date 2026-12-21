@@ -6,6 +6,17 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Docs
 
+- Every example with a relation expression shows it as a string and in the [object notation](/api/types/#relationexpression-object-notation), in tabs, and examples with named modifiers also show them as functions in `$modify`, which the string can't take. The object notation is explained with a table of its keys (`$relation`, `$modify` with names, functions or both, `$recursive` as `true` or a depth, `$allRecursive`), and `*` and `$allRecursive` come with a warning: on relations that lead back to themselves, like people and their movies' people, they never end. The recipe test runs every tab.
+
+## 5.1.0 (2026-12-21)
+
+### Behaviour changes
+
+- Updates and deletes with `limit()`, `offset()` or an `orderBy()` with a limit change the rows that a find with the same clauses returns, on every database. knex compiles the limit of writes only on MySQL and their offset nowhere, so `Movie.query().patch(...).orderBy('id').limit(2)` changed every matching row on Postgres and SQLite, an offset was left out everywhere, and `delete().limit(n)` threw on Postgres and SQLite. Such a write filters its rows by their ids in a subquery with its where clauses, joins, order, limit and offset now; MySQL keeps its own limit where knex compiles it correctly. Many-to-many patches pick their related rows with the order and the limit on every database too, which they did only on MySQL. The 5.0 errors for an offset on a delete and for an ordered limit on a MySQL delete are gone, as those deletes run now.
+- `page()` and `range()` throw in an update or a delete, before the query runs: their count of the rows was a syntax error there, like `select count(*) from delete from ...`.
+
+### Docs
+
 - The [testing](/recipes/testing-sql.md#against-a-real-database) recipe covers tests against a real database, each one rolled back, and [custom validation](/recipes/custom-validation.md#zod) has a validator for Zod schemas.
 - The default values recipe is a part of [timestamps and default values](/recipes/timestamps.md), which also covers computed defaults and defaults of the database. The old address forwards to it.
 

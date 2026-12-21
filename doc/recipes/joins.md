@@ -12,10 +12,22 @@ console.log(movies[0].directorName);
 
 Objection also has helpers like the [joinRelated](/api/query-builder/join-methods.html#joinrelated) method family:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query()
   .select('people.name', 'mentor:mentor.name as mentorOfMentor')
   .joinRelated('mentor.mentor');
 
 console.log(people[0].mentorOfMentor);
 ```
+
+```js [Object]
+const people = await Person.query()
+  .select('people.name', 'mentor:mentor.name as mentorOfMentor')
+  .joinRelated({ mentor: { mentor: true } });
+
+console.log(people[0].mentorOfMentor);
+```
+
+:::

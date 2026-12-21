@@ -227,7 +227,7 @@ describe('operations summary', () => {
       expect(executed).to.eql([]);
     });
 
-    it('should still check deleteById(undefined) and offset()', async () => {
+    it('should still check deleteById(undefined) and filter a delete with offset() by ids', async () => {
       let error = null;
 
       try {
@@ -237,16 +237,9 @@ describe('operations summary', () => {
       }
 
       expect(error.message).to.equal('undefined was passed to deleteById');
-
-      error = null;
-
-      try {
-        await Person.query(mockKnex).delete().offset(5);
-      } catch (err) {
-        error = err;
-      }
-
-      expect(error.message).to.match(/^offset\(\) can't be used with a delete query/);
+      expect(Person.query(mockKnex).delete().offset(5).toKnexQuery().toString()).to.contain(
+        ' in (select ',
+      );
     });
   });
 
