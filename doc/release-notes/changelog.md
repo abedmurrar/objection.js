@@ -7,6 +7,18 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Bug fixes
 
 - A relation expression that isn't a list can start and end with whitespace, like a template string that starts on the next line: `` withGraphFetched(`\n  actors.[agency, mentor]\n`) `` threw `Expected "[" or [ \t\r\n] but "a" found`, and `'actors '` threw too. A list like `' [actors]'` already worked.
+- On Postgres and SQLite, the values of an update with joins can read the joined tables, like `Person.query().joinRelated('actedIn').where('actedIn.title', 'The Long Night').patch({ mentorId: ref('actedIn.directorId') })`. The joins of those updates are in a subquery that filters the rows by their ids, so the value named a table that wasn't in the update (`missing FROM-clause entry for table "actedIn"`). Each SQL value is now read from a query of the updated row with the joins; plain values are written as before. Like MySQL's `update ... join`, a row that the joins match several times gets the value of one of them.
+
+### Typings
+
+- The type error for a relation name that can't be checked suggests `relatedQuery<Movie>(name)`, a model of the docs' example schema, instead of `relatedQuery<Pet>(name)`, and the examples in the typings' comments, which editors show on hover, use the movie schema too.
+
+### Docs
+
+- Seven new recipes, run on SQLite, MySQL and Postgres: [the latest rows of each parent](/recipes/latest-rows-per-parent.md) with `limitPerParent()`, [syncing a relation](/recipes/syncing-a-relation.md) with `upsertGraph()` (and why a many-to-many list needs `unrelate: true`, or the people it leaves out are deleted), [caching the SQL of small queries](/recipes/sql-cache.md), [inserting large graphs](/recipes/large-graph-inserts.md) with `insertBatchSize`, [JSON columns that hold strings](/recipes/json-string-columns.md), [testing the SQL of a query](/recipes/testing-sql.md), and [tips that are easy to miss](/recipes/tips.md).
+- Strict graph writes: a misspelled option throws an `Error`, not a `ValidationError` of type `InvalidGraph` as the guide and the migration notes said. The graph errors are `ValidationError`s.
+- SQLite takes at most 500 rows in an insert statement, since knex writes them as a `select` of each row joined with `union all`: an `insertBatchSize` over 500 fails with `too many terms in compound SELECT` there.
+- A JSON column that allows strings is shown with `anyOf`: `type: ['object', 'string']` makes Ajv's strict mode warn.
 
 ## 5.0.0 (2026-12-21)
 

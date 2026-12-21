@@ -176,8 +176,8 @@ declare namespace Objection {
   export interface AggregateFunctionBuilder<T = unknown> extends FunctionBuilder<T> {
     /**
      * Only aggregates the rows that match `condition`.
-     * `fn.count().filter(Pet.ref('species').eq('dog'))` is
-     * `COUNT(CASE WHEN species = 'dog' THEN 1 END)`. Calling it again adds a
+     * `fn.count().filter(Review.ref('score').gte(8))` is
+     * `COUNT(CASE WHEN score >= 8 THEN 1 END)`. Calling it again adds a
      * condition with `AND`.
      */
     filter(condition: FnArg): this;
@@ -248,7 +248,7 @@ declare namespace Objection {
 
   /**
    * Comparison, logic and arithmetic methods of `ref()`, `val()`, `fn()` and `raw()`:
-   * `Person.ref('age').gte(18)`, `Pet.ref('order').plus(1)`. The sql of each one is
+   * `Review.ref('score').gte(8)`, `MovieActor.ref('billingOrder').plus(1)`. The sql of each one is
    * wrapped in parentheses. Values are checked against the type of the expression.
    */
   interface ExpressionMethods {
@@ -1107,7 +1107,7 @@ declare namespace Objection {
   type ColumnRef = string | Raw | ReferenceBuilder;
   /**
    * A table: a name, a model class, a subquery, or an object that maps aliases to
-   * any of these (`{ p: Pet }`).
+   * any of these (`{ m: Movie }`).
    */
   type TableRef<QB extends AnyQueryBuilder> =
     | ColumnRef
@@ -3666,7 +3666,7 @@ declare namespace Objection {
 
   // Shown in the error message when a relation name isn't known.
   type UnknownRelationName = {
-    '~error': 'Unknown relation. Pass the related model type explicitly for relation names that can not be checked: relatedQuery<Pet>(name)';
+    '~error': 'Unknown relation. Pass the related model type explicitly for relation names that can not be checked: relatedQuery<Movie>(name)';
   };
 
   // What `$setRelated()` and `$appendRelated()` take for relation `K` of `M`:
@@ -3990,7 +3990,7 @@ declare namespace Objection {
     ): NoInfer<ArrayRelatedQueryBuilder<M[K]>>;
 
     // For relation names that can't be checked. The model type of the
-    // relation must be given explicitly: `relatedQuery<Pet>(relationName)`.
+    // relation must be given explicitly: `relatedQuery<Movie>(relationName)`.
     relatedQuery<RM extends Model = never>(
       relationName: [RM] extends [never] ? UnknownRelationName : string,
       trxOrKnex?: TransactionOrKnex,
@@ -4152,7 +4152,7 @@ declare namespace Objection {
     ): NoInfer<ArrayRelatedQueryBuilder<M[K]>>;
 
     // For relation names that can't be checked. The model type of the
-    // relation must be given explicitly: `relatedQuery<Pet>(relationName)`.
+    // relation must be given explicitly: `relatedQuery<Movie>(relationName)`.
     static relatedQuery<RM extends Model = never>(
       relationName: [RM] extends [never] ? UnknownRelationName : string,
       trxOrKnex?: TransactionOrKnex,
@@ -4235,7 +4235,7 @@ declare namespace Objection {
     ): NoInfer<RelatedQueryBuilder<this[K]>>;
 
     // For relation names that can't be checked. The model type of the
-    // relation must be given explicitly: `$relatedQuery<Pet>(relationName)`.
+    // relation must be given explicitly: `$relatedQuery<Movie>(relationName)`.
     $relatedQuery<RM extends Model = never>(
       relationName: [RM] extends [never] ? UnknownRelationName : string,
       trxOrKnex?: TransactionOrKnex,

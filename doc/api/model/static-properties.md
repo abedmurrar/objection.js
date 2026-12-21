@@ -386,7 +386,7 @@ The properties listed here are serialized to JSON strings upon insertion/update 
 
 If this property is left unset all properties declared as objects or arrays in the [jsonSchema](/api/model/static-properties.html#static-jsonschema) are implicitly added to this list.
 
-A JSON column can hold a string too, like `'123'`, when the property's schema allows strings, as in `{ type: ['object', 'string'] }`. The Postgres drivers, mysql2 on MySQL and the mariadb driver return JSON columns already parsed, so a string they return is the string the column holds, and it's read as it is. Other drivers, like SQLite's, return the JSON text, which is parsed. A string from a property whose schema doesn't allow strings is always parsed, so a `text` column that holds JSON objects works with every driver.
+A JSON column can hold a string too, like `'123'`, when the property's schema allows strings, as in `{ anyOf: [{ type: 'object' }, { type: 'string' }] }`. `{ type: ['object', 'string'] }` allows the same, but Ajv's strict mode warns about it unless the validator is created with `allowUnionTypes: true`. See [JSON columns that hold strings](/recipes/json-string-columns.md). The Postgres drivers, mysql2 on MySQL and the mariadb driver return JSON columns already parsed, so a string they return is the string the column holds, and it's read as it is. Other drivers, like SQLite's, return the JSON text, which is parsed. A string from a property whose schema doesn't allow strings is always parsed, so a `text` column that holds JSON objects works with every driver.
 
 | Stored value | Schema allows strings | Read on Postgres, MySQL (mysql2), MariaDB (mariadb) | Read on SQLite, MariaDB (mysql2) |
 | --- | --- | --- | --- |
