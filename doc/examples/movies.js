@@ -21,8 +21,8 @@ async function up(knex) {
     table.string('name').notNullable();
     table.date('birthDate');
     table.integer('mentorId').unsigned().references('people.id').onDelete('SET NULL');
-    table.json('awards');
-    table.json('contact');
+    table.jsonb('awards');
+    table.jsonb('contact');
   });
 
   await knex.schema.createTable('representations', (table) => {
@@ -45,7 +45,7 @@ async function up(knex) {
     table.integer('runtimeMinutes');
     table.integer('studioId').unsigned().references('studios.id').onDelete('SET NULL');
     table.integer('directorId').unsigned().references('people.id').onDelete('SET NULL');
-    table.json('metadata');
+    table.jsonb('metadata');
   });
 
   await knex.schema.createTable('movie_actors', (table) => {

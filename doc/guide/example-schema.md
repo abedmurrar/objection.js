@@ -20,6 +20,8 @@ One `people` table holds the actors, the directors and the producers: the same p
 | `agencies` | `id`, `name` |
 | `representations` | `personId` (unique), `agencyId` |
 
+The JSON columns are `jsonb` on PostgreSQL, which [JSON queries](/recipes/json-queries) and partial JSON updates need, and `json` on MySQL and MariaDB.
+
 ## Relations
 
 | Relation | Type | Through |
