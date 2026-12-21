@@ -19,7 +19,7 @@
     "knex": "^3.3.0",
     "koa": "^3.3.0",
     "koa-bodyparser": "^4.4.1",
-    "objection": "npm:@abedmurrar/objection@^4.0.3",
+    "objection": "npm:@abedmurrar/objection@^5.0.0",
     "sqlite3": "^6.0.1"
   },
   "devDependencies": {
