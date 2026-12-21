@@ -93,6 +93,7 @@ Then read the [breaking changes](https://abedmurrar.github.io/objection.js/fork/
 
 - [What this package adds](https://abedmurrar.github.io/objection.js/fork/) to objection.js, page by page.
 - **[The documentation site](https://abedmurrar.github.io/objection.js/)**: the guide and the API reference for everything else (models, relations, queries, eager loading, graphs, transactions and validation), which come from objection.js.
+- **[Find a recipe](https://abedmurrar.github.io/objection.js/recipes/)** by what you want to do: upserts, soft deletes, locking, reports, trees, filtering from a request and more, with code that is tested on every database.
 - [Changelog](https://abedmurrar.github.io/objection.js/release-notes/changelog) and [migration guide](https://abedmurrar.github.io/objection.js/release-notes/migration).
 - [Contributing](https://abedmurrar.github.io/objection.js/guide/contributing).
 - [Roadmap](https://github.com/abedmurrar/objection.js/blob/main/ROADMAP.md): the planned features, optimizations, fixes and breaking changes.

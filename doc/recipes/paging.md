@@ -62,6 +62,8 @@ await Review.query().delete().page(2, 10);
 await Review.query().delete().page(0, 10);
 ```
 
+To let the client filter and sort the list too, see [filtering and sorting from a request](/recipes/filtering-and-sorting.md).
+
 ## Cursor pagination
 
 [cursorPage](/api/query-builder/other-methods.html#cursorpage) pages by the values of the sort columns instead of an offset. It runs one query and no count, and a page far into the result is as fast as the first one. Use it for infinite scrolling, APIs and exports, where the user goes to the next page rather than to page 2500:

@@ -213,6 +213,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#select)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#forupdate)
 
+Use it in a transaction, to read a row and then decide what to write. See [locking the row](/recipes/locking-and-concurrent-updates.md#locking-the-row).
+
 ##### Return value
 
 | Type                                | Description                        |
@@ -253,6 +255,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#forkeyshare
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#skiplocked)
 
+For workers that share a table of jobs. See [a queue of jobs](/recipes/locking-and-concurrent-updates.md#a-queue-of-jobs).
+
 ##### Return value
 
 | Type                                | Description                        |
@@ -262,6 +266,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#skiplocked)
 ## noWait()
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#nowait)
+
+Fails right away when another transaction has locked the row. See [locking the row](/recipes/locking-and-concurrent-updates.md#locking-the-row).
 
 ##### Return value
 
@@ -378,6 +384,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#withnotmate
 ## withRecursive()
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#withrecursive)
+
+Finds the rows of a tree, like everyone below a manager. See [trees and hierarchies](/recipes/trees-and-hierarchies.md).
 
 ##### Return value
 

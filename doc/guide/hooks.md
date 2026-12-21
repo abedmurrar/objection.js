@@ -191,7 +191,7 @@ class Person extends Model {
 }
 ```
 
-The example above turns all delete queries into updates that set the `deleted` property to `true`. These two lines implement a simple version of a "soft delete" feature.
+The example above turns all delete queries into updates that set the `deleted` property to `true`. These two lines implement a simple version of a "soft delete" feature. The [soft deletes](/recipes/soft-deletes.md) recipe has a complete one, which also hides the deleted rows.
 
 You can also access the model instances for which the query is started, the input model instances and the relation. The next example should explain what each of them mean:
 
