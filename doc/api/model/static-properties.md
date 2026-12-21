@@ -5,7 +5,7 @@
 ```js
 class Person extends Model {
   static get tableName() {
-    return 'persons';
+    return 'people';
   }
 }
 ```
@@ -20,7 +20,7 @@ This property defines the relations (relationships, associations) to other model
 
 `relationMappings` is an object (or a function/getter that returns an object) whose keys are relation names and values are [RelationMapping](/api/types/#type-relationmapping) instances. The `join` property in addition to the relation type define how the models are related to one another.
 
-The `from` and `to` properties of the `join` object define the database columns through which the models are associated. Note that neither of these columns need to be primary keys. They can be any columns. In fact they can even be fields inside JSON columns (using the [ref](/api/objection/#ref) helper). `Model.ref()` works too, like `join: { from: Person.ref('id'), to: Animal.ref('ownerId') }`: a ref without a table uses the table of its model class. In the case of ManyToManyRelation also the join table needs to be defined. This is done using the `through` object.
+The `from` and `to` properties of the `join` object define the database columns through which the models are associated. Note that neither of these columns need to be primary keys. They can be any columns. In fact they can even be fields inside JSON columns (using the [ref](/api/objection/#ref) helper). `Model.ref()` works too, like `join: { from: Person.ref('id'), to: Movie.ref('directorId') }`: a ref without a table uses the table of its model class. In the case of ManyToManyRelation also the join table needs to be defined. This is done using the `through` object.
 
 The `modelClass` passed to the relation mappings is the class of the related model. It can be one of the following:
 
@@ -44,57 +44,57 @@ const { Model, ref } = require('objection');
 
 class Person extends Model {
   static get tableName() {
-    return 'persons';
+    return 'people';
   }
 
   static get relationMappings() {
     return {
-      pets: {
+      directedMovies: {
         relation: Model.HasManyRelation,
-        modelClass: Animal,
+        modelClass: Movie,
         join: {
-          from: 'persons.id',
-          to: 'animals.ownerId'
+          from: 'people.id',
+          to: 'movies.directorId'
 
           // Any of the `to` and `from` fields can also be
           // references to nested fields (or arrays of references).
-          // Here the relation is created between `persons.id` and
-          // `animals.json.details.ownerId` properties. The reference
+          // Here the relation is created between `people.id` and
+          // `movies.metadata.crew.directorId` properties. The reference
           // must be cast to the same type as the other key.
           //
-          // to: ref('animals.json:details.ownerId').castInt()
+          // to: ref('movies.metadata:crew.directorId').castInt()
         }
       },
 
-      father: {
+      mentor: {
         relation: Model.BelongsToOneRelation,
         modelClass: Person,
         join: {
-          from: 'persons.fatherId',
-          to: 'persons.id'
+          from: 'people.mentorId',
+          to: 'people.id'
         }
       },
 
-      movies: {
+      actedIn: {
         relation: Model.ManyToManyRelation,
         modelClass: Movie,
         join: {
-          from: 'persons.id',
+          from: 'people.id',
           through: {
-            from: 'persons_movies.actorId',
-            to: 'persons_movies.movieId'
+            from: 'movie_actors.personId',
+            to: 'movie_actors.movieId'
 
             // If you have a model class for the join table
             // you can specify it like this:
             //
-            // modelClass: PersonMovie,
+            // modelClass: MovieActor,
 
             // Columns listed here are automatically joined
             // to the related models on read and written to
             // the join table instead of the related table
             // on insert/update.
             //
-            // extra: ['someExtra']
+            // extra: ['characterName', 'billingOrder']
           },
           to: 'movies.id'
         }
@@ -133,7 +133,7 @@ class Person extends Model {
       properties: {
         id: { type: 'integer' },
         name: { type: 'string', minLength: 1, maxLength: 255 },
-        age: { type: 'number' } // optional
+        birthDate: { type: ['string', 'null'] } // optional
       }
     };
   }
@@ -157,14 +157,13 @@ class Person extends Model {
   static get jsonSchema() {
     return {
       type: 'object',
-      required: ['firstName', 'lastName'],
+      required: ['name'],
 
       properties: {
         id: { type: 'integer' },
-        parentId: { type: ['integer', 'null'] },
-        firstName: { type: 'string', minLength: 1, maxLength: 255 },
-        lastName: { type: 'string', minLength: 1, maxLength: 255 },
-        age: { type: 'number' },
+        mentorId: { type: ['integer', 'null'] },
+        name: { type: 'string', minLength: 1, maxLength: 255 },
+        birthDate: { type: ['string', 'null'] },
 
         // Properties defined as objects or arrays are
         // automatically converted to JSON strings when
@@ -172,12 +171,11 @@ class Person extends Model {
         // when reading from database. To override this
         // behaviour, you can override the
         // Person.jsonAttributes property.
-        address: {
+        contact: {
           type: 'object',
           properties: {
-            street: { type: 'string' },
-            city: { type: 'string' },
-            zipCode: { type: 'string' }
+            email: { type: 'string' },
+            phone: { type: 'string' }
           }
         }
       }
@@ -189,17 +187,17 @@ class Person extends Model {
 ## `static` virtualAttributes
 
 ```js
-class Person extends Model {
+class Movie extends Model {
   static get virtualAttributes() {
-    return ['fullName', 'isFemale'];
+    return ['displayTitle', 'isFeatureLength'];
   }
 
-  fullName() {
-    return `${this.firstName} ${this.lastName}`;
+  displayTitle() {
+    return `${this.title} (${this.releaseYear})`;
   }
 
-  get isFemale() {
-    return this.gender === 'female';
+  get isFeatureLength() {
+    return this.runtimeMinutes >= 75;
   }
 }
 ```
@@ -211,24 +209,24 @@ The virtual values are not written to database. Only the "external" JSON format 
 ##### Examples
 
 ```js
-class Person extends Model {
+class Movie extends Model {
   static get virtualAttributes() {
-    return ['fullName', 'isFemale'];
+    return ['displayTitle', 'isFeatureLength'];
   }
 
-  fullName() {
-    return `${this.firstName} ${this.lastName}`;
+  displayTitle() {
+    return `${this.title} (${this.releaseYear})`;
   }
 
-  get isFemale() {
-    return this.gender === 'female';
+  get isFeatureLength() {
+    return this.runtimeMinutes >= 75;
   }
 }
 
-const person = Person.fromJson({
-  firstName: 'Jennifer',
-  lastName: 'Aniston',
-  gender: 'female'
+const movie = Movie.fromJson({
+  title: 'The Long Night',
+  releaseYear: 2024,
+  runtimeMinutes: 128
 });
 
 // Note that `toJSON` is always called automatically
@@ -236,16 +234,16 @@ const person = Person.fromJson({
 // JSON.stringify. You very rarely need to call `toJSON`
 // explicitly. koa, express and all other frameworks I'm
 // aware of use JSON.stringify to serialize objects to JSON.
-const pojo = person.toJSON();
+const pojo = movie.toJSON();
 
-console.log(pojo.fullName); // --> 'Jennifer Aniston'
-console.log(pojo.isFemale); // --> true
+console.log(pojo.displayTitle); // --> 'The Long Night (2024)'
+console.log(pojo.isFeatureLength); // --> true
 ```
 
 You can also pass options to [toJSON](/api/model/instance-methods.html#tojson) to only serialize a subset of virtual attributes. In fact, when the `virtuals` option is used, the attributes don't even need to be listed in `virtualAttributes`.
 
 ```js
-const pojo = person.toJSON({ virtuals: ['fullName'] });
+const pojo = movie.toJSON({ virtuals: ['displayTitle'] });
 ```
 
 ## `static` modifiers
@@ -258,22 +256,22 @@ Also see the [modifier recipe](/recipes/modifiers.html) for more info and exampl
 class Movie extends Model {
   static get modifiers() {
     return {
-      goodMovies(builder) {
-        builder.where('stars', '>', 3);
+      recent(builder) {
+        builder.where('releaseYear', '>=', 2020);
       },
 
-      orderByName(builder) {
-        builder.orderBy('name');
+      orderByTitle(builder) {
+        builder.orderBy('title');
       }
     };
   }
 }
 
-class Animal extends Model {
+class Review extends Model {
   static get modifiers() {
     return {
-      dogs(builder) {
-        builder.where('species', 'dog');
+      positive(builder) {
+        builder.where('score', '>=', 7);
       }
     };
   }
@@ -284,7 +282,7 @@ Modifiers can be used for relations in a `withGraphFetched` or `withGraphJoined`
 
 ```js
 Person.query().withGraphFetched(
-  '[movies(goodMovies, orderByName).actors, pets(dogs)]'
+  '[actedIn(recent, orderByTitle).actors, directedMovies.reviews(positive)]'
 );
 ```
 
@@ -292,9 +290,9 @@ Modifiers can also be used through [modifyGraph](/api/query-builder/eager-method
 
 ```js
 Person.query()
-  .withGraphFetched('[movies.actors, pets]')
-  .modifyGraph('movies', ['goodMovies', 'orderByName'])
-  .modifyGraph('pets', 'dogs');
+  .withGraphFetched('[actedIn.actors, directedMovies.reviews]')
+  .modifyGraph('actedIn', ['recent', 'orderByTitle'])
+  .modifyGraph('directedMovies.reviews', 'positive');
 ```
 
 In TypeScript, modifier names and their arguments are checked when `modifiers` is an object without a type annotation, or a getter. See [Named modifiers are checked](/fork/typescript.html#named-modifiers-are-checked).
@@ -377,7 +375,7 @@ const knex = Knex({
 ```js
 class Person extends Model {
   static get jsonAttributes() {
-    return ['someProp', 'someOtherProp'];
+    return ['awards', 'contact'];
   }
 }
 ```
@@ -388,7 +386,7 @@ The properties listed here are serialized to JSON strings upon insertion/update 
 
 If this property is left unset all properties declared as objects or arrays in the [jsonSchema](/api/model/static-properties.html#static-jsonschema) are implicitly added to this list.
 
-A JSON column can hold a string too, like `'123'`, when the property's schema allows strings, as in `{ type: ['object', 'string'] }`. The Postgres drivers, mysql2 on MySQL and the mariadb driver return JSON columns already parsed, so a string they return is the string the column holds, and it's read as it is. Other drivers, like SQLite's, return the JSON text, which is parsed. A string from a property whose schema doesn't allow strings is always parsed, so a `text` column that holds JSON objects works with every driver.
+A JSON column can hold a string too, like `'123'`, when the property's schema allows strings, as in `{ anyOf: [{ type: 'object' }, { type: 'string' }] }`. `{ type: ['object', 'string'] }` allows the same, but Ajv's strict mode warns about it unless the validator is created with `allowUnionTypes: true`. See [JSON columns that hold strings](/recipes/json-string-columns.md). The Postgres drivers, mysql2 on MySQL and the mariadb driver return JSON columns already parsed, so a string they return is the string the column holds, and it's read as it is. Other drivers, like SQLite's, return the JSON text, which is parsed. A string from a property whose schema doesn't allow strings is always parsed, so a `text` column that holds JSON objects works with every driver.
 
 | Stored value | Schema allows strings | Read on Postgres, MySQL (mysql2), MariaDB (mariadb) | Read on SQLite, MariaDB (mysql2) |
 | --- | --- | --- | --- |
@@ -535,7 +533,7 @@ class Person extends Model {
 }
 ```
 
-If this is `true` only properties in `jsonSchema` are picked when inserting or updating a row in the database. A field expression like `'meta:color'` is picked by its json column, here `meta`.
+If this is `true` only properties in `jsonSchema` are picked when inserting or updating a row in the database. A field expression like `'contact:email'` is picked by its json column, here `contact`.
 
 Defaults to `false`.
 
@@ -562,7 +560,7 @@ Defaults to `{ minimize: false, separator: ':', aliases: {}, maxBatchSize: 10000
 ## `static` useLimitInFirst
 
 ```js
-class Animal extends Model {
+class Review extends Model {
   static get useLimitInFirst() {
     return true;
   }
@@ -574,7 +572,7 @@ If `true`, `limit(1)` is added to the query when [first()](/api/query-builder/ot
 ## `static` useAfterFindInGraphs
 
 ```js
-class Pet extends Model {
+class Review extends Model {
   static useAfterFindInGraphs = false;
 }
 ```
@@ -655,7 +653,7 @@ This constructor is used whenever a query builder is created using [query](/api/
 class Person extends Model {
   static get relationMappings() {
     return {
-      parent: {
+      mentor: {
         relation: Model.BelongsToOneRelation,
         ...
       }
@@ -669,10 +667,10 @@ A relation type that can be used in [relationMappings](/api/model/static-propert
 ## `static` HasOneRelation
 
 ```js
-class Person extends Model {
+class Movie extends Model {
   static get relationMappings() {
     return {
-      parent: {
+      poster: {
         relation: Model.HasOneRelation,
         ...
       }
@@ -689,7 +687,7 @@ A relation type that can be used in [relationMappings](/api/model/static-propert
 class Person extends Model {
   static get relationMappings() {
     return {
-      pets: {
+      directedMovies: {
         relation: Model.HasManyRelation,
         ...
       }
@@ -706,7 +704,7 @@ A relation type that can be used in [relationMappings](/api/model/static-propert
 class Person extends Model {
   static get relationMappings() {
     return {
-      movies: {
+      actedIn: {
         relation: Model.ManyToManyRelation,
         ...
       }
@@ -723,7 +721,7 @@ A relation type that can be used in [relationMappings](/api/model/static-propert
 class Person extends Model {
   static get relationMappings() {
     return {
-      favoriteMovie: {
+      agency: {
         relation: Model.HasOneThroughRelation,
         ...
       }

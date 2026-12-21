@@ -18,13 +18,13 @@ function TimeStamps() {
 }
 
 class Person extends TimeStamps()(Model) {
-  static tableName = 'persons';
+  static tableName = 'people';
 
   name!: string;
 }
 
 export async function mixins() {
-  const row = await Person.query().where('name', 'Jennifer').first();
+  const row = await Person.query().where('name', 'Ada Brook').first();
   expectType<string | undefined>()(row?.name);
   expectType<Date | undefined>()(row?.createdAt);
 }
