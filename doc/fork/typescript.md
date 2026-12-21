@@ -451,6 +451,20 @@ await Person.query().withGraphFetched({
 });
 ```
 
+A function defined outside the expression, to name it or reuse it, takes the type of its parameter from an annotation. It's checked against the relation where it's used:
+
+```ts
+const latestFirst = (query: QueryBuilder<Movie>) => query.orderBy('releaseYear', 'desc');
+const goodReviews = (query: QueryBuilder<Review>) => query.where('score', '>=', 7);
+
+await Person.query().withGraphFetched({
+  directedMovies: { $modify: latestFirst, reviews: { $modify: goodReviews } },
+});
+
+Person.query().withGraphFetched({ directedMovies: { $modify: goodReviews } });
+// Error: ... '~error': "The $modify function of \"directedMovies\" takes the query builder of another model"
+```
+
 A relation whose value is `false` or `undefined` isn't loaded, so relations can be loaded on a condition. With a `boolean`, the loaded relation is optional in the result type:
 
 ```ts

@@ -162,6 +162,16 @@ export async function relationExpressions(withReviews: boolean) {
     films: { $relation: 'producedMovies', $modify: (query) => query.where('credit', 'producer') },
   });
 
+  const latestFirst = (query: QueryBuilder<Movie>) => query.orderBy('releaseYear', 'desc');
+  const goodReviews = (query: QueryBuilder<Review>) => query.where('score', '>=', 7);
+
+  await Person.query().withGraphFetched({
+    directedMovies: { $modify: latestFirst, reviews: { $modify: goodReviews } },
+  });
+
+  // @error: '~error': "The $modify function of \"directedMovies\" takes the query builder of another model"
+  Person.query().withGraphFetched({ directedMovies: { $modify: goodReviews } });
+
   const people = await Person.query().withGraphFetched({
     directedMovies: { reviews: withReviews },
   });
