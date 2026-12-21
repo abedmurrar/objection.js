@@ -280,6 +280,37 @@ module.exports = (session) => {
         const names = (await knex('ub2_jpets').orderBy('id')).map((it) => it.name);
         expect(names).to.eql(['Max', 'Rex']);
       });
+
+      // knex took a subquery as the first argument of where() for a
+      // `where({ column: value })` object and overflowed the stack (knex#3490).
+      it('where() should take a subquery as its column', async () => {
+        await knex('ub2_jpets').insert({ id: 3, ownerId: 2, name: 'Max' });
+        const ids = async (query) => (await query.orderBy('id')).map((it) => it.id);
+
+        expect(
+          await ids(Owner.query(knex).where(Owner.relatedQuery('pets').count(), '>=', 2)),
+        ).to.eql([2]);
+        expect(await ids(Owner.query(knex).where(Owner.relatedQuery('pets').count(), 0))).to.eql([
+          3,
+        ]);
+        expect(
+          await ids(
+            Owner.query(knex)
+              .where('id', 3)
+              .orWhereNot(Owner.relatedQuery('pets').where('name', 'Fido').count(), 0),
+          ),
+        ).to.eql([1, 3]);
+      });
+
+      it('having() should take a subquery as its column', async () => {
+        const rows = await Owner.query(knex)
+          .select('age')
+          .groupBy('age')
+          .having(Pet.query(knex).count().where('name', 'Rex'), '>', 0)
+          .orderBy('age');
+
+        expect(rows.map((it) => it.age)).to.eql([30, 40, 50]);
+      });
     });
 
     describe('a required property given as a query property (#2199)', () => {
