@@ -3,8 +3,9 @@
 Most of the queries can be paged using the [page](/api/query-builder/other-methods.html#page) or [range](/api/query-builder/other-methods.html#range) method.
 
 ```js
-const result = await Person.query()
-  .where('age', '>', 20)
+const result = await Movie.query()
+  .where('releaseYear', '>', 2000)
+  .orderBy('releaseYear', 'desc')
   .page(5, 100);
 
 console.log(result.results.length); // --> 100
@@ -17,12 +18,20 @@ There are some cases where [page](/api/query-builder/other-methods.html#page) an
 
 ```js
 // This doesn't work because the query `qb` fetches the
-// `children` for all parents at once. Paging that query
-//  will have not fetch 10 results for all parents, but
-// instead 10 results in total.
-const result = await Person.query()
-  .withGraphFetched('children')
-  .modifyGraph('children', qb => qb.page(0, 10));
+// `reviews` for all movies at once. Paging that query
+// will not fetch 10 results for each movie, but
+// 10 results in total.
+const result = await Movie.query()
+  .withGraphFetched('reviews')
+  .modifyGraph('reviews', qb => qb.page(0, 10));
+```
+
+To load the first rows of each parent, use [limitPerParent](/api/query-builder/find-methods.html#limitperparent) in the modifier instead:
+
+```js
+const movies = await Movie.query()
+  .withGraphFetched('reviews')
+  .modifyGraph('reviews', qb => qb.orderBy('score', 'desc').limitPerParent(10));
 ```
 
 2. When `withGraphJoined` is used:
@@ -33,8 +42,8 @@ const result = await Person.query()
 // list of records. Paging the query will page the
 // flattened results which has alot more rows than
 // the root query.
-const result = await Person.query()
-  .withGraphJoined('children')
+const result = await Movie.query()
+  .withGraphJoined('reviews')
   .page(0, 10);
 ```
 
@@ -43,12 +52,12 @@ const result = await Person.query()
 ```js
 // Throws: offset() can't be used with a delete query.
 // Deletes have no offset, so the query would delete the wrong rows.
-await Person.query().delete().page(2, 10);
+await Review.query().delete().page(2, 10);
 
 // MySQL: page 0 has no offset, so this works like limit(10).
 // postgres and SQLite: knex rejects a limit on a delete with
 // "Aborted query compilation: `limit` has no effect on a `delete` statement".
-await Person.query().delete().page(0, 10);
+await Review.query().delete().page(0, 10);
 ```
 
 ## Cursor pagination
@@ -56,13 +65,13 @@ await Person.query().delete().page(0, 10);
 [cursorPage](/api/query-builder/other-methods.html#cursorpage) pages by the values of the sort columns instead of an offset. It runs one query and no count, and a page far into the result is as fast as the first one. Use it for infinite scrolling, APIs and exports, where the user goes to the next page rather than to page 2500:
 
 ```js
-router.get('/persons', async (req, res) => {
-  const page = await Person.query()
-    .where('age', '>', 20)
-    .orderBy('lastName')
+router.get('/movies', async (req, res) => {
+  const page = await Movie.query()
+    .where('releaseYear', '>', 2000)
+    .orderBy('title')
     .cursorPage(50, req.query.after);
 
-  res.send({ persons: page.results, next: page.next });
+  res.send({ movies: page.results, next: page.next });
 });
 ```
 

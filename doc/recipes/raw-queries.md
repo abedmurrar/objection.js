@@ -10,10 +10,10 @@ There are also some helper methods such as [whereRaw](/api/query-builder/find-me
 
 ```js
 const { raw } = require('objection');
-const ageToAdd = 10;
+const minutesToAdd = 10;
 
-await Person.query().patch({
-  age: raw('age + ?', ageToAdd),
+await Movie.query().findById(1).patch({
+  runtimeMinutes: raw('?? + ?', ['runtimeMinutes', minutesToAdd]),
 });
 ```
 
@@ -22,24 +22,21 @@ Comparisons, conditions and arithmetic like this don't need raw SQL. `ref()`, `v
 ```js
 const { ref } = require('objection');
 
-// update "persons" set "age" = ("age" + 10)
-await Person.query().patch({
-  age: ref('age').plus(ageToAdd),
+// update "movies" set "runtimeMinutes" = ("runtimeMinutes" + 10) where "movies"."id" = 1
+await Movie.query().findById(1).patch({
+  runtimeMinutes: ref('runtimeMinutes').plus(minutesToAdd),
 });
 ```
 
 ```js
 const { raw } = require('objection');
 
-const childAgeSums = await Person.query()
-  .select(raw('coalesce(sum(??), 0)', 'age').as('childAgeSum'))
-  .where(
-    raw(`?? || ' ' || ??`, 'firstName', 'lastName'),
-    'Arnold Schwarzenegger'
-  )
+const runtimes = await Movie.query()
+  .select(raw('coalesce(sum(??), 0)', 'runtimeMinutes').as('totalMinutes'))
+  .where(raw('upper(??)', 'title'), 'THE LONG NIGHT')
   .orderBy(raw('random()'));
 
-console.log(childAgeSums[0].childAgeSum);
+console.log(runtimes[0].totalMinutes);
 ```
 
 Also see the [fn](/api/objection/#fn) helper for calling SQL functions. The following example is equivalent to the previous one.
@@ -47,15 +44,12 @@ Also see the [fn](/api/objection/#fn) helper for calling SQL functions. The foll
 ```js
 const { fn, ref } = require('objection');
 
-const childAgeSums = await Person.query()
-  .select(fn.coalesce(fn.sum(ref('age')), 0).as('childAgeSum'))
-  .where(
-    fn.concat(ref('firstName'), ' ', ref('lastName')),
-    'Arnold Schwarzenegger'
-  )
+const runtimes = await Movie.query()
+  .select(fn.coalesce(fn.sum(ref('runtimeMinutes')), 0).as('totalMinutes'))
+  .where(fn.upper(ref('title')), 'THE LONG NIGHT')
   .orderBy(fn('random'));
 
-console.log(childAgeSums[0].childAgeSum);
+console.log(runtimes[0].totalMinutes);
 ```
 
 Binding arguments can be other [raw](/api/objection/#raw) instances, [QueryBuilders](/api/query-builder/) or pretty much anything you can think of.
@@ -69,10 +63,10 @@ const people = await Person
   .select(raw('array(?)', [
     Person.query()
       .select('id')
-      .where('parentId', ref('p.id'))
-  ]).as('childIds'));
+      .where('mentorId', ref('p.id'))
+  ]).as('menteeIds'));
 
-console.log('child identifiers:', people[0].childIds)
+console.log('mentee identifiers:', people[0].menteeIds)
 ```
 
 Completely custom raw query using knex:

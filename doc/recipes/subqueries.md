@@ -5,27 +5,27 @@ Subqueries can be written just like in knex: by passing a function in place of a
 Using a function:
 
 ```js
-const peopleOlderThanAverage = await Person.query().where(
-  'age',
+const longerThanAverage = await Movie.query().where(
+  'runtimeMinutes',
   '>',
   builder => {
-    builder.avg('age').from('persons');
+    builder.avg('runtimeMinutes').from('movies');
   }
 );
 
-console.log(peopleOlderThanAverage);
+console.log(longerThanAverage);
 ```
 
 Using a [QueryBuilder](/api/query-builder/):
 
 ```js
-const peopleOlderThanAverage = await Person.query().where(
-  'age',
+const longerThanAverage = await Movie.query().where(
+  'runtimeMinutes',
   '>',
-  Person.query().avg('age')
+  Movie.query().avg('runtimeMinutes')
 );
 
-console.log(peopleOlderThanAverage);
+console.log(longerThanAverage);
 ```
 
 You can use [ref](/api/objection/#ref) to reference the parent query in subqueries:
@@ -33,26 +33,26 @@ You can use [ref](/api/objection/#ref) to reference the parent query in subqueri
 ```js
 const { ref } = require('objection');
 
-const peopleWithPetCount = await Person.query().select([
-  'persons.*',
-  Pet.query()
-    .where('ownerId', ref('persons.id'))
+const moviesWithReviewCount = await Movie.query().select([
+  'movies.*',
+  Review.query()
+    .where('movieId', ref('movies.id'))
     .count()
-    .as('petCount')
+    .as('reviewCount')
 ]);
 
-console.log(peopleWithPetCount[4].petCount);
+console.log(moviesWithReviewCount[0].reviewCount);
 ```
 
-The above query can also be written using the [relatedQuery](/api/model/static-methods.html#static-relatedquery) (assuming a relation `pets` has been defined for `Person`):
+The above query can also be written using the [relatedQuery](/api/model/static-methods.html#static-relatedquery) (assuming a relation `reviews` has been defined for `Movie`):
 
 ```js
-const peopleWithPetCount = await Person.query().select([
-  'persons.*',
-  Person.relatedQuery('pets')
+const moviesWithReviewCount = await Movie.query().select([
+  'movies.*',
+  Movie.relatedQuery('reviews')
     .count()
-    .as('petCount')
+    .as('reviewCount')
 ]);
 
-console.log(peopleWithPetCount[4].petCount);
+console.log(moviesWithReviewCount[0].reviewCount);
 ```
