@@ -1,43 +1,43 @@
 import { Model, defineRelations } from 'objection';
-import Person from './Person';
+import Movie from './Movie';
 
-export default class Animal extends Model {
+export default class Review extends Model {
   id!: number;
-  ownerId!: number | null;
-  name!: string;
-  species!: string;
+  movieId!: number;
+  score!: number;
+  body!: string | null;
 
   // Table name is the only required property.
-  static tableName = 'animals';
+  static tableName = 'reviews';
 
   // Optional JSON schema. This is not the database schema! Nothing is generated
   // based on this. This is only used for validation. Whenever a model instance
   // is created it is checked against this schema. http://json-schema.org/.
   static jsonSchema = {
     type: 'object',
-    required: ['name'],
+    required: ['score'],
 
     properties: {
       id: { type: 'integer' },
-      ownerId: { type: ['integer', 'null'] },
-      name: { type: 'string', minLength: 1, maxLength: 255 },
-      species: { type: 'string', minLength: 1, maxLength: 255 },
+      movieId: { type: 'integer' },
+      score: { type: 'integer', minimum: 1, maximum: 10 },
+      body: { type: ['string', 'null'] },
     },
   };
 
   // This object defines the relations to other models. The relationMappings
-  // property can be a thunk to prevent circular dependencies. The types of the
-  // relation properties (`owner` here) are inferred from it, so they don't need
-  // to be declared. Don't annotate its type, that would hide them.
+  // property can be a thunk to prevent circular dependencies. The type of the
+  // `movie` relation is inferred from it. Don't annotate its type, that would
+  // hide it.
   static relationMappings = defineRelations(() => ({
-    owner: {
+    movie: {
       relation: Model.BelongsToOneRelation,
       // The related model.
-      modelClass: Person,
+      modelClass: Movie,
 
       join: {
-        from: 'animals.ownerId',
-        to: 'persons.id',
+        from: 'reviews.movieId',
+        to: 'movies.id',
       },
     },
   }));

@@ -32,8 +32,9 @@ app.listen(port, () => {
 
 // Error handling.
 //
-// NOTE: This is not a good error handler, this is a simple one. See the error handing
-//       recipe for a better handler: https://abedmurrar.github.io/objection.js/recipes/error-handling
+// NOTE: This is not a good error handler, this is a simple one. See the error
+//       handling recipe for a better handler:
+//       https://abedmurrar.github.io/objection.js/recipes/error-handling
 async function errorHandler(ctx: Context, next: () => Promise<any>) {
   try {
     await next();

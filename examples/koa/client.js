@@ -14,37 +14,41 @@ const req = axios.create({
 });
 
 (async () => {
-  const matt = await insertPersonWithRelations();
+  const ada = await insertPersonWithRelations();
   await fetchPeople();
 
-  await updatePerson(matt, { age: 41 });
-  await deletePerson(matt.children[0]);
+  await updatePerson(ada, { contact: { email: 'ada@example.com', phone: '555-0100' } });
+  await deletePerson(ada.mentees[1]);
 
-  const isabella = await insertChildForPerson(matt, {
-    firstName: 'Isabella',
-    lastName: 'Damon',
-    age: 13,
+  const lia = await insertMenteeForPerson(ada, {
+    name: 'Lia Park',
+    birthDate: '1996-01-14',
   });
 
-  await insertChildForPerson(matt.parent, {
-    firstName: 'Kyle',
-    lastName: 'Damon',
-    age: 52,
+  await insertMenteeForPerson(ada.mentor, {
+    name: 'Omar Hale',
+    birthDate: '1975-06-30',
   });
 
-  await fetchChildren(matt.parent);
-  await insertPetForPerson(isabella, { name: 'Chewy', species: 'hamster' });
-  await fetchPersonsHamsters(isabella);
+  await fetchMentees(ada.mentor);
 
-  const departed = await insertMovie({ name: 'The Departed' });
-  await addPersonToMovieAsActor(departed, matt);
-  await removePersonFromMovie(departed, matt);
+  const longNight = ada.directedMovies[0];
+  await insertReviewForMovie(longNight, { score: 6, body: 'Slow in the middle.' });
+  await fetchGoodReviews(longNight);
+
+  const harbor = await insertMovie({ title: 'Quiet Harbor', releaseYear: 2026 });
+  await addPersonToMovieAsActor(harbor, ada.mentees[0], 'Jonah');
+  await addPersonToMovieAsActor(harbor, lia, 'Mara');
+  await fetchActors(harbor);
+  await removePersonFromMovie(harbor, lia);
 })().catch((err) => {
   if (err.response) {
     console.error('error:', err.response.status, err.response.data);
   } else {
     console.error('error:', err);
   }
+
+  process.exitCode = 1;
 });
 
 async function insertPersonWithRelations() {
@@ -54,48 +58,53 @@ async function insertPersonWithRelations() {
     ////////////////////////////////////////////////
   `);
 
-  const { data: matt } = await req.post('persons', {
-    firstName: 'Matt',
-    lastName: 'Damon',
-    age: 43,
+  const { data: ada } = await req.post('people', {
+    name: 'Ada Brook',
+    birthDate: '1970-03-02',
 
-    parent: {
-      firstName: 'Kent',
-      lastName: 'Damon',
-      age: 70,
+    mentor: {
+      name: 'Nina Cole',
+      birthDate: '1948-11-20',
     },
 
-    pets: [
+    directedMovies: [
       {
-        name: 'Doggo',
-        species: 'dog',
-      },
-      {
-        name: 'Kat',
-        species: 'cat',
+        title: 'The Long Night',
+        releaseYear: 2024,
+
+        reviews: [
+          {
+            score: 9,
+            body: 'Gripping.',
+          },
+        ],
       },
     ],
 
-    movies: [
+    // Ada directs one movie and acts in another. `characterName` is
+    // written to the `movie_actors` join table.
+    actedIn: [
       {
-        name: 'The Martian',
-      },
-      {
-        name: 'Good Will Hunting',
+        title: 'Northern Lights',
+        releaseYear: 2019,
+        characterName: 'Dr. Vale',
       },
     ],
 
-    children: [
+    mentees: [
       {
-        firstName: 'Isabella',
-        lastName: 'Damon',
-        age: 13,
+        name: 'Sam Reed',
+        birthDate: '1992-08-09',
+      },
+      {
+        name: 'Lia Park',
+        birthDate: '1996-01-14',
       },
     ],
   });
 
-  console.dir(matt, { depth: null });
-  return matt;
+  console.dir(ada, { depth: null });
+  return ada;
 }
 
 async function fetchPeople() {
@@ -105,17 +114,20 @@ async function fetchPeople() {
     ////////////////////////////////////////////////
   `);
 
-  const { data: allPeople } = await req.get('persons', {
+  const { data: directors } = await req.get('people', {
     params: {
-      select: ['firstName', 'lastName'],
-      // Fuzzy name search. This should match to all the Damons.
-      name: 'damo',
+      select: ['id', 'name'],
+      // Fuzzy name search. It matches the start of any word of the
+      // name, so this finds Ada Brook.
+      name: 'broo',
+      isDirector: true,
       withMovieCount: true,
-      withGraph: '[pets, children]',
+      withRoleCount: true,
+      withGraph: '[directedMovies.reviews, mentees]',
     },
   });
 
-  console.dir(allPeople, { depth: null });
+  console.dir(directors, { depth: null });
 }
 
 async function updatePerson(person, patch) {
@@ -125,7 +137,7 @@ async function updatePerson(person, patch) {
     ////////////////////////////////////////////////
   `);
 
-  const { data } = await req.patch(`persons/${person.id}`, patch);
+  const { data } = await req.patch(`people/${person.id}`, patch);
 
   console.dir(data);
 }
@@ -137,62 +149,63 @@ async function deletePerson(person) {
     ////////////////////////////////////////////////
   `);
 
-  const { data } = await req.delete(`persons/${person.id}`);
+  const { data } = await req.delete(`people/${person.id}`);
 
   console.dir(data);
 }
 
-async function insertChildForPerson(person, child) {
+async function insertMenteeForPerson(person, mentee) {
   console.log(`
     ////////////////////////////////////////////////
-    //          Add a child for a person          //
+    //         Add a mentee for a person          //
     ////////////////////////////////////////////////
   `);
 
-  const { data } = await req.post(`persons/${person.id}/children`, child);
+  const { data } = await req.post(`people/${person.id}/mentees`, mentee);
 
   console.dir(data);
   return data;
 }
 
-async function fetchChildren(person) {
+async function fetchMentees(person) {
   console.log(`
     ////////////////////////////////////////////////
-    //          Fetch a person's children         //
+    //         Fetch a person's mentees           //
     ////////////////////////////////////////////////
   `);
 
-  const { data } = await req.get(`persons/${person.id}/children`, {
+  // Nina's mentees are Ada and Omar. Only Ada acts in Northern Lights.
+  const { data } = await req.get(`people/${person.id}/mentees`, {
     params: {
-      actorInMovie: 'Good Will Hunting',
+      actorInMovie: 'Northern Lights',
     },
   });
 
   console.dir(data);
 }
 
-async function insertPetForPerson(person, pet) {
+async function insertReviewForMovie(movie, review) {
   console.log(`
     ////////////////////////////////////////////////
-    //           Add a pet for a person           //
+    //          Add a review for a movie          //
     ////////////////////////////////////////////////
   `);
 
-  const { data } = await req.post(`persons/${person.id}/pets`, pet);
+  const { data } = await req.post(`movies/${movie.id}/reviews`, review);
 
   console.dir(data);
 }
 
-async function fetchPersonsHamsters(person) {
+async function fetchGoodReviews(movie) {
   console.log(`
     ////////////////////////////////////////////////
-    //           Fetch a person's pets            //
+    //       Fetch a movie's good reviews         //
     ////////////////////////////////////////////////
   `);
 
-  const { data } = await req.get(`persons/${person.id}/pets`, {
+  const { data } = await req.get(`movies/${movie.id}/reviews`, {
     params: {
-      species: 'hamster',
+      minScore: 8,
     },
   });
 
@@ -212,14 +225,26 @@ async function insertMovie(movie) {
   return data;
 }
 
-async function addPersonToMovieAsActor(movie, actor) {
+async function addPersonToMovieAsActor(movie, actor, characterName) {
   console.log(`
     ////////////////////////////////////////////////
     //        Connect a movie and an actor        //
     ////////////////////////////////////////////////
   `);
 
-  const { data } = await req.post(`movies/${movie.id}/actors/${actor.id}`);
+  const { data } = await req.post(`movies/${movie.id}/actors/${actor.id}`, { characterName });
+
+  console.dir(data);
+}
+
+async function fetchActors(movie) {
+  console.log(`
+    ////////////////////////////////////////////////
+    //          Fetch a movie's actors            //
+    ////////////////////////////////////////////////
+  `);
+
+  const { data } = await req.get(`movies/${movie.id}/actors`);
 
   console.dir(data);
 }
