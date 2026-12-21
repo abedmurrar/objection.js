@@ -3,6 +3,15 @@
 const Person = require('./models/Person');
 const Movie = require('./models/Movie');
 
+// `?select=id,name` or `?select=id&select=name`.
+function columnsOf(select) {
+  return []
+    .concat(select)
+    .flatMap((it) => it.split(','))
+    .map((it) => it.trim())
+    .filter(Boolean);
+}
+
 module.exports = (router) => {
   /**
    * Create a new Person.
@@ -49,7 +58,7 @@ module.exports = (router) => {
     const query = Person.query();
 
     if (ctx.query.select) {
-      query.select(ctx.query.select);
+      query.select(columnsOf(ctx.query.select));
     }
 
     if (ctx.query.name) {
@@ -139,7 +148,7 @@ module.exports = (router) => {
     const query = Person.relatedQuery('mentees').for(ctx.params.id);
 
     if (ctx.query.select) {
-      query.select(ctx.query.select);
+      query.select(columnsOf(ctx.query.select));
     }
 
     if (ctx.query.name) {
