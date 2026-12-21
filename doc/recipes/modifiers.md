@@ -41,11 +41,11 @@ const recentMovies = await Movie.query()
 ```
 
 ```js [Function]
-// The function from the top of the page, and one written in place. The
-// arguments after the function are passed to it, like with a name.
-const recentMovies = await Movie.query()
-  .modify((query) => query.select('id', 'title'))
-  .modify(releasedAfter, 2020);
+// The function from the top of the page, and another one. The arguments after
+// the function are passed to it, like with a name.
+const selectIdAndTitle = (query) => query.select('id', 'title');
+
+const recentMovies = await Movie.query().modify(selectIdAndTitle).modify(releasedAfter, 2020);
 ```
 
 :::
@@ -75,8 +75,10 @@ const people = await Person.query().withGraphFetched({
 ```
 
 ```js [Function]
+const selectIdAndTitle = (query) => query.select('id', 'title');
+
 const people = await Person.query().withGraphFetched({
-  directedMovies: { $modify: (query) => query.select('id', 'title') },
+  directedMovies: { $modify: selectIdAndTitle },
 });
 ```
 
@@ -99,10 +101,13 @@ const people = await Person.query().withGraphFetched({
 ```
 
 ```js [Functions]
+const selectIdAndTitle = (query) => query.select('id', 'title');
+const highScores = (query) => query.where('score', '>=', 8);
+
 const people = await Person.query().withGraphFetched({
   directedMovies: {
-    $modify: (query) => query.select('id', 'title'),
-    reviews: { $modify: (query) => query.where('score', '>=', 8) },
+    $modify: selectIdAndTitle,
+    reviews: { $modify: highScores },
   },
 });
 ```
@@ -132,10 +137,10 @@ const people = await Person.query()
 ```js [Functions]
 // A function in `$modify` can pass the arguments of a model modifier, so
 // `modifiers()` isn't needed. Names and functions can be mixed.
+const releasedAfter2020 = (query) => query.modify('releasedAfter', 2020);
+
 const people = await Person.query().withGraphFetched({
-  directedMovies: {
-    $modify: ['defaultSelects', (query) => query.modify('releasedAfter', 2020)],
-  },
+  directedMovies: { $modify: ['defaultSelects', releasedAfter2020] },
 });
 ```
 
@@ -160,9 +165,11 @@ const credits = await Person.query()
 ```
 
 ```js [Function]
+const selectIdAndTitle = (query) => query.select('id', 'title');
+
 const credits = await Person.query()
   .select('people.name', 'directedMovies.title')
-  .joinRelated({ directedMovies: { $modify: (query) => query.select('id', 'title') } });
+  .joinRelated({ directedMovies: { $modify: selectIdAndTitle } });
 // [{ name: 'Ada Brook', title: 'The Long Night' }, { name: 'Ada Brook', title: 'Northern Lights' }, ...]
 ```
 

@@ -28,8 +28,10 @@ const movies = await Movie.query()
 
 ```js [Function]
 // Wrong: 3 reviews in all, not 3 of each movie.
+const latestThree = (query) => query.orderBy('createdAt', 'desc').limit(3);
+
 const movies = await Movie.query().withGraphFetched({
-  reviews: { $modify: (query) => query.orderBy('createdAt', 'desc').limit(3) },
+  reviews: { $modify: latestThree },
 });
 ```
 
@@ -66,10 +68,11 @@ for (const movie of movies) {
 ```
 
 ```js [Function]
+const latestThreeOfEach = (query) =>
+  query.orderBy('createdAt', 'desc').orderBy('id', 'desc').limitPerParent(3);
+
 const movies = await Movie.query().withGraphFetched({
-  reviews: {
-    $modify: (query) => query.orderBy('createdAt', 'desc').orderBy('id', 'desc').limitPerParent(3),
-  },
+  reviews: { $modify: latestThreeOfEach },
 });
 
 for (const movie of movies) {
@@ -142,8 +145,10 @@ for (const movie of movies) {
 ```
 
 ```js [Function]
+const firstTwoBilled = (query) => query.orderBy('movie_actors.billingOrder').limitPerParent(2);
+
 const movies = await Movie.query().withGraphFetched({
-  actors: { $modify: (query) => query.orderBy('movie_actors.billingOrder').limitPerParent(2) },
+  actors: { $modify: firstTwoBilled },
 });
 
 for (const movie of movies) {
