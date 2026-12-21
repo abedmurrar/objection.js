@@ -3666,7 +3666,7 @@ declare namespace Objection {
 
   // Shown in the error message when a relation name isn't known.
   type UnknownRelationName = {
-    '~error': 'Unknown relation. Pass the related model type explicitly for relation names that can not be checked: relatedQuery<Pet>(name)';
+    '~error': 'Unknown relation. Pass the related model type explicitly for relation names that can not be checked: relatedQuery<Movie>(name)';
   };
 
   // What `$setRelated()` and `$appendRelated()` take for relation `K` of `M`:
@@ -3990,7 +3990,7 @@ declare namespace Objection {
     ): NoInfer<ArrayRelatedQueryBuilder<M[K]>>;
 
     // For relation names that can't be checked. The model type of the
-    // relation must be given explicitly: `relatedQuery<Pet>(relationName)`.
+    // relation must be given explicitly: `relatedQuery<Movie>(relationName)`.
     relatedQuery<RM extends Model = never>(
       relationName: [RM] extends [never] ? UnknownRelationName : string,
       trxOrKnex?: TransactionOrKnex,
@@ -4152,7 +4152,7 @@ declare namespace Objection {
     ): NoInfer<ArrayRelatedQueryBuilder<M[K]>>;
 
     // For relation names that can't be checked. The model type of the
-    // relation must be given explicitly: `relatedQuery<Pet>(relationName)`.
+    // relation must be given explicitly: `relatedQuery<Movie>(relationName)`.
     static relatedQuery<RM extends Model = never>(
       relationName: [RM] extends [never] ? UnknownRelationName : string,
       trxOrKnex?: TransactionOrKnex,
@@ -4235,7 +4235,7 @@ declare namespace Objection {
     ): NoInfer<RelatedQueryBuilder<this[K]>>;
 
     // For relation names that can't be checked. The model type of the
-    // relation must be given explicitly: `$relatedQuery<Pet>(relationName)`.
+    // relation must be given explicitly: `$relatedQuery<Movie>(relationName)`.
     $relatedQuery<RM extends Model = never>(
       relationName: [RM] extends [never] ? UnknownRelationName : string,
       trxOrKnex?: TransactionOrKnex,
