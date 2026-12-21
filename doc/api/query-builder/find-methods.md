@@ -437,6 +437,14 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#distincton)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#where)
 
+The column can be a subquery, like the number of reviews of each movie. The same goes for `andWhere()`, `orWhere()`, `whereNot()` and the other forms, and for [having()](#having):
+
+```js
+// select "movies".* from "movies"
+// where (select count(*) from "reviews" where "reviews"."movieId" = "movies"."id") >= 2
+const movies = await Movie.query().where(Movie.relatedQuery('reviews').count(), '>=', 2);
+```
+
 ##### Return value
 
 | Type                                | Description                        |
