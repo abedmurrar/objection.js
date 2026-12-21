@@ -12,6 +12,7 @@ const staticHiddenProps = [
   '$$relations',
   '$$relationNames',
   '$$jsonAttributes',
+  '$$parsedJsonAttributes',
   '$$columnNameMappers',
   '$$tableMetadata',
   '$$readOnlyAttributes',

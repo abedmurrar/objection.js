@@ -100,7 +100,7 @@ In TypeScript, the types of the relation properties are inferred from the mappin
 | relate    | boolean<br>string[] | If `true`, models with an `id` are related instead of inserted. Relate functionality can be enabled for a subset of relations of the graph by providing a list of relation expressions. See the examples [here](/guide/query-examples.html#graph-inserts). |
 | allowRefs | boolean             | This needs to be `true` if you want to use `#ref` in your graphs. See [this section](/guide/query-examples.html#graph-inserts) for `#ref` usage examples.                                                                                                  |
 | insertBatchSize | integer | How many rows of a table one insert statement writes. The default is 100 on postgres, MySQL and MariaDB, and 1 on the other databases. See [the batch size of graph inserts](/fork/mysql.md#the-batch-size-of-graph-inserts). |
-| strict | boolean | If `true`, `insertGraph()` throws instead of skipping what it doesn't write: an option that it doesn't take, like a misspelled one, a relation path that names no relation, and a model that no option inserts, relates or patches, like a new model that `noInsert` turns off, or new models below a related model, which `insertGraph()` doesn't insert. Nothing is written when it throws. See [strict graph writes](/guide/query-examples.md#strict-graph-writes). |
+| strict | boolean | If `true`, `insertGraph()` throws instead of skipping what it doesn't write: an option that it doesn't take, like a misspelled one, a relation path that names no relation, and a model that no option inserts, relates or patches, like a new model that `noInsert` turns off. Nothing is written when it throws. See [strict graph writes](/guide/query-examples.md#strict-graph-writes). |
 
 ## `type` FetchGraphOptions
 
@@ -477,6 +477,26 @@ Error of this class is thrown by default by [throwIfNotFound()](/api/query-build
 You can replace this error by overriding [Model.createNotFoundError()](/api/model/static-methods.html#static-createnotfounderror) method.
 
 See the [error handling recipe](/recipes/error-handling.html) for more info.
+
+## `class` ModifierNotFoundError
+
+```js
+const { ModifierNotFoundError } = require('objection');
+```
+
+Thrown by the static [modifierNotFound()](/api/model/static-methods.html#static-modifiernotfound) hook when a query uses a modifier that isn't in the model's [modifiers](/api/model/static-properties.html#static-modifiers). `modifierName` is the modifier that wasn't found. It's also `Model.ModifierNotFoundError`.
+
+In `withGraphFetched()`, `withGraphJoined()` and `joinRelated()`, an unknown modifier throws a [ValidationError](#class-validationerror) of type `RelationExpression` instead, as the modifier comes from a relation expression.
+
+```js
+try {
+  await Person.query().modify('noSuchModifier');
+} catch (err) {
+  if (err instanceof ModifierNotFoundError) {
+    err.modifierName; // 'noSuchModifier'
+  }
+}
+```
 
 ## `class` Relation
 
@@ -867,6 +887,7 @@ These types only exist in the typings. Import them from `'objection'` like the c
 | `QueryBuilderState`, `DefaultQueryBuilderState<M, R>` | The type-level state of a query builder. Custom query builders take it as their third type parameter. See [Custom query builders need one declaration](/fork/typescript.html#custom-query-builders-need-one-declaration). |
 | `ModelProps<M>`, `ModelRelations<M>`         | The names of the properties of model `M` that aren't relations, and the names of the relation properties. See [`ModelProps` and `ModelRelations`](/fork/typescript.html#modelprops-and-modelrelations-recognize-more-relation-types). |
 | `ModelObject<M>`, `PartialModelObject<M>`, `PartialModelGraph<M>` | A POJO with the data properties of model `M`, one with some of them (the input of `insert()` and `patch()`), and a graph of them (the input of `insertGraph()` and `upsertGraph()`).                         |
+| `ModelJson<M>`                               | What `toJSON()` and `$toJson()` of model `M` return: its data properties, with related models as plain objects too, recursively. It also works for `this` in a model's own methods: `this.toJSON().name`. Since 5.0; before, `toJSON()` returned `ModelObject<M>`. |
 | `JoinBuilder`                                | The builder passed to join callbacks. Every column can be a `ref()` or `Model.ref()`. See [Join callbacks are typed as `JoinBuilder`](/fork/typescript.html#join-callbacks-are-typed-as-joinbuilder).                           |
 | `ReferenceBuilder<T>`, `FunctionBuilder<T>`, `CaseBuilder<T>` | The builders of `ref()`, `fn()` and `fn.case()`. `T` is the type of the value, which the [expression methods](/api/objection/#expressions) check values against. See [Typed `fn` and `ref`](/fork/typescript.html#typed-fn-and-ref). |
 | `RelationMappings`, `RelationMappingsThunk`  | The type of `relationMappings`. Annotating `relationMappings` with them turns off the inference of the relation types.                                                                                                          |

@@ -4,7 +4,6 @@ const chai = require('chai');
 const utils = require('../../lib/utils/knexUtils');
 const expect = require('expect.js');
 const { transaction, ValidationError, Model } = require('../../');
-const { resetDeprecations } = require('../../lib/utils/deprecate');
 
 module.exports = (session) => {
   const Model1 = session.models.Model1;
@@ -479,7 +478,7 @@ module.exports = (session) => {
               },
             ],
           },
-          { noInsert: ['model1Relation2'] },
+          { noInsert: ['model1Relation2'], strict: false },
         );
 
         const [model1Rows, model2Rows] = await Promise.all([
@@ -510,7 +509,11 @@ module.exports = (session) => {
 
             model1Relation3: [{ '#ref': 'referenced' }],
           },
-          { allowRefs: true, noInsert: ['model1Relation1', 'model1Relation1.model1Relation1'] },
+          {
+            allowRefs: true,
+            noInsert: ['model1Relation1', 'model1Relation1.model1Relation1'],
+            strict: false,
+          },
         );
 
         const result = await Model1.query().findById(model.id).withGraphFetched('model1Relation3');
@@ -534,7 +537,7 @@ module.exports = (session) => {
               model1Relation2: [{ '#id': 'referenced', model2Prop1: 'referenced' }],
             },
           },
-          { allowRefs: true, noInsert: ['model1Relation1'] },
+          { allowRefs: true, noInsert: ['model1Relation1'], strict: false },
         );
 
         const [row] = await session.knex('model2').where('model2_prop1', 'referenced');
@@ -755,50 +758,60 @@ module.exports = (session) => {
       });
     });
 
-    // From the tests of ditojs/objection 8bdf194d.
+    // From the tests of ditojs/objection 8bdf194d and 198925df. 4.x logged a
+    // warning, 5.0 throws.
     describe('.query().insertGraph() with new models below related models (#217)', () => {
-      let warnings;
-      let originalWarn;
-
       beforeEach(() => {
-        resetDeprecations();
-        warnings = [];
-        originalWarn = console.warn;
-        console.warn = (message) => warnings.push(message);
         return session.populate(population);
       });
 
-      afterEach(() => {
-        console.warn = originalWarn;
-        resetDeprecations();
-      });
+      it('should throw and insert nothing', async () => {
+        const error = await Model1.query()
+          .insertGraph(
+            {
+              model1Prop1: 'below related root',
 
-      it('should warn and ignore the new models', async () => {
-        const model = await Model1.query().insertGraph(
-          {
-            model1Prop1: 'root',
-
-            model1Relation1: {
-              id: population.id,
-              model1Relation2: [{ model2Prop1: 'below related' }],
+              model1Relation1: {
+                id: population.id,
+                model1Relation2: [{ model2Prop1: 'below related' }],
+              },
             },
-          },
-          { relate: true },
+            { relate: true },
+          )
+          .catch((err) => err);
+
+        expect(error).to.be.a(ValidationError);
+        expect(error.type).to.equal('InvalidGraph');
+        expect(error.message).to.equal(
+          "insertGraph() can't insert the new model at 'model1Relation1.model1Relation2[0]' " +
+            'below a related model. Insert it with a separate query or use upsertGraph() instead.',
         );
 
-        expect(warnings).to.eql([
-          'insertGraph() ignores new models below related models. ' +
-            'Insert them with a separate query or use upsertGraph() instead. ' +
-            'This will throw in objection 5.0.',
-        ]);
-
-        const fetched = await Model1.query().findById(model.id);
-
-        expect(fetched.model1Id).to.equal(population.id);
+        expect(await session.knex('Model1').where('model1Prop1', 'below related root')).to.eql([]);
         expect(await session.knex('model2').where('model2_prop1', 'below related')).to.eql([]);
       });
 
-      it('should not warn about existing models below related models', async () => {
+      it('should throw for new models below a #dbRef', async () => {
+        const error = await Model1.query()
+          .insertGraph(
+            {
+              model1Prop1: 'below dbRef root',
+
+              model1Relation1: {
+                '#dbRef': population.id,
+                model1Relation2: [{ model2Prop1: 'below dbRef' }],
+              },
+            },
+            { allowRefs: true },
+          )
+          .catch((err) => err);
+
+        expect(error).to.be.a(ValidationError);
+        expect(error.type).to.equal('InvalidGraph');
+        expect(await session.knex('model2').where('model2_prop1', 'below dbRef')).to.eql([]);
+      });
+
+      it('should not throw for existing models below related models', async () => {
         const model = await Model2.query().insertGraph(
           {
             model2Prop1: 'root',
@@ -812,8 +825,6 @@ module.exports = (session) => {
           },
           { relate: true },
         );
-
-        expect(warnings).to.eql([]);
 
         const fetched = await Model2.query()
           .findById(model.idCol)

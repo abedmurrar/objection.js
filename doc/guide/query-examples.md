@@ -1116,7 +1116,7 @@ await Person.query().insertGraph(
 );
 ```
 
-`insertGraph` doesn't insert, update or relate anything below the related models, and new models below them are dropped. A warning is logged when that happens, and objection 5.0 will throw an error instead. New models below models that aren't related because of the `noRelate` option are dropped too. Use [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) to modify the relations of related models.
+`insertGraph` doesn't insert, update or relate anything below the related models, and new models below them throw a `ValidationError` of type `InvalidGraph`, which names the data path of the first one. Before 5.0, they were dropped with a warning. Models with ids below related models are taken as fetched models with their relations loaded, and are left alone. New models below models that aren't related because of the `noRelate` option are dropped. Use [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) to modify the relations of related models.
 
 If you need to mix inserts and relates inside a single relation, you can use the special property `#dbRef`
 
@@ -1487,12 +1487,12 @@ How the markers work:
 
 ## Strict graph writes
 
-By default, [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) skip the parts of a graph that the options don't write, without a word: a new model below `noInsert`, a model to relate below `noRelate`, or a misspelled option. With `strict: true` they throw a `ValidationError` of type `InvalidGraph` instead, before anything is written.
+[insertGraph](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) throw a `ValidationError` of type `InvalidGraph`, before anything is written, for the parts of a graph that the options don't write: a new model below `noInsert`, a model to relate below `noRelate`, or a misspelled option. This is strict mode, the default since 5.0. In 4.x it took `strict: true`, and the graph methods skipped those parts without a word.
 
 ```js
 await Person.query().upsertGraph(
   { id: 1, pets: [{ id: 2 }, { name: 'Fluffy' }] },
-  { strict: true, noInsert: true },
+  { noInsert: true },
 );
 // ValidationError: the model at pets.1 isn't written in strict mode:
 // noInsert turns off its insert
@@ -1503,8 +1503,16 @@ In strict mode, these throw:
 - a model that no option inserts, relates or patches;
 - an option that the method doesn't take, like `relat: true`, or `unrelate` passed to `insertGraph()`;
 - a relation path in an option that names a relation the model doesn't have, like `noInsert: ['petz']`;
-- in `insertGraph()`, new models below a related model, which it doesn't insert.
+- in `insertGraph()`, new models below a related model, which it doesn't insert. These throw with `strict: false` too.
 
 A relation path of `''` names the root models, like `insertMissing: ['']`.
 
-Without `strict`, nothing changes.
+With `strict: false`, the graph methods skip these parts as 4.x did:
+
+```js
+// Inserts nothing below person 1, and patches pet 2.
+await Person.query().upsertGraph(
+  { id: 1, pets: [{ id: 2 }, { name: 'Fluffy' }] },
+  { noInsert: true, strict: false },
+);
+```

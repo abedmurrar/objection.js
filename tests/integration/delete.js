@@ -1,7 +1,6 @@
 const expect = require('expect.js');
 const expectPartEql = require('./../../testUtils/testUtils').expectPartialEqual;
 const isPostgres = require('../../lib/utils/knexUtils').isPostgres;
-const { resetDeprecations } = require('../../lib/utils/deprecate');
 
 module.exports = (session) => {
   const Model1 = session.models.Model1;
@@ -140,37 +139,36 @@ module.exports = (session) => {
           });
       });
 
-      it('should warn about an order with a limit on MySQL, as knex leaves out the order', async function () {
+      it('should throw for an order with a limit on MySQL, as knex leaves out the order', async function () {
         // Only MySQL supports a limit in deletes.
         if (!session.isMySql()) {
           this.skip();
         }
 
-        const warnings = [];
-        const originalWarn = console.warn;
-        console.warn = (message) => warnings.push(message);
-        resetDeprecations();
+        const message = /^orderBy\(\) can't be used in a delete query with limit\(\) on MySQL/;
+        const countRows = async () => (await session.knex('Model1').count('* as n'))[0].n;
+        const before = await countRows();
 
-        try {
-          await Model1.query().delete().where('id', '>', 1).orderBy('id').limit(1);
-          expect(warnings).to.have.length(1);
-          expect(warnings[0]).to.match(
-            /^orderBy\(\) has no effect in delete queries with limit\(\) on MySQL/,
-          );
+        const err = await Model1.query()
+          .delete()
+          .where('id', '>', 1)
+          .orderBy('id')
+          .limit(1)
+          .catch((err) => err);
+        expect(err.message).to.match(message);
 
-          resetDeprecations();
-          const model1 = await Model1.query().findById(1);
-          await model1.$relatedQuery('model1Relation2').delete().orderBy('id_col').limit(1);
-          expect(warnings).to.have.length(2);
+        const model1 = await Model1.query().findById(1);
+        const relatedErr = await model1
+          .$relatedQuery('model1Relation2')
+          .delete()
+          .orderBy('id_col')
+          .limit(1)
+          .catch((err) => err);
+        expect(relatedErr.message).to.match(message);
+        expect(await countRows()).to.equal(before);
 
-          // A limit without an order doesn't warn.
-          resetDeprecations();
-          await Model1.query().delete().where('id', '>', 1).limit(1);
-          expect(warnings).to.have.length(2);
-        } finally {
-          console.warn = originalWarn;
-          resetDeprecations();
-        }
+        // A limit without an order works.
+        expect(await Model1.query().delete().where('id', '>', 1).limit(1)).to.equal(1);
       });
 
       if (isPostgres(session.knex)) {

@@ -1,5 +1,6 @@
 import { getKeyMapper } from '../utils/identifierMapping';
-import { tryParseJson } from './modelJsonAttributes';
+import { driverParsesJson } from '../utils/knexUtils';
+import { getParsedJsonAttributes, readsParsedJson, tryParseJson } from './modelJsonAttributes';
 import type { Model, ModelClass } from './Model';
 
 // How the rows of a query become models of a class that keeps the default
@@ -12,6 +13,11 @@ interface DatabaseRowWriter {
   mapKey: ((key: string) => string) | null;
   jsonAttributes: Set<string> | null;
   jsonAttributeList: string[];
+  // The JSON attributes to parse in the rows of a driver that returns JSON
+  // columns parsed: those whose schema doesn't allow strings, see
+  // `getParsedJsonAttributes()`.
+  parsedJsonAttributes: Set<string> | null;
+  parsedJsonAttributeList: string[];
 }
 
 const jsonAttributeSets = new WeakMap<string[], Set<string>>();
@@ -92,10 +98,22 @@ function createDatabaseRowWriter(modelClass: ModelClass, model: Model): Database
     mapKey = keyMapper;
   }
 
+  const jsonAttributes = getJsonAttributeSet(modelClass);
+  const jsonAttributeList = modelClass.getJsonAttributes();
+  const parsedJsonAttributeList = getParsedJsonAttributes(modelClass);
+  const parsedJsonAttributes =
+    parsedJsonAttributeList === jsonAttributeList
+      ? jsonAttributes
+      : parsedJsonAttributeList.length === 0
+        ? null
+        : new Set(parsedJsonAttributeList);
+
   return {
     mapKey,
-    jsonAttributes: getJsonAttributeSet(modelClass),
-    jsonAttributeList: modelClass.getJsonAttributes(),
+    jsonAttributes,
+    jsonAttributeList,
+    parsedJsonAttributes,
+    parsedJsonAttributeList,
   };
 }
 
@@ -121,9 +139,10 @@ function columnProperty(writer: DatabaseRowWriter, column: string): string {
   return writer.mapKey === null ? column : writer.mapKey(column);
 }
 
-// Whether the value of a property is parsed as JSON.
+// Whether the value of a property is parsed as JSON, in the rows being read.
 function isJsonProperty(writer: DatabaseRowWriter, prop: string): boolean {
-  return writer.jsonAttributes !== null && writer.jsonAttributes.has(prop);
+  const jsonAttributes = readsParsedJson() ? writer.parsedJsonAttributes : writer.jsonAttributes;
+  return jsonAttributes !== null && jsonAttributes.has(prop);
 }
 
 // JSON attributes may be returned as strings depending on the database and the
@@ -159,7 +178,9 @@ function readsOwnKeysOnly(rows: unknown[]): boolean {
   );
 }
 
-// `ownKeysOnly` is `readsOwnKeysOnly()` of the rows of the query.
+// `ownKeysOnly` is `readsOwnKeysOnly()` of the rows of the query. The rows of
+// a driver that returns JSON columns parsed are written by the writer that
+// `rowWriterOf()` gives, which parses the JSON attributes of that driver.
 function writeDatabaseRow(
   writer: DatabaseRowWriter,
   model: Model,
@@ -303,16 +324,67 @@ function writeColumn(writer: DatabaseRowWriter, model: Model, key: string, value
   }
 }
 
+// `writer` with the JSON attributes of a driver that returns JSON columns
+// parsed as its JSON attributes, so that the rows of such a driver are copied
+// by the same code: see `getParsedJsonAttributes()`.
+const parsedJsonWriters = new WeakMap<DatabaseRowWriter, DatabaseRowWriter>();
+
+// The writer of the rows of a query: `writer` itself, unless the rows come
+// from a driver that returns JSON columns parsed (`parsedJson`) and a JSON
+// attribute of the class allows strings, which the two lists differ by.
+// Chosen once for the rows of a query: a choice for each row made reading
+// them about a third slower.
+function rowWriterOf(writer: DatabaseRowWriter, parsedJson: boolean): DatabaseRowWriter {
+  return parsedJson && writer.parsedJsonAttributeList !== writer.jsonAttributeList
+    ? parsedJsonWriterOf(writer)
+    : writer;
+}
+
+// The writer of the rows of the query `builder`, see `rowWriterOf()`. In a
+// function of its own, out of the readers that call it: V8 optimizes a function
+// after running an amount of its bytecode, and the choice written out in
+// `createModelsFromDatabaseRowsWithout()` made it optimize that function after
+// 150 eager queries instead of before (`bench/count-functions.js`).
+function queryRowWriterOf(
+  writer: DatabaseRowWriter,
+  builder: { unsafeKnex(): unknown },
+): DatabaseRowWriter {
+  return writer.parsedJsonAttributeList === writer.jsonAttributeList
+    ? writer
+    : rowWriterOf(writer, driverParsesJson(builder.unsafeKnex()));
+}
+
+function parsedJsonWriterOf(writer: DatabaseRowWriter): DatabaseRowWriter {
+  let parsedJsonWriter = parsedJsonWriters.get(writer);
+
+  if (parsedJsonWriter === undefined) {
+    parsedJsonWriter = {
+      mapKey: writer.mapKey,
+      jsonAttributes: writer.parsedJsonAttributes,
+      jsonAttributeList: writer.parsedJsonAttributeList,
+      parsedJsonAttributes: writer.parsedJsonAttributes,
+      parsedJsonAttributeList: writer.parsedJsonAttributeList,
+    };
+    parsedJsonWriters.set(writer, parsedJsonWriter);
+  }
+
+  return parsedJsonWriter;
+}
+
 // The rows of a query as models of `modelClass`, in place, without the
 // columns in `skip`, like the join columns that a query of a
 // ManyToManyRelation selects only to find the owners of its rows: deleting
 // them from the models afterwards turned the models into slow dictionaries.
 // Returns false, and changes nothing, if `modelClass` has no writer because it
-// overrides the methods that read rows.
+// overrides the methods that read rows. The driver of the knex of `builder`,
+// the query, tells which JSON attributes to parse, see `readsParsedJson()`:
+// this runs in `onRawResult()`, before the query reads its rows. It's asked
+// only for a class with a JSON attribute that allows strings.
 function createModelsFromDatabaseRowsWithout(
   modelClass: ModelClass,
   rows: unknown[],
   skip: Set<string>,
+  builder: { unsafeKnex(): unknown },
 ): boolean {
   let writer = cachedDatabaseRowWriter(modelClass);
 
@@ -330,13 +402,14 @@ function createModelsFromDatabaseRowsWithout(
   }
 
   const ownKeysOnly = readsOwnKeysOnly(rows);
+  const rowWriter = queryRowWriterOf(writer, builder);
 
   for (let i = 0, l = rows.length; i < l; ++i) {
     const row = rows[i];
 
     rows[i] = isRow(row)
       ? writeDatabaseRowWithout(
-          writer,
+          rowWriter,
           new modelClass(),
           row as Record<string, unknown>,
           ownKeysOnly,
@@ -356,13 +429,14 @@ function createModelsFromDatabaseRows(modelClass: ModelClass, rows: unknown[]): 
     return createModelsWithoutWriter(modelClass, rows, writer);
   }
 
+  const rowWriter = rowWriterOf(writer, readsParsedJson());
   const ownKeysOnly = readsOwnKeysOnly(rows);
 
   for (let i = 0, l = rows.length; i < l; ++i) {
     const row = rows[i];
 
     rows[i] = isRow(row)
-      ? writeDatabaseRow(writer, new modelClass(), row, ownKeysOnly)
+      ? writeDatabaseRow(rowWriter, new modelClass(), row, ownKeysOnly)
       : modelClass.fromDatabaseJson(row as object);
   }
 
@@ -376,6 +450,7 @@ function createModelsWithoutWriter(
   rows: unknown[],
   writer: DatabaseRowWriter | null | undefined,
 ): unknown[] {
+  const parsedJson = readsParsedJson();
   const ownKeysOnly = readsOwnKeysOnly(rows);
 
   if (writer === undefined && !hasDefaultFromDatabaseJson(modelClass)) {
@@ -403,7 +478,7 @@ function createModelsWithoutWriter(
       }
     }
 
-    rows[i] = writeDatabaseRow(writer, model, row, ownKeysOnly);
+    rows[i] = writeDatabaseRow(rowWriterOf(writer, parsedJson), model, row, ownKeysOnly);
   }
 
   return rows;

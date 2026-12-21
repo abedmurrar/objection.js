@@ -65,7 +65,10 @@ module.exports = (session) => {
       });
 
       it('should keep the row when noInsert skips the replacement', async () => {
-        await Owner.query(knex).upsertGraph({ id: 1, pet: {} }, { noInsert: ['pet'] });
+        await Owner.query(knex).upsertGraph(
+          { id: 1, pet: {} },
+          { noInsert: ['pet'], strict: false },
+        );
 
         expect(await owners()).to.eql([{ id: 1, petId: 1 }]);
         expect(await pets()).to.eql([{ id: 1 }]);
@@ -75,7 +78,7 @@ module.exports = (session) => {
         await knex('bt1_delete_pet').insert({ id: 2 });
         await Owner.query(knex).upsertGraph(
           { id: 1, pet: { id: 2 } },
-          { relate: true, noRelate: ['pet'] },
+          { relate: true, noRelate: ['pet'], strict: false },
         );
 
         expect(await owners()).to.eql([{ id: 1, petId: 1 }]);

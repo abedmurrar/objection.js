@@ -1085,7 +1085,8 @@ module.exports = (session) => {
           { unrelate: true, noUnrelate: ['tags'] },
           { pets: 2, tags: 2 },
         ],
-        ['noInsert', { noInsert: true }, { pets: 1, tags: 0 }],
+        // Skips the new pet, which strict mode, the default, would throw for.
+        ['noInsert', { noInsert: true, strict: false }, { pets: 1, tags: 0 }],
         ['noUpdate', { noUpdate: true }, { pets: 2, tags: 0 }],
       ];
 

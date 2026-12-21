@@ -13,7 +13,6 @@ import { GraphRecursiveUpsert } from './recursiveUpsert/GraphRecursiveUpsert';
 import { GraphOptions } from './GraphOptions';
 import { ValidationErrorType } from '../../model/ValidationError';
 import { RelationExpression } from '../RelationExpression';
-import { deprecate } from '../../utils/deprecate';
 import { GraphNodeDbExistence } from './GraphNodeDbExistence';
 import { GraphData, DELETE_MARKER, UNRELATE_MARKER } from './GraphData';
 import { uniqBy, asArray, isObject, groupBy } from '../../utils/objectUtils';
@@ -459,50 +458,41 @@ function checkForErrors(graphData: GraphData, builder: QueryBuilder): void {
 
   if (graphData.graphOptions.isInsertOnly()) {
     checkForHasManyRelateErrors(graphData);
-    warnOnInsertBelowRelate(graphData);
+    checkForInsertBelowRelateErrors(graphData, builder);
   }
 }
 
 // `upsertGraph` upserts the branches below related models recursively, but
-// `insertGraph` prunes them, which drops the models that would be inserted
-// there (dito #217). A warning is logged once. 5.0 throws instead.
-function warnOnInsertBelowRelate(graphData: GraphData): void {
+// `insertGraph` prunes them, which would drop the new models there (dito
+// #217). 4.x logged a warning. Models with ids below related models count as
+// fetched models with their relations loaded, and are left alone.
+function checkForInsertBelowRelateErrors(graphData: GraphData, builder: QueryBuilder): void {
   const { graph, graphOptions } = graphData;
   // Runs for every `insertGraph()`, so the cheap tests come first: a node
   // without child nodes has nothing below it, and only the `relate` option,
   // `#ref` and `#dbRef` relate a node.
   const mayRelate = !!graphOptions.options.relate;
 
-  const hasInsertBelowRelate = graph.nodes.some(
-    (node) =>
+  for (const node of graph.nodes) {
+    if (
       node.edges.length > (node.parentEdge ? 1 : 0) &&
       (mayRelate || node.isReference || node.isDbReference) &&
-      graphOptions.shouldRelate(node, graphData) &&
-      node.descendantRelationNodes.some((descendantNode) =>
-        graphOptions.shouldInsert(descendantNode, graphData),
-      ),
-  );
+      graphOptions.shouldRelate(node, graphData)
+    ) {
+      const newNode = node.descendantRelationNodes.find(
+        (descendantNode) =>
+          !descendantNode.hasId && graphOptions.shouldInsert(descendantNode, graphData),
+      );
 
-  if (hasInsertBelowRelate && graphOptions.isStrict()) {
-    const node = graph.nodes.find(
-      (node) =>
-        node.edges.length > (node.parentEdge ? 1 : 0) &&
-        graphOptions.shouldRelate(node, graphData) &&
-        node.descendantRelationNodes.some((descendantNode) =>
-          graphOptions.shouldInsert(descendantNode, graphData),
-        ),
-    )!;
-
-    throw node.modelClass.createValidationError({
-      type: ValidationErrorType.InvalidGraph,
-      message: `insertGraph() doesn't insert the new models below the related model at ${dataPathOf(node)} in strict mode. Insert them with a separate query or use upsertGraph() instead.`,
-    });
-  } else if (hasInsertBelowRelate) {
-    deprecate(
-      'insertGraph() ignores new models below related models. ' +
-        'Insert them with a separate query or use upsertGraph() instead. ' +
-        'This will throw in objection 5.0.',
-    );
+      if (newNode) {
+        throw builder.modelClass().createValidationError({
+          type: ValidationErrorType.InvalidGraph,
+          message:
+            `insertGraph() can't insert the new model at '${newNode.dataPathKey.substring(1)}' ` +
+            'below a related model. Insert it with a separate query or use upsertGraph() instead.',
+        });
+      }
+    }
   }
 }
 

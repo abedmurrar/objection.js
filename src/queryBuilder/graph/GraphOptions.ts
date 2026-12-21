@@ -70,11 +70,11 @@ const INSERT_OPTION_NAMES: readonly UpsertGraphOptionName[] = [
   STRICT,
 ];
 
-// In strict mode, an option that the method doesn't take throws, instead of
-// being ignored: a misspelled `relat: true` would write a different graph.
-// Options set to `undefined` count as not set.
+// In strict mode, the default since 5.0, an option that the method doesn't
+// take throws, instead of being ignored: a misspelled `relat: true` would write
+// a different graph. Options set to `undefined` count as not set.
 function checkStrictOptions(options: GraphOptionsInput, insertOnly: boolean): void {
-  if (!options[STRICT]) {
+  if (options[STRICT] === false) {
     return;
   }
 
@@ -150,7 +150,8 @@ class GraphOptions {
   // Whether the graph throws for the models it doesn't write, instead of
   // ignoring them, see `checkStrictGraph()`.
   isStrict(): boolean {
-    return !!this.options[STRICT];
+    // The default since 5.0: only `strict: false` turns it off.
+    return this.options[STRICT] !== false;
   }
 
   // The options that list relation paths, with their paths.

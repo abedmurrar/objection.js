@@ -62,7 +62,6 @@ export interface FindOptions {
 }
 
 export interface InternalOptions {
-  skipUndefined: boolean;
   keepImplicitJoinProps: boolean;
 }
 

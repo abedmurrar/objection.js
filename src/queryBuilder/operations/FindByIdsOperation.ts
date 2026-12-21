@@ -6,6 +6,8 @@ class FindByIdsOperation extends QueryBuilderOperation {
 
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
+    // Its own where scope, like `FindByIdOperation`.
+    this.whereScope = {};
     this.ids = null;
   }
 

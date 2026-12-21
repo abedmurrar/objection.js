@@ -1,13 +1,7 @@
 const { setTimeout: sleep } = require('node:timers/promises');
 const expect = require('expect.js');
 
-const {
-  snakeCase,
-  camelCase,
-  snakeCaseKeys,
-  camelCaseKeys,
-  snakeCaseMappers,
-} = require('../../lib/utils/identifierMapping');
+const { snakeCase, camelCase, snakeCaseMappers } = require('../../lib/utils/identifierMapping');
 
 const { compose, mixin } = require('../../lib/utils/mixin');
 const { map } = require('../../lib/utils/promiseUtils');
@@ -190,10 +184,12 @@ describe('utils', () => {
 
         it(`${camel} --> ${snake} --> ${backToCamel}`, () => {
           expect(snakeCase(camel)).to.equal(snake);
-          expect(snakeCaseKeys({ [camel]: 'foo' })).to.eql({ [snake]: 'foo' });
+          // Every part of a key, also after a `:`, as the old `snakeCaseKeys()`.
+          const { format, parse } = snakeCaseMappers({ preserveJsonKeys: false });
+          expect(format({ [camel]: 'foo' })).to.eql({ [snake]: 'foo' });
 
           expect(camelCase(snakeCase(camel))).to.equal(backToCamel);
-          expect(camelCaseKeys(snakeCaseKeys({ [camel]: 'foo' }))).to.eql({ [backToCamel]: 'foo' });
+          expect(parse(format({ [camel]: 'foo' }))).to.eql({ [backToCamel]: 'foo' });
         });
       }
 
@@ -533,8 +529,22 @@ describe('utils', () => {
 describe('snakeCaseMappers and field expressions', () => {
   const { snakeCaseMappers } = require('../../lib/utils/identifierMapping');
 
-  it('maps the JSON keys of field expressions by default, as before', () => {
-    const mappers = snakeCaseMappers();
+  it('only maps the column part of field expressions by default, since 5.0', () => {
+    expect(
+      snakeCaseMappers().format({
+        'jsonCol:[0][innerKey]': 1,
+        'jsonCol:someKey.otherKey': 2,
+        fooBar: 3,
+      }),
+    ).to.eql({
+      'json_col:[0][innerKey]': 1,
+      'json_col:someKey.otherKey': 2,
+      foo_bar: 3,
+    });
+  });
+
+  it('maps the JSON keys of field expressions too with preserveJsonKeys: false', () => {
+    const mappers = snakeCaseMappers({ preserveJsonKeys: false });
 
     expect(
       mappers.format({
