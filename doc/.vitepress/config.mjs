@@ -130,6 +130,7 @@ export default defineConfig({
       '/guide/': section('Guide', '/guide/', {
         installation: 'Installation',
         'getting-started': 'Getting started',
+        'example-schema': 'The example schema',
         models: 'Models',
         relations: 'Relations',
         'query-examples': 'Query examples',
