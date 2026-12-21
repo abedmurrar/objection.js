@@ -1161,7 +1161,7 @@ It's also really easy to create a server that doesn't work well with multiple us
 6. Delete the removed rows of `BelongsToOneRelation`s.
 7. Upsert the relations of related models, in nested `upsertGraph` calls.
 
-So a person whose `code` the graph changes gets it before the badges that the graph inserts with that `code` as their foreign key. A relate in step 1 to such an owner waits for step 5.
+So when a relation joins on a column other than the id, like movies that store the `code` of their studio, a studio whose `code` the graph changes gets it before the movies that the graph inserts with that `code` as their foreign key. A relate in step 1 to such an owner waits for step 5.
 
 A `BelongsToOneRelation` row that the graph replaces or removes is deleted after its owner stops referencing it, which works with every foreign key: `ON DELETE CASCADE` doesn't delete the owner too. With `noInsert` or `noRelate`, a replacement that the graph skips doesn't replace the current row either, and the row is kept. Removing the row sets the owner's foreign key to `null` first, like [unrelate](/api/query-builder/mutate-methods.html#unrelate): if the owner's [jsonSchema](/api/model/static-properties.html#static-jsonschema) doesn't allow `null`, the validation fails and nothing is deleted, and a `NOT NULL` column makes the patch fail.
 
@@ -1467,7 +1467,8 @@ A relation path of `''` names the root models, like `insertMissing: ['']`.
 With `strict: false`, the graph methods skip these parts as 4.x did:
 
 ```js
-// Inserts nothing below person 1, and patches movie 2.
+// Skips the insert of 'Quiet Harbor', keeps movie 2 as it is, and
+// deletes movie 1, which the list leaves out.
 await Person.query().upsertGraph(
   { id: 1, directedMovies: [{ id: 2 }, { title: 'Quiet Harbor' }] },
   { noInsert: true, strict: false },
