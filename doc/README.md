@@ -39,10 +39,10 @@ features:
     details: Every query is published on Node's diagnostics_channel with its model, relation and SQL, never its values, for OpenTelemetry and APM tools. Nothing to install or configure.
     link: /recipes/tracing
   - title: Expressions without raw SQL
-    details: Pet.ref('age').gte(3), fn.count().filter(...), fn.case(), window functions and more, all typed.
+    details: Movie.ref('runtimeMinutes').gte(120), fn.count().filter(...), fn.case(), window functions and more, all typed.
     link: /fork/expressions
   - title: Conditions on related joins
-    details: leftJoinRelated('pets', { on }) adds conditions to the join of the related table, so the rows can be filtered by their owner's columns and every owner stays.
+    details: leftJoinRelated('mentees', { on }) adds conditions to the join of the related table, so the rows can be filtered by their owner's columns and every owner stays.
     link: /fork/joins#conditions-on-the-join-of-joinrelated
   - title: Graph upserts row by row
     details: "{ id: 2, '#delete': true } or '#unrelate': true in an upsertGraph() deletes or unrelates that row, whatever the options say for the rest of the graph, and only if the relation holds it."
