@@ -176,8 +176,8 @@ declare namespace Objection {
   export interface AggregateFunctionBuilder<T = unknown> extends FunctionBuilder<T> {
     /**
      * Only aggregates the rows that match `condition`.
-     * `fn.count().filter(Pet.ref('species').eq('dog'))` is
-     * `COUNT(CASE WHEN species = 'dog' THEN 1 END)`. Calling it again adds a
+     * `fn.count().filter(Review.ref('score').gte(8))` is
+     * `COUNT(CASE WHEN score >= 8 THEN 1 END)`. Calling it again adds a
      * condition with `AND`.
      */
     filter(condition: FnArg): this;
@@ -248,7 +248,7 @@ declare namespace Objection {
 
   /**
    * Comparison, logic and arithmetic methods of `ref()`, `val()`, `fn()` and `raw()`:
-   * `Person.ref('age').gte(18)`, `Pet.ref('order').plus(1)`. The sql of each one is
+   * `Review.ref('score').gte(8)`, `MovieActor.ref('billingOrder').plus(1)`. The sql of each one is
    * wrapped in parentheses. Values are checked against the type of the expression.
    */
   interface ExpressionMethods {
@@ -1107,7 +1107,7 @@ declare namespace Objection {
   type ColumnRef = string | Raw | ReferenceBuilder;
   /**
    * A table: a name, a model class, a subquery, or an object that maps aliases to
-   * any of these (`{ p: Pet }`).
+   * any of these (`{ m: Movie }`).
    */
   type TableRef<QB extends AnyQueryBuilder> =
     | ColumnRef
