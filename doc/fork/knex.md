@@ -187,27 +187,27 @@ To find out whether the id column is `AUTO_INCREMENT`, objection reads it once p
 
 A multi-row upsert, or an upsert of a table without an `AUTO_INCREMENT` id, returns models without the id when the row existed. So does `ignore()`, whose `insert ignore` has no update. Find these rows by the columns of the unique key. `toKnexQuery()` shows the SQL without `LAST_INSERT_ID()`, because the column is only read when the query runs.
 
-## Deletes with a limit
+## Updates and deletes with a limit or an offset
 
-`delete().limit(n)` only works on MySQL. knex rejects a limit on deletes on the other databases, and so does `page()` or `range()` on a delete query.
+knex compiles the limit of updates and deletes only on MySQL, and their offset and the order of deletes nowhere. It left them out of the SQL, or rejected the query:
+
+- `patch().limit(n)` on postgres and SQLite changed every matching row, and so did `offset()` on any database.
+- `delete().limit(n)` threw `Aborted query compilation: limit has no effect on a delete statement` on postgres and SQLite.
+- `delete().orderBy().limit(n)` on MySQL deleted matching rows in any order.
+
+Since 5.1, such a write filters its rows by their ids in a subquery that has its where clauses, joins, order, limit and offset, so it changes the rows that a find with the same clauses returns. MySQL keeps its own limit where knex compiles it correctly: an update with a limit, and a delete with a limit but no order. The model needs an [idColumn](/api/model/static-properties.html#static-idcolumn).
 
 ```js
-// MySQL: delete the bad reviews in batches of 1000.
+// Delete the bad reviews in batches of 1000, oldest first.
 let deleted;
 do {
-  deleted = await Review.query().delete().where('score', '<', 3).limit(1000);
+  deleted = await Review.query().delete().where('score', '<', 3).orderBy('createdAt').limit(1000);
 } while (deleted > 0);
-// delete from `reviews` where `score` < 3 limit 1000
-
-// postgres and SQLite: throws
-// Aborted query compilation: `limit` has no effect on a `delete` statement
+// postgres: delete from "reviews" where "reviews"."id" in
+//   (select "reviews"."id" from "reviews" where "score" < 3 order by "createdAt" asc limit 1000)
+// MySQL: the same, with the subquery wrapped in a derived table, as MySQL needs
 ```
 
-knex leaves `orderBy()` out of deletes, also on MySQL, so the database picks which matching rows are deleted. A delete with both `orderBy()` and `limit()` throws on MySQL since 5.0, and warned in 4.x. Select the ids of the rows first, as for an offset below.
+In 5.0, an offset on a delete query threw `offset() can't be used with a delete query`, and a delete with both `orderBy()` and `limit()` threw on MySQL. Both run now.
 
-Deletes have no offset either. knex used to leave it out, so `delete().page(2, 10)` deleted the first 10 rows on MySQL, and `delete().offset(10)` deleted every matching row. An offset on a delete query now throws `offset() can't be used with a delete query`. `page(0, n)` and `offset(0)` add no offset and still work. To delete a page of rows, select their ids first:
-
-```js
-const ids = await Person.query().select('id').orderBy('id').page(2, 10);
-await Person.query().delete().whereIn('id', ids.results.map((it) => it.id));
-```
+`page()` and `range()` can't be used in an update or a delete: they also count the rows that the query finds, which the count of a write can't do (it was a syntax error). They throw before the query runs. Use `limit()` and `offset()`.

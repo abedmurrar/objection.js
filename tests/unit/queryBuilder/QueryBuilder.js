@@ -1128,36 +1128,38 @@ describe('QueryBuilder', () => {
       .catch(done);
   });
 
-  it('delete should throw with an offset, before running any query', async () => {
-    const queries = [
-      () => QueryBuilder.forClass(TestModel).delete().page(1, 10),
-      () => QueryBuilder.forClass(TestModel).page(2, 10).delete(),
-      () => QueryBuilder.forClass(TestModel).delete().range(5, 9),
-      () => QueryBuilder.forClass(TestModel).delete().where('a', 1).offset(3),
-      () => QueryBuilder.forClass(TestModel).offset('3').limit(2).delete(),
-    ];
+  it('delete with an offset should filter its rows by their ids in a subquery with the offset', () => {
+    // knex leaves the offset out of deletes, which then deleted the first rows,
+    // or every matching row when there was no limit.
+    const sql = (query) => query.toKnexQuery().toString();
+    const byIds = (subquery) =>
+      `delete from "Model" where "Model"."id" in (select "Model"."id" from "Model"${subquery})`;
 
-    for (const query of queries) {
-      expect(() => query().toKnexQuery()).to.throwException((err) => {
-        expect(err.message).to.contain("offset() can't be used with a delete query");
-      });
-
-      let error = null;
-      try {
-        await query();
-      } catch (err) {
-        error = err;
-      }
-
-      expect(error.message).to.contain("offset() can't be used with a delete query");
-    }
-
-    expect(executedQueries).to.have.length(0);
+    expect(sql(QueryBuilder.forClass(TestModel).delete().page(1, 10))).to.equal(
+      byIds(' limit 10 offset 10'),
+    );
+    expect(sql(QueryBuilder.forClass(TestModel).page(2, 10).delete())).to.equal(
+      byIds(' limit 10 offset 20'),
+    );
+    expect(sql(QueryBuilder.forClass(TestModel).delete().range(5, 9))).to.equal(
+      byIds(' limit 5 offset 5'),
+    );
+    expect(sql(QueryBuilder.forClass(TestModel).delete().where('a', 1).offset(3))).to.equal(
+      byIds(' where "a" = 1 offset 3'),
+    );
+    expect(sql(QueryBuilder.forClass(TestModel).offset('3').limit(2).delete())).to.equal(
+      byIds(' limit 2 offset 3'),
+    );
   });
 
   it('delete should allow page(0, n), offset(0) and limit()', () => {
-    // Only MySQL supports a limit on deletes.
+    // MySQL has a limit in deletes. The other databases filter the rows by
+    // their ids in a subquery with the limit.
     const mysql = Knex({ client: 'mysql2' });
+
+    expect(TestModel.query().delete().limit(10).toKnexQuery().toString()).to.equal(
+      'delete from "Model" where "Model"."id" in (select "Model"."id" from "Model" limit 10)',
+    );
 
     expect(TestModel.query(mysql).delete().page(0, 10).toKnexQuery().toString()).to.equal(
       'delete from `Model` limit 10',

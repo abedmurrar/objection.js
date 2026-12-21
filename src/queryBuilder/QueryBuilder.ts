@@ -85,6 +85,8 @@ interface QueryOperationsSummary extends OperationsSummary {
   hasSelectOperation: boolean;
   // Whether a join operation, like `join()` or `joinRelated()`, is there.
   hasJoinOperation: boolean;
+  // Whether `limit()` or `offset()` is there.
+  hasRangeOperation: boolean;
   // Whether a where operation has a where scope, see `whereScopes.ts`.
   hasScopedWhereOperation: boolean;
   // The number of where operations that aren't inside another where
@@ -453,6 +455,7 @@ class QueryBuilder extends QueryBuilderBase {
       lastFromOperation: null,
       hasSelectOperation: false,
       hasJoinOperation: false,
+      hasRangeOperation: false,
       hasScopedWhereOperation: false,
       whereOperationCount: 0,
     };
@@ -501,6 +504,10 @@ class QueryBuilder extends QueryBuilderBase {
 
     if ((kind & KIND_JOIN) !== 0) {
       summary.hasJoinOperation = true;
+    }
+
+    if ((kind & KIND_RANGE) !== 0) {
+      summary.hasRangeOperation = true;
     }
 
     if ((kind & KIND_WHERE) !== 0) {
@@ -1351,6 +1358,8 @@ const KIND_FROM = 16;
 const KIND_SELECT = 32;
 const KIND_WHERE = 64;
 const KIND_JOIN = 128;
+const KIND_RANGE = 256;
+const RangeSelector = /^(limit|offset)$/;
 const baseIs = QueryBuilderOperation.prototype.is;
 
 // The kinds of an operation that the summary of a query needs, worked out
@@ -1402,7 +1411,8 @@ function nameKind(op: Operation): number {
       (QueryBuilderBase.FromSelector.test(name) ? KIND_FROM : 0) |
       (QueryBuilderBase.SelectSelector.test(name) ? KIND_SELECT : 0) |
       (QueryBuilderBase.WhereSelector.test(name) ? KIND_WHERE : 0) |
-      (QueryBuilderBase.JoinSelector.test(name) ? KIND_JOIN : 0);
+      (QueryBuilderBase.JoinSelector.test(name) ? KIND_JOIN : 0) |
+      (RangeSelector.test(name) ? KIND_RANGE : 0);
 
     nameKinds.set(op.name, kind);
   }
@@ -2201,7 +2211,7 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
 
   const summary = builder.operationsSummary();
 
-  if (summary.hasWriteOperation && summary.hasJoinOperation) {
+  if (summary.hasWriteOperation && (summary.hasJoinOperation || summary.hasRangeOperation)) {
     filterJoinedWrite(builder);
   }
 

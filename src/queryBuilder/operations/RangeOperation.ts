@@ -23,6 +23,15 @@ class RangeOperation extends QueryBuilderOperation {
   }
 
   onBefore1(builder: QueryBuilder, result: unknown): unknown {
+    // The total is counted with a query of the rows, which a write doesn't
+    // have: the count was a syntax error, like `select count(*) from delete ...`.
+    if (!builder.isFind()) {
+      throw new Error(
+        'page() and range() can only be used in a find query, as they count the rows that the query finds. ' +
+          'Use limit() and offset() in an update or a delete.',
+      );
+    }
+
     this.resultSizeBuilder = builder.clone();
     return super.onBefore1(builder, result);
   }

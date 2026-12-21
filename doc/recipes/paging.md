@@ -47,17 +47,14 @@ const result = await Movie.query()
   .page(0, 10);
 ```
 
-3. On delete queries:
+3. On updates and deletes, which have no rows to count. Use `limit()` and `offset()` there, which pick the rows like they do in a find:
 
 ```js
-// Throws: offset() can't be used with a delete query.
-// Deletes have no offset, so the query would delete the wrong rows.
+// Throws: page() and range() can only be used in a find query.
 await Review.query().delete().page(2, 10);
 
-// MySQL: page 0 has no offset, so this works like limit(10).
-// postgres and SQLite: knex rejects a limit on a delete with
-// "Aborted query compilation: `limit` has no effect on a `delete` statement".
-await Review.query().delete().page(0, 10);
+// Deletes the third page of the bad reviews, by their ids.
+await Review.query().delete().where('score', '<', 3).orderBy('id').limit(10).offset(20);
 ```
 
 ## Cursor pagination

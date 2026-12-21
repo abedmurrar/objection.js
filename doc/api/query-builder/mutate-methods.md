@@ -470,7 +470,7 @@ and want to get the deleted rows, _take a look at [this recipe](/recipes/returni
 
 Also see [deleteById](/api/query-builder/mutate-methods.html#deletebyid).
 
-`delete().limit(n)` only works on MySQL. knex rejects a limit on deletes on the other databases, and so does [page](/api/query-builder/other-methods.html#page) or [range](/api/query-builder/other-methods.html#range) on a delete query. See [Deletes with a limit](/fork/knex.md#deletes-with-a-limit).
+`limit()`, `offset()` and `orderBy()` pick the rows that a delete or an update changes, like they pick the rows of a find. Where the database has no such clauses in writes, the rows are filtered by their ids in a subquery that has them. [page](/api/query-builder/other-methods.html#page) and [range](/api/query-builder/other-methods.html#range) throw in writes, as they count the rows of a find. See [Updates and deletes with a limit or an offset](/fork/knex.md#updates-and-deletes-with-a-limit-or-an-offset).
 
 ##### Return value
 

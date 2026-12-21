@@ -66,26 +66,17 @@ module.exports = (session) => {
           });
       });
 
-      it('should throw and delete nothing when the query has an offset', async () => {
-        const queries = [
-          Model1.query().delete().orderBy('id').page(1, 1),
-          Model1.query().delete().orderBy('id').range(1, 1),
-          Model1.query().delete().offset(1),
-        ];
+      it('should delete the rows that an offset picks', async () => {
+        // knex leaves the offset out of deletes, so the rows are filtered by
+        // their ids in a subquery with the offset.
+        const ids = async () => (await session.knex('Model1').orderBy('id')).map((it) => it.id);
 
-        for (const query of queries) {
-          let error = null;
-          try {
-            await query;
-          } catch (err) {
-            error = err;
-          }
-
-          expect(error.message).to.contain("offset() can't be used with a delete query");
-        }
-
-        const rows = await session.knex('Model1').orderBy('id');
-        expect(rows).to.have.length(3);
+        expect(await Model1.query().delete().orderBy('id').limit(1).offset(1)).to.equal(1);
+        expect(await ids()).to.eql([1, 3]);
+        expect(await Model1.query().delete().orderBy('id').offset(1)).to.equal(1);
+        expect(await ids()).to.eql([1]);
+        expect(await Model1.query().delete().offset(1)).to.equal(0);
+        expect(await ids()).to.eql([1]);
       });
 
       it('should delete a model using deleteById', () => {
@@ -139,36 +130,36 @@ module.exports = (session) => {
           });
       });
 
-      it('should throw for an order with a limit on MySQL, as knex leaves out the order', async function () {
-        // Only MySQL supports a limit in deletes.
-        if (!session.isMySql()) {
-          this.skip();
-        }
+      it('should delete the rows that an order and a limit pick', async () => {
+        // MySQL has a limit in deletes, but knex leaves the order out there,
+        // and the other databases have neither. The rows are filtered by their
+        // ids in a subquery with the order and the limit.
+        const ids = async () => (await session.knex('Model1').orderBy('id')).map((it) => it.id);
 
-        const message = /^orderBy\(\) can't be used in a delete query with limit\(\) on MySQL/;
-        const countRows = async () => (await session.knex('Model1').count('* as n'))[0].n;
-        const before = await countRows();
+        expect(
+          await Model1.query().delete().where('id', '>', 1).orderBy('id', 'desc').limit(1),
+        ).to.equal(1);
+        expect(await ids()).to.eql([1, 2]);
 
-        const err = await Model1.query()
-          .delete()
-          .where('id', '>', 1)
-          .orderBy('id')
-          .limit(1)
-          .catch((err) => err);
-        expect(err.message).to.match(message);
+        // A limit without an order deletes any one matching row.
+        expect(await Model1.query().delete().where('id', '>', 1).limit(1)).to.equal(1);
+        expect(await ids()).to.eql([1]);
+      });
 
+      it('should delete the related rows that an order and a limit pick', async () => {
         const model1 = await Model1.query().findById(1);
-        const relatedErr = await model1
+        const before = await model1.$relatedQuery('model1Relation2').orderBy('id_col');
+        expect(before.length).to.be.greaterThan(1);
+
+        const numDeleted = await model1
           .$relatedQuery('model1Relation2')
           .delete()
-          .orderBy('id_col')
-          .limit(1)
-          .catch((err) => err);
-        expect(relatedErr.message).to.match(message);
-        expect(await countRows()).to.equal(before);
+          .orderBy('id_col', 'desc')
+          .limit(1);
 
-        // A limit without an order works.
-        expect(await Model1.query().delete().where('id', '>', 1).limit(1)).to.equal(1);
+        expect(numDeleted).to.equal(1);
+        const after = await model1.$relatedQuery('model1Relation2').orderBy('id_col');
+        expect(after.map((it) => it.idCol)).to.eql(before.slice(0, -1).map((it) => it.idCol));
       });
 
       if (isPostgres(session.knex)) {

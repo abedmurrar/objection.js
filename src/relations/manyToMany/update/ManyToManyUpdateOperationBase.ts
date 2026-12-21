@@ -2,7 +2,7 @@ import { withWhereScope } from '../../../queryBuilder/whereScopes';
 import { UpdateOperation } from '../../../queryBuilder/operations/UpdateOperation';
 import type * as WindowOrderModule from '../../../queryBuilder/operations/windowOrder';
 import { chunk } from '../../../utils/objectUtils';
-import { isMsSql, isMySql } from '../../../utils/knexUtils';
+import { isMsSql } from '../../../utils/knexUtils';
 import type { RelationOperationOptions, RelationQueryBuilder } from '../../Relation';
 import type { RelationOwner } from '../../RelationOwner';
 import type { ManyToManyRelation } from '../ManyToManyRelation';
@@ -17,9 +17,11 @@ function maxBoundValues(knex: unknown): number {
   return isMsSql(knex) ? 2000 : 30000;
 }
 
-// MySQL is the only supported database with a limit in updates.
+// The related rows are updated by their ids, so the order, the limit and the
+// offset pick the ids, on every database: knex leaves them out of updates on
+// the databases without a limit in updates, which then changed every row.
 function hasLimit(builder: RelationQueryBuilder): boolean {
-  return isMySql(builder.knex()) && builder.has(LimitSelector);
+  return builder.has(LimitSelector);
 }
 
 class ManyToManyUpdateOperationBase extends UpdateOperation {
@@ -123,9 +125,9 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
     const filterQuery = this.modifyFilterSubquery!.clone();
     const idRefs = idProperty.refs(filterQuery);
 
-    // MySQL is the only database with a limit in updates. The related rows are
-    // updated by their ids, so the order and the limit pick the ids instead of
-    // limiting each statement (dito 800a142d and 5be57306).
+    // The related rows are updated by their ids, so the order and the limit
+    // pick the ids instead of limiting each statement (dito 800a142d and
+    // 5be57306).
     if (!hasLimit(builder)) {
       return filterQuery.distinct(idRefs);
     }

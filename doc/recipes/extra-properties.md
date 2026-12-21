@@ -124,7 +124,7 @@ The statements aren't atomic: if one of them fails, the earlier ones aren't roll
 
 A patch of only `extra` properties updates the join rows and returns their number.
 
-On MySQL, the only database with a limit in updates, `limit()` and `offset()` pick the related rows in the order of `orderBy()`, which can use the columns of the join table too, and only the join rows of those rows are updated.
+`limit()` and `offset()` pick the related rows in the order of `orderBy()`, which can use the columns of the join table too, and only the join rows of those rows are updated.
 
 ```js
 // Renames the two movies with the last character names, and sets the

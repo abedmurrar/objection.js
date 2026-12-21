@@ -6,6 +6,9 @@ import type { RelationOperationOptions, RelationQueryBuilder } from '../Relation
 import type { RelationOwner } from '../RelationOwner';
 import type { ManyToManyRelation } from './ManyToManyRelation';
 
+const RangeSelector = /^(limit|offset)$/;
+const OrderAndRangeSelector = /^(orderBy\w*|limit|offset)$/;
+
 // What the mixin needs from the operation class it extends (one of the
 // ManyToMany*OperationBase classes).
 interface ManyToManyModifyOperation {
@@ -144,11 +147,28 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
         .copyFrom(builder, builderClass.WhereSelector)
         .copyFrom(builder, builderClass.JoinSelector);
 
+      if (this.limitsFilterSubquery(builder)) {
+        modifyFilterSubquery.copyFrom(builder, OrderAndRangeSelector);
+      }
+
       return modifyFilterSubquery.clearSelect();
+    }
+
+    // The order, the limit and the offset pick the related rows in the filter
+    // subquery, where the join table is: they can use its columns, and knex
+    // leaves them out of updates and deletes on most databases. Writes that
+    // fetch the ids of the related rows first pick them there, see
+    // `createRelatedIdsQuery()`.
+    limitsFilterSubquery(builder: RelationQueryBuilder): boolean {
+      return !this.fetchesRelatedIds && builder.has(RangeSelector);
     }
 
     removeFiltersFromMainQuery(builder: RelationQueryBuilder): void {
       const builderClass = builder.constructor;
+
+      if (this.limitsFilterSubquery(builder)) {
+        builder.clear(OrderAndRangeSelector);
+      }
 
       builder.clear(builderClass.WhereSelector);
       builder.clear(builderClass.JoinSelector);
