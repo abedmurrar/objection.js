@@ -66,10 +66,6 @@ module.exports = (session) => {
       static get idColumn() {
         return ['personName', 'movieName'];
       }
-
-      static uniqueTag() {
-        return 'personMovie_nonPrimaryKeys';
-      }
     }
 
     before(() => {

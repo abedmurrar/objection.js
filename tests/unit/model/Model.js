@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model, QueryBuilder, ValidationError, raw, fn } = require('../../../');
+const { Model, QueryBuilder, ValidationError, raw, fn, snakeCaseMappers } = require('../../../');
 const { sortBy } = require('../../../testUtils/testUtils');
 
 describe('Model', () => {
@@ -1049,6 +1049,37 @@ describe('Model', () => {
         (err) => err instanceof ValidationError,
       );
       expect(LoosePerson.fromJson({ name: 'Jennifer' }).name).to.equal('Jennifer');
+    });
+
+    it('should bind two classes with the same name and table to one knex separately', () => {
+      const knex = require('knex')({ client: 'pg' });
+      const define = (mappers) =>
+        class Movie extends Model {
+          static get tableName() {
+            return 'movies';
+          }
+
+          static get columnNameMappers() {
+            return mappers;
+          }
+        };
+
+      const PlainMovie = define(null);
+      const SnakeMovie = define(snakeCaseMappers());
+
+      const BoundPlain = PlainMovie.bindKnex(knex);
+      const BoundSnake = SnakeMovie.bindKnex(knex);
+
+      expect(Object.getPrototypeOf(BoundPlain)).to.equal(PlainMovie);
+      expect(Object.getPrototypeOf(BoundSnake)).to.equal(SnakeMovie);
+      expect(BoundPlain.query().patch({ runtimeMinutes: 1 }).toKnexQuery().toString()).to.equal(
+        'update "movies" set "runtimeMinutes" = 1',
+      );
+      expect(BoundSnake.query().patch({ runtimeMinutes: 1 }).toKnexQuery().toString()).to.equal(
+        'update "movies" set "runtime_minutes" = 1',
+      );
+      // And the cache still returns the same bound class.
+      expect(SnakeMovie.bindKnex(knex)).to.equal(BoundSnake);
     });
   });
 
