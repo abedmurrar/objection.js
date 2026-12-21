@@ -4,6 +4,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Bug fixes
+
+- `asFindQuery().patch()` in a static `beforeDelete()` hook, the soft delete that the [hooks guide](/guide/hooks.md#static-query-hooks) shows, works for the deletes of relations and graphs: `$relatedQuery('reviews').delete()`, `relatedQuery('reviews').for(1).delete()` and the rows that `upsertGraph()` removes. It threw `related is not iterable`, and on many-to-many relations the update joined the join table twice. A delete with conditions resolves to the count that the patch returns, like `2`, instead of `[2]`. objection 3 has the same bugs.
+- `asFindQuery()` in a hook of `$relatedQuery()` doesn't put the rows it finds into the relation property of the owner. After `movie.$relatedQuery('reviews').where('score', '<', 4).delete()` with a hook that read them, `movie.reviews` held the deleted reviews.
+
 ### Docs
 
 - Every example with a relation expression shows it as a string and in the [object notation](/api/types/#relationexpression-object-notation), in tabs, and examples with named modifiers also show them as functions in `$modify`, which the string can't take. The object notation is explained with a table of its keys (`$relation`, `$modify` with names, functions or both, `$recursive` as `true` or a depth, `$allRecursive`), and `*` and `$allRecursive` come with a warning: on relations that lead back to themselves, like people and their movies' people, they never end. The recipe test runs every tab.
