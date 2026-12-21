@@ -136,3 +136,33 @@ export async function typedFn() {
   // @error: No overload matches this call.
   await Person.query().modify(byName, 1);
 }
+
+export async function relationExpressions(withReviews: boolean) {
+  // @error: Type 'string' is not assignable to type '{ '~error': "Unknown relation \"directedMovie\""; }'
+  Person.query().withGraphFetched('directedMovie');
+  // @error: '~error': "Unknown relation \"reviewz\" at \"mentor.directedMovies\""
+  Person.query().withGraphFetched('[directedMovies, mentor.directedMovies.reviewz]');
+  // @error: '~error': "Missing \"]\" in relation expression"
+  Person.query().withGraphFetched('[directedMovies, mentor');
+  // @error: '~error': "Unknown relation \"reviewz\" at \"directedMovies\""
+  Person.query().withGraphFetched({ directedMovies: { reviewz: true } });
+
+  // @error: '~error': "Unknown key \"$modfy\" at \"directedMovies\". The keys of a node are $relation, $modify, $recursive and $allRecursive"
+  Person.query().withGraphFetched({ directedMovies: { $modfy: 'onlyRecent' } });
+  // @error: '~error': "$recursive at \"mentor\" must be true, false or a depth"
+  Person.query().withGraphFetched({ mentor: { $recursive: 'yes' } });
+  // @error: '~error': "The value of \"directedMovies.reviews\" must be true, false or an object"
+  Person.query().withGraphFetched({ directedMovies: { reviews: 1 } });
+
+  await Person.query().withGraphFetched({
+    directedMovies: {
+      $modify: (query) => query.orderBy('releaseYear', 'desc').limit(3),
+      reviews: { $modify: (query) => query.where('score', '>=', 4) },
+    },
+    films: { $relation: 'producedMovies', $modify: (query) => query.where('credit', 'producer') },
+  });
+
+  const people = await Person.query().withGraphFetched({ directedMovies: { reviews: withReviews } });
+  // @error: Object is possibly 'undefined'.
+  people[0].directedMovies[0].reviews.length;
+}

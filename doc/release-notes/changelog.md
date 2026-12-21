@@ -4,6 +4,20 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Behaviour changes
+
+- A relation expression in object notation throws a `ValidationError` for a key that starts with `$` but isn't `$relation`, `$modify`, `$recursive` or `$allRecursive`, like `{ actors: { $modfy: 'orderByName' } }`, and for a value of the wrong type, like `{ director: 1 }` or `$recursive: 'yes'`. The message names the key and its path: `unknown key "$modfy" at "actors"`. A misspelled key was ignored, so the relation loaded without its modifier, and a wrong value threw a `TypeError` or did nothing.
+
+### Bug fixes
+
+- A relation whose value is `false` or `undefined` in object notation isn't loaded, so relations can be loaded on a condition: `withGraphFetched({ director: true, reviews: withReviews })`. It threw `TypeError: Cannot read properties of undefined (reading '$relation')`, although the types allowed `false`.
+
+### Typings
+
+- The functions of `$modify` in object notation get the query builder of their relation without a type annotation, also under an alias: in `withGraphFetched({ actors: { $modify: (query) => query.orderBy('name') } })`, `query` is a query builder of `Person`. Its parameter was implicitly `any`. A function written for another model is an error.
+- The keys and values of object notation are checked like the relations: `$modfy`, `{ director: 1 }` and `$recursive: 'yes'` are compile errors that say what's wrong and where. A loaded relation whose value is a `boolean` is optional in the result type.
+- The type errors of relation expressions show their message as `'~error'`: `Type 'string' is not assignable to type '{ '~error': "Unknown relation \"directr\""; }'`, instead of a parameter of the message's type. Expressions typed as `object` or `RelationExpression<M>` are still taken without checks.
+
 ### Docs
 
 - Every example with a relation expression shows it as a string and in the [object notation](/api/types/#relationexpression-object-notation), in tabs, and examples with named modifiers also show them as functions in `$modify`, which the string can't take. The object notation is explained with a table of its keys (`$relation`, `$modify` with names, functions or both, `$recursive` as `true` or a depth, `$allRecursive`), and `*` and `$allRecursive` come with a warning: on relations that lead back to themselves, like people and their movies' people, they never end. The recipe test runs every tab.
