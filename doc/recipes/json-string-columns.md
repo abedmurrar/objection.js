@@ -45,6 +45,8 @@ Give the properties of JSON columns that can hold strings a schema that allows t
 
 A string in a JSON column is a JSON value, not text, so compare it with a JSON value. On Postgres and MySQL, `val().castJson()` makes one:
 
+<!-- doc-test: only postgres mysql -->
+
 ```js
 const omar = await ImportedPerson.query()
   .where('contact', val('omar@example.com').castJson())

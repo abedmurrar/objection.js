@@ -4,6 +4,8 @@ Sometimes when you have a many-to-many relationship, you want to store some prop
 
 In the [example schema](/guide/example-schema.md), the join table of actors and movies has two such columns:
 
+<!-- doc-test: skip: the example schema has this table -->
+
 ```js
 await knex.schema.createTable('movie_actors', (table) => {
   table.integer('movieId').unsigned().notNullable();
@@ -41,6 +43,10 @@ class Person extends Model {
 
 You can give a property a different name than its column with an object:
 
+<!-- doc-test: run
+const PersonWithExtras = Person;
+-->
+
 ```js
 class Person extends Model {
   static tableName = 'people';
@@ -66,6 +72,11 @@ class Person extends Model {
   });
 }
 ```
+
+<!-- doc-test: run
+// The next examples use the extras of the first model.
+Person = PersonWithExtras;
+-->
 
 `extra` properties work with every objection operation:
 

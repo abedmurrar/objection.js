@@ -1,5 +1,7 @@
 # Indexing PostgreSQL JSONB columns
 
+<!-- doc-test: only-page postgres -->
+
 This recipe is about postgres. On MySQL, [`whereJsonOverlaps()`](/fork/mysql.md#wherejsonoverlaps-and-wherejsonnotoverlaps) can use multi-valued indexes.
 
 The examples use the JSONB columns of the [example schema](/guide/example-schema.md): `movies.metadata`, an object with `budget`, `boxOffice`, `genres` and other keys, and `people.contact`, an object with `email` and `phone`.

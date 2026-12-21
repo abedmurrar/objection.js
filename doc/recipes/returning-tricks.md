@@ -1,5 +1,7 @@
 # PostgreSQL "returning" tricks
 
+<!-- doc-test: only-page postgres -->
+
 Because PostgreSQL (and some others) support [returning('\*')](/api/query-builder/find-methods.html#returning) chaining, you can actually `insert` a row, or `update` / `patch` / `delete` existing rows, **and** receive the affected rows as Model instances in a single query, thus improving efficiency. See the examples for more clarity.
 
 # Examples

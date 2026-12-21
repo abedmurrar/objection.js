@@ -76,44 +76,8 @@ The type of `toJSON()` became recursive in 5.0.0.
 | --- | --- | --- | --- |
 | 1 | `[ ]` **Set npm's publishing access** to "Require two-factor authentication and disallow bypass 2fa tokens". Releases use trusted publishing since 4.9.7, and the `NPM_TOKEN` secret is deleted. | small | The owner's step, in the npm settings. |
 
-## Docs
-
-| # | Item | Size | Checked | Notes |
-| --- | --- | --- | --- | --- |
-| 1 | `[ ]` **One schema for every example.** The examples use `Person` 872 times in 48 of the 66 pages, with `Animal`, `Pet` and `Toy` beside it and movies only as a side relation, each page with its own columns. Rewrite every example in the guide, the API reference, the recipes, the README and the five projects in `examples/` (`minimal`, `koa`, `koa-ts`, `plugin`, `plugin-with-options`, which no CI job runs today) with the movie schema below, so a reader learns one set of tables and every relation type shows up on it. | large | counted | The schema and its models go on one page that the others link to. A test runs that page's migration and models on SQLite, MySQL and Postgres, so they can't drift from the code. |
-| 2 | `[ ]` **The recipes are right for 5.0, and there are more of them.** Check each of the 25 recipes against 5.0 by running its code, and fix what's wrong: 5.0 removed `skipUndefined()` and `toSql()`, made `preserveJsonKeys` and strict graph writes the default, and throws for a relation named twice in an expression, so a recipe written for 4.x may no longer run or may say the wrong default (the snake-case recipe mentions `preserveJsonKeys`). Then add recipes for what the fork added and nobody would find: the SQL cache (`useSqlCache`, what it caches and what it saves on MySQL), the top rows per parent with `limitPerParent()` (the three latest reviews of each movie), syncing a movie's cast with `upsertGraph()`, strict mode and the `#delete` and `#unrelate` markers, inserting large graphs with `insertBatchSize`, JSON columns that hold strings, and testing the SQL of a query with `toKnexQuery().toSQL()`. And a tips page of what is easy to miss: `throwIfNotFound()`, `allowGraph()` for graphs from user input, counts of related rows with `relatedQuery()` in a `select()`, `minimize: true` for long join aliases, `castTo()`, and what MySQL and MariaDB need that other databases don't (no `returning()`, `delete()` with `orderBy()` and `limit()`). | medium | idea | After item 1, so the recipes are written on the movie schema once. The test of item 1 runs each recipe's code, so a recipe that stops working fails CI. |
-
-The schema of item 1. One `people` table holds the actors, directors and producers: the same person can act in one movie and direct another, and the docs can show several relations to one table, like the aliases of `withGraphJoined('[actors, director]')`.
-
-| Table | Columns |
-| --- | --- |
-| `people` | `id`, `name`, `birthDate`, `mentorId` (a person, nullable), `awards` (JSON array), `contact` (JSON object: `email`, `phone`) |
-| `studios` | `id`, `name`, `country` |
-| `movies` | `id`, `title`, `releaseYear`, `runtimeMinutes`, `studioId`, `directorId` (a person), `metadata` (JSON object: `budget`, `boxOffice`, `genres`) |
-| `movie_actors` | `movieId`, `personId` (together the primary key), `characterName`, `billingOrder` |
-| `movie_producers` | `movieId`, `personId` (together the primary key), `credit` (`'producer'` or `'executive producer'`) |
-| `reviews` | `id`, `movieId`, `score` (1 to 10), `body`, `createdAt` |
-| `posters` | `id`, `movieId` (unique), `url` |
-| `agencies` | `id`, `name` |
-| `representations` | `personId` (unique), `agencyId` |
-
-| Relation | Type | Through |
-| --- | --- | --- |
-| `Movie.director`, and `Person.directedMovies` back | `BelongsToOneRelation`, `HasManyRelation` | `movies.directorId` |
-| `Movie.actors`, and `Person.actedIn` back | `ManyToManyRelation`, with `characterName` and `billingOrder` as extras | `movie_actors` |
-| `Movie.producers`, and `Person.producedMovies` back | `ManyToManyRelation`, with `credit` as an extra | `movie_producers` |
-| `Movie.studio`, and `Studio.movies` back | `BelongsToOneRelation`, `HasManyRelation` | `movies.studioId` |
-| `Movie.reviews`, and `Review.movie` back | `HasManyRelation`, `BelongsToOneRelation` | `reviews.movieId` |
-| `Movie.poster` | `HasOneRelation` | `posters.movieId` |
-| `Person.agency` | `HasOneThroughRelation` | `representations` |
-| `Person.mentor`, and `Person.mentees` back | `BelongsToOneRelation`, `HasManyRelation` to the same table, for recursive graphs like `mentees.^` | `people.mentorId` |
-
-What today's examples become: `Person` stays `Person`; its `pets` (has many) become `directedMovies` or `reviews`; its `children` and `parent` become `mentees` and `mentor`; its `movies` become `actedIn`; `Animal` and `Toy` go.
-
 ## Order of work
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-1. Docs item 1, one schema for every example.
-2. Docs item 2, the recipes checked for 5.0 and new ones.
-3. Tests and tooling item 1, npm's publishing access: the owner's step.
+1. Tests and tooling item 1, npm's publishing access: the owner's step.

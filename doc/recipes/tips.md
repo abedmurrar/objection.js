@@ -69,6 +69,8 @@ The same goes for graphs that a client sends to `insertGraph()` and `upsertGraph
 
 `withGraphJoined()` names each column of a related table by its path, like `director:directedMovies:title`. Postgres cuts identifiers at 63 characters, which would mix up the columns, so objection throws for a longer alias, on every database:
 
+<!-- doc-test: throws: is over 63 characters long -->
+
 ```js
 // Throws: identifier director:directedMovies:actors:actedIn:director:directedMovies:id
 // is over 63 characters long and would be truncated by the database engine.
