@@ -195,7 +195,7 @@ knex compiles the limit of updates and deletes only on MySQL, and their offset a
 - `delete().limit(n)` threw `Aborted query compilation: limit has no effect on a delete statement` on postgres and SQLite.
 - `delete().orderBy().limit(n)` on MySQL deleted matching rows in any order.
 
-Since 5.1, such a write filters its rows by their ids in a subquery that has its where clauses, joins, order, limit and offset, so it changes the rows that a find with the same clauses returns. MySQL keeps its own limit where knex compiles it correctly: an update with a limit, and a delete with a limit but no order. The model needs an [idColumn](/api/model/static-properties.html#static-idcolumn).
+Since 5.1, such a write filters its rows by their ids in a subquery that has its where clauses, joins, order, limit and offset, so it changes the rows that a find with the same clauses returns. MySQL keeps its own limit where knex compiles it correctly: an update with a limit, and a delete with a limit but no order. MySQL and MariaDB have no limit in a write with joins, nor in an `in` subquery: such a write keeps its joins, so its values read the joined tables as without a limit, and the subquery that picks the rows is a derived table. The model needs an [idColumn](/api/model/static-properties.html#static-idcolumn).
 
 ```js
 // Delete the bad reviews in batches of 1000, oldest first.

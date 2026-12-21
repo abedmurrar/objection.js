@@ -38,7 +38,7 @@ const returnValue = await knex.transaction(async trx => { ... })
 ```
 
 ::: tip
-Note: Even if you start a transaction using `Person.transaction` it doesn't mean that the transaction is just for `Persons`. It's just a normal knex transaction, no matter what model you use to start it. You can even use the `Model` base class if you want.
+Note: Even if you start a transaction using `Person.transaction` it doesn't mean that the transaction is just for `people`. It's just a normal knex transaction, no matter what model you use to start it. You can even use the `Model` base class if you want.
 :::
 
 An alternative way to start a transaction is to use the [Model.startTransaction()](/api/model/static-methods.html#static-starttransaction) method:
@@ -73,23 +73,23 @@ The most straightforward way to use a transaction is to explicitly give it to ea
 
 ```js
 try {
-  const scrappy = await Person.transaction(async trx => {
-    const jennifer = await Person.query(trx).insert({
-      firstName: 'Jennifer',
-      lastName: 'Lawrence'
+  const theLongNight = await Person.transaction(async trx => {
+    const ada = await Person.query(trx).insert({
+      name: 'Ada Brook',
+      birthDate: '1970-03-02'
     });
 
-    const scrappy = await jennifer
-      .$relatedQuery('pets', trx)
-      .insert({ name: 'Scrappy' });
+    const theLongNight = await ada
+      .$relatedQuery('directedMovies', trx)
+      .insert({ title: 'The Long Night' });
 
-    return scrappy;
+    return theLongNight;
   });
 
-  console.log('Great success! Both Jennifer and Scrappy were inserted');
+  console.log('Great success! Both Ada and The Long Night were inserted');
 } catch (err) {
   console.log(
-    'Something went wrong. Neither Jennifer nor Scrappy were inserted'
+    'Something went wrong. Neither Ada nor The Long Night were inserted'
   );
 }
 ```
@@ -100,29 +100,29 @@ Note that you can pass either a normal knex instance or a transaction to [query]
 // `db` can be either a transaction or a knex instance or even
 // `null` or `undefined` if you have globally set the knex
 // instance using `Model.knex(knex)`.
-async function insertPersonAndPet(person, pet, db) {
-  const insertedPerson = await Person.query(db).insert(person);
+async function insertDirectorAndMovie(director, movie, db) {
+  const insertedDirector = await Person.query(db).insert(director);
 
-  return insertedPerson.$relatedQuery('pets', db).insert(pet);
+  return insertedDirector.$relatedQuery('directedMovies', db).insert(movie);
 }
 
-// All following four ways to call insertPersonAndPet work:
+// All following four ways to call insertDirectorAndMovie work:
 
 // 1.
 const trx = await Person.startTransaction();
-await insertPersonAndPet(person, pet, trx);
+await insertDirectorAndMovie(director, movie, trx);
 await trx.commit();
 
 // 2.
 await Person.transaction(async trx => {
-  await insertPersonAndPet(person, pet, trx);
+  await insertDirectorAndMovie(director, movie, trx);
 });
 
 // 3.
-await insertPersonAndPet(person, pet, Person.knex());
+await insertDirectorAndMovie(director, movie, Person.knex());
 
 // 4.
-await insertPersonAndPet(person, pet);
+await insertDirectorAndMovie(director, movie);
 ```
 
 ### Binding models to a transaction
@@ -133,24 +133,24 @@ The second way to use transactions avoids passing around a transaction object by
 const { transaction } = require('objection');
 
 try {
-  const scrappy = await transaction(Person, Animal, async (Person, Animal) => {
-    // Person and Animal inside this function are bound to a newly
-    // created transaction. The Person and Animal outside this function
+  const theLongNight = await transaction(Person, Movie, async (Person, Movie) => {
+    // Person and Movie inside this function are bound to a newly
+    // created transaction. The Person and Movie outside this function
     // are not! Even if you do `require('./models/Person')` inside this
     // function and start a query using the required `Person` it will
     // NOT take part in the transaction. Only the actual objects passed
     // to this function are bound to the transaction.
 
     await Person.query().insert({
-      firstName: 'Jennifer',
-      lastName: 'Lawrence'
+      name: 'Ada Brook',
+      birthDate: '1970-03-02'
     });
 
-    return Animal.query().insert({ name: 'Scrappy' });
+    return Movie.query().insert({ title: 'The Long Night' });
   });
 } catch (err) {
   console.log(
-    'Something went wrong. Neither Jennifer nor Scrappy were inserted'
+    'Something went wrong. Neither Ada nor The Long Night were inserted'
   );
 }
 ```
@@ -161,21 +161,21 @@ You only need to give the [objection.transaction](/api/objection/#transaction) f
 const { transaction } = require('objection');
 
 try {
-  const scrappy = await transaction(Person, async Person => {
-    const jennifer = await Person.query().insert({
-      firstName: 'Jennifer',
-      lastName: 'Lawrence'
+  const theLongNight = await transaction(Person, async Person => {
+    const ada = await Person.query().insert({
+      name: 'Ada Brook',
+      birthDate: '1970-03-02'
     });
 
-    // This creates a query using the `Animal` model class but we
-    // don't need to give `Animal` as one of the arguments for the
-    // transaction function because `jennifer` is an instance of
+    // This creates a query using the `Movie` model class but we
+    // don't need to give `Movie` as one of the arguments for the
+    // transaction function because `ada` is an instance of
     // the `Person` that is bound to a transaction.
-    return jennifer.$relatedQuery('pets').insert({ name: 'Scrappy' });
+    return ada.$relatedQuery('directedMovies').insert({ title: 'The Long Night' });
   });
 } catch (err) {
   console.log(
-    'Something went wrong. Neither Jennifer nor Scrappy were inserted'
+    'Something went wrong. Neither Ada nor The Long Night were inserted'
   );
 }
 ```
@@ -185,23 +185,23 @@ The only way you can mess up with the transactions is if you _explicitly_ start 
 ```js
 const { transaction } = require('objection');
 const Person = require('./models/Person');
-const Animal = require('./models/Animal');
+const Movie = require('./models/Movie');
 
 await transaction(Person, async BoundPerson => {
   // This will be executed inside the transaction.
-  const jennifer = await BoundPerson.query().insert({
-    firstName: 'Jennifer',
-    lastName: 'Lawrence'
+  const ada = await BoundPerson.query().insert({
+    name: 'Ada Brook',
+    birthDate: '1970-03-02'
   });
 
   // OH NO! This query is executed outside the transaction
-  // since the `Animal` class is not bound to the transaction.
-  await Animal.query().insert({ name: 'Scrappy' });
+  // since the `Movie` class is not bound to the transaction.
+  await Movie.query().insert({ title: 'The Long Night' });
 
   // OH NO! This query is executed outside the transaction
   // since the `Person` class is not bound to the transaction.
   // BoundPerson !== Person.
-  await Person.query().insert({ firstName: 'Bradley' });
+  await Person.query().insert({ name: 'Theo Grant' });
 });
 ```
 
@@ -215,25 +215,25 @@ await transaction(Person, async (Person, trx) => {
   // It can be passed to `transacting`, `query` etc.
   // methods, or used as a knex query builder.
 
-  const jennifer = await trx('persons').insert({
-    firstName: 'Jennifer',
-    lastName: 'Lawrence'
+  const ada = await trx('people').insert({
+    name: 'Ada Brook',
+    birthDate: '1970-03-02'
   });
 
-  const scrappy = await Animal.query(trx).insert({
-    name: 'Scrappy'
+  const theLongNight = await Movie.query(trx).insert({
+    title: 'The Long Night'
   });
 
-  const fluffy = await Animal.query()
+  const northernLights = await Movie.query()
     .transacting(trx)
     .insert({
-      name: 'Fluffy'
+      title: 'Northern Lights'
     });
 
   return {
-    jennifer,
-    scrappy,
-    fluffy
+    ada,
+    theLongNight,
+    northernLights
   };
 });
 ```
@@ -246,25 +246,25 @@ You can use `raw` to set the isolation level (among other things):
 
 ```js
 try {
-  const scrappy = await Person.transaction(async trx => {
+  const theLongNight = await Person.transaction(async trx => {
     await trx.raw('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
 
-    const jennifer = await Person.query(trx).insert({
-      firstName: 'Jennifer',
-      lastName: 'Lawrence'
+    const ada = await Person.query(trx).insert({
+      name: 'Ada Brook',
+      birthDate: '1970-03-02'
     });
 
-    const scrappy = await jennifer
-      .$relatedQuery('pets', trx)
-      .insert({ name: 'Scrappy' });
+    const theLongNight = await ada
+      .$relatedQuery('directedMovies', trx)
+      .insert({ title: 'The Long Night' });
 
-    return scrappy;
+    return theLongNight;
   });
 
-  console.log('Great success! Both Jennifer and Scrappy were inserted');
+  console.log('Great success! Both Ada and The Long Night were inserted');
 } catch (err) {
   console.log(
-    'Something went wrong. Neither Jennifer nor Scrappy were inserted'
+    'Something went wrong. Neither Ada nor The Long Night were inserted'
   );
 }
 ```

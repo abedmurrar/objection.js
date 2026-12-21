@@ -48,9 +48,7 @@ Tried and dropped, so they aren't tried again:
 
 Bugs that a script reproduced on the fork in the review of the upstream and dito issues (2026-11-18), or later, and that haven't shipped. The numbers stay as they were.
 
-| # | Item | Size | Checked | Notes |
-| --- | --- | --- | --- | --- |
-| 8 | `[ ]` **A patch with `joinRelated()` can't read the joined columns on Postgres and SQLite.** `Person.query().joinRelated('actedIn').where('actedIn.title', 'The Long Night').patch({ mentorId: ref('actedIn.directorId') })` builds `update "people" set "mentorId" = "actedIn"."directorId" where "people"."id" in (select ... inner join "movies" as "actedIn" ...)`: the joins are in the subquery, so the `set` names a table that isn't there, and Postgres fails with `missing FROM-clause entry for table "actedIn"` (SQLite: `no such column`). MySQL builds `update ... inner join ... set` and works. Postgres and SQLite 3.33+ have `update ... from` for this; or throw a clear error that says so. | medium | reproduced | Found while rewriting the docs on 2026-12-21. Filtering by the joined columns already works on every database; only reading them in the values of the patch fails. |
+None open. Fix 8, the values of an update with joins that read the joined tables on Postgres and SQLite, is in review.
 
 Shipped on 2026-12-20: fix 1, graph writes in the wrong order. It shipped one reproduced case at a time from 4.12.4 (#129) to 4.14.6, and its last two known cases, the rows that a `HasManyRelation` keeps below a row that moves to a new owner, in 4.16.2 (#195). A new case gets a row of its own.
 
@@ -117,6 +115,5 @@ What today's examples become: `Person` stays `Person`; its `pets` (has many) bec
 What gets picked next, across the sections, when nothing else is asked for:
 
 1. Docs item 1, one schema for every example.
-2. Fix 8, a patch with `joinRelated()` that reads the joined columns.
-3. Docs item 2, the recipes checked for 5.0 and new ones.
-4. Tests and tooling item 1, npm's publishing access: the owner's step.
+2. Docs item 2, the recipes checked for 5.0 and new ones.
+3. Tests and tooling item 1, npm's publishing access: the owner's step.

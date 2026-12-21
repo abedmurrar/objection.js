@@ -4,7 +4,7 @@ const chai = require('chai');
 const expect = require('expect.js');
 const { inheritModel } = require('../../lib/model/inheritModel');
 const { expectPartialEqual: expectPartEql } = require('./../../testUtils/testUtils');
-const { Model, QueryBuilder, ValidationError, raw } = require('../../');
+const { Model, QueryBuilder, ValidationError, raw, ref } = require('../../');
 const { isPostgres, isSqlite } = require('../../lib/utils/knexUtils');
 const mockKnexFactory = require('../../testUtils/mockKnex');
 
@@ -226,6 +226,21 @@ module.exports = (session) => {
         expect(numUpdated).to.equal(1);
         const rows = await session.knex('Model1').orderBy('id');
         expect(rows.map((it) => it.model1Prop1)).to.eql(['joined', 'hello 2', 'hello 3']);
+      });
+
+      // MySQL and MariaDB keep the joins in the update, and the values read the
+      // joined row there. Elsewhere they read it from a query of their own.
+      it('should read the joined tables in the values of a patch that a limit picks', async () => {
+        const numUpdated = await Model1.query()
+          .patch({ model1Prop1: ref('model1Relation2.model2_prop1') })
+          .joinRelated('model1Relation2')
+          .where('model1Relation2.id_col', 2)
+          .orderBy('Model1.id', 'desc')
+          .limit(1);
+
+        expect(numUpdated).to.equal(1);
+        const rows = await session.knex('Model1').orderBy('id');
+        expect(rows.map((it) => it.model1Prop1)).to.eql(['text 2', 'hello 2', 'hello 3']);
       });
 
       it('should only patch the related rows that an order and a limit pick', async () => {

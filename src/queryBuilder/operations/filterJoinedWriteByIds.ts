@@ -1,6 +1,7 @@
 import { withWhereScope } from '../whereScopes';
 import { isMySql, isSqlite } from '../../utils/knexUtils';
 import type { QueryBuilder } from './types';
+import { UpdateOperation } from './UpdateOperation';
 
 interface BuilderClass {
   JoinSelector: RegExp;
@@ -62,21 +63,65 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
 
   subquery.select(idProp.refs(subquery));
 
+  // MySQL and MariaDB compile the joins of updates and deletes, but have no
+  // limit in them: such a write keeps its joins and where clauses, and the
+  // subquery only picks the rows of the limit. Its values read the joined
+  // tables as they do without a limit.
+  const keepsJoins = isMySql(builder.unsafeKnex());
+
+  // Elsewhere the values of an update read the joined row from a query of
+  // their own, when there are joins: a write with only a limit has none.
+  if (!keepsJoins && builder.isUpdate() && builder.has(builderClass.JoinSelector)) {
+    setJoinedValueQuery(builder, idProp, notFromContext);
+  }
+
   // MySQL and MariaDB have no limit in an `in` subquery ("This version of
   // MariaDB doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'"), and
   // knex compiles an offset with a limit there. In a derived table they have
   // one. The subquery has no references to the write, so it can be one. MySQL
   // got it from WrapMysqlModifySubqueryTransformation, which MariaDB 10.3.2+
   // skips, as it allows subqueries of the same table.
-  if (withRange && isMySql(builder.unsafeKnex()) && subquery.has(RangeSelector)) {
+  if (keepsJoins && subquery.has(RangeSelector)) {
     subquery = modelClass.query().childQueryOf(builder).from(subquery.as('objection_limited_ids'));
   }
 
-  builder.clear(builderClass.WhereSelector);
-  builder.clear(builderClass.JoinSelector);
+  if (!keepsJoins) {
+    builder.clear(builderClass.WhereSelector);
+    builder.clear(builderClass.JoinSelector);
+  }
 
   withWhereScope(builder, () => builder.whereInComposite(idProp.refs(builder), subquery));
 }
+
+// The values of an update can read the joined tables, like
+// `patch({ mentorId: ref('actedIn.directorId') })`. They're read from a query
+// of the same row with the joins: the table is aliased there, and the row is
+// the one whose id is the id of the updated row.
+function setJoinedValueQuery(
+  builder: QueryBuilder,
+  idProp: ReturnType<ReturnType<QueryBuilder['modelClass']>['getIdRelationProperty']>,
+  notFromContext: (selector: RegExp) => RegExp | ((op: { name: string | null }) => boolean),
+): void {
+  const builderClass = builder.constructor as unknown as BuilderClass;
+  const modelClass = builder.modelClass();
+  // Forked, so that the alias doesn't become the alias of the update too.
+  const valueQuery = modelClass
+    .query()
+    .childQueryOf(builder, { fork: true })
+    .alias(JOINED_ROW_ALIAS)
+    .copyFrom(builder, notFromContext(builderClass.JoinSelector))
+    .copyFrom(builder, notFromContext(builderClass.WhereSelector));
+
+  valueQuery.whereComposite(idProp.refs(valueQuery), idProp.refs(builder));
+
+  builder.forEachOperation(true, (op) => {
+    if (op instanceof UpdateOperation) {
+      op.joinedValueQuery = valueQuery;
+    }
+  });
+}
+
+const JOINED_ROW_ALIAS = 'objection_joined_row';
 
 // Runs after the `onBuild()` hooks of a write with joins, a limit or an offset.
 // Those of the many-to-many writes have moved their joins, order and limit to
