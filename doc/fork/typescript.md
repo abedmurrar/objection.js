@@ -12,34 +12,34 @@ Relation properties no longer need to be declared next to `relationMappings`. Th
 import { Model, defineRelations } from 'objection';
 
 class Person extends Model {
-  static tableName = 'persons';
+  static tableName = 'people';
 
   id!: number;
-  firstName!: string;
+  name!: string;
 
   // Don't annotate the type (like `: RelationMappingsThunk`): that throws away
   // the information the types are inferred from.
   static relationMappings = defineRelations(() => ({
-    pets: {
+    directedMovies: {
       relation: Model.HasManyRelation,
-      modelClass: Animal,
-      join: { from: 'persons.id', to: 'animals.ownerId' },
+      modelClass: Movie,
+      join: { from: 'people.id', to: 'movies.directorId' },
     },
-    mom: {
+    mentor: {
       relation: Model.BelongsToOneRelation,
       modelClass: Person,
-      join: { from: 'persons.momId', to: 'persons.id' },
+      join: { from: 'people.mentorId', to: 'people.id' },
     },
-    movies: {
+    producedMovies: {
       relation: Model.ManyToManyRelation,
       modelClass: () => Movie,
       join: {
-        from: 'persons.id',
+        from: 'people.id',
         through: {
-          modelClass: PersonMovie,
-          from: 'persons_movies.personId',
-          to: 'persons_movies.movieId',
-          extra: ['role'],
+          modelClass: MovieProducer,
+          from: 'movie_producers.personId',
+          to: 'movie_producers.movieId',
+          extra: ['credit'],
         },
         to: 'movies.id',
       },
@@ -47,81 +47,77 @@ class Person extends Model {
   }));
 }
 
-const person = Person.fromJson({ firstName: 'Jennifer' });
+const person = Person.fromJson({ name: 'Ada Brook' });
 
 // fromJson() doesn't load anything, so every relation can be missing.
-person.pets; // Animal[] | undefined
-person.mom; // Person | null | undefined
+person.directedMovies; // Movie[] | undefined
+person.mentor; // Person | null | undefined
 // The `extra` columns of the join table are added to each related model.
-person.movies; // (Movie & { role: PersonMovie['role'] })[] | undefined
+person.producedMovies; // (Movie & { credit: MovieProducer['credit'] })[] | undefined
 ```
 
 ::: details The other models of the examples on this page
 
 ```ts
-class Animal extends Model {
-  static tableName = 'animals';
-
-  id!: number;
-  name!: string;
-  species!: string;
-  ownerId!: number | null;
-
-  static relationMappings = defineRelations(() => ({
-    owner: {
-      relation: Model.BelongsToOneRelation,
-      modelClass: Person,
-      join: { from: 'animals.ownerId', to: 'persons.id' },
-    },
-    toys: {
-      relation: Model.HasManyRelation,
-      modelClass: Toy,
-      join: { from: 'animals.id', to: 'toys.animalId' },
-    },
-  }));
-}
-
-class Toy extends Model {
-  static tableName = 'toys';
-
-  id!: number;
-  name!: string;
-  animalId!: number;
-}
-
 class Movie extends Model {
   static tableName = 'movies';
 
   id!: number;
   title!: string;
+  releaseYear!: number | null;
+  directorId!: number | null;
+
+  static relationMappings = defineRelations(() => ({
+    director: {
+      relation: Model.BelongsToOneRelation,
+      modelClass: Person,
+      join: { from: 'movies.directorId', to: 'people.id' },
+    },
+    reviews: {
+      relation: Model.HasManyRelation,
+      modelClass: Review,
+      join: { from: 'movies.id', to: 'reviews.movieId' },
+    },
+  }));
 }
 
-class PersonMovie extends Model {
-  static tableName = 'persons_movies';
+class Review extends Model {
+  static tableName = 'reviews';
+
+  id!: number;
+  movieId!: number;
+  score!: number;
+  body!: string | null;
+  createdAt!: Date;
+}
+
+class MovieProducer extends Model {
+  static tableName = 'movie_producers';
 
   personId!: number;
   movieId!: number;
-  role!: 'actor' | 'director';
+  credit!: 'producer' | 'executive producer';
 }
 ```
 
-`Person` also has the columns `momId!: number | null`, `address!: { street: string; city: string } | null` and `tags!: string[]`, which some examples use.
+`Person` also has the columns `mentorId!: number | null`, `contact!: { email: string; phone: string } | null` and `awards!: string[]`, which some examples use.
 
 :::
 
-In the comments on this page, `Animal` stands for the model with its inferred relations, and `ModelRow<Animal>` for a row of it. TypeScript shows these types as `Animal & InferredRelationProps<typeof Animal, Animal>` and `Row<Animal & InferredRelationProps<...>>`. In your own code, `ModelInstance<typeof Animal>` is that type (see below).
+In the comments on this page, `Movie` stands for the model with its inferred relations, and `ModelRow<Movie>` for a row of it. TypeScript shows these types as `Movie & InferredRelationProps<typeof Movie, Movie>` and `Row<Movie & InferredRelationProps<...>>`. In your own code, `ModelInstance<typeof Movie>` is that type (see below).
 
 The extra columns are also on the results of relation queries:
 
 ```ts
-// select "movies".*, "persons_movies"."role" as "role" from "movies"
-// inner join "persons_movies" on "movies"."id" = "persons_movies"."movieId"
-// where "persons_movies"."personId" in (1)
-const movies = await Person.relatedQuery('movies').for(1);
+// select "movies".*, "movie_producers"."credit" as "credit" from "movies"
+// inner join "movie_producers" on "movies"."id" = "movie_producers"."movieId"
+// where "movie_producers"."personId" in (1)
+const movies = await Person.relatedQuery('producedMovies').for(1);
 
-// `role` is typed 'actor' | 'director', so a typo in 'director' is a compile error.
-const directed = movies.filter((movie) => movie.role === 'director');
-directed.map((movie) => movie.title); // string[]
+// `credit` is typed 'producer' | 'executive producer', so a typo in
+// 'executive producer' is a compile error.
+const executive = movies.filter((movie) => movie.credit === 'executive producer');
+executive.map((movie) => movie.title); // string[]
 ```
 
 - To-many relations (`HasManyRelation`, `ManyToManyRelation`) are arrays. To-one relations (`BelongsToOneRelation`, `HasOneRelation`, `HasOneThroughRelation`) are `Model | null`, because objection sets them to `null` when there's no related model. The relation classes carry their cardinality as `RelationType<'one' | 'many'>`.
@@ -135,7 +131,7 @@ Inferred relations are added to the models objection creates: the results of `qu
 interface Person extends RelationsOf<typeof Person> {}
 ```
 
-It also works when relations lead back to the model, like `mom`, which refers to `Person` itself, and `pets`, which leads to `Animal`, whose `owner` refers to `Person`. That's with `relationMappings` written as an object, a function, a getter or with `defineRelations()`, and with `modelClass` written as a class or a function that returns one. Before 4.4.10, models like these got a circularity error, like `Type of property 'mom' circularly references itself in mapped type` or `Type 'Person' recursively references itself as a base type`.
+It also works when relations lead back to the model, like `mentor`, which refers to `Person` itself, and `directedMovies`, which leads to `Movie`, whose `director` refers to `Person`. That's with `relationMappings` written as an object, a function, a getter or with `defineRelations()`, and with `modelClass` written as a class or a function that returns one. Before 4.4.10, models like these got a circularity error, like `Type of property 'mentor' circularly references itself in mapped type` or `Type 'Person' recursively references itself as a base type`.
 
 `ModelInstance<typeof Person>` is the instance type with the inferred relations:
 
@@ -146,31 +142,31 @@ type PersonModel = ModelInstance<typeof Person>;
 
 // `new Person()` is a Person without the inferred relations. Annotate it to get them.
 const person: PersonModel = new Person();
-person.pets; // Animal[] | undefined
+person.directedMovies; // Movie[] | undefined
 ```
 
 ### Checked relation names in `relatedQuery()`
 
-`relatedQuery()` and `$relatedQuery()` only accept known relation names. If a name can't be checked, pass the related model type: `relatedQuery<Pet>(name)`.
+`relatedQuery()` and `$relatedQuery()` only accept known relation names. If a name can't be checked, pass the related model type: `relatedQuery<Movie>(name)`.
 
 `$relatedQuery()` of a to-one relation resolves to `Model | undefined`, because that's what it returns when there's no related model. Add `throwIfNotFound()` if you expect one.
 
 ```ts
-// The pets of persons 1 and 2. `where()` checks the columns of Animal.
-// select "animals".* from "animals" where "animals"."ownerId" in (1, 2) and "species" = 'dog'
-const dogs = await Person.relatedQuery('pets').for([1, 2]).where('species', 'dog');
-dogs; // ModelRow<Animal>[]
+// The movies of directors 1 and 2. `where()` checks the columns of Movie.
+// select "movies".* from "movies" where "movies"."directorId" in (1, 2) and "releaseYear" = 2024
+const recent = await Person.relatedQuery('directedMovies').for([1, 2]).where('releaseYear', 2024);
+recent; // ModelRow<Movie>[]
 
-Person.relatedQuery('pet'); // Error: ... not assignable to parameter of type 'UnknownRelationName'
+Person.relatedQuery('directedMovie'); // Error: ... not assignable to parameter of type 'UnknownRelationName'
 
 const person = await Person.query().findById(1).throwIfNotFound();
 
-const mom = await person.$relatedQuery('mom'); // ModelRow<Person> | undefined
-// Rejects with a NotFoundError when the person has no mom.
-const surelyMom = await person.$relatedQuery('mom').throwIfNotFound(); // ModelRow<Person>
+const mentor = await person.$relatedQuery('mentor'); // ModelRow<Person> | undefined
+// Rejects with a NotFoundError when the person has no mentor.
+const surelyMentor = await person.$relatedQuery('mentor').throwIfNotFound(); // ModelRow<Person>
 
 // A relation name only known at runtime: give the related model yourself.
-const related = await person.$relatedQuery<Animal>(relationName); // ModelRow<Animal>[]
+const related = await person.$relatedQuery<Movie>(relationName); // ModelRow<Movie>[]
 ```
 
 ## Results only contain the relations the query loaded
@@ -179,14 +175,14 @@ const related = await person.$relatedQuery<Animal>(relationName); // ModelRow<An
 
 ```ts
 const person = await Person.query().findById(1).throwIfNotFound();
-person.pets; // Error: Property 'pets' does not exist on type 'Row<Person & ...>'
+person.directedMovies; // Error: Property 'directedMovies' does not exist on type 'Row<Person & ...>'
 ```
 
 Rows can still be used anywhere a `Person` is expected:
 
 ```ts
 function greet(person: Person) {
-  return `Hello, ${person.firstName}`;
+  return `Hello, ${person.name}`;
 }
 
 greet(person); // OK: a row is a Person without the relation properties
@@ -194,110 +190,111 @@ greet(person); // OK: a row is a Person without the relation properties
 
 ### Graph methods add what they load
 
-`withGraphFetched()`, `withGraphJoined()`, `fetchGraph()` and `$fetchGraph()` add the relations they load to the result type. This includes nested relations, aliases (`'pets as animals'`, `$relation`) and repeated calls:
+`withGraphFetched()`, `withGraphJoined()`, `fetchGraph()` and `$fetchGraph()` add the relations they load to the result type. This includes nested relations, aliases (`'directedMovies as films'`, `$relation`) and repeated calls:
 
 ```ts
-const withPets = await Person.query()
-  .withGraphFetched('[pets.owner, mom]')
+const withMovies = await Person.query()
+  .withGraphFetched('[directedMovies.director, mentor]')
   .findById(1)
   .throwIfNotFound();
 
-withPets.pets[0].owner; // ModelRow<Person> | null
-withPets.mom; // ModelRow<Person> | null
-withPets.movies; // Error: not loaded
+withMovies.directedMovies[0].director; // ModelRow<Person> | null
+withMovies.mentor; // ModelRow<Person> | null
+withMovies.producedMovies; // Error: not loaded
 
 // $fetchGraph() can't change the type of `person`, so use the returned value.
-const fetched = await person.$fetchGraph('pets');
-fetched.pets; // ModelRow<Animal>[]
+const fetched = await person.$fetchGraph('directedMovies');
+fetched.directedMovies; // ModelRow<Movie>[]
 ```
 
-To-many relations are arrays. To-one relations are `| null`, or `| undefined` for relations declared as optional without `| null` (`mom?: Person`).
+To-many relations are arrays. To-one relations are `| null`, or `| undefined` for relations declared as optional without `| null` (`mentor?: Person`).
 
 `modifyGraph()` keeps the loaded relations, and `withGraphJoined()` adds them the same way as `withGraphFetched()`:
 
 ```ts
-const owners = await Person.query()
-  .withGraphFetched('pets.toys')
-  // `query` is a query builder of Animal, so 'species' and 'name' are checked.
-  .modifyGraph('pets', (query) => query.where('species', 'dog').orderBy('name'))
-  // objection still selects toys.animalId, which it needs to match toys to pets.
-  .modifyGraph('pets.toys', (query) => query.select('id', 'name'));
+const directors = await Person.query()
+  .withGraphFetched('directedMovies.reviews')
+  // `query` is a query builder of Movie, so 'releaseYear' and 'title' are checked.
+  .modifyGraph('directedMovies', (query) => query.where('releaseYear', 2024).orderBy('title'))
+  // objection still selects reviews.movieId, which it needs to match reviews to movies.
+  .modifyGraph('directedMovies.reviews', (query) => query.select('id', 'score'));
 
-owners[0].pets[0].toys; // ModelRow<Toy>[]
+directors[0].directedMovies[0].reviews; // ModelRow<Review>[]
 
-// One query with a join. Only the persons who own a dog are returned, and
-// `pets` only contains their dogs.
-const dogOwners = await Person.query()
-  .withGraphJoined('pets')
-  .where('pets.species', 'dog')
-  .orderBy('persons.id');
+// One query with a join. Only the people who directed a movie of 2024 are
+// returned, and `directedMovies` only contains those movies.
+const recentDirectors = await Person.query()
+  .withGraphJoined('directedMovies')
+  .where('directedMovies.releaseYear', 2024)
+  .orderBy('people.id');
 
-dogOwners[0].pets; // ModelRow<Animal>[]
+recentDirectors[0].directedMovies; // ModelRow<Movie>[]
 ```
 
 ### `Loaded<M, E>`
 
-`Loaded<M, E>` is the type of a model with the relations of expression `E` loaded, which is handy in annotations. For models with inferred relations, pass `ModelInstance<typeof Person>` as `M`. `Person` itself has no relation properties, so `Loaded<Person, 'pets'>` would type `pets` as `unknown`.
+`Loaded<M, E>` is the type of a model with the relations of expression `E` loaded, which is handy in annotations. For models with inferred relations, pass `ModelInstance<typeof Person>` as `M`. `Person` itself has no relation properties, so `Loaded<Person, 'directedMovies'>` would type `directedMovies` as `unknown`.
 
 ```ts
 import { Loaded, ModelInstance } from 'objection';
 
 type PersonModel = ModelInstance<typeof Person>;
 
-async function findWithPets(
+async function findWithMovies(
   id: number,
-): Promise<Loaded<PersonModel, 'pets.toys'> | undefined> {
-  return Person.query().findById(id).withGraphFetched('pets.toys');
+): Promise<Loaded<PersonModel, 'directedMovies.reviews'> | undefined> {
+  return Person.query().findById(id).withGraphFetched('directedMovies.reviews');
 }
 
-const found = await findWithPets(1);
-found?.pets[0].toys; // ModelRow<Toy>[] | undefined
+const found = await findWithMovies(1);
+found?.directedMovies[0].reviews; // ModelRow<Review>[] | undefined
 ```
 
 Functions that need some relations can say so in their parameter types. Callers then have to load them:
 
 ```ts
-// A person with their pets, the toys of the pets, and their mom.
-type PersonWithFamily = Loaded<PersonModel, '[pets.toys, mom]'>;
+// A person with the movies they directed, the reviews of the movies, and
+// their mentor.
+type PersonWithCareer = Loaded<PersonModel, '[directedMovies.reviews, mentor]'>;
 
-function toyNames(person: PersonWithFamily): string[] {
-  // No `?.` or `!` needed: the type says that pets and toys were loaded.
-  return person.pets.flatMap((pet) => pet.toys.map((toy) => toy.name));
+function reviewScores(person: PersonWithCareer): number[] {
+  // No `?.` or `!` needed: the type says that the movies and the reviews were loaded.
+  return person.directedMovies.flatMap((movie) => movie.reviews.map((review) => review.score));
 }
 
-const people = await Person.query().withGraphFetched('[pets.toys, mom]');
-people.map(toyNames); // string[][]
+const people = await Person.query().withGraphFetched('[directedMovies.reviews, mentor]');
+people.map(reviewScores); // number[][]
 
-const withPetsOnly = await Person.query().withGraphFetched('pets');
-withPetsOnly.map(toyNames);
-// Error: ... Property 'mom' is missing in type 'Row<Person & ...> & { pets: Row<Animal & ...>[]; }'
+const withMoviesOnly = await Person.query().withGraphFetched('directedMovies');
+withMoviesOnly.map(reviewScores);
+// Error: ... Property 'mentor' is missing in type 'Row<Person & ...> & { directedMovies: Row<Movie & ...>[]; }'
 ```
 
 ### When all relations are optional again
 
 The types can't see everything that loads relations. In these cases, the result has all of the model's relations as optional properties, as in objection 3:
 
-- After modifiers that don't return the query builder, and after named modifiers. To keep a modifier's relations in the types, return the query builder from it: `(query) => query.withGraphFetched('pets')`.
+- After modifiers that don't return the query builder, and after named modifiers. To keep a modifier's relations in the types, return the query builder from it: `(query) => query.withGraphFetched('directedMovies')`.
 - With relation expressions that aren't known at compile time, like a `string` variable.
 - After `insertGraph()`, `upsertGraph()` and `castTo(Model)`.
 - On query builders whose type is written out explicitly: `const query: QueryBuilder<Person> = ...`.
-- On models with `private` or `protected` members, and models that declare a relation as required (`pets!: Pet[]`). Rows of these models couldn't be used where the model is expected otherwise.
+- On models with `private` or `protected` members, and models that declare a relation as required (`directedMovies!: Movie[]`). Rows of these models couldn't be used where the model is expected otherwise.
 
-Query builders change in place, but their types don't. A call like `query.withGraphFetched('pets')` whose return value isn't used doesn't change the type of `query`. Chain the calls instead, or give `query` an explicit type. An explicit type is what you want when a relation is only loaded sometimes:
+Query builders change in place, but their types don't. A call like `query.withGraphFetched('directedMovies')` whose return value isn't used doesn't change the type of `query`. Chain the calls instead, or give `query` an explicit type. An explicit type is what you want when a relation is only loaded sometimes:
 
 ```ts
 // With the explicit type, the result has all relations as optional properties.
 const query: QueryBuilder<PersonModel> = Person.query();
 
-if (includePets) {
-  query.withGraphFetched('pets');
+if (includeMovies) {
+  query.withGraphFetched('directedMovies');
 }
 
 const people = await query;
-people[0].pets; // Animal[] | undefined
+people[0].directedMovies; // Movie[] | undefined
 
 // Without it, `query` keeps the type of Person.query(), which loads nothing,
-// and `people[0].pets` is a compile error even when includePets is true.
+// and `people[0].directedMovies` is a compile error even when includeMovies is true.
 ```
 
 ## Relation expressions are checked
@@ -305,65 +302,65 @@ people[0].pets; // Animal[] | undefined
 A type-level parser follows the runtime grammar of relation expressions, in string and object notation. `withGraphFetched()`, `withGraphJoined()`, `fetchGraph()`, `$fetchGraph()`, `modifyGraph()`, `allowGraph()` and `joinRelated()` (and its variants) reject unknown relations, syntax errors, and `$modify` functions written for another model:
 
 ```ts
-Person.query().withGraphFetched('pet');
-// Error: ... parameter of type '"Unknown relation \"pet\""'
+Person.query().withGraphFetched('directedMovie');
+// Error: ... parameter of type '"Unknown relation \"directedMovie\""'
 
-Person.query().withGraphFetched('[pets, mom.pets.toyz]');
-// Error: ... '"Unknown relation \"toyz\" at \"mom.pets\""'
+Person.query().withGraphFetched('[directedMovies, mentor.directedMovies.reviewz]');
+// Error: ... '"Unknown relation \"reviewz\" at \"mentor.directedMovies\""'
 
-Person.query().withGraphFetched('[pets, mom');
+Person.query().withGraphFetched('[directedMovies, mentor');
 // Error: ... '"Missing \"]\" in relation expression"'
 
-Person.query().withGraphFetched({ pets: { toyz: true } });
-// Error: ... '"Unknown relation \"toyz\" at \"pets\""'
+Person.query().withGraphFetched({ directedMovies: { reviewz: true } });
+// Error: ... '"Unknown relation \"reviewz\" at \"directedMovies\""'
 ```
 
-The callback of `modifyGraph()` gets the query builder of the related model, including for aliases. You can still pass the model explicitly: `modifyGraph<Pet>(expr, modifier)`.
+The callback of `modifyGraph()` gets the query builder of the related model, including for aliases. You can still pass the model explicitly: `modifyGraph<Movie>(expr, modifier)`.
 
 **Opt out:** pass the expression type for a single call, as in `withGraphFetched<string>(expression)`. Expressions typed as `string` aren't checked. Neither is anything after `castTo(Model)`. For relations that exist at runtime but not in the types, declare a property (`memberships?: Membership[]`) or use inferred `relationMappings`.
 
 ## Named modifiers are checked
 
-The fork can know a model's modifiers when the static `modifiers` is an object without a type annotation, or a getter. In that case, modifier names are checked in `modify('name', ...args)`, in lists of modifiers, and in relation expressions (`'pets(onlyDogs)'`, `$modify: 'onlyDogs'`). The arguments are typed by the modifier:
+The fork can know a model's modifiers when the static `modifiers` is an object without a type annotation, or a getter. In that case, modifier names are checked in `modify('name', ...args)`, in lists of modifiers, and in relation expressions (`'directedMovies(onlyRecent)'`, `$modify: 'onlyRecent'`). The arguments are typed by the modifier:
 
 ```ts
 class Person extends Model {
-  static tableName = 'persons';
+  static tableName = 'people';
 
   id!: number;
-  firstName!: string;
-  gender!: 'male' | 'female';
-  parentId!: number | null;
+  name!: string;
+  birthDate!: string | null;
+  mentorId!: number | null;
 
   static relationMappings = defineRelations(() => ({
-    children: {
+    mentees: {
       relation: Model.HasManyRelation,
       modelClass: Person,
-      join: { from: 'persons.id', to: 'persons.parentId' },
+      join: { from: 'people.id', to: 'people.mentorId' },
     },
   }));
 
   // No type annotation here, so the names and the parameters are known.
   static modifiers = {
-    filterGender(query: QueryBuilder<Person>, gender: 'male' | 'female') {
-      query.where(Person.ref('gender'), gender);
+    orderByBirthDate(query: QueryBuilder<Person>, direction: 'asc' | 'desc') {
+      query.orderBy(Person.ref('birthDate'), direction);
     },
     // Modifiers in relation expressions are called without arguments.
     orderByName(query: QueryBuilder<Person>) {
-      query.orderBy('firstName');
+      query.orderBy('name');
     },
   };
 }
 
-Person.query().modify('filterGender', 'female');
-Person.query().modify('filterGender', 'x'); // Error: 'x' isn't 'male' | 'female'
-Person.query().modify('filterGendr'); // Error: Unknown modifier "filterGendr"
-Person.query().withGraphFetched('children(filterGendr)'); // Error
+Person.query().modify('orderByBirthDate', 'desc');
+Person.query().modify('orderByBirthDate', 'x'); // Error: 'x' isn't 'asc' | 'desc'
+Person.query().modify('orderByBirthDat'); // Error: Unknown modifier "orderByBirthDat"
+Person.query().withGraphFetched('mentees(orderByBirthDat)'); // Error
 
-// The children are loaded, but the types can't see what a named modifier
-// does, so each child has all of its relations as optional properties.
-const people = await Person.query().withGraphFetched('children(orderByName)');
-people[0].children; // Person[]
+// The mentees are loaded, but the types can't see what a named modifier
+// does, so each mentee has all of its relations as optional properties.
+const people = await Person.query().withGraphFetched('mentees(orderByName)');
+people[0].mentees; // Person[]
 ```
 
 **Opt out:** annotate the property, as in `static modifiers: Modifiers = { ... }`. Names added with `modifiers()`, or by a modifier the types can't see, aren't known, so names aren't checked after them.
@@ -374,38 +371,38 @@ Modifier _functions_ passed to `modify()` are always checked. Only the model typ
 
 `Model.ref()` only accepts:
 
-- columns of the model, optionally qualified with a table or an alias (`'p.firstName'`)
+- columns of the model, optionally qualified with a table or an alias (`'p.name'`)
 - `'*'`
-- fields of JSON columns (`'address:street'`). The first key is checked when the column type has known keys.
+- fields of JSON columns (`'contact:email'`). The first key is checked when the column type has known keys.
 
 Relations and methods aren't columns.
 
 ```ts
-Person.ref('firstName'); // ReferenceBuilder<string>
-Person.ref('middleName'); // Error: not a column
-Person.ref('address:zip'); // Error: unknown key of `address`
-Person.ref('address:street').castInt(); // ReferenceBuilder<number | null>
+Person.ref('name'); // ReferenceBuilder<string>
+Person.ref('nickname'); // Error: not a column
+Person.ref('contact:fax'); // Error: unknown key of `contact`
+Person.ref('contact:phone').castInt(); // ReferenceBuilder<number | null>
 ```
 
-`ReferenceBuilder<T>` carries the type of the referenced value, and the casts change it. The [expression methods](./expressions.md) use it to check values: `Lesson.ref('order').eq('2')` is an error when `order` is a number.
+`ReferenceBuilder<T>` carries the type of the referenced value, and the casts change it. The [expression methods](./expressions.md) use it to check values: `Movie.ref('releaseYear').eq('2024')` is an error when `releaseYear` is a number.
 
 `Model.ref()` adds the table name, so the columns stay unambiguous when the query joins other tables:
 
 ```ts
-// `address` is typed { street: string; city: string } | null, so 'address:city'
-// is accepted and 'address:zip' isn't.
+// `contact` is typed { email: string; phone: string } | null, so 'contact:email'
+// is accepted and 'contact:fax' isn't.
 await Person.query()
-  .select('id', Person.ref('address:city').castText().as('city'))
-  .where(Person.ref('address:city').castText(), 'Helsinki')
-  .orderBy(Person.ref('firstName'));
+  .select('id', Person.ref('contact:email').castText().as('email'))
+  .where(Person.ref('contact:email').castText(), 'ada@example.com')
+  .orderBy(Person.ref('name'));
 ```
 
 ```sql
 -- postgres
-select "id", CAST("persons"."address"#>>'{city}' AS text) as "city"
-from "persons"
-where CAST("persons"."address"#>>'{city}' AS text) = 'Helsinki'
-order by "persons"."firstName" asc
+select "id", CAST("people"."contact"#>>'{email}' AS text) as "email"
+from "people"
+where CAST("people"."contact"#>>'{email}' AS text) = 'ada@example.com'
+order by "people"."name" asc
 ```
 
 **Opt out:** pass the expression as a type argument, as in `Person.ref<'legacy_column'>('legacy_column')`. Use `<string>` in generic code that works with any model class. Models that declare no columns accept any string.
@@ -415,12 +412,12 @@ order by "persons"."firstName" asc
 `patch()`, `update()`, the `*AndFetch()` variants and `onConflict().merge()` accept field expression keys of JSON columns:
 
 ```ts
-// Only changes `street`. The other keys of `address` are kept.
-await Person.query().patch({ 'address:street': 'Main street' });
-// `tags` is a JSON array column: set its first item.
-await Person.query().findById(1).patch({ 'tags:[0]': 'first' });
-await Person.query().patch({ 'firstName:a': 1 }); // Error: not a JSON column
-await Person.query().insert({ 'address:street': 'x' }); // Error: insert doesn't support them
+// Only changes `email`. The other keys of `contact` are kept.
+await Person.query().patch({ 'contact:email': 'ada@example.com' });
+// `awards` is a JSON array column: set its first item.
+await Person.query().findById(1).patch({ 'awards:[0]': 'Best Director' });
+await Person.query().patch({ 'name:a': 1 }); // Error: not a JSON column
+await Person.query().insert({ 'contact:email': 'x' }); // Error: insert doesn't support them
 ```
 
 ## Typed `fn` and `ref`
@@ -428,25 +425,25 @@ await Person.query().insert({ 'address:street': 'x' }); // Error: insert doesn't
 `FunctionBuilder<T>` carries the result type of the function. The [expression methods](./expressions.md) use it to check the values a function is compared with. The [MySQL helpers](./mysql.md#fn-helpers-for-mysql-functions) also check their argument counts and keywords:
 
 ```ts
-fn.dateFormat(Event.ref('startsAt'), '%Y-%m'); // FunctionBuilder<string | null>
-fn.timestampDiff('day', Event.ref('startsAt'), fn.now()); // FunctionBuilder<number | null>
+fn.dateFormat(Review.ref('createdAt'), '%Y-%m'); // FunctionBuilder<string | null>
+fn.timestampDiff('day', Review.ref('createdAt'), fn.now()); // FunctionBuilder<number | null>
 fn.timestampDiff('days', ref('a'), ref('b')); // Error: invalid unit
 fn.rowNumber().as('rn'); // Error: window functions need over()
 fn.coalesce(ref('a')).filter(ref('b')); // Error: filter() is only on aggregates
 
 // TIMESTAMPDIFF() returns a number, so it can't be compared with a string.
-fn.timestampDiff('day', Event.ref('startsAt'), fn.now()).gt(30);
-fn.timestampDiff('day', Event.ref('startsAt'), fn.now()).gt('30'); // Error
+fn.timestampDiff('day', Review.ref('createdAt'), fn.now()).gt(30);
+fn.timestampDiff('day', Review.ref('createdAt'), fn.now()).gt('30'); // Error
 ```
 
 `fn.case()` results are the union of their branches. Without `else()`, `null` is part of the union:
 
 ```ts
-fn.case().when(Event.ref('id').in(ids), 'manual').else('scraped'); // FunctionBuilder<'manual' | 'scraped'>
-fn.case().when(Event.ref('id').in(ids), 'manual'); // CaseBuilder<'manual'>, a FunctionBuilder<'manual' | null>
+fn.case().when(Movie.ref('id').in(ids), 'featured').else('regular'); // FunctionBuilder<'featured' | 'regular'>
+fn.case().when(Movie.ref('id').in(ids), 'featured'); // CaseBuilder<'featured'>, a FunctionBuilder<'featured' | null>
 ```
 
-`select()` doesn't add selected expressions to the result type: `await Event.query().select(fn.dateFormat(...).as('month'))` is still `ModelRow<Event>[]`. Use [`castTo<T>()`](#runafter-and-castto-t-set-the-result-type) to type rows with computed columns.
+`select()` doesn't add selected expressions to the result type: `await Review.query().select(fn.dateFormat(...).as('month'))` is still `ModelRow<Review>[]`. Use [`castTo<T>()`](#runafter-and-castto-t-set-the-result-type) to type rows with computed columns.
 
 ## Custom query builders need one declaration
 
@@ -486,10 +483,10 @@ class BaseModel extends Model {
 }
 
 class Person extends BaseModel {
-  static tableName = 'persons';
+  static tableName = 'people';
 
   id!: number;
-  firstName!: string;
+  name!: string;
   deletedAt!: Date | null;
 }
 
@@ -505,40 +502,40 @@ const numDeleted = await Person.query().where('id', 1).softDelete(); // number
 
 ### Builder methods that load relations
 
-Inside a builder method `this` is generic: the types don't know that the builder belongs to `Message`, so they can't check relation names on their own. Give the model as a type argument, as `modifyGraph<RM>()` already took. To also say which relations the method loads, give the expression as a second type argument and use the `WithGraphQueryBuilder` type:
+Inside a builder method `this` is generic: the types don't know that the builder belongs to `Movie`, so they can't check relation names on their own. Give the model as a type argument, as `modifyGraph<RM>()` already took. To also say which relations the method loads, give the expression as a second type argument and use the `WithGraphQueryBuilder` type:
 
 ```ts
 import { type ModelInstance, type WithGraphQueryBuilder } from 'objection';
 
-type MessageModel = ModelInstance<typeof Message>;
-type UserModel = ModelInstance<typeof User>;
+type MovieModel = ModelInstance<typeof Movie>;
+type PersonModel = ModelInstance<typeof Person>;
 
-class MessageQueryBuilder<
+class MovieQueryBuilder<
   M extends Model,
   R = M[],
   S extends QueryBuilderState = DefaultQueryBuilderState<M, R>,
 > extends QueryBuilder<M, R, S> {
-  declare '~rebind': MessageQueryBuilder<this['~M'], this['~R'], this['~S']>;
+  declare '~rebind': MovieQueryBuilder<this['~M'], this['~R'], this['~S']>;
 
   // The model only: the query builder stays `this`.
   forBasic(): this {
-    return this.withGraphFetched<MessageModel>('[user, threadedMessage]')
-      .modifyGraph<UserModel>('user', (user) => user.forBasic())
-      .modifyGraph<MessageModel>('threadedMessage', (threaded) => threaded.forInfo());
+    return this.withGraphFetched<MovieModel>('[director, producers]')
+      .modifyGraph<PersonModel>('director', (director) => director.forBasic())
+      .modifyGraph<PersonModel>('producers', (producers) => producers.forBasic());
   }
 
   // The model and the expression: the expression is checked against the
-  // model, and the rows of `Message.query().withUser()` have `user`.
-  withUser(): WithGraphQueryBuilder<this, 'user'> {
-    return this.withGraphFetched<MessageModel, 'user'>('user').modifyGraph<UserModel>(
-      'user',
-      (user) => user.forBasic(),
+  // model, and the rows of `Movie.query().withDirector()` have `director`.
+  withDirector(): WithGraphQueryBuilder<this, 'director'> {
+    return this.withGraphFetched<MovieModel, 'director'>('director').modifyGraph<PersonModel>(
+      'director',
+      (director) => director.forBasic(),
     );
   }
 }
 
-const messages = await Message.query().withUser();
-messages[0].user; // User | null
+const movies = await Movie.query().withDirector();
+movies[0].director; // Person | null
 ```
 
 In a builder method, `modifyGraph()` takes the related model as a type argument too, since the types can't look it up from a generic `this`. `withGraphJoined()` and `allowGraph()` take the same type arguments as `withGraphFetched()`. Outside builder methods, where the model is known, call them without type arguments, and relation names are checked as before.
@@ -560,19 +557,19 @@ A callback that returns something else changes the result type, as before, and t
 
 ### Builders in their own files
 
-A builder in its own file usually imports its model, for `Message.ref()`, while the model imports the builder. When the builder's file is loaded first, the model's class body runs before the builder's module has finished loading, and `static QueryBuilder = MessageQueryBuilder` is `undefined`. A getter is read only when a query is built, so it works in either order:
+A builder in its own file usually imports its model, for `Movie.ref()`, while the model imports the builder. When the builder's file is loaded first, the model's class body runs before the builder's module has finished loading, and `static QueryBuilder = MovieQueryBuilder` is `undefined`. A getter is read only when a query is built, so it works in either order:
 
 ```ts
-class Message extends BaseModel {
+class Movie extends BaseModel {
   static get QueryBuilder() {
-    return MessageQueryBuilder;
+    return MovieQueryBuilder;
   }
 
-  declare QueryBuilderType: MessageQueryBuilder<this>;
+  declare QueryBuilderType: MovieQueryBuilder<this>;
 }
 ```
 
-`Message.query()` is typed as a `MessageQueryBuilder` with the getter too.
+`Movie.query()` is typed as a `MovieQueryBuilder` with the getter too.
 
 `select()` doesn't narrow the row type in builder methods either: a method that selects a few columns still returns rows typed with all of them, and the columns it didn't select are `undefined` at runtime. Use [`castTo<T>()`](#runafter-and-castto-t-set-the-result-type) to type rows with only some columns.
 
@@ -581,7 +578,7 @@ class Message extends BaseModel {
 ```ts
 // string[]
 const names = await Person.query().runAfter((people) =>
-  people.map((it) => it.firstName),
+  people.map((it) => it.name),
 );
 
 // Row | undefined
@@ -590,30 +587,30 @@ const row = await Person.query().castTo<Row[]>().first();
 
 A `runAfter()` callback that returns nothing makes the result `undefined`, which is what happens at runtime. The methods that change the result kind (`first()`, `throwIfNotFound()`, ...) start from the type that `castTo<T>()` set. Union result types like `Person[] | Person | number` are preserved.
 
-`castTo<T>()` is how to type queries that select computed columns, like reports. It only changes the type: the rows are still `Animal` instances at runtime, with the selected columns as properties.
+`castTo<T>()` is how to type queries that select computed columns, like reports. It only changes the type: the rows are still `Movie` instances at runtime, with the selected columns as properties.
 
 ```ts
 // postgres returns count(*) as a string (it's a bigint). SQLite and MySQL return a number.
-type SpeciesCount = { species: string; count: number | string };
+type DirectorCount = { directorId: number | null; count: number | string };
 
-// select "species", count(*) as "count" from "animals" group by "species" order by "count" desc
-const counts = await Animal.query()
-  .select('species')
+// select "directorId", count(*) as "count" from "movies" group by "directorId" order by "count" desc
+const counts = await Movie.query()
+  .select('directorId')
   .count('* as count')
-  .groupBy('species')
+  .groupBy('directorId')
   .orderBy('count', 'desc')
-  .castTo<SpeciesCount[]>();
+  .castTo<DirectorCount[]>();
 
-counts; // SpeciesCount[], like [{ species: 'dog', count: 2 }, { species: 'cat', count: 1 }]
+counts; // DirectorCount[], like [{ directorId: 1, count: 2 }, { directorId: 6, count: 1 }]
 
-// first() after castTo() starts from SpeciesCount[].
-const mostCommon = await Animal.query()
-  .select('species')
+// first() after castTo() starts from DirectorCount[].
+const busiest = await Movie.query()
+  .select('directorId')
   .count('* as count')
-  .groupBy('species')
+  .groupBy('directorId')
   .orderBy('count', 'desc')
-  .castTo<SpeciesCount[]>()
-  .first(); // SpeciesCount | undefined
+  .castTo<DirectorCount[]>()
+  .first(); // DirectorCount | undefined
 ```
 
 ## `AnyQueryBuilder<M>`
@@ -625,10 +622,10 @@ import { AnyQueryBuilder } from 'objection';
 
 // Works on Person.query(), findById(), patch(), ... queries.
 export function byName(query: AnyQueryBuilder<Person>, name: string) {
-  query.where('firstName', name);
+  query.where('name', name);
 }
 
-await Person.query().findById(1).modify(byName, 'Jennifer');
+await Person.query().findById(1).modify(byName, 'Ada Brook');
 await Person.query().modify(byName, 1); // Error: name must be a string
 
 // Generic over the query builder, so the caller gets its own type back.
@@ -636,7 +633,7 @@ function paginate<QB extends AnyQueryBuilder>(query: QB, page: number): QB {
   return query.limit(10).offset(page * 10);
 }
 
-// select "persons".* from "persons" order by "id" asc limit 10 offset 20
+// select "people".* from "people" order by "id" asc limit 10 offset 20
 const third = await paginate(Person.query().orderBy('id'), 2); // ModelRow<Person>[]
 ```
 
@@ -645,7 +642,7 @@ const third = await paginate(Person.query().orderBy('id'), 2); // ModelRow<Perso
 `ModelProps<M>` and `ModelRelations<M>` now count these properties as relations:
 
 - properties typed `Model | null`
-- properties typed as a union of a model and an array of models, like `pet?: Pet | Pet[]`
+- properties typed as a union of a model and an array of models, like `movie?: Movie | Movie[]`
 
 They also skip `QueryBuilderType` and the `~` keys.
 
@@ -687,13 +684,13 @@ function TimeStamps() {
 }
 
 class Person extends TimeStamps()(Model) {
-  static tableName = 'persons';
+  static tableName = 'people';
 
   name!: string;
 }
 
 // Person.query() is still a query builder of Person.
-const row = await Person.query().where('name', 'Jennifer').first();
+const row = await Person.query().where('name', 'Ada Brook').first();
 row?.name; // string | undefined
 row?.createdAt; // Date | undefined (the column added by the mixin)
 ```
