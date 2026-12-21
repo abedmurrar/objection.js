@@ -55,8 +55,8 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | --- | --- |
 | use another id column than `id` | [Custom id column](/recipes/custom-id-column.md) |
 | use an id of several columns | [Composite keys](/recipes/composite-keys.md) |
-| set `createdAt` and `updatedAt` | [Timestamps](/recipes/timestamps.md) |
-| give a property a default | [Default values](/recipes/default-values.md) |
+| set `createdAt` and `updatedAt` | [Timestamps](/recipes/timestamps.md#timestamps) |
+| give a property a default | [Default values](/recipes/timestamps.md#a-fixed-default) |
 | validate with my own rules | [Custom validation](/recipes/custom-validation.md) |
 | validate with Zod | [Zod](/recipes/custom-validation.md#zod) |
 | keep `snake_case` in the database and `camelCase` in the code | [Snake case to camel case conversion](/recipes/snake-case-to-camel-case-conversion.md) |
