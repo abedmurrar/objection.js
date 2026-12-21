@@ -160,5 +160,5 @@ console.log(movies[0].actors[0].contact); // undefined
 ## Related recipes
 
 - [Paging](/recipes/paging.md): `cursorPage()` for infinite scrolling, without a count
-- [Testing the SQL of a query](/recipes/testing-sql.md): check the filters without a database
+- [Testing](/recipes/testing-sql.md): check the filters without a database
 - [Error handling](/recipes/error-handling.md): turn the errors into responses

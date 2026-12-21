@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Docs
+
+- The [testing](/recipes/testing-sql.md#against-a-real-database) recipe covers tests against a real database, each one rolled back, and [custom validation](/recipes/custom-validation.md#zod) has a validator for Zod schemas.
+
 ## 5.0.1 (2026-12-21)
 
 ### Bug fixes

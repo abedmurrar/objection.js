@@ -57,7 +57,8 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | use an id of several columns | [Composite keys](/recipes/composite-keys.md) |
 | set `createdAt` and `updatedAt` | [Timestamps](/recipes/timestamps.md) |
 | give a property a default | [Default values](/recipes/default-values.md) |
-| validate with my own rules or library | [Custom validation](/recipes/custom-validation.md) |
+| validate with my own rules | [Custom validation](/recipes/custom-validation.md) |
+| validate with Zod | [Zod](/recipes/custom-validation.md#zod) |
 | keep `snake_case` in the database and `camelCase` in the code | [Snake case to camel case conversion](/recipes/snake-case-to-camel-case-conversion.md) |
 | write a plugin in TypeScript | [TypeScript plugins](/recipes/plugins.md) |
 
@@ -69,7 +70,8 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | page a list, or scroll it without end | [Paging](/recipes/paging.md) |
 | turn database errors into responses | [Error handling](/recipes/error-handling.md) |
 | give each customer a database | [Multitenancy using multiple databases](/recipes/multitenancy-using-multiple-databases.md) |
-| test a query without a database | [Testing the SQL of a query](/recipes/testing-sql.md) |
+| test a query without a database | [The SQL of a query](/recipes/testing-sql.md#the-sql-of-a-query) |
+| test against a real database, and roll each test back | [Testing against a real database](/recipes/testing-sql.md#against-a-real-database) |
 
 ## Speed and monitoring
 
