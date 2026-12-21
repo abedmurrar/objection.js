@@ -1,6 +1,6 @@
 {
   "name": "objection-example-koa",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "description": "Objection.js koa example",
   "main": "app.js",
   "scripts": {

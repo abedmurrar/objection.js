@@ -1,6 +1,6 @@
 {
   "name": "objection-example-minimal",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "description": "Objection.js minimal example project",
   "main": "app.js",
   "scripts": {
