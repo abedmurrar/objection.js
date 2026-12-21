@@ -14,10 +14,9 @@ const Knex = require('knex');
 const knexCache = new Map();
 
 app.use((req, res, next) => {
-  
-  // Function that parses the tenant id from path, header, query parameter etc.
-  // and returns an instance of knex. You should cache the knex instances and
-  // not create a new one for each query. Knex takes care of connection pooling.
+  // Returns the knex instance of the request's tenant. The instances are
+  // cached: create one for each tenant, not for each request, as each one
+  // has its own pool of connections.
   const knex = getKnexForRequest(req, knexCache);
 
   req.models = {
@@ -29,24 +28,33 @@ app.use((req, res, next) => {
   next();
 });
 
+// The knex config of each tenant, from your configuration.
+const tenantConfigs = {
+  north: { client: 'mysql2', connection: { database: 'north' /* , ... */ } },
+  harbor: { client: 'mysql2', connection: { database: 'harbor' /* , ... */ } }
+};
+
 function getKnexForRequest(req, knexCache) {
-  // If you pass the tenant id as a query parameter, you would do something
-  // like this.
-  let tenantId = req.query.tenantId;
+  // Take the tenant from what your authentication middleware has verified,
+  // like the user's session or token, never from a value the client sends
+  // as it likes, such as a query parameter: that would let any user open
+  // another tenant's database.
+  const tenantId = req.user.tenantId;
+
+  // Only known tenants get a knex instance. An id that isn't checked would
+  // create a new pool for each value sent.
+  if (!Object.hasOwn(tenantConfigs, tenantId)) {
+    throw new Error(`unknown tenant ${tenantId}`);
+  }
+
   let knex = knexCache.get(tenantId);
 
   if (!knex) {
-    knex = Knex(knexConfigForTenant(tenantId));
+    knex = Knex(tenantConfigs[tenantId]);
     knexCache.set(tenantId, knex);
   }
 
   return knex;
-}
-
-function knexConfigForTenant(tenantId) {
-  return {
-    // The correct knex config object for the given tenant.
-  };
 }
 
 app.get('/movies/:id', async (req, res) => {

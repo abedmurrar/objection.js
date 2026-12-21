@@ -2,114 +2,99 @@
 
 Sometimes when you have a many-to-many relationship, you want to store some properties in the join (pivot) table and still join them with the related objects. In objection, these properties can be defined as `extra` properties of many-to-many relationship.
 
-Let's consider a schema like this:
+In the [example schema](/guide/example-schema.md), the join table of actors and movies has two such columns:
 
 ```js
-exports.up = knex => {
-  return knex.schema
-    .createTable('actors', table => {
-      table.increments('id').primary();
-      table.string('name');
-    })
-    .createTable('movies', table => {
-      table.increments('id').primary();
-      table.string('name');
-    })
-    .createTable('actors_movies', table => {
-      table.integer('actorId').references('actors.id');
-      table.integer('movieId').references('movies.id');
-      // The actor's character's name in the movie.
-      table.string('characterName');
-    });
-};
+await knex.schema.createTable('movie_actors', (table) => {
+  table.integer('movieId').unsigned().notNullable();
+  table.integer('personId').unsigned().notNullable();
+  // The actor's character in the movie, and their place in the credits.
+  table.string('characterName');
+  table.integer('billingOrder');
+  table.primary(['movieId', 'personId']);
+});
 ```
 
-In this schema, `characterName` is the `extra` property. When we fetch movies for an actor, we want the movie objects to contain the `characterName` in addition to normal movie properties.
-
-You can define your [relationMapping](/api/model/static-properties.html#static-relationmappings) like this:
+When we fetch the movies of an actor, we want the movie objects to have the `characterName` and the `billingOrder` next to the columns of the movie. List them in the `extra` of the [relationMapping](/api/model/static-properties.html#static-relationmappings):
 
 ```js
-class Actor extends Model {
-  static get relationMappings() {
-    return {
-      movies: {
-        relation: Model.ManyToManyRelation,
-        modelClass: Movie,
-        join: {
-          from: 'actors.id',
-          through: {
-            from: 'actors_movies.actorId',
-            to: 'actors_movies.movieId',
-            extra: ['characterName']
-          },
-          to: 'movies.id'
-        }
+class Person extends Model {
+  static tableName = 'people';
+
+  static relationMappings = () => ({
+    actedIn: {
+      relation: Model.ManyToManyRelation,
+      modelClass: Movie,
+      join: {
+        from: 'people.id',
+        through: {
+          from: 'movie_actors.personId',
+          to: 'movie_actors.movieId',
+          extra: ['characterName', 'billingOrder']
+        },
+        to: 'movies.id'
       }
-    };
-  }
+    }
+  });
 }
 ```
 
-You can give a different name for the property in the result by providing an object:
+You can give a property a different name than its column with an object:
 
 ```js
-class Actor extends Model {
-  static get relationMappings() {
-    return {
-      movies: {
-        relation: Model.ManyToManyRelation,
-        modelClass: Movie,
-        join: {
-          from: 'actors.id',
-          through: {
-            from: 'actors_movies.actorId',
-            to: 'actors_movies.movieId',
-            extra: {
-              // Here `character` is the name that will appear in the model object
-              // and 'characterName' is the name of the column in the db.
-              character: 'characterName'
-            }
-          },
-          to: 'movies.id'
-        }
+class Person extends Model {
+  static tableName = 'people';
+
+  static relationMappings = () => ({
+    actedIn: {
+      relation: Model.ManyToManyRelation,
+      modelClass: Movie,
+      join: {
+        from: 'people.id',
+        through: {
+          from: 'movie_actors.personId',
+          to: 'movie_actors.movieId',
+          extra: {
+            // `character` is the property of the movie objects, and
+            // `characterName` the column of the join table.
+            character: 'characterName'
+          }
+        },
+        to: 'movies.id'
       }
-    };
-  }
+    }
+  });
 }
 ```
 
-`extra` properties automatically work with all objection operations:
+`extra` properties work with every objection operation:
 
 ```js
-const linda = await Actor.query().findOne({ name: 'Linda Hamilton' });
+const sam = await Person.query().findOne({ name: 'Sam Reed' });
 
 // Fetch a movie.
-const someMovie = await linda.$relatedQuery('movies').first();
+const movie = await sam.$relatedQuery('actedIn').orderBy('title').first();
+console.log(`Sam plays ${movie.characterName} in ${movie.title}`);
 
-console.log(
-  "Linda's character's name in the movie",
-  someMovie.name,
-  'is',
-  someMovie.characterName
-);
-
-// Insert a movie with a `characterName`.
-await linda.$relatedQuery('movies').insert({
-  name: 'Terminator',
-  characterName: 'Sarah Connor'
+// Insert a movie with a `characterName`: the movie goes to `movies`, the
+// character name to the join row.
+await sam.$relatedQuery('actedIn').insert({
+  title: 'Quiet Harbor',
+  characterName: 'Theo'
 });
 
 // Relate an existing movie with a `characterName`.
-await linda.$relatedQuery('movies').relate({
-  id: 23452,
-  characterName: 'Sarah Connor'
+await sam.$relatedQuery('actedIn').relate({
+  id: 2,
+  characterName: 'Jonah',
+  billingOrder: 3
 });
 
-// Update a movie and change `characterName`
-await linda
-  .$relatedQuery('movies')
-  .patch({ characterName: 'Florence' })
-  .where('movies.name', 'Curvature');
+// Change the `characterName` of a movie.
+await sam
+  .$relatedQuery('actedIn')
+  .patch({ characterName: 'Benjamin' })
+  .where('movies.title', 'Paper Moons');
 ```
 
 ### How patches with `extra` properties run
@@ -127,12 +112,12 @@ A patch of only `extra` properties updates the join rows and returns their numbe
 On MySQL, the only database with a limit in updates, `limit()` and `offset()` pick the related rows in the order of `orderBy()`, which can use the columns of the join table too, and only the join rows of those rows are updated.
 
 ```js
-// Renames the two movies with the last character names, and sets the
+// Retitles the two movies with the last character names, and sets the
 // character name of their join rows.
-await linda
-  .$relatedQuery('movies')
-  .patch({ name: 'Renamed', characterName: 'Florence' })
-  .orderBy('actors_movies.characterName', 'desc')
+await sam
+  .$relatedQuery('actedIn')
+  .patch({ title: 'Retitled', characterName: 'Unknown' })
+  .orderBy('movie_actors.characterName', 'desc')
   .limit(2);
 ```
 
