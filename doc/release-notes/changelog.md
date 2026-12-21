@@ -12,6 +12,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Typings
 
+- The comments of methods like `forUpdate()`, `onConflict()`, `withRecursive()` and `upsertGraph()` say what they do and link to [their recipe](/recipes/), which editors show on hover. A test checks that the linked pages and headings exist.
 - The type error for a relation name that can't be checked suggests `relatedQuery<Movie>(name)`, a model of the docs' example schema, instead of `relatedQuery<Pet>(name)`, and the examples in the typings' comments, which editors show on hover, use the movie schema too.
 
 ### Docs
