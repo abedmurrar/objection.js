@@ -21,6 +21,10 @@ diagnosticsChannel.tracingChannel('objection:query').subscribe({
 });
 ```
 
+<!-- doc-test: run
+await Movie.query().findById(1);
+-->
+
 Each query publishes `start` before it runs, `end` when the call that started it returns, and `asyncStart` and `asyncEnd` when the database has answered. A failing query publishes `error` before `asyncStart`. The events of one query get the same message object, so a subscriber can keep its own data on it, like `startedAt` above.
 
 ## The message
@@ -44,6 +48,8 @@ Queries are published by [stream()](/api/query-builder/other-methods.html#stream
 ## OpenTelemetry
 
 A span for each query, as a child of the span that is active when the query starts, like the span of an HTTP request:
+
+<!-- doc-test: skip: needs @opentelemetry/api -->
 
 ```js
 const diagnosticsChannel = require('node:diagnostics_channel');

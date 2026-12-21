@@ -16,6 +16,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Docs
 
+- Every example of the guide, the API reference, the recipes, the README and the projects in `examples/` uses one schema: movies with their director, actors, producers, studio, reviews and poster, on the [example schema](/guide/example-schema.md) page. A test runs its migration and models on every database.
+- The code of every recipe runs in the tests, on SQLite, MySQL, MariaDB and Postgres, on the example schema with seeded rows, so a recipe that stops working fails CI. Comments that the site doesn't show mark a block that must throw, runs on some databases only, or needs hidden setup, like the rows a block expects.
 - Seven new recipes, run on SQLite, MySQL and Postgres: [the latest rows of each parent](/recipes/latest-rows-per-parent.md) with `limitPerParent()`, [syncing a relation](/recipes/syncing-a-relation.md) with `upsertGraph()` (and why a many-to-many list needs `unrelate: true`, or the people it leaves out are deleted), [caching the SQL of small queries](/recipes/sql-cache.md), [inserting large graphs](/recipes/large-graph-inserts.md) with `insertBatchSize`, [JSON columns that hold strings](/recipes/json-string-columns.md), [testing the SQL of a query](/recipes/testing-sql.md), and [tips that are easy to miss](/recipes/tips.md).
 - Strict graph writes: a misspelled option throws an `Error`, not a `ValidationError` of type `InvalidGraph` as the guide and the migration notes said. The graph errors are `ValidationError`s.
 - SQLite takes at most 500 rows in an insert statement, since knex writes them as a `select` of each row joined with `union all`: an `insertBatchSize` over 500 fails with `too many terms in compound SELECT` there.

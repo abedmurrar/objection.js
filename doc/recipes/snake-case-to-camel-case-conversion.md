@@ -8,6 +8,10 @@ You may want to use snake_cased names in database and camelCased names in code. 
 
 Let's assume this is our schema, a snake case version of the `people` table of [the example schema](/guide/example-schema):
 
+<!-- doc-test: run
+const exports = {};
+-->
+
 ```js
 exports.up = knex => {
   return knex.schema.createTable('movie_people', table => {
@@ -24,9 +28,15 @@ exports.down = knex => {
 };
 ```
 
+<!-- doc-test: run
+await exports.up(knex);
+-->
+
 **knexSnakeCaseMappers:**
 
 See [here](/api/objection/#knexsnakecasemappers) for the full list of options that can be passed to `knexSnakeCaseMappers`.
+
+<!-- doc-test: skip: connects with its own knex instance -->
 
 ```js
 const Knex = require('knex');
@@ -144,6 +154,8 @@ The option is off by default, since turning it on renames the columns that had t
 ## JSON keys in field expressions
 
 A [field expression](/api/types/#type-fieldexpression) used as a property name, like `patch({ 'contactInfo:phoneNumber': '555-0101' })`, has only its column part converted by `snakeCaseMappers`, and its JSON keys stay as written, so the patch writes the key `phoneNumber` that `ref('contact_info:phoneNumber')` reads:
+
+<!-- doc-test: only postgres mysql -->
 
 ```js
 class Person extends Model {
