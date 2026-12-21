@@ -10,7 +10,7 @@ Fetch a graph of related items for the result of any query (eager loading).
 
 There are two methods that can be used to load relations eagerly: [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) and [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined). The main difference is that [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) uses multiple queries under the hood to fetch the result while [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) uses a single query and joins to fetch the results. Both methods allow you to do different things which we will go through in detail in the examples below and in the examples of the [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) method.
 
-As mentioned, this method uses multiple queries to fetch the related objects. Objection performs one query per level in the relation expression tree. For example only two additional queries will be created for the expression `children.children` no matter how many children the item has or how many children each of the children have. This algorithm is explained in detail in [this blog post](https://www.vincit.fi/en/blog/nested-eager-loading-and-inserts-with-objection-js/) (note that `withGraphFetched` method used to be called `eager`).
+As mentioned, this method uses multiple queries to fetch the related objects. Objection performs one query per level in the relation expression tree. For example only two additional queries will be created for the expression `mentees.mentees` no matter how many mentees the item has or how many mentees each of the mentees have. This algorithm is explained in detail in [this blog post](https://www.vincit.fi/en/blog/nested-eager-loading-and-inserts-with-objection-js/) (note that `withGraphFetched` method used to be called `eager`).
 
 **Limitations:**
 
@@ -42,38 +42,38 @@ Note that while [withGraphJoined](/api/query-builder/eager-methods.html#withgrap
 
 ##### Examples
 
-Fetches all `Persons` named Arnold with all their pets. `'pets'` is the name of the relation defined in [relationMappings](/api/model/static-properties.html#static-relationmappings).
+Fetches all people named Ada Brook with all the movies they directed. `'directedMovies'` is the name of the relation defined in [relationMappings](/api/model/static-properties.html#static-relationmappings).
 
 ```js
 const people = await Person.query()
-  .where('firstName', 'Arnold')
-  .withGraphFetched('pets');
+  .where('name', 'Ada Brook')
+  .withGraphFetched('directedMovies');
 
-console.log(people[0].pets[0].name);
+console.log(people[0].directedMovies[0].title);
 ```
 
-Fetch `children` relation for each result Person and `pets` and `movies`
-relations for all the children.
+Fetch `directedMovies` relation for each result Person and `reviews` and `actors`
+relations for all the movies.
 
 ```js
-const people = await Person.query().withGraphFetched('children.[pets, movies]');
+const people = await Person.query().withGraphFetched('directedMovies.[reviews, actors]');
 
-console.log(people[0].children[0].pets[0].name);
-console.log(people[0].children[0].movies[0].id);
+console.log(people[0].directedMovies[0].reviews[0].body);
+console.log(people[0].directedMovies[0].actors[0].id);
 ```
 
 [Relation expressions](/api/types/#relationexpression-object-notation) can also be objects. This is equivalent to the previous example:
 
 ```js
 const people = await Person.query().withGraphFetched({
-  children: {
-    pets: true,
-    movies: true
+  directedMovies: {
+    reviews: true,
+    actors: true
   }
 });
 
-console.log(people[0].children[0].pets[0].name);
-console.log(people[0].children[0].movies[0].id);
+console.log(people[0].directedMovies[0].reviews[0].body);
+console.log(people[0].directedMovies[0].actors[0].id);
 ```
 
 Relation results can be filtered and modified by giving modifier function names as arguments for the relations:
@@ -81,57 +81,57 @@ Relation results can be filtered and modified by giving modifier function names 
 ```js
 const people = await Person.query()
   .withGraphFetched(
-    'children(selectNameAndId).[pets(onlyDogs, orderByName), movies]'
+    'directedMovies(selectTitleAndId).[reviews(onlyGood, orderByScore), actors]'
   )
   .modifiers({
-    selectNameAndId(builder) {
-      builder.select('name', 'id');
+    selectTitleAndId(builder) {
+      builder.select('title', 'id');
     },
 
-    orderByName(builder) {
-      builder.orderBy('name');
+    orderByScore(builder) {
+      builder.orderBy('score');
     },
 
-    onlyDogs(builder) {
-      builder.where('species', 'dog');
+    onlyGood(builder) {
+      builder.where('score', '>=', 7);
     }
   });
 
-console.log(people[0].children[0].pets[0].name);
-console.log(people[0].children[0].movies[0].id);
+console.log(people[0].directedMovies[0].reviews[0].body);
+console.log(people[0].directedMovies[0].actors[0].id);
 ```
 
 Reusable modifiers can be defined for a model class using [modifiers](/api/model/static-properties.html#static-modifiers). Also see the [modifiers recipe](/recipes/modifiers.md).
 
 ```js
-class Person extends Model {
+class Movie extends Model {
   static get modifiers() {
     return {
       // Note that this modifier takes an argument!
-      filterGender(builder, gender) {
-        builder.where('gender', gender);
+      releasedAfter(builder, year) {
+        builder.where('releaseYear', '>', year);
       },
 
       defaultSelects(builder) {
-        builder.select('id', 'firstName', 'lastName');
+        builder.select('id', 'title', 'releaseYear');
       },
 
-      orderByAge(builder) {
-        builder.orderBy('age');
+      orderByReleaseYear(builder) {
+        builder.orderBy('releaseYear');
       }
     };
   }
 }
 
-class Animal extends Model {
+class Review extends Model {
   static get modifiers() {
     return {
-      orderByName(builder) {
-        builder.orderBy('name');
+      orderByScore(builder) {
+        builder.orderBy('score');
       },
 
-      filterSpecies(builder, species) {
-        builder.where('species', species);
+      minScore(builder, score) {
+        builder.where('score', '>=', score);
       }
     };
   }
@@ -139,58 +139,58 @@ class Animal extends Model {
 
 const people = await Person.query().modifiers({
   // You can bind arguments to Model modifiers like this
-  filterFemale(builder) {
-    builder.modify('filterGender', 'female');
+  releasedAfter2020(builder) {
+    builder.modify('releasedAfter', 2020);
   },
 
-  filterDogs(builder) {
-    builder.modify('filterSpecies', 'dog');
+  goodReviews(builder) {
+    builder.modify('minScore', 7);
   }
 }).withGraphFetched(`
-    children(defaultSelects, orderByAge, filterFemale).[
-      pets(filterDogs, orderByName),
-      movies
+    directedMovies(defaultSelects, orderByReleaseYear, releasedAfter2020).[
+      reviews(goodReviews, orderByScore),
+      actors
     ]
   `);
 
-console.log(people[0].children[0].pets[0].name);
-console.log(people[0].children[0].movies[0].id);
+console.log(people[0].directedMovies[0].reviews[0].body);
+console.log(people[0].directedMovies[0].actors[0].id);
 ```
 
 Filters can also be registered using the [modifyGraph](/api/query-builder/eager-methods.html#modifygraph) method:
 
 ```js
 const people = await Person.query()
-  .withGraphFetched('children.[pets, movies]')
-  .modifyGraph('children', builder => {
-    // Order children by age and only select id.
-    builder.orderBy('age').select('id');
+  .withGraphFetched('directedMovies.[reviews, actors]')
+  .modifyGraph('directedMovies', builder => {
+    // Order the movies by release year and only select id.
+    builder.orderBy('releaseYear').select('id');
   })
-  .modifyGraph('children.[pets, movies]', builder => {
-    // Only select `pets` and `movies` whose id > 10 for the children.
-    builder.where('id', '>', 10);
+  .modifyGraph('directedMovies.[reviews, actors]', builder => {
+    // Only select `reviews` and `actors` whose id > 1 for the movies.
+    builder.where('id', '>', 1);
   });
 
-console.log(people[0].children[0].pets[0].name);
-console.log(people[0].children[0].movies[0].id);
+console.log(people[0].directedMovies[0].reviews[0].body);
+console.log(people[0].directedMovies[0].actors[0].id);
 ```
 
 Relations can be given aliases using the `as` keyword:
 
 ```js
 const people = await Person.query().withGraphFetched(`[
-    children(orderByAge) as kids .[
-      pets(filterDogs) as dogs,
-      pets(filterCats) as cats,
+    directedMovies(orderByReleaseYear) as films .[
+      reviews(goodReviews) as praise,
+      reviews(badReviews) as complaints,
 
-      movies.[
-        actors
+      actors.[
+        actedIn
       ]
     ]
   ]`);
 
-console.log(people[0].kids[0].dogs[0].name);
-console.log(people[0].kids[0].movies[0].id);
+console.log(people[0].films[0].praise[0].body);
+console.log(people[0].films[0].actors[0].id);
 ```
 
 Eager loading is optimized to avoid the N + 1 queries problem. Consider this query:
@@ -198,13 +198,13 @@ Eager loading is optimized to avoid the N + 1 queries problem. Consider this que
 ```js
 const people = await Person.query()
   .where('id', 1)
-  .withGraphFetched('children.children');
+  .withGraphFetched('mentees.mentees');
 
-console.log(people[0].children.length); // --> 10
-console.log(people[0].children[9].children.length); // --> 10
+console.log(people[0].mentees.length); // --> 10
+console.log(people[0].mentees[9].mentees.length); // --> 10
 ```
 
-The person has 10 children and they all have 10 children. The query above will return 100 database rows but will generate only three database queries when using `withGraphFetched` and only one query when using `withGraphJoined`.
+The person has 10 mentees and they all have 10 mentees. The query above will return 100 database rows but will generate only three database queries when using `withGraphFetched` and only one query when using `withGraphJoined`.
 
 ## withGraphJoined()
 
@@ -221,10 +221,10 @@ As mentioned, this method uses [SQL joins](https://www.postgresql.org/docs/12/tu
 By default left join is used but you can define the join type using the [joinOperation](/api/types/#type-graphoptions) option. It applies to the relations of the call it's passed to, so one query can join some relations with `innerJoin` and others with `leftJoin`:
 
 ```js
-// People who have pets, with their movies if they have any.
+// People who have directed movies, with the movies they acted in if they have any.
 const people = await Person.query()
-  .withGraphJoined('pets', { joinOperation: 'innerJoin' })
-  .withGraphJoined('movies', { joinOperation: 'leftJoin' });
+  .withGraphJoined('directedMovies', { joinOperation: 'innerJoin' })
+  .withGraphJoined('actedIn', { joinOperation: 'leftJoin' });
 ```
 
 A query that uses both `withGraphJoined()` and `withGraphFetched()` joins all its relations, whichever method comes first, so its `where()` and `orderBy()` can refer to the joined tables.
@@ -233,10 +233,10 @@ In TypeScript, the relation expression is checked and the loaded relations are a
 
 **Limitations:**
 
-- `limit`, `page` and `range` methods will work incorrectly because they will limit the result set that contains all the result rows in a flattened format. For example the result set of the eager expression children.children will have 10 \* 10 \* 10 rows assuming that you fetched 10 models that all had 10 children that all had 10 children.
+- `limit`, `page` and `range` methods will work incorrectly because they will limit the result set that contains all the result rows in a flattened format. For example the result set of the eager expression mentees.mentees will have 10 \* 10 \* 10 rows assuming that you fetched 10 models that all had 10 mentees that all had 10 mentees.
 - All models in the relation expression, including the root model, need a primary key. The flat result rows are grouped into a graph using the [idColumn](/api/model/static-properties.html#static-idcolumn) values, so the `idColumn` must exist in the table and uniquely identify the rows. If it doesn't, `withGraphJoined` throws an error instead of returning a wrong result. Use [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) for models without a primary key.
-- The relations are joined as subqueries, and only the selections of their modifiers that objection can name are selected from them: columns, aliased columns like `'name as petName'`, aggregates with an alias like `count('* as toyCount')`, `count('id', { as: 'toyCount' })` or `sum({ totalPrice: 'price' })`, [ref](/api/objection/#ref) and [raw](/api/objection/#raw) with `as()`, subqueries with `as()`, and raw SQL that ends with an alias like `as "petName"`, `as pet_name` or `as ??`. Subqueries and raw SQL like this are selected in addition to the other columns, and don't change which other columns are selected. Other selections, like `count()` without an alias or raw SQL with an unquoted alias that has upper case letters, are missing from the result: give them an alias.
-- To merge the rows into models, `withGraphJoined` adds the [idColumn](/api/model/static-properties.html#static-idcolumn) and the relation columns to the selections of the joined subqueries. A modifier that uses `groupBy` needs to group by the `idColumn` too, for example `groupBy('animals.id')`, as most databases don't allow selecting columns that aren't grouped. To group by other columns only, use [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched).
+- The relations are joined as subqueries, and only the selections of their modifiers that objection can name are selected from them: columns, aliased columns like `'title as movieTitle'`, aggregates with an alias like `count('* as reviewCount')`, `count('id', { as: 'reviewCount' })` or `sum({ totalScore: 'score' })`, [ref](/api/objection/#ref) and [raw](/api/objection/#raw) with `as()`, subqueries with `as()`, and raw SQL that ends with an alias like `as "movieTitle"`, `as movie_title` or `as ??`. Subqueries and raw SQL like this are selected in addition to the other columns, and don't change which other columns are selected. Other selections, like `count()` without an alias or raw SQL with an unquoted alias that has upper case letters, are missing from the result: give them an alias.
+- To merge the rows into models, `withGraphJoined` adds the [idColumn](/api/model/static-properties.html#static-idcolumn) and the relation columns to the selections of the joined subqueries. A modifier that uses `groupBy` needs to group by the `idColumn` too, for example `groupBy('movies.id')`, as most databases don't allow selecting columns that aren't grouped. To group by other columns only, use [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched).
 
 **About performance:**
 
@@ -263,33 +263,33 @@ Using `withGraphJoined` all the relations are joined to the main query and you c
 
 ```js
 const people = await Person.query()
-  .withGraphJoined('children.[pets, movies]')
-  .whereIn('children.firstName', ['Arnold', 'Jennifer'])
-  .where('children:pets.name', 'Fluffy')
-  .where('children:movies.name', 'like', 'Terminator%');
+  .withGraphJoined('directedMovies.[reviews, actors]')
+  .whereIn('directedMovies.title', ['The Long Night', 'Northern Lights'])
+  .where('directedMovies:reviews.body', 'Gripping.')
+  .where('directedMovies:actors.name', 'like', 'Lia%');
 
-console.log(people[0].children[0].pets[0].name);
-console.log(people[0].children[0].movies[0].id);
+console.log(people[0].directedMovies[0].reviews[0].body);
+console.log(people[0].directedMovies[0].actors[0].id);
 ```
 
-Using [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) you can refer to columns only by their name because the column names are unique in the query. With `withGraphJoined` you often need to also mention the table name. Consider the following example. We join the relation `pets` to a `persons` query. Both tables have the `id` column. We need to use `where('persons.id', '>', 100)` instead of `where('id', '>', 100)` so that objection knows which `id` you mean. If you don't do this, you get an `ambiguous column name` error.
+Using [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) you can refer to columns only by their name because the column names are unique in the query. With `withGraphJoined` you often need to also mention the table name. Consider the following example. We join the relation `directedMovies` to a `people` query. Both tables have the `id` column. We need to use `where('people.id', '>', 100)` instead of `where('id', '>', 100)` so that objection knows which `id` you mean. If you don't do this, you get an `ambiguous column name` error.
 
 ```js
 const people = await Person.query()
-  .withGraphJoined('pets')
-  .where('persons.id', '>', 100);
+  .withGraphJoined('directedMovies')
+  .where('people.id', '>', 100);
 ```
 
 ## graphExpressionObject()
 
 ```js
-const builder = Person.query().withGraphFetched('children.pets(onlyId)');
+const builder = Person.query().withGraphFetched('directedMovies.reviews(onlyId)');
 
 const expr = builder.graphExpressionObject();
-console.log(expr.children.pets.$modify);
+console.log(expr.directedMovies.reviews.$modify);
 // prints ["onlyId"]
 
-expr.children.movies = true;
+expr.directedMovies.actors = true;
 // You can modify the object and pass it back to the `withGraphFetched` method.
 builder.withGraphFetched(expr);
 ```
@@ -336,24 +336,24 @@ This will throw because `actors` is not allowed.
 
 ```js
 await Person.query()
-  .allowGraph('[children.pets, movies]')
-  .withGraphFetched('movies.actors');
+  .allowGraph('[directedMovies.reviews, actedIn]')
+  .withGraphFetched('actedIn.actors');
 ```
 
 This will not throw:
 
 ```js
 await Person.query()
-  .allowGraph('[children.pets, movies]')
-  .withGraphFetched('children.pets');
+  .allowGraph('[directedMovies.reviews, actedIn]')
+  .withGraphFetched('directedMovies.reviews');
 ```
 
 Calling `allowGraph` multiple times merges the expressions. The following is equivalent to the previous example:
 
 ```js
 await Person.query()
-  .allowGraph('children.pets')
-  .allowGraph('movies')
+  .allowGraph('directedMovies.reviews')
+  .allowGraph('actedIn')
   .withGraphFetched(req.query.eager);
 ```
 
@@ -361,20 +361,20 @@ Usage in `insertGraph` and `upsertGraph` works the same way. The following will 
 
 ```js
 const insertedPerson = await Person.query()
-  .allowGraph('[children.pets, movies]')
+  .allowGraph('[directedMovies.reviews, actedIn]')
   .insertGraph({
-    firstName: 'Sylvester',
-    children: [
+    name: 'Iris Vale',
+    directedMovies: [
       {
-        firstName: 'Sage',
-        pets: [
+        title: 'Low Tide',
+        reviews: [
           {
-            name: 'Fluffy',
-            species: 'dog'
+            score: 8,
+            body: 'Tense.'
           },
           {
-            name: 'Scrappy',
-            species: 'dog'
+            score: 6,
+            body: 'Too long.'
           }
         ]
       }
@@ -382,31 +382,31 @@ const insertedPerson = await Person.query()
   });
 ```
 
-This will throw because `cousins` is not allowed:
+This will throw because `mentees` is not allowed:
 
 ```js
 const insertedPerson = await Person.query()
-  .allowGraph('[children.pets, movies]')
+  .allowGraph('[directedMovies.reviews, actedIn]')
   .upsertGraph({
-    firstName: 'Sylvester',
+    name: 'Iris Vale',
 
-    children: [
+    directedMovies: [
       {
-        firstName: 'Sage',
-        pets: [
+        title: 'Low Tide',
+        reviews: [
           {
-            name: 'Fluffy',
-            species: 'dog'
+            score: 8,
+            body: 'Tense.'
           },
           {
-            name: 'Scrappy',
-            species: 'dog'
+            score: 6,
+            body: 'Too long.'
           }
         ]
       }
     ],
 
-    cousins: [sylvestersCousin]
+    mentees: [irisMentee]
   });
 ```
 
@@ -450,7 +450,7 @@ Can be used to modify `withGraphFetched` and `withGraphJoined` queries.
 
 The `pathExpression` is a relation expression that specifies the queries for which the modifier is given.
 
-In TypeScript, the `pathExpression` is checked. When it is a single relation path like `'children.pets'`, the modifier function gets the query builder of the related model. See [Relation expressions are checked](/fork/typescript.md#relation-expressions-are-checked).
+In TypeScript, the `pathExpression` is checked. When it is a single relation path like `'directedMovies.reviews'`, the modifier function gets the query builder of the related model. See [Relation expressions are checked](/fork/typescript.md#relation-expressions-are-checked).
 
 ##### Arguments
 
@@ -467,33 +467,33 @@ In TypeScript, the `pathExpression` is checked. When it is a single relation pat
 
 ##### Examples
 
-The following query would filter out the children's pets that are <= 10 years old:
+The following query would filter out the reviews of the directed movies that score 5 or less:
 
 ```js
 Person.query()
-  .withGraphFetched('[children.[pets, movies], movies]')
-  .modifyGraph('children.pets', builder => {
-    builder.where('age', '>', 10);
+  .withGraphFetched('[directedMovies.[reviews, actors], actedIn]')
+  .modifyGraph('directedMovies.reviews', builder => {
+    builder.where('score', '>', 5);
   });
 ```
 
-The path expression can have multiple targets. The next example sorts both the pets and movies of the children by id:
+The path expression can have multiple targets. The next example sorts both the reviews and actors of the directed movies by id:
 
 ```js
 Person.query()
-  .withGraphFetched('[children.[pets, movies], movies]')
-  .modifyGraph('children.[pets, movies]', builder => {
+  .withGraphFetched('[directedMovies.[reviews, actors], actedIn]')
+  .modifyGraph('directedMovies.[reviews, actors]', builder => {
     builder.orderBy('id');
   });
 ```
 
-This example only selects movies whose name contains the word 'Predator':
+This example only selects movies whose title contains the word 'Night':
 
 ```js
 Person.query()
-  .withGraphFetched('[children.[pets, movies], movies]')
-  .modifyGraph('[children.movies, movies]', builder => {
-    builder.where('name', 'like', '%Predator%');
+  .withGraphFetched('[directedMovies.[reviews, actors], actedIn]')
+  .modifyGraph('[directedMovies, actedIn]', builder => {
+    builder.where('title', 'like', '%Night%');
   });
 ```
 
@@ -501,6 +501,6 @@ The modifier can also be a [Model modifier](/api/model/static-properties.html#st
 
 ```js
 Person.query()
-  .withGraphFetched('[children.[pets, movies], movies]')
-  .modifyGraph('children.movies', 'selectId');
+  .withGraphFetched('[directedMovies.[reviews, actors], actedIn]')
+  .modifyGraph('actedIn', 'selectId');
 ```

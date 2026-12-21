@@ -21,7 +21,7 @@ Joins a set of relations described by `relationExpression`. See the examples for
 | ------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | alias   | string \| boolean                    | The alias of the table of a single relation. `false` uses the table's name.                                                                                       |
 | aliases | object                               | Aliases by relation name, for the relations of the expression.                                                                                                    |
-| on      | object of `(join) => void` functions | Conditions to add to the `ON` clause of a joined table, by the table's alias, like `pets` or `parent:pets`. See [Conditions on the join](#conditions-on-the-join). |
+| on      | object of `(join) => void` functions | Conditions to add to the `ON` clause of a joined table, by the table's alias, like `mentees` or `mentor:mentees`. See [Conditions on the join](#conditions-on-the-join). |
 
 ##### Return value
 
@@ -35,25 +35,25 @@ Join one relation:
 
 ```js
 await Person.query()
-  .joinRelated('pets')
-  .where('pets.species', 'dog');
+  .joinRelated('directedMovies')
+  .where('directedMovies.releaseYear', 2024);
 ```
 
 Give an alias for a single relation:
 
 ```js
 await Person.query()
-  .joinRelated('pets', { alias: 'p' })
-  .where('p.species', 'dog');
+  .joinRelated('directedMovies', { alias: 'm' })
+  .where('m.releaseYear', 2024);
 ```
 
 Join two relations:
 
 ```js
 await Person.query()
-  .joinRelated('[pets, parent]')
-  .where('pets.species', 'dog')
-  .where('parent.name', 'Arnold');
+  .joinRelated('[directedMovies, mentor]')
+  .where('directedMovies.releaseYear', 2024)
+  .where('mentor.name', 'Ada Brook');
 ```
 
 You can also use the [object notation](/api/types/#relationexpression-object-notation)
@@ -61,69 +61,69 @@ You can also use the [object notation](/api/types/#relationexpression-object-not
 ```js
 await Person.query()
   .joinRelated({
-    pets: true,
-    parent: true
+    directedMovies: true,
+    mentor: true
   })
-  .where('pets.species', 'dog')
-  .where('parent.name', 'Arnold');
+  .where('directedMovies.releaseYear', 2024)
+  .where('mentor.name', 'Ada Brook');
 ```
 
 Join multiple nested relations. Note that when referring to nested relations `:` must be used as a separator instead of `.`. This limitation comes from the way knex parses table references.
 
 ```js
 await Person.query()
-  .select('persons.id', 'parent:parent.name as grandParentName')
-  .joinRelated('[pets, parent.[pets, parent]]')
-  .where('parent:pets.species', 'dog');
+  .select('people.id', 'mentor:mentor.name as grandMentorName')
+  .joinRelated('[directedMovies, mentor.[directedMovies, mentor]]')
+  .where('mentor:directedMovies.releaseYear', 2024);
 ```
 
 Give aliases for a bunch of relations:
 
 ```js
 await Person.query()
-  .select('persons.id', 'pr:pr.name as grandParentName')
-  .joinRelated('[pets, parent.[pets, parent]]', {
+  .select('people.id', 'mr:mr.name as grandMentorName')
+  .joinRelated('[directedMovies, mentor.[directedMovies, mentor]]', {
     aliases: {
-      parent: 'pr',
-      pets: 'pt'
+      mentor: 'mr',
+      directedMovies: 'dm'
     }
   })
-  .where('pr:pt.species', 'dog');
+  .where('mr:dm.releaseYear', 2024);
 ```
 
 You can also give aliases using the relation expression:
 
 ```js
 await Person.query()
-  .select('persons.id', 'pr:pr.name as grandParentName')
-  .joinRelated('[pets as pt, parent as pr.[pets as pt, parent as pr]]')
-  .where('pr:pt.species', 'dog');
+  .select('people.id', 'mr:mr.name as grandMentorName')
+  .joinRelated('[directedMovies as dm, mentor as mr.[directedMovies as dm, mentor as mr]]')
+  .where('mr:dm.releaseYear', 2024);
 ```
 
 ##### Conditions on the join
 
-A `where()` on a left-joined table drops the people who have no matching pet. The `on` option adds the conditions to the join instead, so every person stays, with `null` pet columns when no pet matches. The conditions can compare the related table with its owner, which a [modifier](/api/types/#type-relationexpression) of the relation expression can't: a modifier filters the related table in a subquery of its own.
+A `where()` on a left-joined table drops the people who have no matching mentee. The `on` option adds the conditions to the join instead, so every person stays, with `null` mentee columns when no mentee matches. The conditions can compare the related table with its owner, which a [modifier](/api/types/#type-relationexpression) of the relation expression can't: a modifier filters the related table in a subquery of its own.
 
 ```js
-// Every person, with their pets that are older than they are.
+// Every person, with their mentees that are younger than they are.
 await Person.query()
-  .select('persons.id', 'pets.name as petName')
-  .leftJoinRelated('pets', {
+  .select('people.id', 'mentees.name as menteeName')
+  .leftJoinRelated('mentees', {
     on: {
-      pets: (join) => join.on('pets.age', '>', 'persons.age'),
+      mentees: (join) => join.on('mentees.birthDate', '>', 'people.birthDate'),
     },
   });
 ```
 
 ```sql
-select "persons"."id", "pets"."name" as "petName"
-from "persons"
-left join "animals" as "pets"
-  on "pets"."ownerId" = "persons"."id"
-  and ("pets"."age" > "persons"."age")
+select "people"."id", "mentees"."name" as "menteeName"
+from "people"
+left join "people" as "mentees"
+  on "mentees"."mentorId" = "people"."id"
+  and ("mentees"."birthDate" > "people"."birthDate")
 ```
 
-The keys of `on` are the aliases of the joined tables, as the conditions refer to them: `pets`, `parent:pets` for a nested relation, or the alias given by `alias`, `aliases` or the expression. The function gets the [JoinBuilder](/api/query-builder/join-methods.html#join) of the join, after the keys of the relation, and its conditions go in parentheses of their own, so that an `orOn()` can't join the pets of other people. `on()` compares two columns. To compare a column with a value, use `onVal()`, which binds the value. For a many-to-many relation the conditions go on the join of the related table, after the join table. A key that names no joined table throws, and so does a value that isn't a function. The conditions of several calls on the same table all apply.
+The keys of `on` are the aliases of the joined tables, as the conditions refer to them: `mentees`, `mentor:mentees` for a nested relation, or the alias given by `alias`, `aliases` or the expression. The function gets the [JoinBuilder](/api/query-builder/join-methods.html#join) of the join, after the keys of the relation, and its conditions go in parentheses of their own, so that an `orOn()` can't join the mentees of other people. `on()` compares two columns. To compare a column with a value, use `onVal()`, which binds the value. For a many-to-many relation the conditions go on the join of the related table, after the join table. A key that names no joined table throws, and so does a value that isn't a function. The conditions of several calls on the same table all apply.
 
 ## innerJoinRelated()
 
@@ -159,24 +159,24 @@ Full outer join version of the [joinRelated](/api/query-builder/join-methods.htm
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#join)
 
-The table can be a table name, a model class, an object like `{ parent: Person }` that gives the table an alias, or a subquery named with `as()`. See [Joins and model classes](/fork/joins.md#model-classes-in-place-of-table-names).
+The table can be a table name, a model class, an object like `{ mentor: Person }` that gives the table an alias, or a subquery named with `as()`. See [Joins and model classes](/fork/joins.md#model-classes-in-place-of-table-names).
 
 ```js
 await Person.query()
-  .innerJoin(Pet, Pet.ref('ownerId'), Person.ref('id'))
-  .leftJoin({ parent: Person }, 'parent.id', Person.ref('parentId'));
+  .innerJoin(Movie, Movie.ref('directorId'), Person.ref('id'))
+  .leftJoin({ mentor: Person }, 'mentor.id', Person.ref('mentorId'));
 ```
 
 A join callback gets a join builder with knex's `on*` methods: `on()`, `andOn()`, `orOn()`, `onIn()`, `onNull()`, `onExists()`, `onBetween()`, their `and`, `or` and `not` variants, `onVal()`, `andOnVal()`, `orOnVal()`, `onJsonPathEquals()`, `andOnJsonPathEquals()`, `orOnJsonPathEquals()`, `using()` and `type()`. `ref()`, `Model.ref()` and the [expressions](/fork/expressions.md) work in them, and `join.on(a, b).or.on(c, d)` is the same as `join.on(a, b).orOn(c, d)`.
 
 ```js
-await Person.query().join(Pet, (join) =>
+await Person.query().join(Movie, (join) =>
   join
-    .on(Pet.ref('ownerId'), Person.ref('id'))
-    .andOnVal(Pet.ref('species'), 'dog'),
+    .on(Movie.ref('directorId'), Person.ref('id'))
+    .andOnVal(Movie.ref('releaseYear'), 2024),
 );
-// select "persons".* from "persons"
-// inner join "pets" on "pets"."ownerId" = "persons"."id" and "pets"."species" = 'dog'
+// select "people".* from "people"
+// inner join "movies" on "movies"."directorId" = "people"."id" and "movies"."releaseYear" = 2024
 ```
 
 See [`Model.ref()` in join callbacks](/fork/joins.md#model-ref-in-join-callbacks) and [`onJsonPathEquals()` in join callbacks](/fork/joins.md#onjsonpathequals-in-join-callbacks).
