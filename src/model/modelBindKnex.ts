@@ -8,14 +8,17 @@ import type { Relation } from '../relations/Relation';
 // The knex instance (or transaction) with the cache of the model classes bound to it.
 type KnexWithCache = Knex & {
   $$objection?: {
-    boundModels: Map<string, ModelClass>;
+    boundModels: WeakMap<ModelClass, ModelClass>;
   };
 };
 
 function bindKnex<M extends ModelClass>(modelClass: M, knex: Knex): M {
   const cache = boundModels(knex);
-  const cacheKey = modelClass.uniqueTag();
-  let BoundModelClass = cache.get(cacheKey) as M | undefined;
+  // By the class itself: two classes with the same name and table, like a
+  // `Person` of a test next to the app's, are still different models. Keyed
+  // by `uniqueTag()`, the second one got the first one's bound class, with its
+  // hooks, validation, mappers and relations.
+  let BoundModelClass = cache.get(modelClass) as M | undefined;
 
   if (BoundModelClass === undefined) {
     BoundModelClass = inheritModel(modelClass);
@@ -24,17 +27,18 @@ function bindKnex<M extends ModelClass>(modelClass: M, knex: Knex): M {
 
     // Cached before its relations are bound: binding them binds the related
     // model classes, whose relations can lead back to this one.
-    cache.set(cacheKey, BoundModelClass);
+    cache.set(modelClass, BoundModelClass);
     bindRelations(modelClass, BoundModelClass, knex);
   }
 
   return BoundModelClass;
 }
 
-// The model classes bound to a knex instance (or transaction), by their unique tag.
-function boundModels(knex: KnexWithCache): Map<string, ModelClass> {
+// The model classes bound to a knex instance (or transaction), by the class they
+// are bound from.
+function boundModels(knex: KnexWithCache): WeakMap<ModelClass, ModelClass> {
   if (!knex.$$objection) {
-    defineNonEnumerableProperty(knex, '$$objection', { boundModels: new Map() });
+    defineNonEnumerableProperty(knex, '$$objection', { boundModels: new WeakMap() });
   }
 
   return knex.$$objection!.boundModels;

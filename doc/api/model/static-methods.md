@@ -607,7 +607,7 @@ See these sections for more information:
 const BoundPerson = Person.bindKnex(transactionOrKnex);
 ```
 
-Creates an anonymous model subclass class that is bound to the given knex instance or transaction.
+Creates an anonymous model subclass class that is bound to the given knex instance or transaction. The subclass is created once for each model class and knex instance: binding the same class to the same knex again returns the same subclass. Two classes with the same name and table, like a `Movie` of a test next to the app's `Movie`, get subclasses of their own.
 
 This method can be used to bind a Model subclass to multiple databases for example in a multi-tenant system. See the [multi tenancy recipe](/recipes/multitenancy-using-multiple-databases.html) for more info.
 
