@@ -50,11 +50,13 @@ export default class Person extends Model {
       // statements don't get mixed with these.
       query.where((query) => {
         for (const namePart of name.trim().split(/\s+/)) {
-          const part = namePart.toLowerCase();
+          // `%` and `_` in the input are matched as themselves, not as
+          // wildcards of `like`.
+          const part = namePart.toLowerCase().replace(/[\\%_]/g, '\\$&');
 
           // The first word of the name, or a word after a space.
-          query.orWhereRaw('lower(??) like ?', ['name', part + '%']);
-          query.orWhereRaw('lower(??) like ?', ['name', '% ' + part + '%']);
+          query.orWhereRaw('lower(??) like ? escape ?', ['name', part + '%', '\\']);
+          query.orWhereRaw('lower(??) like ? escape ?', ['name', '% ' + part + '%', '\\']);
         }
       });
     },
