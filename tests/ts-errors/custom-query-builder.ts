@@ -57,5 +57,5 @@ class Message extends Model {
 
 type MessageModel = ModelInstance<typeof Message>;
 
-// @error: Argument of type '"usr"' is not assignable to parameter of type '"Unknown relation \"usr\""'.
+// @error: '~error': "Unknown relation \"usr\""
 Message.query().withGraphFetched('usr');

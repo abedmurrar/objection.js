@@ -175,6 +175,55 @@ module.exports = (session) => {
       },
     );
 
+    // The functions of `$modify` work like named modifiers, in every algorithm.
+    test(
+      {
+        model1Relation1: {
+          $modify: (builder) => builder.select('model1Prop1'),
+        },
+      },
+      (models) => {
+        expect(models).to.eql([
+          {
+            id: 1,
+            model1Id: 2,
+            model1Prop1: 'hello 1',
+            model1Prop2: null,
+            $afterFindCalled: 1,
+            model1Relation1: {
+              model1Prop1: 'hello 2',
+              $afterFindCalled: 1,
+            },
+          },
+        ]);
+      },
+    );
+
+    // A relation whose value is false or undefined isn't loaded, so relations can
+    // be loaded on a condition.
+    test(
+      {
+        model1Relation1: { $modify: ['select:model1Prop1'], model1Relation1: false },
+        model1Relation2: false,
+        model1Relation3: undefined,
+      },
+      (models) => {
+        expect(models).to.eql([
+          {
+            id: 1,
+            model1Id: 2,
+            model1Prop1: 'hello 1',
+            model1Prop2: null,
+            $afterFindCalled: 1,
+            model1Relation1: {
+              model1Prop1: 'hello 2',
+              $afterFindCalled: 1,
+            },
+          },
+        ]);
+      },
+    );
+
     test('model1Relation1.model1Relation1', (models) => {
       expect(models).to.eql([
         {

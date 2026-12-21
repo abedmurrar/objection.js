@@ -18,7 +18,7 @@ hero:
       link: https://github.com/abedmurrar/objection.js
 features:
   - title: Types that know what you loaded
-    details: Relations are inferred from relationMappings, results only contain the relations a query fetched, and relation expressions, modifiers and Model.ref() columns are checked at compile time.
+    details: Relations are inferred from relationMappings, results only contain the relations a query fetched, and relation expressions (strings or objects, with typed $modify functions), modifiers and Model.ref() columns are checked at compile time.
     link: /fork/typescript
   - title: Fast
     details: 13% to 19% less of objection's own work per query than objection.js 3.1.5, toJSON() 44% less, validation 55% less, a validated insert in a new transaction 91% less. Same SQL, same results. An opt-in SQL cache for plain queries like findById().
