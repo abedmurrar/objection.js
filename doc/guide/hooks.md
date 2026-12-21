@@ -23,7 +23,7 @@ These hooks are executed in different stages of each query type (find, update, i
 All of these are instance methods on a model. Therefore you can access the model instance's properties through `this`.
 
 ```js
-class Person extends Model {
+class Review extends Model {
   $beforeInsert(context) {
     this.createdAt = new Date().toISOString();
   }
@@ -33,12 +33,12 @@ class Person extends Model {
 Instance hooks can be async. It allows you, among other things, to execute queries. If you do fire off queries from instance hooks, it's important to always make sure they are fired inside any existing transaction. You can access the transaction through the `context`:
 
 ```js
-class Person extends Model {
+class Review extends Model {
   async $beforeInsert(context) {
     // Remember to attach any queries to the existing transaction. This works
     // even if there's no transaction, so you should just always pass the
     // `context.transaction` to queries.
-    await SomeModel.query(context.transaction).patch({ whatever: false });
+    await Movie.query(context.transaction).findById(this.movieId).throwIfNotFound();
   }
 }
 ```
@@ -52,17 +52,17 @@ Running queries and other async operations inside instance hooks can lead to ver
 Because the instance hooks are executed for model instances, they cannot be executed when there are no model instances available. Not all hooks can be implemented and some hooks are only executed in certain situations. There's no `$beforeFind` hook, because we don't have any model instances before the query is executed. There's nothing to call the hook for. `$beforeDelete` and `$afterDelete` are also a bit strange for this reason. They are **only** executed when you run an instance query like this:
 
 ```js
-const arnold = await Person.query().findOne({ name: 'Arnold' });
+const theo = await Person.query().findOne({ name: 'Theo Grant' });
 
 // This will execute the delete hooks because here we have a model
-// instance `arnold`.
-await arnold.$query().delete();
+// instance `theo`.
+await theo.$query().delete();
 
 // This will NOT execute the delete hooks because we don't have model
-// instance for Arnold.
+// instance for Theo.
 await Person.query()
   .delete()
-  .where('name', 'Arnold');
+  .where('name', 'Theo Grant');
 ```
 
 Objection could fetch the items from the database and call the hooks for those model instances, but that would lead to unpredicable performance, and that's something objection tries to avoid. If you need to do something like this, you can do it using [the static query hooks](#static-query-hooks).
@@ -70,27 +70,31 @@ Objection could fetch the items from the database and call the hooks for those m
 Another thing that may cause confusion with the instance hooks is that the insert and update hooks are always executed for the **input** items:
 
 ```js
-class Person extends Model {
+class Movie extends Model {
+  static tableName = 'movies';
+
   $beforeUpdate() {
-    console.log(this.firstName);
+    console.log(this.title);
   }
 }
 
-// This will print 'Jennifer'
-await Person.query()
-  .patch({ firstName: 'Jennifer' })
+// This will print 'The Longest Night'
+await Movie.query()
+  .patch({ title: 'The Longest Night' })
   .where('id', 1);
 
-const arnold = await Person.query().findOne({ name: 'Arnold' });
+const paperMoons = await Movie.query().findOne({ title: 'Paper Moons' });
 
-// This will also print 'Jennifer' and NOT 'Arnold'.
-await arnold.$query().patch({ firstName: 'Jennifer' });
+// This will also print 'The Longest Night' and NOT 'Paper Moons'.
+await paperMoons.$query().patch({ title: 'The Longest Night' });
 ```
 
 Each instance hook is passed the [context](/api/query-builder/other-methods.html#context) object as the only argument. The context contains whatever data you have installed using the [context](/api/query-builder/other-methods.html#context) method. In addition to that, it always contains the `transaction` property that holds the parent query's transaction.
 
 ```js
 class Person extends Model {
+  static tableName = 'people';
+
   $beforeUpdate(context) {
     console.log(context.hello);
   }
@@ -99,7 +103,7 @@ class Person extends Model {
 // This will print 'hello!'
 await Person.query()
   .context({ hello: 'hello!' })
-  .patch({ firstName: 'Jennifer' })
+  .patch({ name: 'Ada Brook' })
   .where('id', 1);
 ```
 
@@ -109,7 +113,7 @@ Note!
 If you use 3rd party plugins, it's very usual that they use the hooks to perform their magic. If any plugins are used, it's a good idea to always call the `super` implementation if you implement any of the hooks:
 
 ```js
-class Person extends SomePluginP(Model) {
+class Person extends SomePlugin(Model) {
   async $beforeInsert(context) {
     await super.$beforeInsert(context);
     ...
@@ -192,8 +196,8 @@ The example above turns all delete queries into updates that set the `deleted` p
 You can also access the model instances for which the query is started, the input model instances and the relation. The next example should explain what each of them mean:
 
 ```js
-// Person, Movie and Animal extend BaseModel. The hooks of the
-// queried model run: Movie's for `movies`, Animal's for `pets`.
+// Person, Movie and Review extend BaseModel. The hooks of the
+// queried model run: Movie's for `actedIn`, Review's for `reviews`.
 class BaseModel extends Model {
   static beforeUpdate({ items, inputItems, relation }) {
     console.log('items:     ', items);
@@ -208,33 +212,37 @@ class BaseModel extends Model {
   }
 }
 
-const jennifer = await Person.query().insert({ firstName: 'Jennifer' });
+const theLongNight = await Movie.query().findById(1);
+
+const mia = await Person.query().insert({ name: 'Mia Stone' });
 // items:      []
-// inputItems: [{ firstName: 'Jennifer' }]
+// inputItems: [{ name: 'Mia Stone' }]
 // relation:   none
 
-await jennifer.$query().patch({ lastName: 'Aniston' });
-// items:      [{ id: 1, firstName: 'Jennifer' }]
-// inputItems: [{ lastName: 'Aniston' }]
+await mia.$query().patch({ birthDate: '1990-04-12' });
+// items:      [{ id: 7, name: 'Mia Stone' }]
+// inputItems: [{ birthDate: '1990-04-12' }]
 // relation:   none
 
-await jennifer.$relatedQuery('movies').insert({ name: "We're the Millers" });
-// items:      [{ id: 1, firstName: 'Jennifer' }]
-// inputItems: [{ name: "We're the Millers" }]
-// relation:   movies
+const silverCoast = await mia.$relatedQuery('actedIn').insert({ title: 'Silver Coast' });
+// items:      [{ id: 7, name: 'Mia Stone' }]
+// inputItems: [{ title: 'Silver Coast' }]
+// relation:   actedIn
 
-await Person.relatedQuery('pets')
-  .for([jennifer, brad])
-  .patch({ name: 'Doggo' });
-// items:      [{ id: 1, firstName: 'Jennifer' }, { id: 2, firstName: 'Brad' }]
-// inputItems: [{ name: 'Doggo' }]
-// relation:   pets
+await Movie.relatedQuery('reviews')
+  .for([silverCoast, theLongNight])
+  .patch({ score: 8 });
+// items:      [{ id: 4, title: 'Silver Coast' }, { id: 1, title: 'The Long Night' }]
+// inputItems: [{ score: 8 }]
+// relation:   reviews
 ```
 
 In `afterDelete`, `afterUpdate`, `afterInsert` and `afterFind` hooks, the `result` property of the input argument contains the result of the query. You can change the result by returning a non-undefined value from the hook:
 
 ```js
 class Person extends Model {
+  static tableName = 'people';
+
   static afterFind({ result }) {
     return {
       result,
@@ -303,7 +311,7 @@ Fore example, here's a hook that converts date strings to `moment` instances whe
 // for example as a static array in the model and access it through
 // this.constructor in the hooks, or read the values from `jsonSchema`
 // if you use it.
-const dateColumns = ['dateOfBirth', 'dateOfDeath'];
+const dateColumns = ['birthDate'];
 
 class Person extends Model {
   $parseDatabaseJson(json) {
