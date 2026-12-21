@@ -15,40 +15,40 @@ Here's a list of methods that may help working with composite keys:
 
 ## Examples
 
-Specifying a composite primary key for a model:
+Specifying a composite primary key for a model. The `movie_actors` join table of [the example schema](/guide/example-schema) has one, made of the movie and the person:
 
 ```js
-class Person extends Model {
+class MovieActor extends Model {
+  static get tableName() {
+    return 'movie_actors';
+  }
+
   static get idColumn() {
-    return ['firstName', 'lastName', 'dateOfBirth'];
+    return ['movieId', 'personId'];
   }
 }
 ```
 
-Specifying a relation using a composite primary key and a composite foreign key:
+Specifying a relation using a composite primary key and a composite foreign key. Here each role has the costumes the actor wore in the movie:
 
 ```js
-class Person extends Model {
+class MovieActor extends Model {
   static get tableName() {
-    return 'persons';
+    return 'movie_actors';
+  }
+
+  static get idColumn() {
+    return ['movieId', 'personId'];
   }
 
   static get relationMappings() {
     return {
-      pets: {
+      costumes: {
         relation: Model.HasManyRelation,
-        modelClass: Animal,
+        modelClass: Costume,
         join: {
-          from: [
-            'persons.firstName',
-            'persons.lastName',
-            'persons.dateOfBirth'
-          ],
-          to: [
-            'animals.ownerFirstName',
-            'animals.ownerLastName',
-            'animals.ownerDateOfBirth'
-          ]
+          from: ['movie_actors.movieId', 'movie_actors.personId'],
+          to: ['costumes.movieId', 'costumes.personId']
         }
       }
     };
@@ -59,23 +59,24 @@ class Person extends Model {
 [findById](/api/query-builder/find-methods.html#findbyid):
 
 ```js
-await Person.query().findById([1, 'something', 7]);
+// The role of person 2 in movie 1.
+await MovieActor.query().findById([1, 2]);
 ```
 
 [whereComposite](/api/query-builder/find-methods.html#wherecomposite):
 
 ```js
-await Person.query().whereComposite(['foo', 'bar'], [1, 'barValue']);
+await MovieActor.query().whereComposite(['movieId', 'personId'], [1, 2]);
 ```
 
 [whereInComposite](/api/query-builder/find-methods.html#whereincomposite):
 
 ```js
-await Person.query().whereInComposite(
-  ['foo', 'bar'],
+await MovieActor.query().whereInComposite(
+  ['movieId', 'personId'],
   [
-    [1, 'barValue1'],
-    [2, 'barValue2']
+    [1, 2],
+    [1, 3]
   ]
 );
 ```
