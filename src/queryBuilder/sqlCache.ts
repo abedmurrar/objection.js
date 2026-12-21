@@ -25,7 +25,6 @@
 import { BoundedCache } from '../utils/boundedCache';
 import { HookBits } from './operations/QueryBuilderOperation';
 import { KnexOperation } from './operations/KnexOperation';
-import { KnexColumnFirstOperation } from './operations/KnexColumnFirstOperation';
 import { WhereCompositeOperation } from './operations/WhereCompositeOperation';
 import { SelectOperation } from './operations/select/SelectOperation';
 import { FirstOperation } from './operations/FirstOperation';
@@ -230,9 +229,7 @@ function readShape(builder: QueryBuilder): Shape | null {
 function readOperation(builder: QueryBuilder, op: QueryBuilderOperation, shape: Shape): boolean {
   const ctor = op.constructor;
 
-  // `where()` and `having()` are `KnexColumnFirstOperation`s: they're read the same
-  // way, and only a column name is cached as their first argument.
-  if (ctor === KnexOperation || ctor === KnexColumnFirstOperation) {
+  if (ctor === KnexOperation) {
     return readKnexOperation(op as KnexOperation, shape);
   } else if (ctor === WhereCompositeOperation) {
     return readWhereComposite(op as WhereCompositeOperation, shape);

@@ -300,6 +300,10 @@ module.exports = (session) => {
               .orWhereNot(Owner.relatedQuery('pets').where('name', 'Fido').count(), 0),
           ),
         ).to.eql([1, 3]);
+
+        // A knex query builder too.
+        const knexCount = knex('ub2_jpets').count('*').where('ownerId', knex.ref('ub2_persons.id'));
+        expect(await ids(Owner.query(knex).where(knexCount, '>=', 2))).to.eql([2]);
       });
 
       it('having() should take a subquery as its column', async () => {
