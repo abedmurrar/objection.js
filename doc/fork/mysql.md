@@ -187,7 +187,7 @@ await Person.query().insertGraph(people, { insertBatchSize: 1000 });
 - It applies to the rows of every table of the graph, and to the join rows of many-to-many relations.
 - On SQLite it turns batching on: `{ insertBatchSize: 100 }` inserts 250 rows in 3 statements instead of 250. That needs SQLite 3.35 or newer, as for `insert([...])`.
 - It must be a positive integer. `1` inserts one row per statement.
-- objection doesn't check the limits of the database. Postgres allows 65,535 bindings per statement, so the rows times the columns of a row must stay under that. MySQL and MariaDB limit the size of a statement with `max_allowed_packet`. SQLite allows 32,766 bindings.
+- objection doesn't check the limits of the database. Postgres allows 65,535 bindings per statement, so the rows times the columns of a row must stay under that. MySQL and MariaDB limit the size of a statement with `max_allowed_packet`. SQLite allows 32,766 bindings, and 500 rows in a statement: knex writes the rows as a `select` of each row joined with `union all`, and a batch of more than 500 fails with `too many terms in compound SELECT`.
 
 ### MariaDB reads the ids it can't compute with `RETURNING`
 
