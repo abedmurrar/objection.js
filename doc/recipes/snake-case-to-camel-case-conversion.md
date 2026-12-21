@@ -6,20 +6,20 @@ You may want to use snake_cased names in database and camelCased names in code. 
 
 2. _Conversion in objection using [snakeCaseMappers](/api/objection/#snakecasemappers)_. When the conversion is done on objection level only database columns of the returned rows (model instances) are convered to camel case. You still need to use snake case in [relationMappings](/api/model/static-properties.html#static-relationmappings) and queries. Note that [insert](/api/query-builder/mutate-methods.html#insert), [patch](/api/query-builder/mutate-methods.html#patch), [update](/api/query-builder/mutate-methods.html#update) and their variants still take objects in camel case. The reasoning is that objects passed to those methods usually come from the client that also uses camel case.
 
-Let's assume this is our schema:
+Let's assume this is our schema, a snake case version of the `people` table of [the example schema](/guide/example-schema):
 
 ```js
 exports.up = knex => {
-  return knex.schema.createTable('persons_table', table => {
-    table.increments('id_column').primary();
-    table.string('first_name');
-    table.string('last_name');
-    table.integer('parent_id').references('persons_table.id_column');
+  return knex.schema.createTable('movie_people', table => {
+    table.increments('person_id').primary();
+    table.string('full_name');
+    table.date('birth_date');
+    table.integer('mentor_id').references('movie_people.person_id');
   });
 };
 
 exports.down = knex => {
-  return knex.schema.dropTableIfExists('persons_table');
+  return knex.schema.dropTableIfExists('movie_people');
 };
 ```
 
@@ -51,21 +51,21 @@ const knex = Knex({
 // columns and relation mappings using camelCase.
 class Person extends Model {
   static get tableName() {
-    return 'personsTable';
+    return 'moviePeople';
   }
 
   static get idColumn() {
-    return 'idColumn';
+    return 'personId';
   }
 
   static get relationMappings() {
     return {
-      parent: {
+      mentor: {
         relation: Model.BelongsToOneRelation,
         modelClass: Person,
         join: {
-          from: 'personsTable.parentId',
-          to: 'personsTable.idColumn'
+          from: 'moviePeople.mentorId',
+          to: 'moviePeople.personId'
         }
       }
     };
@@ -75,7 +75,7 @@ class Person extends Model {
 ...
 
 // All column names in queries need to be camel case too.
-await Person.query().where('firstName', 'Jennifer');
+await Person.query().where('fullName', 'Ada Brook');
 ```
 
 **snakeCaseMappers:**
@@ -95,21 +95,21 @@ class Person extends Model {
   }
 
   static get tableName() {
-    return 'persons_table';
+    return 'movie_people';
   }
 
   static get idColumn() {
-    return 'id_column';
+    return 'person_id';
   }
 
   static get relationMappings() {
     return {
-      parent: {
+      mentor: {
         relation: Model.BelongsToOneRelation,
         modelClass: Person,
         join: {
-          from: 'persons_table.parent_id',
-          to: 'persons_table.id_column'
+          from: 'movie_people.mentor_id',
+          to: 'movie_people.person_id'
         }
       }
     };
@@ -119,17 +119,17 @@ class Person extends Model {
 ...
 
 // Queries need to use the database casing.
-await Person.query().where('first_name', 'Jennifer');
+await Person.query().where('full_name', 'Ada Brook');
 ```
 
 ## Underscores before digits
 
-With `underscoreBeforeDigits: true`, a digit gets an underscore before it, so `addressLine2` becomes `address_line_2`. A property that already has the underscore got a second one: `address_line_2` became `address_line__2`. With `noDoubleUnderscores: true`, no underscore goes right after an existing one:
+With `underscoreBeforeDigits: true`, a digit gets an underscore before it, so `phoneLine2` becomes `phone_line_2`. A property that already has the underscore got a second one: `phone_line_2` became `phone_line__2`. With `noDoubleUnderscores: true`, no underscore goes right after an existing one:
 
 ```js
 class Person extends Model {
   static get columnNameMappers() {
-    // addressLine2 and address_line_2 are both the column address_line_2.
+    // phoneLine2 and phone_line_2 are both the column phone_line_2.
     return snakeCaseMappers({ underscoreBeforeDigits: true, noDoubleUnderscores: true });
   }
 }
@@ -139,7 +139,7 @@ The option is off by default, since turning it on renames the columns that had t
 
 ## JSON keys in field expressions
 
-A [field expression](/api/types/#type-fieldexpression) used as a property name, like `patch({ 'jsonData:someKey': 1 })`, has only its column part converted by `snakeCaseMappers`, and its JSON keys stay as written, so the patch writes the key `someKey` that `ref('json_data:someKey')` reads:
+A [field expression](/api/types/#type-fieldexpression) used as a property name, like `patch({ 'contactInfo:phoneNumber': '555-0101' })`, has only its column part converted by `snakeCaseMappers`, and its JSON keys stay as written, so the patch writes the key `phoneNumber` that `ref('contact_info:phoneNumber')` reads:
 
 ```js
 class Person extends Model {
@@ -148,8 +148,8 @@ class Person extends Model {
   }
 }
 
-// Writes the key `someKey` of the `json_data` column.
-await Person.query().patch({ 'jsonData:someKey': 1 }).where('id', 1);
+// Writes the key `phoneNumber` of the `contact_info` column.
+await Person.query().patch({ 'contactInfo:phoneNumber': '555-0101' }).where('person_id', 1);
 ```
 
-This is the default since 5.0. In 4.x it needed `preserveJsonKeys: true`, and without it the JSON keys were converted too, so the patch wrote the key `some_key`. `snakeCaseMappers({ preserveJsonKeys: false })` keeps that behaviour.
+This is the default since 5.0. In 4.x it needed `preserveJsonKeys: true`, and without it the JSON keys were converted too, so the patch wrote the key `phone_number`. `snakeCaseMappers({ preserveJsonKeys: false })` keeps that behaviour.

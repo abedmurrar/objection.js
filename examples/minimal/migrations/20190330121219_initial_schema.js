@@ -1,13 +1,15 @@
 'use strict';
 
 exports.up = (knex) => {
-  return knex.schema.createTable('persons', (table) => {
+  // The people table of the example schema of the docs, with fewer columns:
+  // https://abedmurrar.github.io/objection.js/guide/example-schema
+  return knex.schema.createTable('people', (table) => {
     table.increments('id').primary();
-    table.string('firstName');
-    table.string('lastName');
+    table.string('name');
+    table.date('birthDate');
   });
 };
 
 exports.down = (knex) => {
-  return knex.schema.dropTableIfExists('persons');
+  return knex.schema.dropTableIfExists('people');
 };

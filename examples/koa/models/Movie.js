@@ -14,11 +14,13 @@ class Movie extends Model {
   static get jsonSchema() {
     return {
       type: 'object',
-      required: ['name'],
+      required: ['title'],
 
       properties: {
         id: { type: 'integer' },
-        name: { type: 'string', minLength: 1, maxLength: 255 },
+        title: { type: 'string', minLength: 1, maxLength: 255 },
+        releaseYear: { type: ['integer', 'null'] },
+        directorId: { type: ['integer', 'null'] },
       },
     };
   }
@@ -27,23 +29,46 @@ class Movie extends Model {
     // One way to prevent circular references
     // is to require the model classes here.
     const Person = require('./Person');
+    const Review = require('./Review');
 
     return {
-      actors: {
-        relation: Model.ManyToManyRelation,
+      director: {
+        relation: Model.BelongsToOneRelation,
 
         // The related model. This can be either a Model subclass constructor or an
         // absolute file path to a module that exports one.
         modelClass: Person,
 
         join: {
+          from: 'movies.directorId',
+          to: 'people.id',
+        },
+      },
+
+      actors: {
+        relation: Model.ManyToManyRelation,
+        modelClass: Person,
+
+        join: {
           from: 'movies.id',
           // ManyToMany relation needs the `through` object to describe the join table.
           through: {
-            from: 'persons_movies.movieId',
-            to: 'persons_movies.personId',
+            from: 'movie_actors.movieId',
+            to: 'movie_actors.personId',
+            // Columns of the join table that are read and written with the actors.
+            extra: ['characterName'],
           },
-          to: 'persons.id',
+          to: 'people.id',
+        },
+      },
+
+      reviews: {
+        relation: Model.HasManyRelation,
+        modelClass: Review,
+
+        join: {
+          from: 'movies.id',
+          to: 'reviews.movieId',
         },
       },
     };

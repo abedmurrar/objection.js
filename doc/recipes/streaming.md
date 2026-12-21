@@ -3,10 +3,10 @@
 [stream()](/api/query-builder/other-methods.html#stream) runs a query and yields the found models one at a time, as the database sends the rows. Use it for results too large to hold in memory at once, like an export:
 
 ```js
-const out = fs.createWriteStream('people.csv');
+const out = fs.createWriteStream('movies.csv');
 
-for await (const person of Person.query().where('active', true).orderBy('id').stream()) {
-  if (!out.write(`${person.id},${person.lastName}\n`)) {
+for await (const movie of Movie.query().where('releaseYear', '>', 2000).orderBy('id').stream()) {
+  if (!out.write(`${movie.id},${movie.title}\n`)) {
     await once(out, 'drain');
   }
 }
@@ -43,18 +43,18 @@ To load relations for streamed models, fetch them for each batch of models yours
 ```js
 let batch = [];
 
-for await (const person of Person.query().orderBy('id').stream()) {
-  batch.push(person);
+for await (const movie of Movie.query().orderBy('id').stream()) {
+  batch.push(movie);
 
   if (batch.length === 500) {
-    await Person.fetchGraph(batch, 'pets');
-    await exportPeople(batch);
+    await Movie.fetchGraph(batch, 'reviews');
+    await exportMovies(batch);
     batch = [];
   }
 }
 
-await Person.fetchGraph(batch, 'pets');
-await exportPeople(batch);
+await Movie.fetchGraph(batch, 'reviews');
+await exportMovies(batch);
 ```
 
 The connection of the stream is busy until the loop ends, so the other queries inside the loop use other connections of the pool. Make sure the pool has more than one connection.
@@ -64,10 +64,10 @@ The connection of the stream is busy until the loop ends, so the other queries i
 A stream can run in a transaction like any other query. It uses the connection of the transaction until the loop ends, and the database driver queues the other queries of that connection until then. So a query of the same transaction inside the loop waits for the loop, which waits for the query: it hangs, on MySQL, MariaDB and PostgreSQL alike.
 
 ```js
-await Person.transaction(async (trx) => {
-  for await (const person of Person.query(trx).stream()) {
+await Movie.transaction(async (trx) => {
+  for await (const movie of Movie.query(trx).stream()) {
     // Hangs: `trx` is busy with the stream.
-    await person.$query(trx).patch({ exported: true });
+    await movie.$query(trx).patch({ title: movie.title.trim() });
   }
 });
 ```

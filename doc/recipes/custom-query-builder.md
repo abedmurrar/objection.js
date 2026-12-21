@@ -13,10 +13,10 @@ class MyQueryBuilder extends QueryBuilder {
   }
 }
 
-// Person.js
+// Movie.js
 const { MyQueryBuilder } = require('./MyQueryBuilder');
 
-class Person extends Model {
+class Movie extends Model {
   static get QueryBuilder() {
     return MyQueryBuilder;
   }
@@ -26,7 +26,7 @@ class Person extends Model {
 Now you can do this:
 
 ```js
-await Person.query().where('id', 1).myCustomMethod(1).where('foo', 'bar');
+await Movie.query().where('id', 1).myCustomMethod(1).where('releaseYear', 2024);
 ```
 
 A query runs as a clone of the builder, and so do `page()`, `resultSize()`, `stream()` and `cursorPage()`. The fields that a custom method sets on the builder are copied to the clones, so a flag like this one keeps its value when the query runs. The values are copied as they are: a clone shares the objects and arrays of the original.
@@ -57,11 +57,11 @@ class BaseModel extends Model {
   }
 }
 
-// Person.js
+// Movie.js
 const { BaseModel } = require('./BaseModel');
 
-// Person now uses MyQueryBuilder
-class Person extends BaseModel {}
+// Movie now uses MyQueryBuilder
+class Movie extends BaseModel {}
 ```
 
 Whenever a [QueryBuilder](/api/query-builder/) instance is created it is done by calling the static [query()](/api/model/static-methods.html#static-query) method. If you don't need to add methods, but simply modify the query, you can override the [query()](/api/model/static-methods.html#static-query).
@@ -131,15 +131,15 @@ class BaseModel extends Model {
 Now all models you inherit from `BaseModel` use `MyQueryBuilder` as a query builder.
 
 ```ts
-class Person extends BaseModel {
-  static tableName = 'persons';
+class Review extends BaseModel {
+  static tableName = 'reviews';
 
   id!: number;
   deletedAt!: Date | null;
 }
 
-const person = await Person.query().active().findById(1).active(); // ModelRow<Person> | undefined
-const numDeleted = await Person.query().where('id', 1).softDelete(); // number
+const review = await Review.query().active().findById(1).active(); // ModelRow<Review> | undefined
+const numDeleted = await Review.query().where('id', 1).softDelete(); // number
 ```
 
 Set the custom query builder in a base class like this, not in a mixin. See the [plugins recipe](/recipes/plugins.md).
@@ -157,13 +157,13 @@ Use `AnyQueryBuilder<M>` for parameters that should accept a query builder of an
 ```ts
 import { AnyQueryBuilder } from 'objection';
 
-export function byName(query: AnyQueryBuilder<Person>, name: string) {
-  query.where('firstName', name);
+export function byTitle(query: AnyQueryBuilder<Movie>, title: string) {
+  query.where('title', title);
 }
 
-await Person.query().findById(1).modify(byName, 'Jennifer');
+await Movie.query().findById(1).modify(byTitle, 'The Long Night');
 // Error: the second argument must be a string.
-await Person.query().modify(byName, 1);
+await Movie.query().modify(byTitle, 1);
 ```
 
 Generic functions that return the query builder they get don't need casts:

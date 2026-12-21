@@ -23,7 +23,7 @@ app.use((req, res, next) => {
   req.models = {
     Person: Person.bindKnex(knex),
     Movie: Movie.bindKnex(knex),
-    Animal: Animal.bindKnex(knex)
+    Review: Review.bindKnex(knex)
   };
 
   next();
@@ -49,12 +49,12 @@ function knexConfigForTenant(tenantId) {
   };
 }
 
-app.get('/people/:id', async (req, res) => {
-  const { Person } = req.models;
+app.get('/movies/:id', async (req, res) => {
+  const { Movie } = req.models;
 
-  const person = await Person.query().findById(req.params.id);
+  const movie = await Movie.query().findById(req.params.id);
 
-  res.send(person);
+  res.send(movie);
 });
 ```
 
@@ -69,9 +69,9 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get('/people/:id', async (req, res) => {
-  const person = await Person.query(req.knex).findById(req.params.id);
+app.get('/movies/:id', async (req, res) => {
+  const movie = await Movie.query(req.knex).findById(req.params.id);
 
-  res.send(person);
+  res.send(movie);
 });
 ```
