@@ -2,40 +2,53 @@
 
 You can extend the [QueryBuilder](/api/query-builder/) returned by [query()](/api/model/static-methods.html#static-query), [relatedQuery()](/api/model/static-methods.html#static-relatedquery), [\$relatedQuery()](/api/model/instance-methods.html#relatedquery) and [\$query()](/api/model/instance-methods.html#query) methods (and all other methods that create a [QueryBuilder](/api/query-builder/)) by setting the model class's static [QueryBuilder](/api/model/static-properties.html#static-querybuilder) property.
 
-```js
-// MyQueryBuilder.js
-const { QueryBuilder } = require('objection');
+The examples on this page add soft deletes to the reviews of the [example schema](/guide/example-schema.md), with one more column:
 
-class MyQueryBuilder extends QueryBuilder {
-  myCustomMethod(something) {
-    doSomething(something);
-    return this;
+```js
+await knex.schema.alterTable('reviews', (table) => {
+  table.timestamp('deletedAt').nullable();
+});
+```
+
+A custom query builder is a subclass of `QueryBuilder`. Its methods can call any query builder method, and return `this` or the query builder that they get:
+
+```js
+const { Model, QueryBuilder } = require('objection');
+
+class ReviewQueryBuilder extends QueryBuilder {
+  active() {
+    return this.whereNull('reviews.deletedAt');
+  }
+
+  softDelete() {
+    return this.patch({ deletedAt: new Date() });
   }
 }
 
-// Movie.js
-const { MyQueryBuilder } = require('./MyQueryBuilder');
-
-class Movie extends Model {
-  static get QueryBuilder() {
-    return MyQueryBuilder;
-  }
+class SoftReview extends Review {
+  static QueryBuilder = ReviewQueryBuilder;
 }
 ```
 
 Now you can do this:
 
 ```js
-await Movie.query().where('id', 1).myCustomMethod(1).where('releaseYear', 2024);
+await SoftReview.query().where('score', '<', 5).softDelete();
+const reviews = await SoftReview.query().active().where('movieId', 1);
 ```
 
-A query runs as a clone of the builder, and so do `page()`, `resultSize()`, `stream()` and `cursorPage()`. The fields that a custom method sets on the builder are copied to the clones, so a flag like this one keeps its value when the query runs. The values are copied as they are: a clone shares the objects and arrays of the original.
+A query runs as a clone of the builder, and so do `page()`, `resultSize()`, `stream()` and `cursorPage()`. The fields that a custom method sets on the builder are copied to the clones, so a flag keeps its value when the query runs. The values are copied as they are: a clone shares the objects and arrays of the original. This builder leaves soft-deleted reviews out of every find unless `withDeleted()` is called:
 
 ```js
-class MyQueryBuilder extends QueryBuilder {
+class FilteringReviewQueryBuilder extends ReviewQueryBuilder {
   constructor(...args) {
     super(...args);
     this.includeDeleted = false;
+    this.onBuild((builder) => {
+      if (builder.isFind() && !builder.includeDeleted) {
+        builder.whereNull('reviews.deletedAt');
+      }
+    });
   }
 
   withDeleted() {
@@ -43,12 +56,22 @@ class MyQueryBuilder extends QueryBuilder {
     return this;
   }
 }
+
+class FilteredReview extends Review {
+  static QueryBuilder = FilteringReviewQueryBuilder;
+}
+
+const visible = await FilteredReview.query().page(0, 10); // without the deleted reviews, also in the total
+const all = await FilteredReview.query().withDeleted().page(0, 10);
 ```
 
 If you want to set the custom query builder for all model classes you can just set the [QueryBuilder](/api/model/static-properties.html#static-querybuilder) property of the [Model](/api/model/) base class. A cleaner option would be to create your own Model subclass, set its [QueryBuilder](/api/query-builder/) property and inherit all your models from the custom Model class.
 
+<!-- doc-test: skip: the files of an app -->
+
 ```js
 // BaseModel.js
+const { Model } = require('objection');
 const { MyQueryBuilder } = require('./MyQueryBuilder');
 
 class BaseModel extends Model {
@@ -61,19 +84,21 @@ class BaseModel extends Model {
 const { BaseModel } = require('./BaseModel');
 
 // Movie now uses MyQueryBuilder
-class Movie extends BaseModel {}
+class Movie extends BaseModel {
+  static tableName = 'movies';
+}
 ```
 
 Whenever a [QueryBuilder](/api/query-builder/) instance is created it is done by calling the static [query()](/api/model/static-methods.html#static-query) method. If you don't need to add methods, but simply modify the query, you can override the [query()](/api/model/static-methods.html#static-query).
 
 ```js
-class BaseModel extends Model {
+class LoggedMovie extends Movie {
   static query(...args) {
     const query = super.query(...args);
 
     // Somehow modify the query.
     return query.runAfter((result) => {
-      console.log(this.name, 'got result', result);
+      console.log(this.name, 'got', Array.isArray(result) ? result.length : result, 'rows');
       return result;
     });
   }
@@ -128,7 +153,7 @@ class BaseModel extends Model {
 }
 ```
 
-Now all models you inherit from `BaseModel` use `MyQueryBuilder` as a query builder.
+Now all models you inherit from `BaseModel` use `MyQueryBuilder` as a query builder. `Review` has the `deletedAt` column from the top of this page.
 
 ```ts
 class Review extends BaseModel {
@@ -173,7 +198,3 @@ function paginate<QB extends AnyQueryBuilder>(query: QB, page: number): QB {
   return query.limit(10).offset(page * 10);
 }
 ```
-
-::: tip
-TIP: Consider using [modifiers](/recipes/modifiers.html#usage-in-a-query) instead of extending the query builder. You can often achieve the same flexibility with both.
-:::

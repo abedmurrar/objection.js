@@ -1,65 +1,63 @@
 # Relation subqueries
 
-Let's say you have a `Tweet` model and a `Like` model. `Tweet` has a `HasManyRelation` named `likes` to `Like` table. Now let's assume you'd like to fetch a list of `Tweet`s and get the number of likes for each of them without fetching the actual `Like` rows. This cannot be easily achieved using `withGraphFetched` because of the way the queries are optimized (you can read more [here](/api/query-builder/eager-methods.html#withgraphfetched)). You can leverage SQL's subqueries and the [relatedQuery](/api/model/static-methods.html#static-relatedquery) helper:
+A `Movie` has a `HasManyRelation` named `reviews` to `Review`. Let's say you'd like to fetch movies with the number of reviews of each, without fetching the reviews. `withGraphFetched` can't do that, since it fetches the related rows in a query of their own (you can read more [here](/api/query-builder/eager-methods.html#withgraphfetched)). Use a subquery with the [relatedQuery](/api/model/static-methods.html#static-relatedquery) helper:
 
 ```js
-const tweets = await Tweet.query().select(
-  'Tweet.*',
-  Tweet.relatedQuery('likes')
-    .count()
-    .as('numberOfLikes')
+const movies = await Movie.query().select(
+  'movies.*',
+  Movie.relatedQuery('reviews').count().as('reviewCount')
 );
 
-console.log(tweets[4].numberOfLikes);
+console.log(movies[0].reviewCount);
 ```
 
-The generated SQL is something like this:
+The generated SQL:
 
 ```sql
-select "Tweet".*, (
-  select count(*)
-  from "Like"
-  where "Like"."tweetId" = "Tweet"."id"
-) as "numberOfLikes"
-from "Tweet"
+select "movies".*, (select count(*) from "reviews" where "reviews"."movieId" = "movies"."id") as "reviewCount" from "movies"
 ```
 
-Naturally you can add as many subquery selects as you like. For example you could also get the count of retweets in the same query. [relatedQuery](/api/model/static-methods.html#static-relatedquery) method works with all relations and not just `HasManyRelation`.
-
-Another common use case for subqueries is selecting `Tweet`s that have one or more likes. That could also be achieved using joins, but it's often simpler to use a subquery. There should be no performance difference between the two methods on modern database engines.
+You can add as many subquery selects as you like, for example the average score next to the count. [relatedQuery](/api/model/static-methods.html#static-relatedquery) works with every relation type, not just `HasManyRelation`:
 
 ```js
-const tweets = await Tweet.query().whereExists(Tweet.relatedQuery('likes'));
-```
-
-The generated SQL is something like this:
-
-```sql
-select "Tweet".*
-from "Tweet"
-where exists (
-  select "Like".*
-  from "Like"
-  where "Like"."tweetId" = "Tweet"."id"
-)
-```
-
-You can even use the common `select 1` optimization if you want (I'm fairly sure it's useless nowadays though):
-
-```js
-const tweets = await Tweet.query().whereExists(
-  Tweet.relatedQuery('likes').select(1)
+const movies = await Movie.query().select(
+  'movies.*',
+  Movie.relatedQuery('reviews').count().as('reviewCount'),
+  Movie.relatedQuery('reviews').avg('score').as('averageScore'),
+  Movie.relatedQuery('actors').count().as('castSize')
 );
 ```
 
-The generated SQL is something like this:
+```sql
+select "movies".*, (select count(*) from "reviews" where "reviews"."movieId" = "movies"."id") as "reviewCount", (select avg("score") from "reviews" where "reviews"."movieId" = "movies"."id") as "averageScore", (select count(*) from "people" as "actors" inner join "movie_actors" on "actors"."id" = "movie_actors"."personId" where "movie_actors"."movieId" = "movies"."id") as "castSize" from "movies"
+```
+
+Another common use for subqueries is selecting the movies that have one or more reviews. Joins could do that too, but a subquery is often simpler, and modern databases run both just as fast:
+
+```js
+const movies = await Movie.query().whereExists(Movie.relatedQuery('reviews'));
+```
 
 ```sql
-select "Tweet".*
-from "Tweet"
-where exists (
-  select 1
-  from "Like"
-  where "Like"."tweetId" = "Tweet"."id"
-)
+select "movies".* from "movies" where exists (select "reviews".* from "reviews" where "reviews"."movieId" = "movies"."id")
+```
+
+The `select 1` of an `exists` subquery works too, though databases don't need it anymore:
+
+```js
+const movies = await Movie.query().whereExists(Movie.relatedQuery('reviews').select(1));
+```
+
+```sql
+select "movies".* from "movies" where exists (select 1 from "reviews" where "reviews"."movieId" = "movies"."id")
+```
+
+The count can be filtered too, like the movies with at least two reviews:
+
+```js
+const movies = await Movie.query().where(Movie.relatedQuery('reviews').count(), '>=', 2);
+```
+
+```sql
+select "movies".* from "movies" where (select count(*) from "reviews" where "reviews"."movieId" = "movies"."id") >= 2
 ```

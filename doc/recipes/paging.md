@@ -49,6 +49,8 @@ const result = await Movie.query()
 
 3. On updates and deletes, which have no rows to count. Use `limit()` and `offset()` there, which pick the rows like they do in a find:
 
+<!-- doc-test: throws: can't be used with a delete query -->
+
 ```js
 // Throws: page() and range() can only be used in a find query.
 await Review.query().delete().page(2, 10);
@@ -60,6 +62,11 @@ await Review.query().delete().where('score', '<', 3).orderBy('id').limit(10).off
 ## Cursor pagination
 
 [cursorPage](/api/query-builder/other-methods.html#cursorpage) pages by the values of the sort columns instead of an offset. It runs one query and no count, and a page far into the result is as fast as the first one. Use it for infinite scrolling, APIs and exports, where the user goes to the next page rather than to page 2500:
+
+<!-- doc-test: run
+// A router that runs the route once, for the first page.
+const router = { get: (path, route) => route({ query: {} }, { send() {} }) };
+-->
 
 ```js
 router.get('/movies', async (req, res) => {

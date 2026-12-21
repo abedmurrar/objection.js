@@ -1,5 +1,7 @@
 # JSON queries
 
+<!-- doc-test: only-page postgres mysql -->
+
 You can use the [ref](/api/objection/#ref) function from the main module to refer to json columns in queries. There is also a bunch of query building methods that have `Json` in their names. Check them out too.
 
 See [FieldExpression](/api/types/#type-fieldexpression) for more information about how to refer to json fields.

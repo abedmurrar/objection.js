@@ -1,5 +1,7 @@
 # PostgreSQL "returning" tricks
 
+<!-- doc-test: only-page postgres -->
+
 Because PostgreSQL (and some others) support [returning('\*')](/api/query-builder/find-methods.html#returning) chaining, you can actually `insert` a row, or `update` / `patch` / `delete` existing rows, **and** receive the affected rows as Model instances in a single query, thus improving efficiency. See the examples for more clarity.
 
 # Examples
@@ -52,15 +54,15 @@ console.log(deletedReviews.length); // How many low scores there were
 console.log(deletedReviews[0].body); // Maybe "Not funny."
 ```
 
-Delete the reviews of a movie that have no text and return the deleted Model instances in 1 query:
+Delete the reviews of a movie with a score below 8 and return the deleted Model instances in 1 query:
 
 ```js
 const deletedReviews = await movie
   .$relatedQuery('reviews')
   .delete()
-  .whereNull('body')
+  .where('score', '<', 8)
   .returning('*');
 
-console.log(deletedReviews.length); // How many reviews had no text
-console.log(deletedReviews[0].score); // Maybe 6
+console.log(deletedReviews.length); // How many such reviews the movie had
+console.log(deletedReviews[0].score); // Maybe 7
 ```

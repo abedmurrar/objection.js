@@ -21,12 +21,15 @@ Comparisons, conditions and arithmetic like this don't need raw SQL. `ref()`, `v
 
 ```js
 const { ref } = require('objection');
+const minutesToAdd = 10;
 
 // update "movies" set "runtimeMinutes" = ("runtimeMinutes" + 10) where "movies"."id" = 1
 await Movie.query().findById(1).patch({
   runtimeMinutes: ref('runtimeMinutes').plus(minutesToAdd),
 });
 ```
+
+<!-- doc-test: only postgres sqlite -->
 
 ```js
 const { raw } = require('objection');
@@ -39,7 +42,11 @@ const runtimes = await Movie.query()
 console.log(runtimes[0].totalMinutes);
 ```
 
+`random()` is the function of postgres and SQLite: MySQL calls it `rand()`.
+
 Also see the [fn](/api/objection/#fn) helper for calling SQL functions. The following example is equivalent to the previous one.
+
+<!-- doc-test: only postgres sqlite -->
 
 ```js
 const { fn, ref } = require('objection');
@@ -54,6 +61,8 @@ console.log(runtimes[0].totalMinutes);
 
 Binding arguments can be other [raw](/api/objection/#raw) instances, [QueryBuilders](/api/query-builder/) or pretty much anything you can think of.
 
+<!-- doc-test: only postgres -->
+
 ```js
 const { raw, ref } = require('objection');
 
@@ -66,8 +75,10 @@ const people = await Person
       .where('mentorId', ref('p.id'))
   ]).as('menteeIds'));
 
-console.log('mentee identifiers:', people[0].menteeIds)
+console.log('mentee identifiers:', people[0].menteeIds);
 ```
+
+`array()` is postgres. On MySQL, `json_arrayagg()` makes a JSON array of the ids.
 
 Completely custom raw query using knex:
 

@@ -21,6 +21,10 @@ diagnosticsChannel.tracingChannel('objection:query').subscribe({
 });
 ```
 
+<!-- doc-test: run
+await Movie.query().findById(1);
+-->
+
 Each query publishes `start` before it runs, `end` when the call that started it returns, and `asyncStart` and `asyncEnd` when the database has answered. A failing query publishes `error` before `asyncStart`. The events of one query get the same message object, so a subscriber can keep its own data on it, like `startedAt` above.
 
 ## The message
@@ -35,15 +39,17 @@ Each query publishes `start` before it runs, `end` when the call that started it
 | `sql`        | `string`                                     | The SQL, with placeholders.                                                                                                                  |
 | `error`      | `Error`                                      | On `error`: the error of the database driver.                                                                                                |
 
-The values of the query and the rows it returns are never in the message: they are your users' data, and tracing tools send what they record to other services. The `sql` has `?` or `$1` where the values go, which is also what [OpenTelemetry](https://opentelemetry.io/docs/specs/semconv/database/database-spans/) expects as the query text.
+The values of the query and the rows it returns are never in the message: they are your users' data, and tracing tools send what they record to other services. The `sql` has a `?` where each value goes, on every database, postgres too (knex's own form, before the driver's `$1`). A query text with placeholders is also what [OpenTelemetry](https://opentelemetry.io/docs/specs/semconv/database/database-spans/) expects as the query text.
 
-The `error` is the error that the database driver threw, before objection wraps it in a [DBError](/recipes/error-handling.html). knex writes the values of the query into the message of its errors, like `where email = 'jennifer@example.com' - ER_BAD_FIELD_ERROR`, so record the error's code (like `ER_BAD_FIELD_ERROR`) or name rather than its message, as the examples here do.
+The `error` is the error that the database driver threw, before objection wraps it in a [DBError](/recipes/error-handling.html). knex writes the values of the query into the message of its errors, like `where "contact"#>>'{email}' = 'ada@example.com' - ER_BAD_FIELD_ERROR`, so record the error's code (like `ER_BAD_FIELD_ERROR`) or name rather than its message, as the examples here do.
 
 Queries are published by [stream()](/api/query-builder/other-methods.html#stream) too: `asyncEnd` comes when the stream closes, after the last row or when the loop stops. Queries that objection runs for its own bookkeeping, like reading the columns of a table for `withGraphJoined()`, and the queries of a transaction itself (`BEGIN`, `COMMIT`) aren't published. knex's own [query events](https://knexjs.org/guide/interfaces.html#events) have those.
 
 ## OpenTelemetry
 
 A span for each query, as a child of the span that is active when the query starts, like the span of an HTTP request:
+
+<!-- doc-test: skip: needs @opentelemetry/api -->
 
 ```js
 const diagnosticsChannel = require('node:diagnostics_channel');

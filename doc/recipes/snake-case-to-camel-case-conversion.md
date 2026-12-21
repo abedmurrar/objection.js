@@ -4,9 +4,13 @@ You may want to use snake_cased names in database and camelCased names in code. 
 
 1. _Conversion in knex using [knexSnakeCaseMappers](/api/objection/#knexsnakecasemappers)_. When the conversion is done on knex level **everything** is converted to camel case including properties and identifiers in [relationMappings](/api/model/static-properties.html#static-relationmappings) and queries. When this method is used, objection has no idea the database is defined in snake case. All it ever sees is camel cased properties, identifiers and tables. This is because the conversion is done using knex's `postProcessResponse` and `wrapIdentifier` hooks which are executed by knex before objection receives the data.
 
-2. _Conversion in objection using [snakeCaseMappers](/api/objection/#snakecasemappers)_. When the conversion is done on objection level only database columns of the returned rows (model instances) are convered to camel case. You still need to use snake case in [relationMappings](/api/model/static-properties.html#static-relationmappings) and queries. Note that [insert](/api/query-builder/mutate-methods.html#insert), [patch](/api/query-builder/mutate-methods.html#patch), [update](/api/query-builder/mutate-methods.html#update) and their variants still take objects in camel case. The reasoning is that objects passed to those methods usually come from the client that also uses camel case.
+2. _Conversion in objection using [snakeCaseMappers](/api/objection/#snakecasemappers)_. When the conversion is done on objection level only database columns of the returned rows (model instances) are converted to camel case. You still need to use snake case in [relationMappings](/api/model/static-properties.html#static-relationmappings) and queries. Note that [insert](/api/query-builder/mutate-methods.html#insert), [patch](/api/query-builder/mutate-methods.html#patch), [update](/api/query-builder/mutate-methods.html#update) and their variants still take objects in camel case. The reasoning is that objects passed to those methods usually come from the client that also uses camel case.
 
 Let's assume this is our schema, a snake case version of the `people` table of [the example schema](/guide/example-schema):
+
+<!-- doc-test: run
+const exports = {};
+-->
 
 ```js
 exports.up = knex => {
@@ -14,7 +18,8 @@ exports.up = knex => {
     table.increments('person_id').primary();
     table.string('full_name');
     table.date('birth_date');
-    table.integer('mentor_id').references('movie_people.person_id');
+    table.integer('mentor_id').unsigned().references('movie_people.person_id');
+    table.jsonb('contact_info');
   });
 };
 
@@ -23,9 +28,15 @@ exports.down = knex => {
 };
 ```
 
+<!-- doc-test: run
+await exports.up(knex);
+-->
+
 **knexSnakeCaseMappers:**
 
 See [here](/api/objection/#knexsnakecasemappers) for the full list of options that can be passed to `knexSnakeCaseMappers`.
+
+<!-- doc-test: skip: connects with its own knex instance -->
 
 ```js
 const Knex = require('knex');
@@ -45,7 +56,7 @@ const knex = Knex({
   ...knexSnakeCaseMappers()
 });
 
-...
+// ...
 
 // When `knexSnakeCaseMappers` is used, you need to define tables,
 // columns and relation mappings using camelCase.
@@ -72,7 +83,7 @@ class Person extends Model {
   }
 }
 
-...
+// ...
 
 // All column names in queries need to be camel case too.
 await Person.query().where('fullName', 'Ada Brook');
@@ -116,7 +127,7 @@ class Person extends Model {
   }
 }
 
-...
+// ...
 
 // Queries need to use the database casing.
 await Person.query().where('full_name', 'Ada Brook');
@@ -128,6 +139,9 @@ With `underscoreBeforeDigits: true`, a digit gets an underscore before it, so `p
 
 ```js
 class Person extends Model {
+  static tableName = 'movie_people';
+  static idColumn = 'person_id';
+
   static get columnNameMappers() {
     // phoneLine2 and phone_line_2 are both the column phone_line_2.
     return snakeCaseMappers({ underscoreBeforeDigits: true, noDoubleUnderscores: true });
@@ -141,8 +155,13 @@ The option is off by default, since turning it on renames the columns that had t
 
 A [field expression](/api/types/#type-fieldexpression) used as a property name, like `patch({ 'contactInfo:phoneNumber': '555-0101' })`, has only its column part converted by `snakeCaseMappers`, and its JSON keys stay as written, so the patch writes the key `phoneNumber` that `ref('contact_info:phoneNumber')` reads:
 
+<!-- doc-test: only postgres mysql -->
+
 ```js
 class Person extends Model {
+  static tableName = 'movie_people';
+  static idColumn = 'person_id';
+
   static get columnNameMappers() {
     return snakeCaseMappers();
   }

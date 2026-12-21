@@ -1,237 +1,133 @@
 # Ternary relationships
 
-Assume we have the following Models:
-
-1. user `(id, first_name, last_name)`
-1. group `(id, name)`
-1. permission `(id, label)`
-1. user_group_permission `(user_id, group_id, permission_id, extra_attribute)`
-
-Here's how you could create your models:
+A ternary relationship joins three tables through one join table. The [example schema](/guide/example-schema.md) has none, so this recipe adds the crew of a movie: a person works on a movie as an editor, a composer or in another job, and can have several jobs on one movie.
 
 ```js
-// User.js
-const { Model } = require('objection');
+await knex.schema.createTable('jobs', (table) => {
+  table.increments('id').primary();
+  table.string('name').notNullable();
+});
 
-class User extends Model {
-  static get tableName() {
-    return 'user';
-  }
+await knex.schema.createTable('movie_crew', (table) => {
+  table.integer('movieId').unsigned().notNullable().references('movies.id').onDelete('CASCADE');
+  table.integer('personId').unsigned().notNullable().references('people.id').onDelete('CASCADE');
+  table.integer('jobId').unsigned().notNullable().references('jobs.id').onDelete('CASCADE');
+  table.boolean('credited').notNullable().defaultTo(true);
+  table.primary(['movieId', 'personId', 'jobId']);
+});
+```
 
-  static get relationMappings() {
-    return {
-      groups: {
-        relation: Model.ManyToManyRelation,
-        modelClass: require('./Group'),
-        join: {
-          from: 'user.id',
-          through: {
-            from: 'user_group_permission.user_id',
-            extra: ['extra_attribute'],
-            to: 'user_group_permission.group_id'
-          },
-          to: 'group.id'
-        }
-      },
+<!-- doc-test: run
+await knex('jobs').insert([{ name: 'editor' }, { name: 'composer' }]);
+await knex('movie_crew').insert([
+  { movieId: 1, personId: 2, jobId: 1, credited: true },
+  { movieId: 1, personId: 2, jobId: 2, credited: true },
+  { movieId: 1, personId: 3, jobId: 2, credited: false },
+]);
+-->
 
-      permissions: {
-        relation: Model.ManyToManyRelation,
-        modelClass: require('./Permission'),
-        join: {
-          from: 'user.id',
-          through: {
-            from: 'user_group_permission.user_id',
-            extra: ['extra_attribute'],
-            to: 'user_group_permission.permission_id'
-          },
-          to: 'permission.id'
-        }
+`credited` is an extra column of the join table. Each pair of the three tables gets a `ManyToManyRelation` through `movie_crew`, and the join table gets a model of its own, with a `BelongsToOneRelation` to each table:
+
+```js
+class Job extends Model {
+  static tableName = 'jobs';
+
+  static relationMappings = () => ({
+    people: {
+      relation: Model.ManyToManyRelation,
+      modelClass: Person,
+      join: {
+        from: 'jobs.id',
+        through: { from: 'movie_crew.jobId', to: 'movie_crew.personId', extra: ['credited'] },
+        to: 'people.id'
       }
-    };
-  }
+    }
+  });
 }
 
-module.exports = User;
-```
+class MovieCrew extends Model {
+  static tableName = 'movie_crew';
+  static idColumn = ['movieId', 'personId', 'jobId'];
 
-```js
-// Group.js
-const { Model } = require('objection');
+  static relationMappings = () => ({
+    movie: {
+      relation: Model.BelongsToOneRelation,
+      modelClass: Movie,
+      join: { from: 'movie_crew.movieId', to: 'movies.id' }
+    },
+    person: {
+      relation: Model.BelongsToOneRelation,
+      modelClass: Person,
+      join: { from: 'movie_crew.personId', to: 'people.id' }
+    },
+    job: {
+      relation: Model.BelongsToOneRelation,
+      modelClass: Job,
+      join: { from: 'movie_crew.jobId', to: 'jobs.id' }
+    }
+  });
+}
 
-class Group extends Model {
-  static get tableName() {
-    return 'group';
-  }
-
-  static get relationMappings() {
-    return {
-      users: {
-        relation: Model.ManyToManyRelation,
-        modelClass: require('./User'),
-        join: {
-          from: 'group.id',
-          through: {
-            from: 'user_group_permission.group_id',
-            extra: ['extra_attribute'],
-            to: 'user_group_permission.user_id'
-          },
-          to: 'user.id'
-        }
-      },
-
-      permissions: {
-        relation: Model.ManyToManyRelation,
-        modelClass: require('./Permission'),
-        join: {
-          from: 'group.id',
-          through: {
-            from: 'user_group_permission.group_id',
-            extra: ['extra_attribute'],
-            to: 'user_group_permission.permission_id'
-          },
-          to: 'permission.id'
-        }
+// Next to the relations of the example schema's Movie and Person:
+class CrewMovie extends Movie {
+  static relationMappings = () => ({
+    ...Movie.relationMappings(),
+    crew: {
+      relation: Model.ManyToManyRelation,
+      modelClass: Person,
+      join: {
+        from: 'movies.id',
+        through: { from: 'movie_crew.movieId', to: 'movie_crew.personId', extra: ['credited'] },
+        to: 'people.id'
       }
-    };
-  }
+    },
+    crewRows: {
+      relation: Model.HasManyRelation,
+      modelClass: MovieCrew,
+      join: { from: 'movies.id', to: 'movie_crew.movieId' }
+    }
+  });
 }
-
-module.exports = Group;
 ```
+
+The `ManyToManyRelation`s give two of the three tables. `crew` has a person once for each job, as a join row is a person and a job:
 
 ```js
-// Permission.js
-const { Model } = require('objection');
-
-class Permission extends Model {
-  static get tableName() {
-    return 'permission';
-  }
-
-  static get relationMappings() {
-    return {
-      users: {
-        relation: Model.ManyToManyRelation,
-        modelClass: require('./User'),
-        join: {
-          from: 'permission.id',
-          through: {
-            from: 'user_group_permission.permission_id',
-            extra: ['extra_attribute'],
-            to: 'user_group_permission.user_id'
-          },
-          to: 'user.id'
-        }
-      },
-
-      groups: {
-        relation: Model.ManyToManyRelation,
-        modelClass: require('./Group'),
-        join: {
-          from: 'permission.id',
-          through: {
-            from: 'user_group_permission.permission_id',
-            extra: ['extra_attribute'],
-            to: 'user_group_permission.group_id'
-          },
-          to: 'group.id'
-        }
-      }
-    };
-  }
-}
-
-module.exports = Permission;
+const movie = await CrewMovie.query().findById(1).withGraphFetched('crew');
+console.log(movie.crew.map((person) => person.name));
 ```
+
+To get all three, query the join table's model, with its relations. The rows of one movie, with the person and the job of each:
 
 ```js
-// UserGroupPermission.js
-const { Model } = require('objection');
+const crew = await MovieCrew.query()
+  .where('movieId', 1)
+  .withGraphFetched('[person, job]')
+  .orderBy(['personId', 'jobId']);
 
-class UserGroupPermission extends Model {
-  static get tableName() {
-    return 'user_group_permission';
-  }
-
-  static get idColumn() {
-    return ['user_id', 'group_id', 'permission_id'];
-  }
-
-  static get relationMappings() {
-    return {
-      user: {
-        relation: Model.BelongsToOneRelation,
-        modelClass: require('./User'),
-        join: {
-          from: 'user_group_permission.user_id',
-          to: 'user.id'
-        }
-      },
-
-      group: {
-        relation: Model.BelongsToOneRelation,
-        modelClass: require('./Group'),
-        join: {
-          from: 'user_group_permission.group_id',
-          to: 'group.id'
-        }
-      },
-
-      permission: {
-        relation: Model.BelongsToOneRelation,
-        modelClass: require('./Permission'),
-        join: {
-          from: 'user_group_permission.permission_id',
-          to: 'permission.id'
-        }
-      }
-    };
-  }
+for (const row of crew) {
+  console.log(`${row.person.name}: ${row.job.name}${row.credited ? '' : ' (uncredited)'}`);
 }
-
-module.exports = UserGroupPermission;
 ```
 
-Here's how you can query your models:
-
-- `.*JoinRelated()`
+Or the same in one query with `joinRelated()`, selecting the columns of each table:
 
 ```js
-UserGroupPermission.query()
-  .select('first_name', 'last_name', 'label', 'extra_attribute')
-  .joinRelated('[user, permission]')
-  .where('group_id', 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx');
-/*
-{
-  first_name: ... ,
-  last_name: ... ,
-  label: ... ,
-  extra_attribute: ...
-}
-*/
+const crew = await MovieCrew.query()
+  .select('person.name as personName', 'job.name as jobName', 'movie_crew.credited')
+  .joinRelated('[person, job]')
+  .where('movie_crew.movieId', 1)
+  .orderBy('personName');
 ```
 
-- `.withGraphFetched()`
+```sql
+select "person"."name" as "personName", "job"."name" as "jobName", "movie_crew"."credited" from "movie_crew" inner join "people" as "person" on "person"."id" = "movie_crew"."personId" inner join "jobs" as "job" on "job"."id" = "movie_crew"."jobId" where "movie_crew"."movieId" = 1 order by "personName" asc
+```
+
+A join row is written with the join table's model, as the `relate()` of a `ManyToManyRelation` only sets two of the three columns:
 
 ```js
-UserGroupPermission.query()
-  .withGraphFetched('[user, permission]')
-  .where('group_id', 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx');
-/*
-{
-  user: {
-    first_name: ... ,
-    last_name: ...
-  },
-  group: {
-    name: ...
-  },
-  permission: {
-    label: ...
-  },
-  extra_attribute: ...
-}
-*/
+await MovieCrew.query().insert({ movieId: 1, personId: 4, jobId: 2, credited: false });
 ```
 
-Read more about ternary relationships on [this issue](https://github.com/Vincit/objection.js/issues/179).
+The issue that brought ternary relationships up is [Vincit/objection.js#179](https://github.com/Vincit/objection.js/issues/179).
