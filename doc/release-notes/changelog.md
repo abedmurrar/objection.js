@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.1.0 (2026-12-21)
+
 ### Behaviour changes
 
 - Updates and deletes with `limit()`, `offset()` or an `orderBy()` with a limit change the rows that a find with the same clauses returns, on every database. knex compiles the limit of writes only on MySQL and their offset nowhere, so `Movie.query().patch(...).orderBy('id').limit(2)` changed every matching row on Postgres and SQLite, an offset was left out everywhere, and `delete().limit(n)` threw on Postgres and SQLite. Such a write filters its rows by their ids in a subquery with its where clauses, joins, order, limit and offset now; MySQL keeps its own limit where knex compiles it correctly. Many-to-many patches pick their related rows with the order and the limit on every database too, which they did only on MySQL. The 5.0 errors for an offset on a delete and for an ordered limit on a MySQL delete are gone, as those deletes run now.
