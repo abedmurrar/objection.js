@@ -3,7 +3,10 @@
   // repository, which the plugin imports as `objection`.
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "paths": { "objection": ["../../typings/objection/index.d.ts"] }
+    "paths": {
+      "objection": ["../../typings/objection/index.d.ts"],
+      "@abedmurrar/objection-soft-delete": ["./index.d.ts"]
+    }
   },
-  "include": ["index.d.ts", "test/**/*.ts"]
+  "include": ["index.d.ts", "test/**/*.ts", "test/**/*.mts"]
 }
