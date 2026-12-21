@@ -44,26 +44,26 @@ See [Batch inserts](/fork/mysql.md#batch-inserts).
 ##### Examples
 
 ```js
-const jennifer = await Person.query().insert({
-  firstName: 'Jennifer',
-  lastName: 'Lawrence'
+const iris = await Person.query().insert({
+  name: 'Iris Vale',
+  birthDate: '1988-04-14'
 });
 
-console.log(jennifer.id);
+console.log(iris.id);
 ```
 
 Batch insert:
 
 ```js
 const actors = await Movie.relatedQuery('actors')
-  .for(someMovie)
+  .for(1)
   .insert([
-    { firstName: 'Jennifer', lastName: 'Lawrence' },
-    { firstName: 'Bradley', lastName: 'Cooper' }
+    { name: 'Iris Vale' },
+    { name: 'Kai Moss' }
   ]);
 
-console.log(actors[0].firstName);
-console.log(actors[1].firstName);
+console.log(actors[0].name);
+console.log(actors[1].name);
 ```
 
 You can also give raw expressions and subqueries as values like this:
@@ -71,26 +71,25 @@ You can also give raw expressions and subqueries as values like this:
 ```js
 const { raw } = require('objection');
 
-await Person.query().insert({
-  age: Person.query().avg('age'),
-  firstName: raw('upper(?)', ['jennifer'])
+await Movie.query().insert({
+  runtimeMinutes: Movie.query().avg('runtimeMinutes'),
+  title: raw('upper(?)', ['low tide'])
 });
 ```
 
 Fields marked as `extras` for many-to-many relations in [relationMappings](/api/model/static-properties.html#static-relationmappings) are automatically
-written to the join table instead of the target table. The `someExtra` field in the following example is written
-to the join table if the `extra` array of the relation mapping contains the string `'someExtra'`. See [this recipe](/recipes/extra-properties.html) for more info.
+written to the join table instead of the target table. The `characterName` field in the following example is written
+to the join table if the `extra` array of the relation mapping contains the string `'characterName'`. See [this recipe](/recipes/extra-properties.html) for more info.
 
 ```js
-const jennifer = await Movie.relatedQuery('actors')
-  .for(someMovie)
+const iris = await Movie.relatedQuery('actors')
+  .for(1)
   .insert({
-    firstName: 'Jennifer',
-    lastName: 'Lawrence',
-    someExtra: "I'll be written to the join table"
+    name: 'Iris Vale',
+    characterName: 'Wren'
   });
 
-console.log(jennifer.someExtra);
+console.log(iris.characterName);
 ```
 
 ## insertAndFetch()
@@ -181,9 +180,9 @@ This generates an SQL `update` query. While there's also the [update](/api/query
 Patching a single row:
 
 ```js
-const numberOfAffectedRows = await Person.query()
-  .patch({ age: 24 })
-  .findById(personId);
+const numberOfAffectedRows = await Review.query()
+  .patch({ score: 8 })
+  .findById(1);
 
 console.log(numberOfAffectedRows);
 ```
@@ -191,17 +190,17 @@ console.log(numberOfAffectedRows);
 Patching multiple rows:
 
 ```js
-const numberOfAffectedRows = await Person.query()
-  .patch({ age: 20 })
-  .where('age', '<', 50);
+const numberOfAffectedRows = await Review.query()
+  .patch({ score: 5 })
+  .where('score', '<', 5);
 ```
 
 Increment a value atomically:
 
 ```js
-const numberOfAffectedRows = await Person.query()
-  .patch({ age: raw('age + 1') })
-  .where('age', '<', 50);
+const numberOfAffectedRows = await Review.query()
+  .patch({ score: raw('score + 1') })
+  .where('score', '<', 10);
 ```
 
 You can also give raw expressions, subqueries and `ref()` as values and [FieldExpressions](/api/types/#type-fieldexpression) as keys. Note that none of these are validated. Objection cannot know what their values will be at the time the validation is done.
@@ -209,15 +208,15 @@ You can also give raw expressions, subqueries and `ref()` as values and [FieldEx
 ```js
 const { ref, raw } = require('objection');
 
-await Person.query().patch({
-  age: Person.query().avg('age'),
+await Movie.query().patch({
+  runtimeMinutes: Movie.query().avg('runtimeMinutes'),
   // You can use knex.raw instead of `raw()` if
   // you prefer.
-  firstName: raw('upper(?)', ['jennifer']),
-  oldLastName: ref('lastName'),
+  title: raw('upper(?)', ['the long night']),
+  'metadata:boxOffice': ref('metadata:budget'),
   // This updates a value nested deep inside a
-  // json column `detailsJsonColumn`.
-  'detailsJsonColumn:address.street': 'Elm street'
+  // json column `metadata`.
+  'metadata:genres[0]': 'drama'
 });
 ```
 
@@ -226,11 +225,11 @@ Field expression keys work on postgres and MySQL, and throw on other databases. 
 A patch can have joins, which limit it to the rows that they match:
 
 ```js
-// Deactivates the people that have a dog.
+// Removes the mentor of the people who acted in Paper Moons.
 await Person.query()
-  .patch({ active: false })
-  .joinRelated('pets')
-  .where('pets.species', 'dog');
+  .patch({ mentorId: null })
+  .joinRelated('actedIn')
+  .where('actedIn.title', 'Paper Moons');
 ```
 
 MySQL and MariaDB compile the joins into the update, with the columns that it sets qualified by the table. On the other databases, whose updates can't have joins, the rows are filtered by their ids in a subquery that has the joins and the where clauses, so the model needs an [idColumn](/api/model/static-properties.html#static-idcolumn).
@@ -263,15 +262,15 @@ With an empty patch, like `patchAndFetchById(1, {})`, nothing is written, and th
 The fetch selects what the query selects, and the returned model also has the values of the patch:
 
 ```js
-// select `id`, `name` from `persons` where `persons`.`id` = 134
-const person = await Person.query().patchAndFetchById(134, { age: 24 }).select('id', 'name');
-// { age: 24, id: 134, name: 'Jennifer' }
+// select `id`, `name` from `people` where `people`.`id` = 1
+const person = await Person.query().patchAndFetchById(1, { birthDate: '1970-03-02' }).select('id', 'name');
+// { birthDate: '1970-03-02', id: 1, name: 'Ada Brook' }
 ```
 
 ```js
-const updatedPerson = await Person.query().patchAndFetchById(134, { age: 24 });
+const updatedPerson = await Person.query().patchAndFetchById(1, { birthDate: '1970-03-02' });
 
-console.log(updatedPerson.firstName);
+console.log(updatedPerson.name);
 ```
 
 ## patchAndFetch()
@@ -297,10 +296,10 @@ Just like [patchAndFetchById](/api/query-builder/mutate-methods.html#patchandfet
 ##### Examples
 
 ```js
-const jennifer = await Person.query().findOne({ firstName: 'Jennifer' });
-const updatedJennifer = await jennifer.$query().patchAndFetch({ age: 24 });
+const ada = await Person.query().findOne({ name: 'Ada Brook' });
+const updatedAda = await ada.$query().patchAndFetch({ birthDate: '1970-03-02' });
 
-console.log(updatedJennifer.firstName);
+console.log(updatedAda.name);
 ```
 
 ## update()
@@ -333,8 +332,8 @@ The return value of the query will be the number of affected rows. If you want t
 
 ```js
 const numberOfAffectedRows = await Person.query()
-  .update({ firstName: 'Jennifer', lastName: 'Lawrence', age: 24 })
-  .where('id', 134);
+  .update({ name: 'Ada Brook', birthDate: '1970-03-02', mentorId: null })
+  .where('id', 1);
 
 console.log(numberOfAffectedRows);
 ```
@@ -344,21 +343,23 @@ You can also give raw expressions, subqueries and `ref()` as values like this:
 ```js
 const { raw, ref } = require('objection');
 
-await Person.query().update({
-  firstName: raw('upper(?)', ['jennifer']),
-  lastName: 'Lawrence',
-  age: Person.query().avg('age'),
-  oldLastName: ref('lastName') // same as knex.raw('??', ['lastName'])
+await Movie.query().update({
+  title: raw('upper(?)', ['the long night']),
+  releaseYear: 2024,
+  runtimeMinutes: Movie.query().avg('runtimeMinutes'),
+  studioId: ref('studioId') // same as knex.raw('??', ['studioId'])
 });
 ```
 
 Updating single value inside json column and referring attributes inside json columns (postgres and MySQL) etc.:
 
 ```js
-await Person.query().update({
-  lastName: ref('someJsonColumn:mother.lastName').castText(),
-  'detailsJsonColumn:address.street': 'Elm street'
-});
+await Person.query()
+  .update({
+    name: ref('contact:email').castText(),
+    'contact:phone': '555-0101'
+  })
+  .where('id', 1);
 ```
 
 ## updateAndFetchById()
@@ -385,9 +386,9 @@ Just like [update](/api/query-builder/mutate-methods.html#update) for a single i
 ##### Examples
 
 ```js
-const updatedPerson = await Person.query().updateAndFetchById(134, person);
+const updatedPerson = await Person.query().updateAndFetchById(1, person);
 
-console.log(updatedPerson.firstName);
+console.log(updatedPerson.name);
 ```
 
 ## updateAndFetch()
@@ -413,10 +414,10 @@ Just like [updateAndFetchById](/api/query-builder/mutate-methods.html#updateandf
 ##### Examples
 
 ```js
-const jennifer = await Person.query().findOne({ firstName: 'Jennifer' });
-const updatedJennifer = await jennifer.$query().updateAndFetch({ age: 24 });
+const ada = await Person.query().findOne({ name: 'Ada Brook' });
+const updatedAda = await ada.$query().updateAndFetch({ name: 'Ada Brook', birthDate: '1970-03-02' });
 
-console.log(updatedJennifer.firstName);
+console.log(updatedAda.name);
 ```
 
 ## upsertGraph()
@@ -482,7 +483,7 @@ Also see [deleteById](/api/query-builder/mutate-methods.html#deletebyid).
 ```js
 const numberOfDeletedRows = await Person.query()
   .delete()
-  .where('age', '>', 100);
+  .where('birthDate', '<', '1900-01-01');
 
 console.log('removed', numberOfDeletedRows, 'people');
 ```
@@ -490,43 +491,43 @@ console.log('removed', numberOfDeletedRows, 'people');
 You can always use subqueries and all query building methods with `delete` queries, just like with every query in objection, joins too:
 
 ```js
-// This query deletes all people that have a pet named "Fluffy".
-await Person.query().delete().joinRelated('pets').where('pets.name', 'Fluffy');
+// This query deletes all people that directed a movie titled "Paper Moons".
+await Person.query().delete().joinRelated('directedMovies').where('directedMovies.title', 'Paper Moons');
 ```
 
 SQLite can't compile a delete with joins, so there the rows are filtered by their ids in a subquery that has the joins and the where clauses, and the model needs an [idColumn](/api/model/static-properties.html#static-idcolumn). The same queries written with subqueries:
 
 ```js
-// This query deletes all people that have a pet named "Fluffy".
+// This query deletes all people that directed a movie titled "Paper Moons".
 await Person.query()
   .delete()
   .whereIn(
     'id',
     Person.query()
-      .select('persons.id')
-      .joinRelated('pets')
-      .where('pets.name', 'Fluffy')
+      .select('people.id')
+      .joinRelated('directedMovies')
+      .where('directedMovies.title', 'Paper Moons')
   );
 
 // This is another way to implement the same query.
 await Person.query()
   .delete()
-  .whereExists(Person.relatedQuery('pets').where('pets.name', 'Fluffy'));
+  .whereExists(Person.relatedQuery('directedMovies').where('directedMovies.title', 'Paper Moons'));
 ```
 
 Delete can of course be used with [\$relatedQuery](/api/model/instance-methods.html#relatedquery) and [\$query](/api/model/instance-methods.html#query) too.
 
 ```js
-const person = await Person.query().findById(personId);
+const movie = await Movie.query().findById(1);
 
-// Delete all pets but cats and dogs of a person.
-await person
-  .$relatedQuery('pets')
+// Delete all reviews but the ones that score 9 or 10 of a movie.
+await movie
+  .$relatedQuery('reviews')
   .delete()
-  .whereNotIn('species', ['cat', 'dog']);
+  .whereNotIn('score', [9, 10]);
 
-// Delete all pets of a person.
-await person.$relatedQuery('pets').delete();
+// Delete all reviews of a movie.
+await movie.$relatedQuery('reviews').delete();
 ```
 
 The where clauses you add are wrapped in parentheses, so an `orWhere()` can't delete the rows of other owners. See [Breaking changes](/fork/breaking-changes.md#orwhere-no-longer-escapes-the-conditions-objection-adds).
@@ -550,12 +551,12 @@ The same as [delete](/api/query-builder/mutate-methods.html#delete).
 ```js
 await Person.query()
   .delete()
-  .using('pets')
-  .where('pets.ownerId', ref('persons.id'))
-  .where('pets.species', 'snake');
+  .using('movies')
+  .where('movies.directorId', ref('people.id'))
+  .where('movies.title', 'Paper Moons');
 ```
 
-postgres only. The tables a delete query can refer to: `delete from "persons" using "pets" where ...`. On other databases it throws. See [knex documentation](https://knexjs.org/guide/query-builder.html#using) and [knex methods](/fork/knex.md#new-methods).
+postgres only. The tables a delete query can refer to: `delete from "people" using "movies" where ...`. On other databases it throws. See [knex documentation](https://knexjs.org/guide/query-builder.html#using) and [knex methods](/fork/knex.md#new-methods).
 
 ##### Return value
 
@@ -596,9 +597,14 @@ console.log('removed', numberOfDeletedRows, 'people');
 Delete single item with a composite key:
 
 ```js
-const numberOfDeletedRows = await Person.query().deleteById([10, '20', 46]);
+class MovieActor extends Model {
+  static tableName = 'movie_actors';
+  static idColumn = ['movieId', 'personId'];
+}
 
-console.log('removed', numberOfDeletedRows, 'people');
+const numberOfDeletedRows = await MovieActor.query().deleteById([1, 2]);
+
+console.log('removed', numberOfDeletedRows, 'actors');
 ```
 
 ## relate()
@@ -633,69 +639,69 @@ The return value of the query is the number of affected items.
 In the following example we relate an actor to a movie. In this example the relation between `Person` and `Movie` is a many-to-many relation but `relate` also works for all other relation types.
 
 ```js
-const actor = await Person.query().findById(100);
+const actor = await Person.query().findById(5);
 ```
 
 ```sql
-select "persons".* from "persons" where "persons"."id" = 100
+select "people".* from "people" where "people"."id" = 5
 ```
 
 ```js
-const movie = await Movie.query().findById(200);
+const movie = await Movie.query().findById(2);
 ```
 
 ```sql
-select "movies".* from "movies" where "movies"."id" = 200
+select "movies".* from "movies" where "movies"."id" = 2
 ```
 
 ```js
-await actor.$relatedQuery('movies').relate(movie);
+await actor.$relatedQuery('actedIn').relate(movie);
 ```
 
 ```sql
-insert into "persons_movies" ("movieId", "personId") values (200, 100) returning "movieId"
+insert into "movie_actors" ("movieId", "personId") values (2, 5) returning "movieId"
 ```
 
-You can also pass the id `200` directly to `relate` instead of passing a model instance. A more objectiony way of doing this would be to utilize the static [relatedQuery](/api/model/static-methods.html#static-relatedquery) method:
+You can also pass the id `2` directly to `relate` instead of passing a model instance. A more objectiony way of doing this would be to utilize the static [relatedQuery](/api/model/static-methods.html#static-relatedquery) method:
 
 ```js
-await Person.relatedQuery('movies')
-  .for(100)
-  .relate(200);
+await Person.relatedQuery('actedIn')
+  .for(5)
+  .relate(2);
 ```
 
 ```sql
-insert into "persons_movies" ("movieId", "personId") values (200, 100) returning "movieId"
+insert into "movie_actors" ("movieId", "personId") values (2, 5) returning "movieId"
 ```
 
-The next example relates four movies to the first person whose first name is Arnold.
+The next example relates three movies to the first person whose name is Theo Grant.
 
 ```js
-await Person.relatedQuery('movies')
+await Person.relatedQuery('actedIn')
   .for(
     Person.query()
-      .where('firstName', 'Arnold')
+      .where('name', 'Theo Grant')
       .limit(1)
   )
-  .relate([100, 200, 300, 400]);
+  .relate([1, 2, 3]);
 ```
 
 The `relate` method returns the amount of affected rows.
 
 ```js
-const numRelatedRows = await Person.relatedQuery('movies')
-  .for(123)
-  .relate(50);
+const numRelatedRows = await Person.relatedQuery('actedIn')
+  .for(5)
+  .relate(1);
 
-console.log('movie 50 is now related to person 123 through `movies` relation');
+console.log('movie 1 is now related to person 5 through `actedIn` relation');
 ```
 
 Relate multiple:
 
 ```js
-const numRelatedRows = await Person.relatedQuery('movies')
-  .for(123)
-  .relate([50, 60, 70]);
+const numRelatedRows = await Person.relatedQuery('actedIn')
+  .for(4)
+  .relate([1, 2, 3]);
 
 console.log(`${numRelatedRows} rows were related`);
 ```
@@ -703,21 +709,21 @@ console.log(`${numRelatedRows} rows were related`);
 Composite key can either be provided as an array of identifiers or using an object like this:
 
 ```js
-const numRelatedRows = await Person.relatedQuery('movies')
-  .for(123)
+const numRelatedRows = await Person.relatedQuery('actedIn')
+  .for(4)
   .relate({ foo: 50, bar: 20, baz: 10 });
 
 console.log(`${numRelatedRows} rows were related`);
 ```
 
-Fields marked as [extras](/api/types/#type-relationthrough) for many-to-many relations in [relationMappings](/api/model/static-properties.html#static-relationmappings) are automatically written to the join table. The `someExtra` field in the following example is written to the join table if the `extra` array of the relation mapping contains the string `'someExtra'`.
+Fields marked as [extras](/api/types/#type-relationthrough) for many-to-many relations in [relationMappings](/api/model/static-properties.html#static-relationmappings) are automatically written to the join table. The `characterName` field in the following example is written to the join table if the `extra` array of the relation mapping contains the string `'characterName'`.
 
 ```js
 const numRelatedRows = await Movie.relatedQuery('actors')
-  .for(movieId)
+  .for(2)
   .relate({
-    id: 50,
-    someExtra: "I'll be written to the join table"
+    id: 5,
+    characterName: 'Ilse'
   });
 
 console.log(`${numRelatedRows} rows were related`);
@@ -749,104 +755,96 @@ The return value of the query is the number of affected items.
 ##### Examples
 
 ```js
-const actor = await Person.query().findById(100);
+const actor = await Person.query().findById(3);
 ```
 
 ```sql
-select "persons".* from "persons" where "persons"."id" = 100
+select "people".* from "people" where "people"."id" = 3
 ```
 
 ```js
 await actor
-  .$relatedQuery('movies')
+  .$relatedQuery('actedIn')
   .unrelate()
-  .where('name', 'like', 'Terminator%');
+  .where('title', 'like', 'Northern%');
 ```
 
 ```sql
-delete from "persons_movies"
-where "persons_movies"."movieId" in (
-  select "movies"."id"
+delete from "movie_actors"
+where "movie_actors"."personId" in (3)
+and exists (
+  select 1
   from "movies"
-  inner join "persons_movies" on "movies"."id" = "persons_movies"."movieId"
-  where "persons_movies"."personId" in (100)
-  and "name" like 'Terminator%'
+  where "movies"."id" = "movie_actors"."movieId"
+  and "title" like 'Northern%'
 )
-and "persons_movies"."personId" in (100)
 ```
 
 The same using the static [relatedQuery](/api/model/static-methods.html#static-relatedquery) method:
 
 ```js
-await Person.relatedQuery('movies')
-  .for(100)
+await Person.relatedQuery('actedIn')
+  .for(3)
   .unrelate()
-  .where('name', 'like', 'Terminator%');
+  .where('title', 'like', 'Northern%');
 ```
 
 ```sql
-delete from "persons_movies"
-where "persons_movies"."movieId" in (
-  select "movies"."id"
+delete from "movie_actors"
+where "movie_actors"."personId" in (3)
+and exists (
+  select 1
   from "movies"
-  inner join "persons_movies" on "movies"."id" = "persons_movies"."movieId"
-  where "persons_movies"."personId" in (100)
-  and "name" like 'Terminator%'
+  where "movies"."id" = "movie_actors"."movieId"
+  and "title" like 'Northern%'
 )
-and "persons_movies"."personId" in (100)
 ```
 
-The next query removes all Terminator movies from Arnold Schwarzenegger:
+The next query removes all the movies whose title starts with Northern from Lia Park:
 
 ```js
 // Note that we don't await this query. This query is not executed.
 // It's a placeholder that will be used to build a subquery when
 // the `relatedQuery` gets executed.
-const arnold = Person.query().findOne({
-  firstName: 'Arnold',
-  lastName: 'Schwarzenegger'
+const lia = Person.query().findOne({
+  name: 'Lia Park',
+  birthDate: '1992-11-05'
 });
 
-await Person.relatedQuery('movies')
-  .for(arnold)
+await Person.relatedQuery('actedIn')
+  .for(lia)
   .unrelate()
-  .where('name', 'like', 'Terminator%');
+  .where('title', 'like', 'Northern%');
 ```
 
 ```sql
-delete from "persons_movies"
-where "persons_movies"."movieId" in (
-  select "movies"."id"
-  from "movies"
-  inner join "persons_movies" on "movies"."id" = "persons_movies"."movieId"
-  where "persons_movies"."personId" in (
-    select "persons"."id"
-    from "persons"
-    where "firstName" = 'Arnold'
-    and "lastName" = 'Schwarzenegger'
-  )
-  and "name" like 'Terminator%'
+delete from "movie_actors"
+where "movie_actors"."personId" in (
+  select "people"."id"
+  from "people"
+  where "name" = 'Lia Park'
+  and "birthDate" = '1992-11-05'
 )
-and "persons_movies"."personId" in (
-  select "persons"."id"
-  from "persons"
-  where "firstName" = 'Arnold'
-  and "lastName" = 'Schwarzenegger'
+and exists (
+  select 1
+  from "movies"
+  where "movies"."id" = "movie_actors"."movieId"
+  and "title" like 'Northern%'
 )
 ```
 
 `unrelate` returns the number of affected rows.
 
 ```js
-const person = await Person.query().findById(123);
+const person = await Person.query().findById(2);
 
 const numUnrelatedRows = await person
-  .$relatedQuery('movies')
+  .$relatedQuery('actedIn')
   .unrelate()
-  .where('id', 50);
+  .where('id', 3);
 
 console.log(
-  'movie 50 is no longer related to person 123 through `movies` relation'
+  'movie 3 is no longer related to person 2 through `actedIn` relation'
 );
 ```
 
@@ -859,8 +857,8 @@ queryBuilder = queryBuilder.increment(propertyName, amount);
 Adds `amount` to a column. This is a [patch](/api/query-builder/mutate-methods.html#patch) query that sets the column to `column + amount`, so the result is the number of affected rows. Both arguments are required. Unlike knex's `increment()`, it doesn't take an object of columns.
 
 ```js
-await Person.query().increment('age', 1).where('id', 1);
-// update "persons" set "age" = "age" + 1 where "id" = 1
+await Movie.query().increment('runtimeMinutes', 1).where('id', 1);
+// update "movies" set "runtimeMinutes" = "runtimeMinutes" + 1 where "id" = 1
 ```
 
 ##### Return value
@@ -912,13 +910,16 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#ignore)
 `insert()` and `insertAndFetch()` still return all the input models when rows are ignored. Rows returned by the database are merged into the models by the columns passed to `onConflict()` (or the identifiers if no columns are passed), so ignored models never receive another row's values. Ignored models keep their input values, and an ignored model without an explicit identifier gets no `id` and isn't fetched by `insertAndFetch()`. On MySQL there is no `returning`, so objection can't tell which rows of a multi-row insert were ignored.
 
 ```js
-const people = await Person.query()
-  .insert([{ email: 'existing@example.com' }, { email: 'new@example.com' }])
-  .onConflict('email')
+const posters = await Poster.query()
+  .insert([
+    { movieId: 1, url: 'https://example.com/long-night-2.jpg' },
+    { movieId: 3, url: 'https://example.com/paper-moons.jpg' }
+  ])
+  .onConflict('movieId')
   .ignore();
 
-console.log(people[0].id); // undefined, the row was ignored
-console.log(people[1].id); // the id of the inserted row (postgres and SQLite)
+console.log(posters[0].id); // undefined, the row was ignored
+console.log(posters[1].id); // the id of the inserted row (postgres and SQLite)
 ```
 
 ##### Return value
