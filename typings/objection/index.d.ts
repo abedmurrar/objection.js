@@ -21,6 +21,11 @@ import { GraphNode, ParseError, ParseRelationExpression } from './relation-expre
 export = Objection;
 
 declare namespace Objection {
+  /**
+   * Raw SQL as a part of a query. Pass values as bindings, never in the SQL string.
+   *
+   * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/raw-queries | Raw queries}
+   */
   const raw: RawFunction;
   const val: ValueFunction;
   const ref: ReferenceFunction;
@@ -41,16 +46,36 @@ declare namespace Objection {
   const Relation: RelationType;
   const RelationExpression: RelationExpressionClass;
 
+  /**
+   * Maps camelCase properties to snake_case columns, for `columnNameMappers`.
+   *
+   * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/snake-case-to-camel-case-conversion | Snake case to camel case conversion}
+   */
   const snakeCaseMappers: SnakeCaseMappersFactory;
+  /**
+   * Maps camelCase identifiers to snake_case in all of knex, for its config.
+   *
+   * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/snake-case-to-camel-case-conversion | Snake case to camel case conversion}
+   */
   const knexSnakeCaseMappers: KnexSnakeCaseMappersFactory;
   const knexIdentifierMapping: KnexIdentifierMappingFactory;
 
   const transaction: transaction;
   const initialize: initialize;
 
+  /**
+   * The base class of the database errors.
+   *
+   * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/error-handling | Error handling}
+   */
   const DBError: typeof dbErrors.DBError;
   const DataError: typeof dbErrors.DataError;
   const CheckViolationError: typeof dbErrors.CheckViolationError;
+  /**
+   * A row with the same unique value exists.
+   *
+   * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/error-handling | Error handling}
+   */
   const UniqueViolationError: typeof dbErrors.UniqueViolationError;
   const ConstraintViolationError: typeof dbErrors.ConstraintViolationError;
   const ForeignKeyViolationError: typeof dbErrors.ForeignKeyViolationError;
@@ -179,10 +204,14 @@ declare namespace Objection {
      * `fn.count().filter(Review.ref('score').gte(8))` is
      * `COUNT(CASE WHEN score >= 8 THEN 1 END)`. Calling it again adds a
      * condition with `AND`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/reports-and-totals#several-counts-in-one-query | Several counts in one query}
      */
     filter(condition: FnArg): this;
     /**
      * Uses the function as a window function: `fn.sum(ref('amount')).over({ partitionBy: 'ownerId' })`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/reports-and-totals#running-totals-and-shares | Running totals and shares}
      */
     over(window?: FnWindow): this;
   }
@@ -191,6 +220,11 @@ declare namespace Objection {
    * A window function like `fn.rowNumber()`. It can only be used after `over()`.
    */
   export interface WindowFunctionBuilder<T = unknown> {
+    /**
+     * The rows that the function sees, and their order.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/reports-and-totals#the-best-of-each-group | The best of each group}
+     */
     over(window?: FnWindow): FunctionBuilder<T>;
   }
 
@@ -420,6 +454,8 @@ declare namespace Objection {
     /**
      * The value an upsert tried to insert, for `onConflict().merge({ ... })`:
      * `VALUES(column)` on MySQL, `excluded.column` on postgres and SQLite.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/upserts-and-bulk-writes#counters | Counters}
      */
     excluded(column: string | ReferenceBuilder): FunctionBuilder;
 
@@ -3035,6 +3071,11 @@ declare namespace Objection {
     orWhereJsonPath: WhereJsonPath<this>;
     andWhereJsonPath: WhereJsonPath<this>;
 
+    /**
+     * Finds the rows whose JSON field contains all of the given value.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/json-queries | JSON queries}
+     */
     whereJsonSupersetOf: WhereJsonMethod<this>;
     andWhereJsonSupersetOf: WhereJsonMethod<this>;
     orWhereJsonSupersetOf: WhereJsonMethod<this>;
@@ -3119,11 +3160,22 @@ declare namespace Objection {
     except: SetOperationsMethod<this>;
 
     with: WithMethod<this>;
+    /**
+     * A `with recursive` query, for trees like categories or a team below a manager.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/trees-and-hierarchies | Trees and hierarchies}
+     */
     withRecursive: WithMethod<this>;
     withWrapped: WithMethod<this>;
     withMaterialized: WithMethod<this>;
     withNotMaterialized: WithMethod<this>;
 
+    /**
+     * Joins the table of a relation, to filter or select by its columns. It
+     * doesn't load the relation: use `withGraphFetched()` for that.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/joins | Joins}
+     */
     joinRelated: JoinRelatedMethod<this>;
     innerJoinRelated: JoinRelatedMethod<this>;
     outerJoinRelated: JoinRelatedMethod<this>;
@@ -3152,13 +3204,30 @@ declare namespace Objection {
     sumDistinct: AggregateMethod<this>;
     avg: AggregateMethod<this>;
     avgDistinct: AggregateMethod<this>;
+    /**
+     * Adds to a column in the database, so updates at the same time aren't lost.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/upserts-and-bulk-writes#counters | Counters}
+     */
     increment: IncrementDecrementMethod<this>;
     decrement: IncrementDecrementMethod<this>;
+    /**
+     * The first row of the result, or `undefined`. It doesn't add `limit 1` to the
+     * query unless the model has `useLimitInFirst = true`, so add `limit(1)` when
+     * the query finds many rows or locks them.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/tips | Tips that are easy to miss}
+     */
     first(): IsAnyType<R> extends true ? any : [R] extends [readonly any[]] ? this['~maybe'] : this;
 
     orderBy: OrderByMethod<this>;
     orderByRaw: OrderByRawMethod<this>;
 
+    /**
+     * Groups the rows, for counts, sums and averages of each group.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/reports-and-totals | Reports and totals}
+     */
     groupBy: GroupByMethod<this>;
     groupByRaw: RawInterface<this>;
 
@@ -3180,13 +3249,26 @@ declare namespace Objection {
      * Only queries that find rows can be streamed, without `first()`, `page()`,
      * `range()`, `runAfter()` or relations to load. On PostgreSQL it needs the
      * `pg-query-stream` package.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/streaming | Streaming}
      */
     stream(this: QueryBuilder<any, any[], any>): AsyncIterableIterator<this['~state']['item']>;
     // `castTo()` only changes the types. The relations of the graph methods are
     // still the relations of the original model, so they aren't checked after it.
+    /**
+     * Makes the rows instances of `modelClass`, or plain objects with `castTo(Object)`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/tips#rows-that-aren-t-models | Rows that aren't models}
+     */
     castTo<MC extends Model>(
       modelClass: ModelConstructor<MC>,
     ): RebindQueryBuilder<this, MC, ReplaceResultItem<R, MC>, CastItemState<MC>>;
+    /**
+     * Only changes the type of the result. `castTo(Object)` returns plain objects
+     * instead of models.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/tips#rows-that-aren-t-models | Rows that aren't models}
+     */
     castTo<T>(): RebindQueryBuilder<this, M, T, QueryBuilderItemState<ResultItemOf<T, M>>>;
 
     // For generic code (like custom query builder methods) where the model type
@@ -3220,6 +3302,11 @@ declare namespace Objection {
     patchAndFetchById(id: MaybeCompositeId, update: PartialModelObject<M>): this['~one'];
 
     del(): this['~count'];
+    /**
+     * Deletes the rows that the query finds, and returns how many.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/soft-deletes | Soft deletes, to hide rows instead}
+     */
     delete(): this['~count'];
     deleteById(id: MaybeCompositeId): this['~count'];
 
@@ -3231,10 +3318,18 @@ declare namespace Objection {
     // The error of the last overload is reported, so this one is last.
     insert(insert: PartialModelObject<M>): this['~one'];
 
+    /**
+     * The unique columns that decide whether a row of the insert already exists.
+     * Follow it with `merge()` to update the row, or `ignore()` to keep it.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/upserts-and-bulk-writes | Upserts and bulk writes}
+     */
     onConflict(column?: ColumnRef | ColumnRef[] | true): this;
     /**
      * Skips the rows that conflict. The models of the skipped rows are
      * returned without an id, unless the input had one.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/upserts-and-bulk-writes#insert-unless-it-s-there | Insert unless it's there}
      */
     ignore(): this;
     /**
@@ -3243,6 +3338,8 @@ declare namespace Objection {
      * into a table with an `AUTO_INCREMENT` id: the models of a multi-row
      * upsert, or of a table with another kind of id, have no id when their
      * rows existed.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/upserts-and-bulk-writes#insert-or-update | Insert or update}
      */
     merge<U extends object>(merge: U & CheckModelUpdate<M, U>): this;
     /**
@@ -3251,6 +3348,8 @@ declare namespace Objection {
      * into a table with an `AUTO_INCREMENT` id: the models of a multi-row
      * upsert, or of a table with another kind of id, have no id when their
      * rows existed.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/upserts-and-bulk-writes#insert-or-update | Insert or update}
      */
     merge(merge?: PartialModelObject<M> | string[]): this;
 
@@ -3269,19 +3368,53 @@ declare namespace Objection {
     withGraphJoined: WithGraphMethod<this>;
 
     truncate(): Promise<void>;
+    /**
+     * Limits the relations that the query can load or write. Use it for relation
+     * expressions and graphs that come from a client.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/filtering-and-sorting | Filtering and sorting from a request}
+     */
     allowGraph: AllowGraphMethod<this>;
 
+    /**
+     * Throws a `NotFoundError`, with the status code 404, when no row was found or changed.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/error-handling | Error handling}
+     */
     throwIfNotFound(arg?: any): IsSingleResult<R> extends true ? this['~one'] : this;
 
+    /**
+     * Returns columns of the written rows. MySQL doesn't have it, MariaDB does.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/returning-tricks | PostgreSQL "returning" tricks}
+     */
     returning(
       column: string | Raw | readonly (string | Raw)[],
       options?: { includeTriggerModifications?: boolean },
     ): IsAnyType<R> extends true ? any : [R] extends [number] ? this['~many'] : this;
+    /**
+     * Locks the rows until the transaction ends, to read a row and then decide what
+     * to write. It needs a transaction.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/locking-and-concurrent-updates#locking-the-row | Locking the row}
+     */
     forUpdate: IdentityMethod<this>;
     forShare: IdentityMethod<this>;
     forNoKeyUpdate: IdentityMethod<this>;
     forKeyShare: IdentityMethod<this>;
+    /**
+     * Passes over the rows that others have locked, for workers that share a table of
+     * jobs. Use it after `forUpdate()` or `forShare()`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/locking-and-concurrent-updates#a-queue-of-jobs | A queue of jobs}
+     */
     skipLocked: IdentityMethod<this>;
+    /**
+     * Fails right away when a row is locked, instead of waiting. Use it after
+     * `forUpdate()` or `forShare()`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/locking-and-concurrent-updates#locking-the-row | Locking the row}
+     */
     noWait: IdentityMethod<this>;
     debug: IdentityMethod<this>;
     alias: OneArgMethod<string, this>;
@@ -3310,11 +3443,22 @@ declare namespace Objection {
     timeout: TimeoutMethod<this>;
     columnInfo: ColumnInfoMethod<this>;
 
+    /**
+     * The knex query, without running it. Its `toSQL()` gives the SQL and the bindings.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/testing-sql | Testing the SQL of a query}
+     */
     toKnexQuery<T extends {} = ModelObject<M>>(): Knex.QueryBuilder<T, T[]>;
     knex(): Knex;
     knex(knex: Knex | null | undefined): this;
     clone(): this;
 
+    /**
+     * Fetches one page of the result and the total count, with two queries. The first
+     * page is 0.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/paging | Paging}
+     */
     page(page: number, pageSize: number): this['~page'];
     /**
      * Fetches `limit` models after the cursor `after`, in the order of the
@@ -3329,6 +3473,8 @@ declare namespace Objection {
      * ```
      *
      * An invalid cursor throws a `ValidationError` of type `InvalidCursor`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/paging#cursor-pagination | Cursor pagination}
      */
     cursorPage(limit: number, after?: string | null): this['~cursorPage'];
     /**
@@ -3342,12 +3488,19 @@ declare namespace Objection {
      *   firstTwo: (query) => query.orderBy('name').limitPerParent(2),
      * });
      * ```
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/latest-rows-per-parent | The latest rows of each parent}
      */
     limitPerParent(limit: number): this;
     range(): this['~page'];
     range(start: number, end: number): this['~page'];
     offset(offset: number, options?: boolean | Readonly<{ skipBinding?: boolean }>): this;
     limit(limit: number, options?: string | Readonly<{ skipBinding?: boolean }>): this;
+    /**
+     * The number of rows that the query finds, as a number on every database.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/tips#counts-are-strings-on-postgres | Counts are strings on Postgres}
+     */
     resultSize(): Promise<number>;
 
     runBefore: RunBeforeMethod<this>;
@@ -3357,9 +3510,20 @@ declare namespace Objection {
     onBuildKnex: OnBuildKnexMethod<this>;
     onError: OnErrorMethod<this>;
 
+    /**
+     * Inserts models with their relations.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/large-graph-inserts | Inserting large graphs}
+     */
     insertGraph: InsertGraphMethod<M>;
     insertGraphAndFetch: InsertGraphMethod<M>;
 
+    /**
+     * Makes the rows of the graph's relations match the graph. Related rows that the
+     * graph leaves out are deleted, or only unrelated with `unrelate: true`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/syncing-a-relation | Syncing a relation with upsertGraph()}
+     */
     upsertGraph: UpsertGraphMethod<M>;
     upsertGraphAndFetch: UpsertGraphMethod<M>;
 
@@ -3370,6 +3534,11 @@ declare namespace Objection {
     context: ContextMethod<this>;
     clearContext: ClearContextMethod<this>;
 
+    /**
+     * Runs a function or a named modifier of the model on the query.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/modifiers | Modifiers}
+     */
     modify: ModifyMethod<this>;
     modifiers: ModifiersMethod<this>;
 
@@ -3849,6 +4018,11 @@ declare namespace Objection {
     | 'InvalidGraph'
     | 'InvalidCursor';
 
+  /**
+   * Input that isn't valid: a model, a relation expression, a graph or a cursor.
+   *
+   * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/error-handling | Error handling}
+   */
   export class ValidationError extends Error {
     constructor(args: CreateValidationErrorArgs & { modelClass?: ModelClass<Model> });
 
@@ -3878,6 +4052,11 @@ declare namespace Objection {
     type: ValidationErrorType | string;
   }
 
+  /**
+   * What `throwIfNotFound()` throws.
+   *
+   * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/error-handling | Error handling}
+   */
   export class NotFoundError extends Error {
     constructor(args: CreateNotFoundErrorArgs & { modelClass?: ModelClass<Model> });
 
@@ -3943,9 +4122,19 @@ declare namespace Objection {
   export interface ModelConstructor<M extends Model> extends Constructor<M> {}
 
   export interface ModelClass<M extends Model> extends ModelConstructor<M> {
+    /**
+     * The query builder class of the model's queries.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/custom-query-builder | Custom query builder}
+     */
     QueryBuilder: typeof QueryBuilder;
 
     tableName: string;
+    /**
+     * The id column, or an array of them for a composite key. Defaults to `id`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/composite-keys | Composite keys}
+     */
     idColumn: string | readonly string[] | null;
     jsonSchema: JSONSchema;
     relationMappings: RelationMappings | RelationMappingsThunk;
@@ -3961,13 +4150,28 @@ declare namespace Objection {
     relatedInsertQueryMutates: boolean;
     useLimitInFirst: boolean;
     useAfterFindInGraphs: boolean;
+    /**
+     * Keeps the SQL of plain queries, like `findById()`, instead of building it again.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/sql-cache | Caching the SQL of small queries}
+     */
     useSqlCache: boolean;
     cloneObjectAttributes: boolean;
     concurrency: number | (() => number) | null;
     ValidationError: typeof ValidationError;
     NotFoundError: typeof NotFoundError;
     ModifierNotFoundError: typeof ModifierNotFoundError;
+    /**
+     * Named, reusable parts of queries.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/modifiers | Modifiers}
+     */
     modifiers: Modifiers;
+    /**
+     * Converts between the names of columns and properties.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/snake-case-to-camel-case-conversion | Snake case to camel case conversion}
+     */
     columnNameMappers: ColumnNameMappers;
 
     raw: RawFunction;
@@ -4002,6 +4206,11 @@ declare namespace Objection {
     columnNameToPropertyName(columnName: string): string;
     propertyNameToColumnName(propertyName: string): string;
 
+    /**
+     * Creates the validator of the model.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/custom-validation | Custom validation}
+     */
     createValidator(): Validator;
     modifierNotFound(builder: AnyQueryBuilder, modifier: string): void;
     createValidationError(args: CreateValidationErrorArgs): Error;
@@ -4015,12 +4224,29 @@ declare namespace Objection {
     knexQuery(): Knex.QueryBuilder;
     startTransaction(knexOrTransaction?: TransactionOrKnex): Promise<Transaction>;
 
+    /**
+     * Runs the callback in a transaction: commits when its promise resolves, and rolls
+     * back when it rejects.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/locking-and-concurrent-updates#retrying-after-a-deadlock | Retrying after a deadlock}
+     */
     transaction<T>(callback: (trx: Transaction) => Promise<T>): Promise<T>;
+    /**
+     * Runs the callback in a transaction: commits when its promise resolves, and rolls
+     * back when it rejects.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/locking-and-concurrent-updates#retrying-after-a-deadlock | Retrying after a deadlock}
+     */
     transaction<T>(
       trxOrKnex: TransactionOrKnex | undefined,
       callback: (trx: Transaction) => Promise<T>,
     ): Promise<T>;
 
+    /**
+     * The model class bound to a knex instance, like the database of one customer.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/multitenancy-using-multiple-databases | Multitenancy using multiple databases}
+     */
     bindKnex(trxOrKnex: TransactionOrKnex): this;
     bindTransaction(trxOrKnex: TransactionOrKnex): this;
 
@@ -4058,6 +4284,11 @@ declare namespace Objection {
     afterInsert(args: StaticHookArguments<any>): any;
     beforeUpdate(args: StaticHookArguments<any>): any;
     afterUpdate(args: StaticHookArguments<any>): any;
+    /**
+     * Runs before a delete query, once per query.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/soft-deletes | Soft deletes}
+     */
     beforeDelete(args: StaticHookArguments<any>): any;
     afterDelete(args: StaticHookArguments<any>): any;
   }
@@ -4066,10 +4297,20 @@ declare namespace Objection {
     // This allows model classes to be used as the base class of mixins.
     constructor(...args: any[]);
 
+    /**
+     * The query builder class of the model's queries.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/custom-query-builder | Custom query builder}
+     */
     static QueryBuilder: typeof QueryBuilder;
 
     static tableName: string;
     // `null` for a model without a primary key.
+    /**
+     * The id column, or an array of them for a composite key. Defaults to `id`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/composite-keys | Composite keys}
+     */
     static idColumn: string | readonly string[] | null;
     static jsonSchema: JSONSchema;
     static relationMappings: RelationMappings | RelationMappingsThunk;
@@ -4095,6 +4336,8 @@ declare namespace Objection {
     /**
      * Caches the compiled SQL of plain queries, like `findById()`, by their
      * shape, and runs it with the new values. Defaults to `false`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/sql-cache | Caching the SQL of small queries}
      */
     static useSqlCache: boolean;
     static cloneObjectAttributes: boolean;
@@ -4107,7 +4350,17 @@ declare namespace Objection {
     static ValidationError: typeof ValidationError;
     static NotFoundError: typeof NotFoundError;
     static ModifierNotFoundError: typeof ModifierNotFoundError;
+    /**
+     * Named, reusable parts of queries.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/modifiers | Modifiers}
+     */
     static modifiers: Modifiers;
+    /**
+     * Converts between the names of columns and properties.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/snake-case-to-camel-case-conversion | Snake case to camel case conversion}
+     */
     static columnNameMappers: ColumnNameMappers;
 
     static raw: RawFunction;
@@ -4173,6 +4426,11 @@ declare namespace Objection {
     static columnNameToPropertyName(columnName: string): string;
     static propertyNameToColumnName(propertyName: string): string;
 
+    /**
+     * Creates the validator of the model.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/custom-validation | Custom validation}
+     */
     static createValidator(): Validator;
     /**
      * Called when a query uses a modifier that the model doesn't have. Throws a
@@ -4191,12 +4449,29 @@ declare namespace Objection {
     static knexQuery(): Knex.QueryBuilder;
     static startTransaction(knexOrTransaction?: TransactionOrKnex): Promise<Transaction>;
 
+    /**
+     * Runs the callback in a transaction: commits when its promise resolves, and rolls
+     * back when it rejects.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/locking-and-concurrent-updates#retrying-after-a-deadlock | Retrying after a deadlock}
+     */
     static transaction<T>(callback: (trx: Transaction) => Promise<T>): Promise<T>;
+    /**
+     * Runs the callback in a transaction: commits when its promise resolves, and rolls
+     * back when it rejects.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/locking-and-concurrent-updates#retrying-after-a-deadlock | Retrying after a deadlock}
+     */
     static transaction<T>(
       trxOrKnex: TransactionOrKnex | undefined,
       callback: (trx: Transaction) => Promise<T>,
     ): Promise<T>;
 
+    /**
+     * The model class bound to a knex instance, like the database of one customer.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/multitenancy-using-multiple-databases | Multitenancy using multiple databases}
+     */
     static bindKnex<M>(this: M, trxOrKnex: TransactionOrKnex): M;
     static bindTransaction<M>(this: M, trxOrKnex: TransactionOrKnex): M;
 
@@ -4224,6 +4499,11 @@ declare namespace Objection {
     static afterInsert(args: StaticHookArguments<any>): any;
     static beforeUpdate(args: StaticHookArguments<any>): any;
     static afterUpdate(args: StaticHookArguments<any>): any;
+    /**
+     * Runs before a delete query, once per query.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/soft-deletes | Soft deletes}
+     */
     static beforeDelete(args: StaticHookArguments<any>): any;
     static afterDelete(args: StaticHookArguments<any>): any;
 
@@ -4264,9 +4544,19 @@ declare namespace Objection {
     $validate(json?: Pojo, opt?: ModelOptions): Pojo; // may throw ValidationError if validation fails
     $afterValidate(json: Pojo, opt: ModelOptions): void; // may throw ValidationError if validation fails
 
+    /**
+     * Runs before the model is inserted.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/timestamps | Timestamps}
+     */
     $beforeInsert(queryContext: QueryContext): Promise<any> | void;
     $afterInsert(queryContext: QueryContext): Promise<any> | void;
     $afterUpdate(opt: ModelOptions, queryContext: QueryContext): Promise<any> | void;
+    /**
+     * Runs before a `patch()` or `update()` with this model's values.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/timestamps | Timestamps}
+     */
     $beforeUpdate(opt: ModelOptions, queryContext: QueryContext): Promise<any> | void;
     $afterFind(queryContext: QueryContext): Promise<any> | void;
     $beforeDelete(queryContext: QueryContext): Promise<any> | void;

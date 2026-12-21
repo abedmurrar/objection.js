@@ -6,6 +6,20 @@ import type { QueryBuilder } from '../queryBuilder/QueryBuilder';
 
 const TABLE_METADATA = '$$tableMetadata';
 
+// The class whose cache of table metadata a class bound with `bindKnex()`
+// uses: the class it's bound from, so that metadata that one of them fetches
+// is found by the others. Kept here instead of in a property of each bound
+// class, as every transaction binds new classes.
+const metadataOwners = new WeakMap<ModelClass, ModelClass>();
+
+function shareTableMetadata(BoundModelClass: ModelClass, modelClass: ModelClass): void {
+  metadataOwners.set(BoundModelClass, metadataOwnerOf(modelClass));
+}
+
+function metadataOwnerOf(modelClass: ModelClass): ModelClass {
+  return metadataOwners.get(modelClass) ?? modelClass;
+}
+
 interface TableMetadata {
   columns: string[];
 }
@@ -49,16 +63,21 @@ function fetchTableMetadata(
     return Promise.resolve(metadata);
   }
 
-  // Memoize metadata but only for modelClass. The `Object.hasOwn` check
-  // will fail for subclasses and the value gets recreated.
-  if (!Object.hasOwn(modelClass, TABLE_METADATA)) {
-    defineNonEnumerableProperty(modelClass, TABLE_METADATA, new Map());
+  // Memoize metadata but only for modelClass (and the classes bound from it).
+  // The `Object.hasOwn` check will fail for subclasses and the value gets
+  // recreated.
+  const owner = metadataOwnerOf(modelClass);
+
+  if (!Object.hasOwn(owner, TABLE_METADATA)) {
+    defineNonEnumerableProperty(owner, TABLE_METADATA, new Map());
   }
+
+  const cache = owner[TABLE_METADATA];
 
   // The cache needs to be checked in addition to calling tableMetadata
   // because the cache may contain a temporary promise in which case
   // tableMetadata returns null.
-  metadata = modelClass[TABLE_METADATA].get(table);
+  metadata = cache.get(table);
 
   if (!force && metadata) {
     return Promise.resolve(metadata);
@@ -72,15 +91,15 @@ function fetchTableMetadata(
           columns: Object.keys(columnInfo),
         };
 
-        modelClass[TABLE_METADATA].set(table, metadata);
+        cache.set(table, metadata);
         return metadata;
       })
       .catch((err: unknown) => {
-        modelClass[TABLE_METADATA].delete(table);
+        cache.delete(table);
         throw err;
       });
 
-    modelClass[TABLE_METADATA].set(table, promise);
+    cache.set(table, promise);
     return promise;
   }
 }
@@ -89,8 +108,10 @@ function tableMetadata(
   modelClass: ModelClass,
   { table }: TableMetadataOptions = {},
 ): TableMetadata | null | undefined {
-  if (Object.hasOwn(modelClass, TABLE_METADATA)) {
-    const metadata = modelClass[TABLE_METADATA].get(table || modelClass.getTableName());
+  const owner = metadataOwnerOf(modelClass);
+
+  if (Object.hasOwn(owner, TABLE_METADATA)) {
+    const metadata = owner[TABLE_METADATA].get(table || modelClass.getTableName());
 
     if (isPromise(metadata)) {
       return null;
@@ -102,5 +123,5 @@ function tableMetadata(
   }
 }
 
-export { fetchTableMetadata, tableMetadata };
+export { fetchTableMetadata, tableMetadata, shareTableMetadata };
 export type { TableMetadata, FetchTableMetadataOptions, TableMetadataOptions };

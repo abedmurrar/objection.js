@@ -136,6 +136,22 @@ module.exports = (session) => {
         });
     });
 
+    it('should share the metadata of a class with the classes bound from it', async () => {
+      // Bound to another knex instance than Table1, and fetched through it.
+      const OtherBoundTable1 = UnboundTable1.bindKnex(session.knex);
+      const metadata = await OtherBoundTable1.fetchTableMetadata();
+
+      expect(metadata.columns).to.eql(['id', 'relId', 'value']);
+      expect(UnboundTable1.tableMetadata()).to.eql(metadata);
+      expect(Table1.tableMetadata()).to.eql(metadata);
+      expect(OtherBoundTable1.bindKnex(knex).tableMetadata()).to.eql(metadata);
+
+      // Subclasses have their own.
+      class SubTable1 extends UnboundTable1 {}
+      expect(SubTable1.tableMetadata()).to.be(null);
+      expect(SubTable1.bindKnex(knex).tableMetadata()).to.be(null);
+    });
+
     it('fetchTableMetadata should use tableMetadata function if overridden', () => {
       return OverriddenTable1.fetchTableMetadata()
         .then((metadata) => {

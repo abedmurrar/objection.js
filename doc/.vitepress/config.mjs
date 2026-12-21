@@ -214,7 +214,7 @@ export default defineConfig({
           paging: 'Paging',
           'error-handling': 'Error handling',
           'multitenancy-using-multiple-databases': 'Multitenancy using multiple databases',
-          'testing-sql': 'Testing the SQL of a query',
+          'testing-sql': 'Testing',
         }),
         ...section('Speed and monitoring', '/recipes/', {
           'sql-cache': 'Caching the SQL of small queries',
