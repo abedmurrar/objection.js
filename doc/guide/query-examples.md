@@ -900,8 +900,7 @@ Relations can be aliased using `as` keyword:
 const people = await Person.query().withGraphFetched(`[
     mentees(orderByBirthDate) as students .[
       actedIn(onlyDramas) as dramas,
-      actedIn(onlyComedies) as comedies
-
+      actedIn(onlyComedies) as comedies,
       directedMovies.[
         actors
       ]

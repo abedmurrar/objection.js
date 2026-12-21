@@ -5,37 +5,39 @@ import { expectType } from './_utils/expect';
 
 Model.knex(knex({ client: 'pg', connection: process.env.DATABASE_URL }));
 
-class Pet extends Model {
-  static override tableName = 'pets';
+class Movie extends Model {
+  static override tableName = 'movies';
 
   id!: number;
-  name!: string;
-  ownerId!: number;
+  title!: string;
+  directorId!: number;
 }
 
 class Person extends Model {
-  static override tableName = 'persons';
+  static override tableName = 'people';
 
   id!: number;
-  firstName!: string;
+  name!: string;
 
   static override relationMappings = defineRelations(() => ({
-    pets: {
+    directedMovies: {
       relation: Model.HasManyRelation,
-      modelClass: Pet,
-      join: { from: 'persons.id', to: 'pets.ownerId' },
+      modelClass: Movie,
+      join: { from: 'people.id', to: 'movies.directorId' },
     },
   }));
 }
 
 export async function readmeExample() {
-  const people = await Person.query().where('firstName', 'like', 'J%').withGraphFetched('pets');
+  const people = await Person.query()
+    .where('name', 'like', 'A%')
+    .withGraphFetched('directedMovies');
 
-  expectType<string>()(people[0].pets[0].name);
-  expectType<string>()(people[0].firstName);
+  expectType<string>()(people[0].directedMovies[0].title);
+  expectType<string>()(people[0].name);
 
   await Person.query().insertGraph({
-    firstName: 'Jennifer',
-    pets: [{ name: 'Doggo' }],
+    name: 'Ada Brook',
+    directedMovies: [{ title: 'The Long Night' }],
   });
 }

@@ -39,17 +39,17 @@ person.$set(reFetchedPerson);
 Insert a new item to database:
 
 ```js
-const jennifer = await Person.fromJson({ firstName: 'Jennifer' })
+const mia = await Person.fromJson({ name: 'Mia Stone' })
   .$query()
   .insert();
 
-console.log(jennifer.id);
+console.log(mia.id);
 ```
 
 Patch an item:
 
 ```js
-await person.$query().patch({ lastName: 'Cooper' });
+await person.$query().patch({ birthDate: '1970-03-02' });
 
 console.log('person updated');
 ```
@@ -102,91 +102,91 @@ The one difference is the result of a find query for a to-one relation (`Belongs
 Fetch all items related to an item through a relation:
 
 ```js
-const pets = await jennifer.$relatedQuery('pets');
+const movies = await person.$relatedQuery('directedMovies');
 
-console.log('jennifer has', pets.length, 'pets');
+console.log(person.name, 'has directed', movies.length, 'movies');
 ```
 
 The related query is just like any other query. All knex and objection query builder methods are available:
 
 ```js
-const dogsAndCats = await jennifer
-  .$relatedQuery('pets')
-  .select('animals.*', 'persons.name as ownerName')
-  .where('species', '=', 'dog')
-  .orWhere('breed', '=', 'cat')
-  .innerJoin('persons', 'persons.id', 'animals.ownerId')
-  .orderBy('animals.name');
+const recentAndShortMovies = await person
+  .$relatedQuery('directedMovies')
+  .select('movies.*', 'people.name as directorName')
+  .where('releaseYear', '>=', 2020)
+  .orWhere('runtimeMinutes', '<', 100)
+  .innerJoin('people', 'people.id', 'movies.directorId')
+  .orderBy('movies.title');
 
-// All the dogs and cats have the owner's name "Jennifer"
-// joined as the `ownerName` property.
-console.log(dogsAndCats);
+// All the recent and short movies have the director's name
+// "Ada Brook" joined as the `directorName` property.
+console.log(recentAndShortMovies);
 ```
 
 This inserts a new item to the database and binds it to the owner item as defined by the relation (by default):
 
 ```js
-const waldo = await jennifer
-  .$relatedQuery('pets')
-  .insert({ species: 'dog', name: 'Fluffy' });
+const quietHarbor = await person
+  .$relatedQuery('directedMovies')
+  .insert({ title: 'Quiet Harbor', releaseYear: 2025 });
 
-console.log(waldo.id);
+console.log(quietHarbor.id);
 ```
 
-To attach an existing item to a relation the `relate` method can be used. In this example the dog `fluffy` already exists in the database but it isn't related to `jennifer` through the `pets` relation. We can make the connection like this:
+To attach an existing item to a relation the `relate` method can be used. In this example the movie `paperMoons` already exists in the database but it isn't related to `person` through the `directedMovies` relation. We can make the connection like this:
 
 ```js
-await jennifer.$relatedQuery('pets').relate(fluffy.id);
+await person.$relatedQuery('directedMovies').relate(paperMoons.id);
 
-console.log('fluffy is now related to jennifer through pets relation');
+console.log('paperMoons is now related to person through directedMovies relation');
 ```
 
 The connection can be removed using the `unrelate` method. Again, this doesn't delete the related model. Only the connection is removed. For example in the case of ManyToMany relation the join table entries are deleted.
 
 ```js
-await jennifer
-  .$relatedQuery('pets')
+await person
+  .$relatedQuery('directedMovies')
   .unrelate()
-  .where('id', fluffy.id);
+  .where('id', paperMoons.id);
 
-console.log('jennifer no longer has fluffy as a pet');
+console.log('person is no longer the director of paperMoons');
 ```
 
 Related items can be deleted using the delete method. Note that in the case of ManyToManyRelation the join table entries are not deleted. You should use `ON DELETE CASCADE` in your database migrations to make the database properly delete the join table rows when either end of the relation is deleted. Naturally the delete query can be chained with any query building methods.
 
 ```js
-await jennifer
-  .$relatedQuery('pets')
+await person
+  .$relatedQuery('directedMovies')
   .delete()
-  .where('species', 'cat');
+  .where('releaseYear', '<', 2020);
 
-console.log('jennifer no longer has any cats');
+console.log('person no longer has any movies from before 2020');
 ```
 
 `update` and `patch` can be used to update related models. Only difference between the mentioned methods is that `update` validates the input objects using the related model class's full schema and `patch` ignores the `required` property of the schema. Use `update` when you want to update _all_ properties of a model and `patch` when only a subset should be updated.
 
 ```js
-const numUpdated = await jennifer
-  .$relatedQuery('pets')
-  .update({ species: 'dog', name: 'Fluffy the great', vaccinated: false })
-  .where('id', fluffy.id);
+const numUpdated = await person
+  .$relatedQuery('directedMovies')
+  .update({ title: 'Paper Moons', releaseYear: 2021, runtimeMinutes: 97 })
+  .where('id', paperMoons.id);
 
-console.log(numUpdated, 'pet was updated');
+console.log(numUpdated, 'movie was updated');
 
-// This query will be rejected assuming that `name` or `species`
-// is a required property for an Animal.
-await jennifer
-  .$relatedQuery('pets')
-  .update({ vaccinated: true })
-  .where('species', 'dog');
+// This query will be rejected assuming that `title`
+// is a required property for a Movie.
+await person
+  .$relatedQuery('directedMovies')
+  .update({ runtimeMinutes: 100 })
+  .where('releaseYear', '<', 2020);
 
 // This query will succeed.
-await jennifer
-  .$relatedQuery('pets')
-  .patch({ vaccinated: true })
-  .where('species', 'dog');
+await person
+  .$relatedQuery('directedMovies')
+  .patch({ runtimeMinutes: 100 })
+  .where('releaseYear', '<', 2020);
 
-console.log('jennifer just got all her dogs vaccinated');
+console.log('all the movies person directed before 2020 are now 100 minutes long');
 ```
 
 ## $beforeInsert()
@@ -342,7 +342,7 @@ for performance and simplicity reasons.
 ```js
 Person.query()
   .update(newValues)
-  .where('foo', 'bar');
+  .where('mentorId', 1);
 ```
 
 ## $afterUpdate()
@@ -405,7 +405,7 @@ For the following query `opt.old` is `undefined` because there is no old object 
 ```js
 Person.query()
   .update(newValues)
-  .where('foo', 'bar');
+  .where('mentorId', 1);
 ```
 
 ## $beforeDelete()
@@ -605,7 +605,7 @@ const shallowObj = modelInstance.toJSON({ shallow: true, virtuals: false });
 ```
 
 ```js
-const onlySomeVirtuals = modelInstance.toJSON({ virtuals: ['fullName'] });
+const onlySomeVirtuals = modelInstance.toJSON({ virtuals: ['displayTitle'] });
 ```
 
 ## $toJson()
@@ -860,16 +860,16 @@ Sets related models to a corresponding property in the object.
 ##### Examples
 
 ```js
-person.$setRelated('parent', parent);
-console.log(person.parent);
+person.$setRelated('mentor', mentor);
+console.log(person.mentor);
 ```
 
 ```js
-person.$setRelated('children', children);
-console.log(person.children[0]);
+person.$setRelated('mentees', mentees);
+console.log(person.mentees[0]);
 ```
 
-In TypeScript, the relation name must be a relation of the model, and the related models must be of the relation's model, like in [relatedQuery()](/api/model/static-methods.html#static-relatedquery). Rows from queries work too. For a name the types can't check, like one in a variable, give the related model type explicitly: `person.$setRelated<Pet>(relationName, pets)`. A [Relation](/api/types/#class-relation) instance and models whose relations the types don't know take any name. The same goes for `$appendRelated()`.
+In TypeScript, the relation name must be a relation of the model, and the related models must be of the relation's model, like in [relatedQuery()](/api/model/static-methods.html#static-relatedquery). Rows from queries work too. For a name the types can't check, like one in a variable, give the related model type explicitly: `person.$setRelated<Movie>(relationName, movies)`. A [Relation](/api/types/#class-relation) instance and models whose relations the types don't know take any name. The same goes for `$appendRelated()`.
 
 ## $appendRelated()
 
@@ -895,16 +895,16 @@ Appends related models to a corresponding property in the object.
 ##### Examples
 
 ```js
-person.$appendRelated('parent', parent);
-console.log(person.parent);
+person.$appendRelated('mentor', mentor);
+console.log(person.mentor);
 ```
 
 ```js
-person.$appendRelated('children', child1);
-person.$appendRelated('children', child2);
+person.$appendRelated('mentees', mentee1);
+person.$appendRelated('mentees', mentee2);
 
-child1 = person.children[person.children.length - 1];
-child2 = person.children[person.children.length - 2];
+mentee1 = person.mentees[person.mentees.length - 1];
+mentee2 = person.mentees[person.mentees.length - 2];
 ```
 
 ## $fetchGraph()
@@ -1081,29 +1081,29 @@ Omits a set of properties when converting the model to JSON.
 
 ```js
 const json = Person
-  .fromJson({ firstName: 'Jennifer', lastName: 'Lawrence', age: 24 })
-  .$omitFromJson('lastName')
+  .fromJson({ name: 'Lia Park', birthDate: '1992-11-05' })
+  .$omitFromJson('birthDate')
   .$toJson();
 
-console.log(_.has(json, 'lastName')); // --> false
+console.log(Object.hasOwn(json, 'birthDate')); // --> false
 ```
 
 ```js
 const json = Person
-  .fromJson({ firstName: 'Jennifer', lastName: 'Lawrence', age: 24 })
-  .$omitFromJson(['lastName'])
+  .fromJson({ name: 'Lia Park', birthDate: '1992-11-05' })
+  .$omitFromJson(['birthDate'])
   .$toJson();
 
-console.log(_.has(json, 'lastName')); // --> false
+console.log(Object.hasOwn(json, 'birthDate')); // --> false
 ```
 
 ```js
 const json = Person
-  .fromJson({ firstName: 'Jennifer', lastName: 'Lawrence', age: 24 })
-  .$omitFromJson({ lastName: true })
+  .fromJson({ name: 'Lia Park', birthDate: '1992-11-05' })
+  .$omitFromJson({ birthDate: true })
   .$toJson();
 
-console.log(_.has(json, 'lastName')); // --> false
+console.log(Object.hasOwn(json, 'birthDate')); // --> false
 ```
 
 ## $omitFromDatabaseJson()
@@ -1130,27 +1130,27 @@ Omits a set of properties when converting the model to database JSON.
 
 ```js
 const json = Person
-  .fromJson({ firstName: 'Jennifer', lastName: 'Lawrence', age: 24 })
-  .$omitFromDatabaseJson('lastName')
+  .fromJson({ name: 'Lia Park', birthDate: '1992-11-05' })
+  .$omitFromDatabaseJson('birthDate')
   .$toDatabaseJson();
 
-console.log(_.has(json, 'lastName')); // --> false
+console.log(Object.hasOwn(json, 'birthDate')); // --> false
 ```
 
 ```js
 const json = Person
-  .fromJson({ firstName: 'Jennifer', lastName: 'Lawrence', age: 24 })
-  .$omitFromDatabaseJson(['lastName'])
+  .fromJson({ name: 'Lia Park', birthDate: '1992-11-05' })
+  .$omitFromDatabaseJson(['birthDate'])
   .$toDatabaseJson();
 
-console.log(_.has(json, 'lastName')); // --> false
+console.log(Object.hasOwn(json, 'birthDate')); // --> false
 ```
 
 ```js
 const json = Person
-  .fromJson({ firstName: 'Jennifer', lastName: 'Lawrence', age: 24 })
-  .$omitFromDatabaseJson({ lastName: true })
+  .fromJson({ name: 'Lia Park', birthDate: '1992-11-05' })
+  .$omitFromDatabaseJson({ birthDate: true })
   .$toDatabaseJson();
 
-console.log(_.has(json, 'lastName')); // --> false
+console.log(Object.hasOwn(json, 'birthDate')); // --> false
 ```
