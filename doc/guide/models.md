@@ -26,15 +26,15 @@ class MinimalModel extends Model {
 module.exports = MinimalModel;
 ```
 
-Model with custom methods, json schema validation and relations. This model is used in the examples:
+Model with custom methods, json schema validation and relations. It's the `Movie` of [the example schema](/guide/example-schema), which the examples of these docs use, with a method added:
 
 ```js
 const { Model } = require('objection');
 
-class Person extends Model {
+class Movie extends Model {
   // Table name is the only required property.
   static get tableName() {
-    return 'persons';
+    return 'movies';
   }
 
   // Each model must have a column (or a set of columns) that uniquely
@@ -48,8 +48,9 @@ class Person extends Model {
   // Methods can be defined for model classes just as you would for
   // any JavaScript class. If you want to include the result of these
   // methods in the output json, see `virtualAttributes`.
-  fullName() {
-    return this.firstName + ' ' + this.lastName;
+  runtime() {
+    const hours = Math.floor(this.runtimeMinutes / 60);
+    return `${hours}h ${this.runtimeMinutes % 60}m`;
   }
 
   // Optional JSON schema. This is not the database schema!
@@ -60,14 +61,15 @@ class Person extends Model {
   static get jsonSchema() {
     return {
       type: 'object',
-      required: ['firstName', 'lastName'],
+      required: ['title'],
 
       properties: {
         id: { type: 'integer' },
-        parentId: { type: ['integer', 'null'] },
-        firstName: { type: 'string', minLength: 1, maxLength: 255 },
-        lastName: { type: 'string', minLength: 1, maxLength: 255 },
-        age: { type: 'number' },
+        title: { type: 'string', minLength: 1, maxLength: 255 },
+        releaseYear: { type: ['integer', 'null'] },
+        runtimeMinutes: { type: ['integer', 'null'] },
+        studioId: { type: ['integer', 'null'] },
+        directorId: { type: ['integer', 'null'] },
 
         // Properties defined as objects or arrays are
         // automatically converted to JSON strings when
@@ -75,12 +77,12 @@ class Person extends Model {
         // when reading from database. To override this
         // behaviour, you can override the
         // Model.jsonAttributes property.
-        address: {
+        metadata: {
           type: 'object',
           properties: {
-            street: { type: 'string' },
-            city: { type: 'string' },
-            zipCode: { type: 'string' }
+            budget: { type: 'number' },
+            boxOffice: { type: 'number' },
+            genres: { type: 'array', items: { type: 'string' } }
           }
         }
       }
@@ -90,59 +92,55 @@ class Person extends Model {
   // This object defines the relations to other models.
   static get relationMappings() {
     // Importing models here is one way to avoid require loops.
-    const Animal = require('./Animal');
-    const Movie = require('./Movie');
+    const Person = require('./Person');
+    const Review = require('./Review');
 
     return {
-      pets: {
-        relation: Model.HasManyRelation,
+      director: {
+        relation: Model.BelongsToOneRelation,
         // The related model. This can be either a Model
         // subclass constructor or an absolute file path
         // to a module that exports one. We use a model
-        // subclass constructor `Animal` here.
-        modelClass: Animal,
+        // subclass constructor `Person` here.
+        modelClass: Person,
         join: {
-          from: 'persons.id',
-          to: 'animals.ownerId'
+          from: 'movies.directorId',
+          to: 'people.id'
         }
       },
 
-      movies: {
+      actors: {
         relation: Model.ManyToManyRelation,
-        modelClass: Movie,
+        modelClass: Person,
         join: {
-          from: 'persons.id',
+          from: 'movies.id',
           // ManyToMany relation needs the `through` object
           // to describe the join table.
           through: {
             // If you have a model class for the join table
             // you need to specify it like this:
-            // modelClass: PersonMovie,
-            from: 'persons_movies.personId',
-            to: 'persons_movies.movieId'
+            // modelClass: MovieActor,
+            from: 'movie_actors.movieId',
+            to: 'movie_actors.personId',
+            // Columns of the join table to read and write
+            // with the related people.
+            extra: ['characterName', 'billingOrder']
           },
-          to: 'movies.id'
+          to: 'people.id'
         }
       },
 
-      children: {
+      reviews: {
         relation: Model.HasManyRelation,
-        modelClass: Person,
+        modelClass: Review,
         join: {
-          from: 'persons.id',
-          to: 'persons.parentId'
-        }
-      },
-
-      parent: {
-        relation: Model.BelongsToOneRelation,
-        modelClass: Person,
-        join: {
-          from: 'persons.parentId',
-          to: 'persons.id'
+          from: 'movies.id',
+          to: 'reviews.movieId'
         }
       }
     };
   }
 }
+
+module.exports = Movie;
 ```

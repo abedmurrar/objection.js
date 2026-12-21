@@ -31,19 +31,21 @@ Vocabulary for the relation descriptions:
 - source model: The model for which you are writing the `relationMapping` for.
 - related model: The model at the other end of the relation.
 
+The examples are relations of [the example schema](/guide/example-schema).
+
 `BelongsToOneRelation`: Use this relation when the source model has the foreign key
 
 ```js
-class Animal extends Model {
-  static tableName = 'animals';
+class Movie extends Model {
+  static tableName = 'movies';
 
   static relationMappings = {
-    owner: {
+    director: {
       relation: Model.BelongsToOneRelation,
       modelClass: Person,
       join: {
-        from: 'animals.ownerId',
-        to: 'persons.id',
+        from: 'movies.directorId',
+        to: 'people.id',
       },
     },
   };
@@ -54,15 +56,15 @@ class Animal extends Model {
 
 ```js
 class Person extends Model {
-  static tableName = 'persons';
+  static tableName = 'people';
 
   static relationMappings = {
-    animals: {
+    directedMovies: {
       relation: Model.HasManyRelation,
-      modelClass: Animal,
+      modelClass: Movie,
       join: {
-        from: 'persons.id',
-        to: 'animals.ownerId',
+        from: 'people.id',
+        to: 'movies.directorId',
       },
     },
   };
@@ -72,16 +74,16 @@ class Person extends Model {
 `HasOneRelation`: Just like `HasManyRelation` but for one related row
 
 ```js
-class Person extends Model {
-  static tableName = 'persons';
+class Movie extends Model {
+  static tableName = 'movies';
 
   static relationMappings = {
-    animal: {
+    poster: {
       relation: Model.HasOneRelation,
-      modelClass: Animal,
+      modelClass: Poster,
       join: {
-        from: 'persons.id',
-        to: 'animals.ownerId',
+        from: 'movies.id',
+        to: 'posters.movieId',
       },
     },
   };
@@ -91,21 +93,24 @@ class Person extends Model {
 `ManyToManyRelation`: Use this relation when the model is related to a list of other models through a join table
 
 ```js
-class Person extends Model {
-  static tableName = 'persons';
+class Movie extends Model {
+  static tableName = 'movies';
 
   static relationMappings = {
-    movies: {
+    actors: {
       relation: Model.ManyToManyRelation,
-      modelClass: Movie,
+      modelClass: Person,
       join: {
-        from: 'persons.id',
+        from: 'movies.id',
         through: {
-          // persons_movies is the join table.
-          from: 'persons_movies.personId',
-          to: 'persons_movies.movieId',
+          // movie_actors is the join table.
+          from: 'movie_actors.movieId',
+          to: 'movie_actors.personId',
+          // Columns of the join table that are read and written
+          // as properties of the related people.
+          extra: ['characterName', 'billingOrder'],
         },
-        to: 'movies.id',
+        to: 'people.id',
       },
     },
   };
@@ -116,20 +121,20 @@ class Person extends Model {
 
 ```js
 class Person extends Model {
-  static tableName = 'persons';
+  static tableName = 'people';
 
   static relationMappings = {
-    movie: {
+    agency: {
       relation: Model.HasOneThroughRelation,
-      modelClass: Movie,
+      modelClass: Agency,
       join: {
-        from: 'persons.id',
+        from: 'people.id',
         through: {
-          // persons_movies is the join table.
-          from: 'persons_movies.personId',
-          to: 'persons_movies.movieId',
+          // representations is the join table.
+          from: 'representations.personId',
+          to: 'representations.agencyId',
         },
-        to: 'movies.id',
+        to: 'agencies.id',
       },
     },
   };
@@ -144,34 +149,34 @@ The types of the relations are inferred from `relationMappings`. You don't need 
 import { Model, defineRelations } from 'objection';
 
 class Person extends Model {
-  static tableName = 'persons';
+  static tableName = 'people';
 
   id!: number;
-  firstName!: string;
+  name!: string;
 
   // Don't annotate the type (like `: RelationMappingsThunk`): that throws away
   // the information the types are inferred from.
   static relationMappings = defineRelations(() => ({
-    pets: {
+    directedMovies: {
       relation: Model.HasManyRelation,
-      modelClass: Animal,
-      join: { from: 'persons.id', to: 'animals.ownerId' },
+      modelClass: Movie,
+      join: { from: 'people.id', to: 'movies.directorId' },
     },
-    mom: {
+    mentor: {
       relation: Model.BelongsToOneRelation,
       modelClass: Person,
-      join: { from: 'persons.momId', to: 'persons.id' },
+      join: { from: 'people.mentorId', to: 'people.id' },
     },
-    movies: {
+    actedIn: {
       relation: Model.ManyToManyRelation,
       modelClass: () => Movie,
       join: {
-        from: 'persons.id',
+        from: 'people.id',
         through: {
-          modelClass: PersonMovie,
-          from: 'persons_movies.personId',
-          to: 'persons_movies.movieId',
-          extra: ['role'],
+          modelClass: MovieActor,
+          from: 'movie_actors.personId',
+          to: 'movie_actors.movieId',
+          extra: ['characterName'],
         },
         to: 'movies.id',
       },
@@ -179,13 +184,13 @@ class Person extends Model {
   }));
 }
 
-const person = Person.fromJson({ firstName: 'Jennifer' });
+const person = Person.fromJson({ name: 'Ada Brook' });
 
-person.pets; // Animal[] | undefined
-person.mom; // Person | null | undefined
-person.movies; // (Movie & { role: PersonMovie['role'] })[] | undefined
+person.directedMovies; // Movie[] | undefined
+person.mentor; // Person | null | undefined
+person.actedIn; // (Movie & { characterName: MovieActor['characterName'] })[] | undefined
 
-await Person.relatedQuery('pets').for(1); // ModelRow<Animal>[]
+await Person.relatedQuery('directedMovies').for(1); // ModelRow<Movie>[]
 ```
 
 - To-many relations (`HasManyRelation`, `ManyToManyRelation`) are arrays. To-one relations (`BelongsToOneRelation`, `HasOneRelation`, `HasOneThroughRelation`) are `Model | null`, because objection sets them to `null` when there is no related model.
@@ -201,17 +206,17 @@ import { ModelInstance } from 'objection';
 type PersonModel = ModelInstance<typeof Person>;
 
 const person: PersonModel = new Person();
-person.pets; // Animal[] | undefined
+person.directedMovies; // Movie[] | undefined
 ```
 
 There's also a shortcut that adds the relations to the class itself, so they're there for `new Person()` and for `this` in the model's methods:
 
 ```ts
 interface Person extends RelationsOf<typeof Person> {}
-interface Animal extends RelationsOf<typeof Animal> {}
+interface Movie extends RelationsOf<typeof Movie> {}
 ```
 
-It works when a relation leads back to the model, like `mom` above, which refers to `Person` itself, and `pets`, which leads to `Animal`, whose owner is a `Person`. Before 4.4.10, TypeScript reported a circularity error for models like these. See [TypeScript](/fork/typescript) for more.
+It works when a relation leads back to the model, like `mentor` above, which refers to `Person` itself, and `directedMovies`, which leads to `Movie`, whose director is a `Person`. Before 4.4.10, TypeScript reported a circularity error for models like these. See [TypeScript](/fork/typescript) for more.
 
 ### Loaded relations
 
@@ -219,32 +224,32 @@ Query results only have the relations the query loaded. A result is a `ModelRow<
 
 ```ts
 const person = await Person.query().findById(1).throwIfNotFound();
-person.pets; // Error: the query didn't load `pets`
+person.directedMovies; // Error: the query didn't load `directedMovies`
 
-const withPets = await Person.query()
-  .withGraphFetched('[pets.owner, mom]')
+const director = await Person.query()
+  .withGraphFetched('[directedMovies.director, mentor]')
   .findById(1)
   .throwIfNotFound();
 
-withPets.pets[0].owner; // ModelRow<Person> | null
-withPets.mom; // ModelRow<Person> | null
-withPets.movies; // Error: not loaded
+director.directedMovies[0].director; // ModelRow<Person> | null
+director.mentor; // ModelRow<Person> | null
+director.actedIn; // Error: not loaded
 ```
 
-Relation expressions are checked, in string and in object notation: `withGraphFetched('pets.ownr')` is an error `Unknown relation "ownr" at "pets"`. Use `Loaded<Person, '[pets, mom]'>` to annotate the type of a result.
+Relation expressions are checked, in string and in object notation: `withGraphFetched('directedMovies.directr')` is an error `Unknown relation "directr" at "directedMovies"`. Use `Loaded<Person, '[directedMovies, mentor]'>` to annotate the type of a result.
 
-To-one relations are `| null` when the relation is typed with `| null`, like the inferred ones. Relations declared as `mom?: Person` are `| undefined` instead, so that the rows can still be used where `Person` is expected, but objection sets them to `null`.
+To-one relations are `| null` when the relation is typed with `| null`, like the inferred ones. Relations declared as `mentor?: Person` are `| undefined` instead, so that the rows can still be used where `Person` is expected, but objection sets them to `null`.
 
 The types can't see everything that loads relations. In these cases the result has all relations of the model as optional properties, like in objection 3:
 
-- Modifiers that don't return the query builder, and modifiers given by name. Return the query builder from a modifier to keep its relations in the types: `(query) => query.withGraphFetched('pets')`.
+- Modifiers that don't return the query builder, and modifiers given by name. Return the query builder from a modifier to keep its relations in the types: `(query) => query.withGraphFetched('actors')`.
 - Relation expressions that aren't known at compile time, like a `string` variable.
 - `insertGraph()`, `upsertGraph()` and `castTo(Model)`.
 - Query builders whose type is written explicitly, like `const query: QueryBuilder<Person> = ...`.
 
-Query builders change in place, but their types don't. Calls like `query.withGraphFetched('pets')` that don't use the returned query builder aren't in the type of `query`. Give `query` an explicit type, or chain the calls.
+Query builders change in place, but their types don't. Calls like `query.withGraphFetched('actors')` that don't use the returned query builder aren't in the type of `query`. Give `query` an explicit type, or chain the calls.
 
-Models whose rows couldn't be used where the model is expected keep their relations as optional properties: models with `private` or `protected` members, and models that declare a relation as required (`pets!: Animal[]`).
+Models whose rows couldn't be used where the model is expected keep their relations as optional properties: models with `private` or `protected` members, and models that declare a relation as required (`directedMovies!: Movie[]`).
 
 ## Require loops (non ECMAScript modules only)
 
@@ -253,21 +258,21 @@ Require loops (circular dependencies, circular requires) are a very common probl
 If you are using [ECMAScript modules](https://nodejs.org/api/esm.html), circular imports are not a problem. You can just do:
 
 ```js
-import Animal from './Animal.js';
+import Movie from './Movie.js';
 
 class Person extends Model {
   static get tableName() {
-    return 'persons';
+    return 'people';
   }
 
   static get relationMappings() {
     return {
-      pets: {
+      directedMovies: {
         relation: Model.HasManyRelation,
-        modelClass: Animal,
+        modelClass: Movie,
         join: {
-          from: 'persons.id',
-          to: 'animals.ownerId',
+          from: 'people.id',
+          to: 'movies.directorId',
         },
       },
     };
@@ -280,7 +285,7 @@ However if you are not using ECMAScript modules, solutions to require loops are:
 ```js
 class Person extends Model {
   static get tableName() {
-    return 'persons';
+    return 'people';
   }
 
   static get relationMappings() {
@@ -292,19 +297,19 @@ class Person extends Model {
     // Note that only one end of the relation needs to be required like
     // this, not both. `relationMappings` can also be a method or
     // a thunk if you prefer those instead of getters.
-    const Animal = require('./Animal');
+    const Movie = require('./Movie');
 
     return {
-      pets: {
+      directedMovies: {
         relation: Model.HasManyRelation,
-        modelClass: Animal,
+        modelClass: Movie,
         join: {
-          from: 'persons.id',
-          to: 'animals.ownerId',
+          from: 'people.id',
+          to: 'movies.directorId',
         },
       },
 
-      movies: {
+      actedIn: {
         relation: Model.ManyToManyRelation,
         // Solution 2:
         //
@@ -314,17 +319,17 @@ class Person extends Model {
         // an absolute file path because of the way `require` works.
         modelClass: path.join(__dirname, 'Movie'),
         join: {
-          from: 'persons.id',
+          from: 'people.id',
           through: {
-            // persons_movies is the join table.
-            from: 'persons_movies.personId',
-            to: 'persons_movies.movieId',
+            // movie_actors is the join table.
+            from: 'movie_actors.personId',
+            to: 'movie_actors.movieId',
           },
           to: 'movies.id',
         },
       },
 
-      movies: {
+      producedMovies: {
         relation: Model.ManyToManyRelation,
         // Solution 3:
         //
@@ -333,10 +338,10 @@ class Person extends Model {
         // `modelPaths` from the docs for more info.
         modelClass: 'Movie',
         join: {
-          from: 'persons.id',
+          from: 'people.id',
           through: {
-            from: 'persons_movies.personId',
-            to: 'persons_movies.movieId',
+            from: 'movie_producers.personId',
+            to: 'movie_producers.movieId',
           },
           to: 'movies.id',
         },
