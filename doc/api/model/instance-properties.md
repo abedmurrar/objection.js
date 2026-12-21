@@ -13,6 +13,6 @@ Returns the class of the model instance. The return value is equal to `this.cons
 ##### Examples
 
 ```js
-const person = Person.fromJson({ id: 1 });
+const person = Person.fromJson({ id: 1, name: 'Ada Brook' });
 console.log(person.$modelClass === Person); // prints true
 ```
