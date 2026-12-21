@@ -12,13 +12,13 @@ module.exports = (router) => {
    * a single person, `insertGraph` and `allowGraph` can be replaced by
    * `insert(ctx.request.body)`.
    */
-  router.post('/persons', async (ctx) => {
+  router.post('/people', async (ctx) => {
     // insertGraph can run multiple queries. It's a good idea to
     // run it inside a transaction.
     const insertedGraph = await Person.transaction(async (trx) => {
       const insertedGraph = await Person.query(trx)
         // For security reasons, limit the relations that can be inserted.
-        .allowGraph('[pets, children.[pets, movies], movies, parent]')
+        .allowGraph('[directedMovies.reviews, actedIn, mentees, mentor]')
         .insertGraph(ctx.request.body);
 
       return insertedGraph;
@@ -28,24 +28,24 @@ module.exports = (router) => {
   });
 
   /**
-   * Fetch multiple Persons.
+   * Fetch multiple People.
    *
    * The result can be filtered using various query parameters:
    *
-   *  select:          a list of fields to select for the Persons
+   *  select:          a list of fields to select for the People
    *  name:            fuzzy search by name
-   *  hasPets:         only select Persons that have one or more pets
-   *  isActor:         only select Persons that are actors in one or more movies
+   *  isDirector:      only select People that have directed one or more movies
+   *  isActor:         only select People that are actors in one or more movies
    *  withGraph:       return a graph of relations with the results
    *  orderBy:         sort the result using this field.
    *
-   *  withPetCount:    return Persons with a `petCount` column that holds the
-   *                   number of pets the person has.
+   *  withMovieCount:  return People with a `movieCount` column that holds the
+   *                   number of movies the person has directed.
    *
-   *  withMovieCount:  return Persons with a `movieCount` column that holds the
+   *  withRoleCount:   return People with a `roleCount` column that holds the
    *                   number of movies the person has acted in.
    */
-  router.get('/persons', async (ctx) => {
+  router.get('/people', async (ctx) => {
     const query = Person.query();
 
     if (ctx.query.select) {
@@ -58,18 +58,18 @@ module.exports = (router) => {
       query.modify('searchByName', ctx.query.name);
     }
 
-    if (ctx.query.hasPets) {
-      query.whereExists(Person.relatedQuery('pets'));
+    if (ctx.query.isDirector) {
+      query.whereExists(Person.relatedQuery('directedMovies'));
     }
 
     if (ctx.query.isActor) {
-      query.whereExists(Person.relatedQuery('movies'));
+      query.whereExists(Person.relatedQuery('actedIn'));
     }
 
     if (ctx.query.withGraph) {
       query
         // For security reasons, limit the relations that can be fetched.
-        .allowGraph('[pets, parent, children.[pets, movies.actors], movies.actors.pets]')
+        .allowGraph('[directedMovies.[reviews, actors], mentor, mentees.actedIn, actedIn.actors]')
         .withGraphFetched(ctx.query.withGraph);
     }
 
@@ -77,12 +77,12 @@ module.exports = (router) => {
       query.orderBy(ctx.query.orderBy);
     }
 
-    if (ctx.query.withPetCount) {
-      query.select(Person.relatedQuery('pets').count().as('petCount'));
+    if (ctx.query.withMovieCount) {
+      query.select(Person.relatedQuery('directedMovies').count().as('movieCount'));
     }
 
-    if (ctx.query.withMovieCount) {
-      query.select(Person.relatedQuery('movies').count().as('movieCount'));
+    if (ctx.query.withRoleCount) {
+      query.select(Person.relatedQuery('actedIn').count().as('roleCount'));
     }
 
     // You can uncomment the next line to see the SQL that gets executed.
@@ -94,7 +94,7 @@ module.exports = (router) => {
   /**
    * Update a single Person.
    */
-  router.patch('/persons/:id', async (ctx) => {
+  router.patch('/people/:id', async (ctx) => {
     const numUpdated = await Person.query().findById(ctx.params.id).patch(ctx.request.body);
 
     ctx.body = {
@@ -105,7 +105,7 @@ module.exports = (router) => {
   /**
    * Delete a person.
    */
-  router.delete('/persons/:id', async (ctx) => {
+  router.delete('/people/:id', async (ctx) => {
     const numDeleted = await Person.query().findById(ctx.params.id).delete();
 
     ctx.body = {
@@ -114,29 +114,29 @@ module.exports = (router) => {
   });
 
   /**
-   * Insert a new child for a person.
+   * Insert a new mentee for a person.
    */
-  router.post('/persons/:id/children', async (ctx) => {
+  router.post('/people/:id/mentees', async (ctx) => {
     const personId = parseInt(ctx.params.id, 10);
 
-    const child = await Person.relatedQuery('children').for(personId).insert(ctx.request.body);
+    const mentee = await Person.relatedQuery('mentees').for(personId).insert(ctx.request.body);
 
-    ctx.body = child;
+    ctx.body = mentee;
   });
 
   /**
-   * Get a Person's children.
+   * Get a Person's mentees.
    *
    * The result can be filtered using various query parameters:
    *
-   *  select:          a list of fields to select for the children
+   *  select:          a list of fields to select for the mentees
    *  name:            fuzzy search by name
    *
-   *  actorInMovie:    only return children that are actors in this movie.
-   *                   Provide the name of the movie.
+   *  actorInMovie:    only return mentees that are actors in this movie.
+   *                   Provide the title of the movie.
    */
-  router.get('/persons/:id/children', async (ctx) => {
-    const query = Person.relatedQuery('children').for(ctx.params.id);
+  router.get('/people/:id/mentees', async (ctx) => {
+    const query = Person.relatedQuery('mentees').for(ctx.params.id);
 
     if (ctx.query.select) {
       query.select(ctx.query.select);
@@ -149,12 +149,12 @@ module.exports = (router) => {
     }
 
     if (ctx.query.actorInMovie) {
-      // Here's an example of a more complex query. We only select children
-      // that are actors in the movie with name `ctx.query.actorInMovie`.
+      // Here's an example of a more complex query. We only select mentees
+      // that are actors in the movie with title `ctx.query.actorInMovie`.
       // We could also achieve this using joins, but subqueries are often
       // easier to deal with than joins since they don't interfere with
       // the rest of the query.
-      const movieSubquery = Person.relatedQuery('movies').where('name', ctx.query.actorInMovie);
+      const movieSubquery = Person.relatedQuery('actedIn').where('title', ctx.query.actorInMovie);
 
       query.whereExists(movieSubquery);
     }
@@ -163,37 +163,32 @@ module.exports = (router) => {
   });
 
   /**
-   * Insert a new pet for a Person.
+   * Insert a new review for a Movie.
    */
-  router.post('/persons/:id/pets', async (ctx) => {
-    const personId = parseInt(ctx.params.id, 10);
+  router.post('/movies/:id/reviews', async (ctx) => {
+    const movieId = parseInt(ctx.params.id, 10);
 
-    const pet = await Person.relatedQuery('pets').for(personId).insert(ctx.request.body);
+    const review = await Movie.relatedQuery('reviews').for(movieId).insert(ctx.request.body);
 
-    ctx.body = pet;
+    ctx.body = review;
   });
 
   /**
-   * Get a Person's pets. The result can be filtered using query parameters
+   * Get a Movie's reviews.
    *
    * The result can be filtered using the following query parameters:
    *
-   *  name:       the name of the pets to fetch
-   *  species:    the species of the pets to fetch
+   *  minScore:   only return reviews with at least this score
    */
-  router.get('/persons/:id/pets', async (ctx) => {
-    const query = Person.relatedQuery('pets').for(ctx.params.id);
+  router.get('/movies/:id/reviews', async (ctx) => {
+    const query = Movie.relatedQuery('reviews').for(ctx.params.id);
 
-    if (ctx.query.name) {
-      query.where('name', 'like', ctx.query.name);
+    if (ctx.query.minScore) {
+      query.where('score', '>=', ctx.query.minScore);
     }
 
-    if (ctx.query.species) {
-      query.where('species', ctx.query.species);
-    }
-
-    const pets = await query;
-    ctx.body = pets;
+    const reviews = await query;
+    ctx.body = reviews;
   });
 
   /**
@@ -205,12 +200,17 @@ module.exports = (router) => {
   });
 
   /**
-   * Add existing Person as an actor to a movie.
+   * Add existing Person as an actor to a movie. The body can name the
+   * character the person plays: `{ "characterName": "Jonah" }`. It's written
+   * to the `movie_actors` join table, as it's an `extra` of the relation.
    */
   router.post('/movies/:movieId/actors/:personId', async (ctx) => {
     const numRelated = await Movie.relatedQuery('actors')
       .for(ctx.params.movieId)
-      .relate(ctx.params.personId);
+      .relate({
+        id: parseInt(ctx.params.personId, 10),
+        characterName: ctx.request.body.characterName,
+      });
 
     ctx.body = {
       success: numRelated == 1,
@@ -225,7 +225,7 @@ module.exports = (router) => {
     const numUnrelated = await Movie.relatedQuery('actors')
       .for(ctx.params.movieId)
       .unrelate()
-      .where('persons.id', ctx.params.personId);
+      .where('people.id', ctx.params.personId);
 
     ctx.body = {
       success: numUnrelated == 1,
@@ -233,7 +233,7 @@ module.exports = (router) => {
   });
 
   /**
-   * Get Movie's actors.
+   * Get Movie's actors, with the `characterName` of each.
    */
   router.get('/movies/:id/actors', async (ctx) => {
     const actors = await Movie.relatedQuery('actors').for(ctx.params.id);
