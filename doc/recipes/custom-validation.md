@@ -11,7 +11,7 @@ If you don't want to use the built-in json schema validation, you can just ignor
 Additional validation:
 
 ```js
-class Person extends Model {
+class Review extends Model {
   $beforeInsert() {
     if (this.id) {
       throw new objection.ValidationError({
