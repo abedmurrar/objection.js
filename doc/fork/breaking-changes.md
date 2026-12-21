@@ -8,9 +8,9 @@ Before, the keys of JSON field expressions (`'column:key'`) went into the SQL wi
 
 ```js
 // Before: deleted every row.
-await Person.query().delete().where(ref("data:x') or 1=1 --"), 'y');
+await Person.query().delete().where(ref("contact:x') or 1=1 --"), 'y');
 
-// Before: exploitable when req.body has a `data:key` property.
+// Before: exploitable when req.body has a `contact:key` property.
 await Person.query().patch(req.body).findById(id);
 ```
 
@@ -18,7 +18,7 @@ Now the key is a quoted string inside the path, and the query only compares that
 
 ```sql
 -- postgres
-delete from "persons" where "data"#>'{"x'') or 1=1 --"}' = 'y'
+delete from "people" where "contact"#>'{"x'') or 1=1 --"}' = 'y'
 ```
 
 This affected `ref('col:key')`, `patch({ 'col:key': value })`, `update()`, `onConflict().merge()` and the `whereJson*` methods. Keys are now escaped, and the `whereJsonHas*` and `whereJsonNotObject` helpers send their values as bindings. The SQL for plain keys hasn't changed. Keys containing `,`, `{`, `}`, `"`, whitespace or `NULL` now refer to the actual key instead of being split.
@@ -32,10 +32,10 @@ The fork also requires ajv 8.20, which fixes the advisories of ajv and fast-uri.
 With `skipUndefined()`, the `...ById` methods left out their id condition when the id was `undefined`, which is their only condition:
 
 ```js
-// Before: `delete from "persons"`, which deleted every row.
+// Before: `delete from "people"`, which deleted every row.
 await Person.query().skipUndefined().deleteById(req.params.id);
 
-// Before: `update "persons" set "name" = ?`, which changed every row.
+// Before: `update "people" set "name" = ?`, which changed every row.
 await Person.query().skipUndefined().patchAndFetchById(undefined, { name: 'x' });
 ```
 
@@ -46,23 +46,23 @@ await Person.query().skipUndefined().patchAndFetchById(undefined, { name: 'x' })
 Objection adds where clauses of its own: relation owner conditions, relation `filter`/`modify`, id conditions. Before, these were flattened into the same list as your own clauses. Since `and` binds tighter than `or`, an `orWhere` could match the rows of other owners ([#2191](https://github.com/Vincit/objection.js/issues/2191), [#1909](https://github.com/Vincit/objection.js/issues/1909)):
 
 ```js
-await person.$relatedQuery('pets').where('a', 1).orWhere('b', 2).delete();
+await person.$relatedQuery('directedMovies').where('releaseYear', 2019).orWhere('studioId', 2).delete();
 ```
 
 ```sql
--- Before: deletes every row where b = 2, whoever owns it.
-delete from "pets" where "pets"."ownerId" in (1) and "a" = 1 or "b" = 2
+-- Before: deletes every movie of studio 2, whoever directed it.
+delete from "movies" where "movies"."directorId" in (1) and "releaseYear" = 2019 or "studioId" = 2
 
 -- Now
-delete from "pets" where ("a" = 1 or "b" = 2) and "pets"."ownerId" in (1)
+delete from "movies" where ("releaseYear" = 2019 or "studioId" = 2) and "movies"."directorId" in (1)
 ```
 
-Clauses from each source are now wrapped in parentheses whenever a query mixes them. A find puts the owner condition first: `select "pets".* from "pets" where "pets"."ownerId" in (1) and ("a" = 1 or "b" = 2)`. This covers `$relatedQuery()`, the relation `filter`/`modify`, `joinTableModify`, `relate()`, `unrelate()`, `$query()`, `deleteById()`, `patchAndFetchById()`, `updateAndFetchById()` and subqueries of the static `relatedQuery()`. Queries without objection-generated clauses produce the same SQL as before. Since 5.0, a `findById()` or `findByIds()` you call yourself is grouped too. In 4.x, `findById(1).orWhere(...)` still meant "id = 1 or ...":
+Clauses from each source are now wrapped in parentheses whenever a query mixes them. A find puts the owner condition first: `select "movies".* from "movies" where "movies"."directorId" in (1) and ("releaseYear" = 2019 or "studioId" = 2)`. This covers `$relatedQuery()`, the relation `filter`/`modify`, `joinTableModify`, `relate()`, `unrelate()`, `$query()`, `deleteById()`, `patchAndFetchById()`, `updateAndFetchById()` and subqueries of the static `relatedQuery()`. Queries without objection-generated clauses produce the same SQL as before. Since 5.0, a `findById()` or `findByIds()` you call yourself is grouped too. In 4.x, `findById(1).orWhere(...)` still meant "id = 1 or ...":
 
 ```js
-await Person.query().findById(1).orWhere('b', 2);
-// 5.0: select "persons".* from "persons" where "persons"."id" = 1 and ("b" = 2)
-// 4.x: select "persons".* from "persons" where "persons"."id" = 1 or "b" = 2
+await Person.query().findById(1).orWhere('name', 'Lia Park');
+// 5.0: select "people".* from "people" where "people"."id" = 1 and ("name" = 'Lia Park')
+// 4.x: select "people".* from "people" where "people"."id" = 1 or "name" = 'Lia Park'
 ```
 
 ## `for()` is checked
@@ -70,22 +70,22 @@ await Person.query().findById(1).orWhere('b', 2);
 Before, `for()` was ignored on queries that weren't made with the static `relatedQuery()`, and it was silently dropped after write methods ([#2185](https://github.com/Vincit/objection.js/issues/2185)):
 
 ```js
-// OK: delete from "pets" where "pets"."ownerId" in (1)
-await Person.relatedQuery('pets').for(1).delete();
+// OK: delete from "movies" where "movies"."directorId" in (1)
+await Person.relatedQuery('directedMovies').for(1).delete();
 
 // Before: deleted every row in the table. Now rejected.
 await Person.query().for(1).delete();
 
 // Before: deleted nothing (delete) or inserted rows with null foreign keys (insert). Now rejected.
-await Person.relatedQuery('pets').delete().for(1);
-await Person.relatedQuery('pets').insert({ name: 'Doggo' }).for(1);
+await Person.relatedQuery('directedMovies').delete().for(1);
+await Person.relatedQuery('directedMovies').insert({ title: 'Paper Moons' }).for(1);
 ```
 
 The query is rejected before any hooks run, and `toKnexQuery()` throws, so no SQL is generated. The errors are:
 
 - `for() can only be used with queries created using the static relatedQuery() method`, for `for()` on a query that isn't a static `relatedQuery()`.
 - `relatedQuery(): for() must be called before delete()`, with the name of the write method, when the write method is called before `for()` or without it. The last two queries above get this error.
-- `for() must be called before the write methods (insert, update, patch, delete, relate, unrelate, increment, decrement)`, when `for()` is called again after a write method, as in `relatedQuery('pets').for(1).delete().for(2)`.
+- `for() must be called before the write methods (insert, update, patch, delete, relate, unrelate, increment, decrement)`, when `for()` is called again after a write method, as in `relatedQuery('directedMovies').for(1).delete().for(2)`.
 
 ## JSON features throw on unsupported databases
 
@@ -93,9 +93,9 @@ JSON field expressions and the `whereJson*` methods only work on postgres and [M
 
 ```js
 // SQLite
-await Person.query().where(ref('data:a'), 1);
+await Person.query().where(ref('contact:email'), 'ada@example.com');
 // Error: JSON field expressions are only supported on postgres and mysql.
-// Tried to use "data:a" with dialect "sqlite3".
+// Tried to use "contact:email" with dialect "sqlite3".
 ```
 
 On MySQL, the generated `#>` started a comment, which silently dropped the rest of the `where` clause.
@@ -103,25 +103,25 @@ On MySQL, the generated `#>` started a comment, which silently dropped the rest 
 ## Patching a field of a `NULL` JSON column creates the object
 
 ```js
-await Notification.query()
-  .patch({ 'payload:courseName': 'Physics' })
+await Person.query()
+  .patch({ 'contact:email': 'nina@example.com' })
   .findById(id);
 ```
 
-If `payload` is `NULL`, it becomes `{ "courseName": "Physics" }`, or an array if the path starts with an index. This only creates the last key of the path: for `'payload:a.b'`, `a` has to exist already, as `jsonb_set()` and `JSON_SET()` don't create missing parents. Before, the column stayed `NULL` on postgres. The `COALESCE()` provides the empty object:
+If `contact` is `NULL`, it becomes `{ "email": "nina@example.com" }`, or an array if the path starts with an index. This only creates the last key of the path: for `'contact:a.b'`, `a` has to exist already, as `jsonb_set()` and `JSON_SET()` don't create missing parents. Before, the column stayed `NULL` on postgres. The `COALESCE()` provides the empty object:
 
 ```sql
 -- postgres
-update "notifications" set "payload" = jsonb_set(COALESCE("payload", '{}'::jsonb), '{courseName}', '"Physics"', true)
-where "notifications"."id" = 3
+update "people" set "contact" = jsonb_set(COALESCE("contact", '{}'::jsonb), '{email}', '"nina@example.com"', true)
+where "people"."id" = 5
 
 -- MySQL
-update `notifications` set `payload` = JSON_SET(COALESCE(`payload`, JSON_OBJECT()), '$."courseName"', CAST('"Physics"' AS JSON))
-where `notifications`.`id` = 3
+update `people` set `contact` = JSON_SET(COALESCE(`contact`, JSON_OBJECT()), '$."email"', CAST('"nina@example.com"' AS JSON))
+where `people`.`id` = 5
 
--- postgres, with the key 'payload:[0]'
-update "notifications" set "payload" = jsonb_set(COALESCE("payload", '[]'::jsonb), '{0}', '"Physics"', true)
-where "notifications"."id" = 3
+-- postgres, with the key 'contact:[0]'
+update "people" set "contact" = jsonb_set(COALESCE("contact", '[]'::jsonb), '{0}', '"nina@example.com"', true)
+where "people"."id" = 5
 ```
 
 ## The exported classes are real classes
@@ -180,16 +180,16 @@ class BaseModel extends Model {
 knex leaves the joins out of updates on every database but MySQL. In objection.js 3.1.5 a patch with joins changed the rows that its where clauses matched without the joined tables on SQLite and postgres, and every row of the table when it had no where clause on a joined table:
 
 ```js
-// Meant to deactivate the people that have pets. On SQLite and postgres this
-// ran `update persons set active = false`, which deactivated everyone.
-await Person.query().patch({ active: false }).joinRelated('pets');
+// Meant to clear the mentor of the people who directed a movie. On SQLite and
+// postgres this ran `update people set mentorId = null`, which cleared everyone's.
+await Person.query().patch({ mentorId: null }).joinRelated('directedMovies');
 ```
 
 Updates with joins on those databases, and deletes with joins on SQLite, where they didn't compile, now filter their rows by their ids in a subquery that has the joins and the where clauses. A model without an [idColumn](/api/model/static-properties.html#static-idcolumn) throws instead. On MySQL and MariaDB, which compile the joins, the columns that an update sets are qualified with its table, so a column of the same name in a joined table, like `name`, isn't ambiguous anymore.
 
 ## `select()` applies to the fetch of `patchAndFetch()` and friends
 
-`patchAndFetchById()`, `patchAndFetch()`, `updateAndFetchById()` and `updateAndFetch()` fetched every column, whatever the query selected. The fetch selects what the query selects now, so `patchAndFetchById(1, { age: 31 }).select('id', 'name')` returns `{ id, name, age }`: the selected columns and the values of the patch. Leave out the `select()` to get every column.
+`patchAndFetchById()`, `patchAndFetch()`, `updateAndFetchById()` and `updateAndFetch()` fetched every column, whatever the query selected. The fetch selects what the query selects now, so `patchAndFetchById(2, { mentorId: 1 }).select('id', 'name')` returns `{ id, name, mentorId }`: the selected columns and the values of the patch. Leave out the `select()` to get every column.
 
 ## Bug fixes
 
@@ -197,7 +197,7 @@ Updates with joins on those databases, and deletes with joins on SQLite, where t
 - `whereIn()`, `whereNotIn()` and `onIn()` with a raw column that has bindings, like `whereIn(fn.lower(ref('name')), names)`, got the wrong bindings: knex compiled the values before the column. See [Joins and model classes](./joins.md#raw-columns-in-wherein).
 - Subqueries in join callbacks threw `parentQuery.isUpdate is not a function` on MySQL. See [Joins and model classes](./joins.md#subqueries-in-join-callbacks).
 - A required property given as a query property, like `insert({ name: raw('...') })` or `val()`, failed validation.
-- `orderBy()` with refs in an array, like `orderBy([ref('name'), ref('age')])`, ordered by `undefined`.
+- `orderBy()` with refs in an array, like `orderBy([ref('name'), ref('birthDate')])`, ordered by `undefined`.
 - `Model.ref()` in the `join` of a relation mapping threw "join.from must have format TableName.columnName".
 - An insert of a model with `idColumn = null` set the insert id as a property named `"null"` on MySQL, MariaDB and SQLite.
 - MySQL: a patch value that is a subquery of the updated table failed with "You can't specify target table ... for update in FROM clause".
