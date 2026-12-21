@@ -4,6 +4,32 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+The first stable 5.0 release, the same code as 5.0.0-beta.3. This section gathers the entries of the four 5.0.0 betas below. See [Migration from 4.x to 5.0](/release-notes/migration.md#migration-from-4-x-to-5-0) for how to keep the 4.x behaviour where that's possible.
+
+### Breaking changes
+
+- `snakeCaseMappers()` keeps the JSON keys of field expressions as written: `preserveJsonKeys` defaults to `true`. `patch({ 'jsonData:someKey': 1 })` writes the key `someKey`, which `ref('jsonData:someKey')` reads, instead of `some_key`. `snakeCaseMappers({ preserveJsonKeys: false })` keeps the 4.x behaviour. The snakeCase test of a patch with a JSON reference, skipped since the fork started, runs again.
+- The static `afterFind()` hook of a related model class decides what `withGraphJoined()` and `withGraphFetched()` put in the graph: `useAfterFindInGraphs` defaults to `true`. `static useAfterFindInGraphs = false` keeps the 4.x behaviour. Relations whose class has no `afterFind()` and whose query has no `runAfter()` keep the faster path of 4.x.
+- MySQL: `delete().orderBy().limit()` throws instead of warning. knex leaves the order out of MySQL deletes, so the limit deleted any of the matching rows.
+- `Model.traverseAsync()` resolves `undefined` and `$traverseAsync()` resolves the model, as the typings say. Both resolved an array of what the callbacks returned.
+- `insertGraph()`, `upsertGraph()` and `$validate()` validate a model with the relations it has in the graph, like `insert()` does: `required` and rules like `minItems` on relation properties are checked, and `$beforeValidate()` sees them. Before, graph writes left the relations out.
+- TypeScript: `toJSON()` and `$toJson()` return the new `ModelJson<M>` instead of `ModelObject<M>`: related models are plain objects in it too, recursively, and `this.toJSON().name` works inside a model's own methods ([Vincit #2380](https://github.com/Vincit/objection.js/issues/2380), [#1861](https://github.com/Vincit/objection.js/issues/1861)). Code that passes `toJSON()` where a `ModelObject<M>` with relations is expected needs `ModelJson<M>`.
+- A relation expression that names a relation twice at the same level, like `[pets, pets.toys]`, throws a `ValidationError` instead of warning. Write `pets.toys` or `pets.[toys, owner]`. The skipped test of this error, from objection.js, runs again.
+- Public but undocumented methods are removed: `QueryBuilder.toSql()`, `findLastOperation()` and `graphModifiersAtPath()`, the static `AllSelector`, `OnSelector` and `OrderBySelector` getters of `QueryBuilder`, `hasHook()` and `hasOnAdd()` of operations, and `Model.getDefaultGraphOptions()`, `getRelatedFindQueryMutates()` and `getRelatedInsertQueryMutates()`. The migration guide says what to use instead.
+- `insertGraph()` throws a `ValidationError` of type `InvalidGraph` for new models below a related model, instead of dropping them with a warning. Models with ids there are left alone, as before. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #217](https://github.com/ditojs/objection/issues/217)).
+- `findById()` and `findByIds()` keep their id condition in its own group, so `orWhere()` can't widen it: `findById(1).orWhere(b)` is `id = 1 and (b)`, where 4.x built `id = 1 or b`. See [migration](/release-notes/migration.md#migration-from-4-x-to-5-0). Ported from [ditojs/objection](/fork/dito.md) ([dito #271](https://github.com/ditojs/objection/issues/271)).
+- `insertGraph()` and `upsertGraph()` are strict by default: they throw a `ValidationError` before anything is written, instead of skipping a model that no option writes (like a new model below `noInsert`), an option they don't take, or a relation path that names no relation. `strict: false` keeps the skipping of 4.x. See [migration](/release-notes/migration.md) and [Strict graph writes](/guide/query-examples.md#strict-graph-writes).
+- A string in a JSON column, like `'123'`, is read as that string when the property's schema allows strings. On Postgres, on MySQL with mysql2 and on MariaDB with the mariadb driver, 4.x parsed it a second time, into `123`, and saving the model wrote the number back. Fixes the bug reported in [dito #205](https://github.com/ditojs/objection/issues/205). See the [migration guide](/release-notes/migration.md).
+- `skipUndefined()` is removed, as its deprecation said. An `undefined` argument to a query builder method always throws, and the error no longer says to call `skipUndefined()`. See the [migration guide](/release-notes/migration.md).
+
+### Features
+
+- `ModifierNotFoundError` is exported, typed and documented, to check with `instanceof`. It's also `Model.ModifierNotFoundError`, as before.
+
+### Performance
+
+- Against 4.17.1, the queries that read rows, like `find()` and `withGraphFetched()`, count within 0.1% of the instructions, with the reading of JSON strings, and a validated insert in a transaction counts 4.6% fewer, as whether a class has a JSON attribute that allows strings is decided once for the process.
+
 ## 5.0.0-beta.3 (2026-12-20)
 
 ### Performance
