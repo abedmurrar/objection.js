@@ -211,7 +211,7 @@ On MySQL the casts use MySQL's types: `castInt()` and `castBigInt()` cast to `SI
 
 ## `type` RelationExpression
 
-Relation expression is a simple DSL for expressing relation trees.
+A relation expression names the tree of relations to load, insert or join. It can be a string, or an object in the [object notation](#relationexpression-object-notation): the two are equivalent, every method that takes a relation expression takes both, and the examples below show each. The object notation also takes modifier functions, where the string takes modifier names only.
 
 These strings are all valid relation expressions:
 
@@ -228,7 +228,7 @@ There are two tokens that have special meaning: `*` and `^`. `*` means "all rela
 For example `mentees.*` means "relation `mentees` and all its relations, and all their relations and ...".
 
 ::: warning
-The \* token must be used with caution or you will end up fetching your entire database.
+The \* token, and `$allRecursive` in the object notation, must be used with caution or you will end up fetching your entire database. On relations that lead back to where they started, like the [example schema](/guide/example-schema.md)'s people, their movies and the movies' people, it never ends: each level loads the next one again. Use it only on relations that form a tree, or name the relations with a depth, like `mentor.^3`.
 :::
 
 Expression `mentor.^` is equivalent to `mentor.mentor.mentor.mentor...` up to the point a relation no longer has results for the `mentor` relation. The recursion can be limited to certain depth by giving the depth after the `^` character. For example `mentor.^3` is equal to `mentor.mentor.mentor`.
@@ -258,7 +258,9 @@ directedMovies    mentees
 
 The model classes are shown in parenthesis. When given to `withGraphFetched` method, this expression would fetch all relations as shown in the tree above:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query().withGraphFetched(
   'mentees.[actedIn.actors.[directedMovies, mentees], directedMovies]'
 );
@@ -267,17 +269,58 @@ const people = await Person.query().withGraphFetched(
 console.log(people[0].mentees[0].actedIn[0].actors[0].name);
 ```
 
+```js [Object]
+const people = await Person.query().withGraphFetched({
+  mentees: {
+    actedIn: { actors: { directedMovies: true, mentees: true } },
+    directedMovies: true,
+  },
+});
+
+// All people have the given relation tree fetched.
+console.log(people[0].mentees[0].actedIn[0].actors[0].name);
+```
+
+:::
+
 Relation expressions can have arguments. Arguments are used to refer to modifier functions (either [global](/api/model/static-properties.html#static-modifiers) or [local](/api/query-builder/other-methods.md#modifiers)). Arguments are listed in parenthesis after the relation names like this:
 
-```js
+::: code-group
+
+```js [String]
 Person.query().withGraphFetched(
   `mentees(arg1, arg2).[actedIn.actors(arg3), directedMovies]`
 );
 ```
 
+```js [Object]
+Person.query().withGraphFetched({
+  mentees: {
+    $modify: ['arg1', 'arg2'],
+    actedIn: { actors: { $modify: 'arg3' } },
+    directedMovies: true,
+  },
+});
+```
+
+```js [Functions]
+// `$modify` also takes functions, which the string can't.
+Person.query().withGraphFetched({
+  mentees: {
+    $modify: [(query) => query.orderBy('name'), 'arg2'],
+    actedIn: { actors: { $modify: (query) => query.select('id', 'name') } },
+    directedMovies: true,
+  },
+});
+```
+
+:::
+
 You can spread relation expressions to multiple lines and add whitespace:
 
-```js
+::: code-group
+
+```js [String]
 Person.query().withGraphFetched(`[
     mentees.[
       directedMovies,
@@ -289,9 +332,22 @@ Person.query().withGraphFetched(`[
   ]`);
 ```
 
+```js [Object]
+Person.query().withGraphFetched({
+  mentees: {
+    directedMovies: true,
+    actedIn: { actors: { directedMovies: true, mentees: true } },
+  },
+});
+```
+
+:::
+
 Relation expressions can be aliased using `as` keyword:
 
-```js
+::: code-group
+
+```js [String]
 Person.query().withGraphFetched(`[
     mentees as students.[
       directedMovies(dramas) as dramas,
@@ -305,9 +361,43 @@ Person.query().withGraphFetched(`[
   ]`);
 ```
 
+```js [Object]
+Person.query().withGraphFetched({
+  students: {
+    $relation: 'mentees',
+    dramas: { $relation: 'directedMovies', $modify: 'dramas' },
+    comedies: { $relation: 'directedMovies', $modify: 'comedies' },
+    actedIn: { actors: { directedMovies: true, students: { $relation: 'mentees' } } },
+  },
+});
+```
+
+:::
+
 ### RelationExpression object notation
 
-In addition to the string expressions, a more verbose object notation can also be used.
+Every string expression has an object form that loads the same relations, and the methods take either. The keys of an object are the relations to load, or their aliases, and these keys that start with `$`:
+
+| Key             | Value                                         | String form              |
+| --------------- | --------------------------------------------- | ------------------------ |
+| `$relation`     | The name of the relation when the key is an alias. | `mentees as students` |
+| `$modify`       | A modifier name, a modifier function, or an array of both. The functions get the query builder of the related model. | `mentees(dramas)`, names only |
+| `$recursive`    | `true` to load the relation recursively, or the depth as a number. | `mentor.^`, `mentor.^5` |
+| `$allRecursive` | `true` to load all relations recursively. See the warning above. | `mentor.*` |
+
+A relation's value is `true` to load it, `false` to leave it out, or an object for its own relations and keys. `false` makes it easy to build an expression from conditions, like `{ directedMovies: includeMovies }`.
+
+```js
+const people = await Person.query().withGraphFetched({
+  directedMovies: {
+    // A name, a function or both, in order.
+    $modify: ['orderByReleaseYear', (query) => query.where('releaseYear', '>', 2020)],
+    reviews: { $modify: (query) => query.where('score', '>=', 7) },
+  },
+  mentor: { $recursive: 3 },
+  actedIn: includeActedIn,
+});
+```
 
 The string expression in the comment is equivalent to the object expression below it:
 

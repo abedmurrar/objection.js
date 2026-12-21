@@ -222,7 +222,9 @@ It works when a relation leads back to the model, like `mentor` above, which ref
 
 Query results only have the relations the query loaded. A result is a `ModelRow<Person>`: the model without its relation properties. `withGraphFetched()`, `withGraphJoined()` and `fetchGraph()` add the relations they load:
 
-```ts
+::: code-group
+
+```ts [String]
 const person = await Person.query().findById(1).throwIfNotFound();
 person.directedMovies; // Error: the query didn't load `directedMovies`
 
@@ -235,6 +237,22 @@ director.directedMovies[0].director; // ModelRow<Person> | null
 director.mentor; // ModelRow<Person> | null
 director.actedIn; // Error: not loaded
 ```
+
+```ts [Object]
+const person = await Person.query().findById(1).throwIfNotFound();
+person.directedMovies; // Error: the query didn't load `directedMovies`
+
+const director = await Person.query()
+  .withGraphFetched({ directedMovies: { director: true }, mentor: true })
+  .findById(1)
+  .throwIfNotFound();
+
+director.directedMovies[0].director; // ModelRow<Person> | null
+director.mentor; // ModelRow<Person> | null
+director.actedIn; // Error: not loaded
+```
+
+:::
 
 Relation expressions are checked, in string and in object notation: `withGraphFetched('directedMovies.directr')` is an error `Unknown relation "directr" at "directedMovies"`. Use `Loaded<Person, '[directedMovies, mentor]'>` to annotate the type of a result.
 

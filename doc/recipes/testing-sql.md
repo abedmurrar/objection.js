@@ -56,7 +56,9 @@ console.log(searchMovies({ title: 'Night' }).toKnexQuery().toString());
 
 To see every query that a test runs on a real database, listen to knex's `query` event:
 
-```js
+::: code-group
+
+```js [String]
 const queries = [];
 knex.on('query', (query) => queries.push(query.sql));
 
@@ -64,6 +66,17 @@ await Movie.query().findById(1).withGraphFetched('reviews');
 
 console.log(queries.length); // 2: the movie, then its reviews
 ```
+
+```js [Object]
+const queries = [];
+knex.on('query', (query) => queries.push(query.sql));
+
+await Movie.query().findById(1).withGraphFetched({ reviews: true });
+
+console.log(queries.length); // 2: the movie, then its reviews
+```
+
+:::
 
 Or subscribe to objection's [tracing](/recipes/tracing.md) channel, which also tells the model and the relation of each query.
 
@@ -131,7 +144,9 @@ const moviesBefore = await Movie.query().resultSize();
 const reviewsBefore = await Review.query().resultSize();
 -->
 
-```js
+::: code-group
+
+```js [String]
 const assert = require('node:assert');
 
 // it('publishes a movie with its first review', () => rolledBack(...))
@@ -145,6 +160,23 @@ await rolledBack(async () => {
 
 assert.strictEqual(await Movie.query().findOne({ title: 'Silver Coast' }), undefined);
 ```
+
+```js [Object]
+const assert = require('node:assert');
+
+// it('publishes a movie with its first review', () => rolledBack(...))
+await rolledBack(async () => {
+  const { id } = await publishMovie({ title: 'Silver Coast', review: { score: 8 } });
+
+  const movie = await Movie.query().findById(id).withGraphFetched({ reviews: true });
+  assert.strictEqual(movie.title, 'Silver Coast');
+  assert.strictEqual(movie.reviews[0].score, 8);
+});
+
+assert.strictEqual(await Movie.query().findOne({ title: 'Silver Coast' }), undefined);
+```
+
+:::
 
 <!-- doc-test: run
 assert.strictEqual(await Movie.query().resultSize(), moviesBefore);

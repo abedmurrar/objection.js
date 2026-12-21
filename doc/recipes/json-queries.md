@@ -47,8 +47,18 @@ Can mean two things:
 
 When used with `withGraphJoined` and `joinRelated` you can use the `from` method of the `ReferenceBuilder` to specify the table:
 
-```js
+::: code-group
+
+```js [String]
 await Person.query()
   .withGraphJoined('mentees.mentees')
   .where(ref('contact:email').from('mentees:mentees').castText(), 'nina@example.com');
 ```
+
+```js [Object]
+await Person.query()
+  .withGraphJoined({ mentees: { mentees: true } })
+  .where(ref('contact:email').from('mentees:mentees').castText(), 'nina@example.com');
+```
+
+:::

@@ -45,7 +45,9 @@ function escapeLike(value) {
 
 Then build the query from the parameters:
 
-```js
+::: code-group
+
+```js [String]
 function listMovies(params) {
   const query = Movie.query();
 
@@ -80,6 +82,46 @@ function listMovies(params) {
   return query.page(page, Math.min(Math.max(pageSize, 1), 100));
 }
 ```
+
+```js [Object]
+function listMovies(params) {
+  const query = Movie.query();
+
+  for (const [name, add] of Object.entries(filters)) {
+    if (params[name] !== undefined) {
+      add(query, params[name]);
+    }
+  }
+
+  // sort=title,-releaseYear: by title, then the newest first.
+  for (const part of params.sort ? String(params.sort).split(',') : []) {
+    const descending = part.startsWith('-');
+    const name = descending ? part.slice(1) : part;
+
+    if (!Object.hasOwn(sorts, name)) {
+      throw badRequest(`can't sort by ${name}`);
+    }
+
+    query.orderBy(sorts[name], descending ? 'desc' : 'asc');
+  }
+
+  // Rows that sort the same need an order too, or pages can repeat them.
+  query.orderBy('movies.id');
+
+  if (params.include) {
+    query
+      .allowGraph({ actors: true, director: true, reviews: true })
+      .withGraphFetched(String(params.include));
+  }
+
+  const page = params.page === undefined ? 0 : toInteger('page', params.page);
+  const pageSize = params.pageSize === undefined ? 20 : toInteger('pageSize', params.pageSize);
+
+  return query.page(page, Math.min(Math.max(pageSize, 1), 100));
+}
+```
+
+:::
 
 ```js
 const { results, total } = await listMovies({
@@ -148,7 +190,9 @@ console.log(dramas.total); // 2
 
 `listMovies()` sends every column of the movies, and of what `include` loads, like the `contact` of an actor. Choose the columns with `select()`, and with a [modifier](/recipes/modifiers.md) for each relation:
 
-```js
+::: code-group
+
+```js [String]
 const movies = await Movie.query()
   .select('id', 'title')
   .withGraphFetched('actors(publicColumns)')
@@ -156,6 +200,27 @@ const movies = await Movie.query()
 
 console.log(movies[0].actors[0].contact); // undefined
 ```
+
+```js [Object]
+const movies = await Movie.query()
+  .select('id', 'title')
+  .withGraphFetched({ actors: { $modify: 'publicColumns' } })
+  .modifiers({ publicColumns: (query) => query.select('people.id', 'people.name') });
+
+console.log(movies[0].actors[0].contact); // undefined
+```
+
+```js [Function]
+const movies = await Movie.query()
+  .select('id', 'title')
+  .withGraphFetched({
+    actors: { $modify: (query) => query.select('people.id', 'people.name') },
+  });
+
+console.log(movies[0].actors[0].contact); // undefined
+```
+
+:::
 
 ## Related recipes
 

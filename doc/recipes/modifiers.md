@@ -30,13 +30,25 @@ Modifiers defined in the [modifiers](/api/model/static-properties.md#static-modi
 
 ## Usage in a query
 
-You can apply any modifier using the [modify](/api/query-builder/other-methods.md#modify) method:
+You can apply any modifier using the [modify](/api/query-builder/other-methods.md#modify) method, by its name or as a function. Wherever a modifier name is taken, a function can be given instead, except in a string relation expression, which takes names only; its [object notation](/api/types/#relationexpression-object-notation) takes both.
 
-```js
+::: code-group
+
+```js [Named modifier]
 const recentMovies = await Movie.query()
   .modify('defaultSelects')
   .modify('releasedAfter', 2020);
 ```
+
+```js [Function]
+// The function from the top of the page, and one written in place. The
+// arguments after the function are passed to it, like with a name.
+const recentMovies = await Movie.query()
+  .modify((query) => query.select('id', 'title'))
+  .modify(releasedAfter, 2020);
+```
+
+:::
 
 ## Usage with eager loading
 
@@ -48,23 +60,60 @@ Person.getRelation('directedMovies').relatedModelClass.modifiers = Movie.modifie
 Review.modifiers = { highScores: (query) => query.where('score', '>=', 8) };
 -->
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query().withGraphFetched(
   'directedMovies(defaultSelects)'
 );
 ```
 
+```js [Object]
+const people = await Person.query().withGraphFetched({
+  directedMovies: { $modify: 'defaultSelects' },
+});
+```
+
+```js [Function]
+const people = await Person.query().withGraphFetched({
+  directedMovies: { $modify: (query) => query.select('id', 'title') },
+});
+```
+
+:::
+
 Note that you can only use modifiers registered for the relation's model class. In the previous example `directedMovies` is of class `Movie`, so you can use `defaultSelects` that was registered for the `Movie` model. In the following example, `highScores` must have been specified in the `Review` model's `modifiers` object.
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query().withGraphFetched(
   'directedMovies(defaultSelects).reviews(highScores)'
 );
 ```
 
+```js [Object]
+const people = await Person.query().withGraphFetched({
+  directedMovies: { $modify: 'defaultSelects', reviews: { $modify: 'highScores' } },
+});
+```
+
+```js [Functions]
+const people = await Person.query().withGraphFetched({
+  directedMovies: {
+    $modify: (query) => query.select('id', 'title'),
+    reviews: { $modify: (query) => query.where('score', '>=', 8) },
+  },
+});
+```
+
+:::
+
 You can register new modifiers for a query using the [modifiers](/api/query-builder/other-methods.md#modifiers) query builder method. This also allows you to bind arguments to existing modifiers like this
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query()
   .withGraphFetched('directedMovies(defaultSelects, recent)')
   .modifiers({
@@ -72,14 +121,52 @@ const people = await Person.query()
   });
 ```
 
+```js [Object]
+const people = await Person.query()
+  .withGraphFetched({ directedMovies: { $modify: ['defaultSelects', 'recent'] } })
+  .modifiers({
+    recent: query => query.modify('releasedAfter', 2020)
+  });
+```
+
+```js [Functions]
+// A function in `$modify` can pass the arguments of a model modifier, so
+// `modifiers()` isn't needed. Names and functions can be mixed.
+const people = await Person.query().withGraphFetched({
+  directedMovies: {
+    $modify: ['defaultSelects', (query) => query.modify('releasedAfter', 2020)],
+  },
+});
+```
+
+:::
+
 ## Usage in joinRelated
 
-```js
+::: code-group
+
+```js [String]
 const credits = await Person.query()
   .select('people.name', 'directedMovies.title')
   .joinRelated('directedMovies(defaultSelects)');
 // [{ name: 'Ada Brook', title: 'The Long Night' }, { name: 'Ada Brook', title: 'Northern Lights' }, ...]
 ```
+
+```js [Object]
+const credits = await Person.query()
+  .select('people.name', 'directedMovies.title')
+  .joinRelated({ directedMovies: { $modify: 'defaultSelects' } });
+// [{ name: 'Ada Brook', title: 'The Long Night' }, { name: 'Ada Brook', title: 'Northern Lights' }, ...]
+```
+
+```js [Function]
+const credits = await Person.query()
+  .select('people.name', 'directedMovies.title')
+  .joinRelated({ directedMovies: { $modify: (query) => query.select('id', 'title') } });
+// [{ name: 'Ada Brook', title: 'The Long Night' }, { name: 'Ada Brook', title: 'Northern Lights' }, ...]
+```
+
+:::
 
 ```sql
 select "people"."name", "directedMovies"."title" from "people" inner join (select "id", "title", "movies"."directorId" from "movies") as "directedMovies" on "directedMovies"."directorId" = "people"."id"
@@ -104,11 +191,21 @@ Movie = Person.getRelation('directedMovies').relatedModelClass;
 
 <!-- doc-test: throws: ambiguous -->
 
-```js
+::: code-group
+
+```js [String]
 // Throws on every database: column reference "id" is ambiguous
 // select "id", "title" from "movies" inner join "people" as "director" on ...
 await Movie.query().joinRelated('director').modify('defaultSelects');
 ```
+
+```js [Object]
+// Throws on every database: column reference "id" is ambiguous
+// select "id", "title" from "movies" inner join "people" as "director" on ...
+await Movie.query().joinRelated({ director: true }).modify('defaultSelects');
+```
+
+:::
 
 If you want to play it safe, and make the modifiers usable in as many situations as possible, you can use the [Model.ref](/api/model/static-methods.md#static-ref) helper to refer to columns. Like this:
 
@@ -142,7 +239,9 @@ When `ref` is used, the modifiers work in joined queries, and also when you have
 
 The names and the arguments of named modifiers are checked when the types can know them, which is when `modifiers` is an object without a type annotation, or a getter:
 
-```ts
+::: code-group
+
+```ts [String]
 class Movie extends Model {
   static tableName = 'movies';
 
@@ -158,5 +257,24 @@ Movie.query().modify('releasedAfter', '2020'); // Error
 Movie.query().modify('releasedAftr'); // Error: Unknown modifier "releasedAftr"
 Person.query().withGraphFetched('directedMovies(releasedAftr)'); // Error
 ```
+
+```ts [Object]
+class Movie extends Model {
+  static tableName = 'movies';
+
+  static modifiers = {
+    releasedAfter(query: QueryBuilder<Movie>, year: number) {
+      query.where(Movie.ref('releaseYear'), '>', year);
+    },
+  };
+}
+
+Movie.query().modify('releasedAfter', 2020);
+Movie.query().modify('releasedAfter', '2020'); // Error
+Movie.query().modify('releasedAftr'); // Error: Unknown modifier "releasedAftr"
+Person.query().withGraphFetched({ directedMovies: { $modify: 'releasedAftr' } }); // Error
+```
+
+:::
 
 Modifiers added with [modifiers()](/api/query-builder/other-methods.html#modifiers), or by a modifier the types can't see, aren't known, so names aren't checked after them. Modifier functions are checked in any case: the model of their query builder parameter must match the query, and their other arguments are typed.

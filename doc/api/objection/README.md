@@ -259,7 +259,9 @@ await Movie.query()
 
 A string on the right side of `where()` is a value. Use `ref()` to compare two columns, or to set a column from a column:
 
-```js
+::: code-group
+
+```js [String]
 // select `people`.`name` from `people` inner join `people` as `mentor` on `mentor`.`id` = `people`.`mentorId`
 // where `people`.`birthDate` < `mentor`.`birthDate`
 await Person.query().select('people.name').joinRelated('mentor').where('people.birthDate', '<', ref('mentor.birthDate'));
@@ -268,9 +270,25 @@ await Person.query().select('people.name').joinRelated('mentor').where('people.b
 await Review.query().patch({ score: ref('score').plus(1) }).where('movieId', 1);
 ```
 
+```js [Object]
+// select `people`.`name` from `people` inner join `people` as `mentor` on `mentor`.`id` = `people`.`mentorId`
+// where `people`.`birthDate` < `mentor`.`birthDate`
+await Person.query()
+  .select('people.name')
+  .joinRelated({ mentor: true })
+  .where('people.birthDate', '<', ref('mentor.birthDate'));
+
+// update `reviews` set `score` = `score` + 1 where `movieId` = 1
+await Review.query().patch({ score: ref('score').plus(1) }).where('movieId', 1);
+```
+
+:::
+
 `Model.ref()` follows the alias of the table, so the same code works with and without `alias()`:
 
-```js
+::: code-group
+
+```js [String]
 // select `m`.`id`, `m`.`title`, `reviews`.`score` as `reviewScore`
 // from `movies` as `m` inner join `reviews` on `reviews`.`movieId` = `m`.`id`
 await Movie.query()
@@ -278,6 +296,17 @@ await Movie.query()
   .joinRelated('reviews')
   .select(Movie.ref('id'), Movie.ref('title'), Review.ref('score').as('reviewScore'));
 ```
+
+```js [Object]
+// select `m`.`id`, `m`.`title`, `reviews`.`score` as `reviewScore`
+// from `movies` as `m` inner join `reviews` on `reviews`.`movieId` = `m`.`id`
+await Movie.query()
+  .alias('m')
+  .joinRelated({ reviews: true })
+  .select(Movie.ref('id'), Movie.ref('title'), Review.ref('score').as('reviewScore'));
+```
+
+:::
 
 `withGraphJoined` and `joinRelated` methods also use `:` as a separator which can lead to ambiquous queries when combined with json references. For example:
 
@@ -292,11 +321,21 @@ Can mean two things:
 
 When used with `withGraphJoined` and `joinRelated` you can use the `from` method of the `ReferenceBuilder` to specify the table:
 
-```js
+::: code-group
+
+```js [String]
 await Person.query()
   .withGraphJoined('mentees.mentees')
   .where(ref('contact:email').castText().from('mentees:mentees'), 'nina@example.com');
 ```
+
+```js [Object]
+await Person.query()
+  .withGraphJoined({ mentees: { mentees: true } })
+  .where(ref('contact:email').castText().from('mentees:mentees'), 'nina@example.com');
+```
+
+:::
 
 ## raw
 
@@ -442,7 +481,9 @@ All arguments are interpreted as values by default. Use `ref` to refer to column
 
 `fn` has a [helper for every MySQL 8.4 built-in function](/fork/mysql.html#fn-helpers-for-mysql-functions), named in camel case: `fn.dateFormat()` calls `DATE_FORMAT()`, `fn.jsonArrayAgg()` calls `JSON_ARRAYAGG()` and so on. In TypeScript the helpers check the number of arguments and type the result, which `select(fn.x().as('alias'))` will use.
 
-```js
+::: code-group
+
+```js [String]
 const { fn, ref } = require('objection');
 
 await Movie.query()
@@ -456,6 +497,23 @@ await Movie.query()
   .whereNot(fn.jsonOverlaps(Movie.ref('metadata:genres'), ['horror', 'comedy']), 1)
   .groupBy('month');
 ```
+
+```js [Object]
+const { fn, ref } = require('objection');
+
+await Movie.query()
+  .joinRelated({ reviews: true })
+  .select(
+    fn.dateFormat(Review.ref('createdAt'), '%Y-%m').as('month'),
+    fn.groupConcat(Movie.ref('title'), { orderBy: [Movie.ref('title'), 'desc'], separator: ', ' }).as('titles'),
+    fn.jsonArrayAgg(Review.ref('id')).as('reviewIds'),
+  )
+  .where(fn.timestampDiff('day', Review.ref('createdAt'), fn.now()), '<', 30)
+  .whereNot(fn.jsonOverlaps(Movie.ref('metadata:genres'), ['horror', 'comedy']), 1)
+  .groupBy('month');
+```
+
+:::
 
 - Objects and arrays passed as JSON documents (`fn.jsonContains()`, `fn.jsonSet()`, `fn.jsonObject()`...) are cast to JSON. `fn.jsonObject({ id: ref('id'), name: ref('name') })` builds `JSON_OBJECT('id', id, 'name', name)`.
 - Functions with keywords in their syntax take the keyword as an argument, which is checked against the keywords MySQL accepts: `fn.dateAdd(date, 7, 'day')`, `fn.dateSub()`, `fn.addDate()`, `fn.subDate()`, `fn.timestampAdd('week', 2, date)`, `fn.timestampDiff('day', from, to)`, `fn.extract('year_month', date)`, `fn.cast(x, 'decimal(10,2)')`, `fn.convert(x, { using: 'utf8mb4' })`, `fn.getFormat('date', 'EUR')`, `fn.trim(str, { side: 'leading', remove: '0' })`, `fn.position(substr, str)`, `fn.char(codes, { using })`, `fn.match(columns, search, { mode: 'boolean' })`, `fn.groupConcat(exprs, { distinct, orderBy, separator })`, `fn.countDistinct(...exprs)`, `fn.jsonValue(doc, path, { returning: 'unsigned' })` and `fn.memberOf(value, array)`.
@@ -479,7 +537,9 @@ await Movie.query().where(fn.coalesce(ref('runtimeMinutes'), 0).gt(100));
 
 Functions work in `select()` with `as()`, and in `orderBy()`:
 
-```js
+::: code-group
+
+```js [String]
 // select `id`, UPPER(`name`) as `upperName` from `people` order by LOWER(`name`) asc
 await Person.query()
   .select('id', fn.upper(ref('name')).as('upperName'))
@@ -491,6 +551,21 @@ await Person.query()
   .leftJoinRelated('directedMovies')
   .groupBy('people.id');
 ```
+
+```js [Object]
+// select `id`, UPPER(`name`) as `upperName` from `people` order by LOWER(`name`) asc
+await Person.query()
+  .select('id', fn.upper(ref('name')).as('upperName'))
+  .orderBy(fn.lower(ref('name')));
+
+// Count the movies each person directed, zero included
+await Person.query()
+  .select('people.id', fn.count(ref('directedMovies.id')).as('movieCount'))
+  .leftJoinRelated({ directedMovies: true })
+  .groupBy('people.id');
+```
+
+:::
 
 `fn.now()` is `CURRENT_TIMESTAMP(6)`, and `fn.now(precision)` sets the number of fractional digits. SQLite has no precision: there `fn.now()` is `CURRENT_TIMESTAMP`, to the second, and a select returns it as text like `'2026-11-12 09:30:00'`.
 

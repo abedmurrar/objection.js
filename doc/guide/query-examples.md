@@ -134,13 +134,25 @@ inner join "people" as "mentor" on "mentor"."id" = "people"."mentorId"
 
 In addition to knex methods, the [QueryBuilder](/api/query-builder/) has a lot of helpers for dealing with relations like the [joinRelated](/api/query-builder/join-methods.html#joinrelated) method:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query()
   .select('mentor:mentor.name as grandMentorName')
   .joinRelated('mentor.mentor');
 
 console.log(people[0].grandMentorName);
 ```
+
+```js [Object]
+const people = await Person.query()
+  .select('mentor:mentor.name as grandMentorName')
+  .joinRelated({ mentor: { mentor: true } });
+
+console.log(people[0].grandMentorName);
+```
+
+:::
 
 ```sql
 select "mentor:mentor"."name" as "grandMentorName"
@@ -295,7 +307,9 @@ delete from "people" where lower("name") like '%park%'
 
 You can always use [subqueries](/recipes/subqueries.html), [raw](/api/objection/#raw), [ref](/api/objection/#ref), [val](/api/objection/#val) and all query building methods with [delete](/api/query-builder/mutate-methods.html#delete) queries, just like with every query in objection. With some databases, you cannot use joins with deletes (db restriction, not objection). You can replace joins with subqueries like this:
 
-```js
+::: code-group
+
+```js [String]
 // This query deletes all people that directed a movie titled "Paper Moons".
 await Person.query()
   .delete()
@@ -307,6 +321,21 @@ await Person.query()
       .where('directedMovies.title', 'Paper Moons')
   );
 ```
+
+```js [Object]
+// This query deletes all people that directed a movie titled "Paper Moons".
+await Person.query()
+  .delete()
+  .whereIn(
+    'id',
+    Person.query()
+      .select('people.id')
+      .joinRelated({ directedMovies: true })
+      .where('directedMovies.title', 'Paper Moons')
+  );
+```
+
+:::
 
 ```sql
 delete from "people"
@@ -706,7 +735,9 @@ and "releaseYear" < 2020
 
 You can fetch an arbitrary graph of relations for the results of any query by chaining the [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) or [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) method. Both methods take a [relation expression](/api/types/#type-relationexpression) as the first argument. In addition to making your life easier, eager loading avoids the "N+1 selects" problem and provide a great performance.
 
-Because the relation expressions are strings (there's also an optional [object notation](/api/types/#relationexpression-object-notation)) they can be easily passed, for example, as a query parameter of an HTTP request. However, allowing the client to execute expressions like this without any limitations is not very secure. Therefore the [QueryBuilder](/api/query-builder/) has the [allowGraph](/api/query-builder/eager-methods.html#allowgraph) method. [allowGraph](/api/query-builder/eager-methods.html#allowgraph) can be used to limit the allowed relation expression to a certain subset.
+A relation expression is a string like `'[directedMovies, mentees.directedMovies]'`, or the same relations as an object, like `{ directedMovies: true, mentees: { directedMovies: true } }`. Both are supported everywhere a relation expression is taken, and load the same relations; the examples below show both. The [object notation](/api/types/#relationexpression-object-notation) has `$relation` for aliases, `$modify` for modifiers (names, functions, or an array of both), `$recursive` (`true` or a depth) and `$allRecursive`, and a relation's value is `true` to load it or `false` to skip it. Only the object notation takes modifier functions, so it's handy when a modifier is used once; a string is handy when the expression comes from outside the code. `*` and `$allRecursive` load every relation recursively, which never ends on relations that lead back to themselves, like people and their movies' people: use them only on relations that form a tree.
+
+Because the relation expressions can be strings, they can be easily passed, for example, as a query parameter of an HTTP request. However, allowing the client to execute expressions like this without any limitations is not very secure. Therefore the [QueryBuilder](/api/query-builder/) has the [allowGraph](/api/query-builder/eager-methods.html#allowgraph) method. [allowGraph](/api/query-builder/eager-methods.html#allowgraph) can be used to limit the allowed relation expression to a certain subset.
 
 In TypeScript, the result types only contain the relations the query loaded, and relation expressions are checked at compile time. See [Loaded relations](/guide/relations.html#loaded-relations).
 
@@ -734,7 +765,9 @@ In addition to the [withGraphFetched](/api/query-builder/eager-methods.html#with
 
 Fetch the `directedMovies` relation for all results of a query:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query().withGraphFetched('directedMovies');
 
 // Each person has the `directedMovies` property populated with Movie objects
@@ -743,9 +776,22 @@ console.log(people[0].directedMovies[0].title);
 console.log(people[0].directedMovies[0] instanceof Movie); // --> true
 ```
 
+```js [Object]
+const people = await Person.query().withGraphFetched({ directedMovies: true });
+
+// Each person has the `directedMovies` property populated with Movie objects
+// related through the `directedMovies` relation.
+console.log(people[0].directedMovies[0].title);
+console.log(people[0].directedMovies[0] instanceof Movie); // --> true
+```
+
+:::
+
 Fetch multiple relations on multiple levels:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query().withGraphFetched(
   '[directedMovies, mentees.[directedMovies, mentees]]'
 );
@@ -759,21 +805,28 @@ console.log(people[0].mentees[0].name);
 console.log(people[0].mentees[0].mentees[0].name);
 ```
 
-Here's the previous query using the [object notation](/api/types/#relationexpression-object-notation)
-
-```js
+```js [Object]
 const people = await Person.query().withGraphFetched({
   directedMovies: true,
-  mentees: {
-    directedMovies: true,
-    mentees: true
-  }
+  mentees: { directedMovies: true, mentees: true },
 });
+
+// Each person has the `directedMovies` property populated with Movie objects
+// related through the `directedMovies` relation. The `mentees` property
+// contains the people the person mentors. Each mentee also has the
+// `directedMovies` and `mentees` relations eagerly fetched.
+console.log(people[0].directedMovies[0].title);
+console.log(people[0].mentees[0].name);
+console.log(people[0].mentees[0].mentees[0].name);
 ```
+
+:::
 
 Fetch one relation recursively:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query().withGraphFetched('[directedMovies, mentees.^]');
 
 // The mentees relation is from Person to Person. If we want to fetch the whole
@@ -784,17 +837,48 @@ console.log(
 );
 ```
 
+```js [Object]
+const people = await Person.query().withGraphFetched({
+  directedMovies: true,
+  mentees: { $recursive: true },
+});
+
+// The mentees relation is from Person to Person. If we want to fetch the whole
+// tree of the people a person mentors, their mentees and so on, we can just say
+// "fetch this relation recursively" using `$recursive: true`.
+console.log(
+  people[0].mentees[0].mentees[0].name
+);
+```
+
+:::
+
 Limit recursion to 3 levels:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query().withGraphFetched('[directedMovies, mentees.^3]');
 
 console.log(people[0].mentees[0].mentees[0].name);
 ```
 
+```js [Object]
+const people = await Person.query().withGraphFetched({
+  directedMovies: true,
+  mentees: { $recursive: 3 },
+});
+
+console.log(people[0].mentees[0].mentees[0].name);
+```
+
+:::
+
 Relations can be modified using the [modifyGraph](/api/query-builder/eager-methods.html#modifygraph) method:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query()
   .withGraphFetched('[mentees.[directedMovies, actedIn], actedIn]')
   .modifyGraph('mentees.directedMovies', builder => {
@@ -804,9 +888,28 @@ const people = await Person.query()
   });
 ```
 
+```js [Object]
+// The same with the function in `$modify`.
+const people = await Person.query().withGraphFetched({
+  mentees: {
+    directedMovies: {
+      // Only select movies longer than 100 minutes for mentees
+      // and only return their titles.
+      $modify: (builder) => builder.where('runtimeMinutes', '>', 100).select('title'),
+    },
+    actedIn: true,
+  },
+  actedIn: true,
+});
+```
+
+:::
+
 Relations can also be modified using modifiers like this:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query()
   .withGraphFetched(
     '[directedMovies(selectTitle, onlyLong), mentees(orderByBirthDate).[actedIn, mentees]]'
@@ -829,9 +932,49 @@ console.log(people[0].directedMovies[0].title);
 console.log(people[0].mentees[0].actedIn[0].id);
 ```
 
+```js [Object]
+const people = await Person.query()
+  .withGraphFetched({
+    directedMovies: { $modify: ['selectTitle', 'onlyLong'] },
+    mentees: { $modify: 'orderByBirthDate', actedIn: true, mentees: true },
+  })
+  .modifiers({
+    selectTitle: builder => {
+      builder.select('title');
+    },
+
+    orderByBirthDate: builder => {
+      builder.orderBy('birthDate');
+    },
+
+    onlyLong: builder => {
+      builder.where('runtimeMinutes', '>', 100);
+    }
+  });
+
+console.log(people[0].directedMovies[0].title);
+console.log(people[0].mentees[0].actedIn[0].id);
+```
+
+```js [Functions]
+const people = await Person.query().withGraphFetched({
+  directedMovies: {
+    $modify: [(builder) => builder.select('title'), (builder) => builder.where('runtimeMinutes', '>', 100)],
+  },
+  mentees: { $modify: (builder) => builder.orderBy('birthDate'), actedIn: true, mentees: true },
+});
+
+console.log(people[0].directedMovies[0].title);
+console.log(people[0].mentees[0].actedIn[0].id);
+```
+
+:::
+
 A `limit()` in a modifier limits the rows of all the parents together. [limitPerParent](/api/query-builder/find-methods.html#limitperparent) loads the first rows of each parent instead, in one query:
 
-```js
+::: code-group
+
+```js [String]
 // The three youngest mentees of each person.
 const people = await Person.query()
   .withGraphFetched('mentees(youngest)')
@@ -842,9 +985,31 @@ const people = await Person.query()
   });
 ```
 
+```js [Object]
+// The three youngest mentees of each person.
+const people = await Person.query()
+  .withGraphFetched({ mentees: { $modify: 'youngest' } })
+  .modifiers({
+    youngest: builder => {
+      builder.orderBy('birthDate', 'desc').limitPerParent(3);
+    }
+  });
+```
+
+```js [Function]
+// The three youngest mentees of each person.
+const people = await Person.query().withGraphFetched({
+  mentees: { $modify: (builder) => builder.orderBy('birthDate', 'desc').limitPerParent(3) },
+});
+```
+
+:::
+
 Reusable modifiers can be defined for models using [modifiers](/api/model/static-properties.html#static-modifiers)
 
-```js
+::: code-group
+
+```js [String]
 // Person.js
 
 class Person extends Model {
@@ -894,9 +1059,81 @@ console.log(people[0].mentees[0].name);
 console.log(people[0].mentees[0].actedIn[0].title);
 ```
 
+```js [Object]
+// Person.js
+
+class Person extends Model {
+  static get modifiers() {
+    return {
+      defaultSelects(builder) {
+        builder.select('id', 'name');
+      },
+
+      orderByBirthDate(builder) {
+        builder.orderBy('birthDate');
+      }
+    };
+  }
+}
+
+// Movie.js
+
+class Movie extends Model {
+  static get modifiers() {
+    return {
+      orderByTitle(builder) {
+        builder.orderBy('title');
+      },
+
+      // Note that this modifier takes an argument.
+      releasedAfter(builder, year) {
+        builder.where('releaseYear', '>', year);
+      }
+    };
+  }
+}
+
+// somewhereElse.js
+
+const people = await Person.query().modifiers({
+  // This way you can bind arguments to modifiers.
+  recent: query => query.modify('releasedAfter', 2020)
+}).withGraphFetched({
+  mentees: {
+    $modify: ['defaultSelects', 'orderByBirthDate'],
+    actedIn: { $modify: ['recent', 'orderByTitle'] },
+    directedMovies: true,
+  },
+});
+
+console.log(people[0].mentees[0].name);
+console.log(people[0].mentees[0].actedIn[0].title);
+```
+
+```js [Functions]
+// somewhereElse.js
+
+// Names and functions can be mixed in `$modify`, and a function can pass the
+// arguments of a model modifier, so `modifiers()` isn't needed.
+const people = await Person.query().withGraphFetched({
+  mentees: {
+    $modify: ['defaultSelects', 'orderByBirthDate'],
+    actedIn: { $modify: [(query) => query.modify('releasedAfter', 2020), 'orderByTitle'] },
+    directedMovies: true,
+  },
+});
+
+console.log(people[0].mentees[0].name);
+console.log(people[0].mentees[0].actedIn[0].title);
+```
+
+:::
+
 Relations can be aliased using `as` keyword:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query().withGraphFetched(`[
     mentees(orderByBirthDate) as students .[
       actedIn(onlyDramas) as dramas,
@@ -911,9 +1148,28 @@ console.log(people[0].students[0].dramas[0].title);
 console.log(people[0].students[0].comedies[0].title);
 ```
 
+```js [Object]
+const people = await Person.query().withGraphFetched({
+  students: {
+    $relation: 'mentees',
+    $modify: 'orderByBirthDate',
+    dramas: { $relation: 'actedIn', $modify: 'onlyDramas' },
+    comedies: { $relation: 'actedIn', $modify: 'onlyComedies' },
+    directedMovies: { actors: true },
+  },
+});
+
+console.log(people[0].students[0].dramas[0].title);
+console.log(people[0].students[0].comedies[0].title);
+```
+
+:::
+
 Example usage for [allowGraph](/api/query-builder/eager-methods.html#allowgraph) in an express route:
 
-```js
+::: code-group
+
+```js [String]
 expressApp.get('/people', async (req, res) => {
   const people = await Person.query()
     .allowGraph('[directedMovies, mentees.directedMovies]')
@@ -923,14 +1179,37 @@ expressApp.get('/people', async (req, res) => {
 });
 ```
 
+```js [Object]
+expressApp.get('/people', async (req, res) => {
+  const people = await Person.query()
+    .allowGraph({ directedMovies: true, mentees: { directedMovies: true } })
+    .withGraphFetched(req.query.eager);
+
+  res.send(people);
+});
+```
+
+:::
+
 [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) can be used just like [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched). In addition you can refer to the related items from the root query because they are all joined:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query()
   .withGraphJoined('[directedMovies, mentees.directedMovies]')
   .where('directedMovies.releaseYear', '>', 2020)
   .where('mentees:directedMovies.releaseYear', '>', 2020);
 ```
+
+```js [Object]
+const people = await Person.query()
+  .withGraphJoined({ directedMovies: true, mentees: { directedMovies: true } })
+  .where('directedMovies.releaseYear', '>', 2020)
+  .where('mentees:directedMovies.releaseYear', '>', 2020);
+```
+
+:::
 
 ## Graph inserts
 

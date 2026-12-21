@@ -125,7 +125,9 @@ Person.query().context({
 
 For example the `withGraphFetched` method causes multiple queries to be executed from a single query builder. If you wanted to make all of them use the same schema you could write this:
 
-```js
+::: code-group
+
+```js [String]
 Person.query()
   .withGraphFetched('[actedIn, mentees.actedIn]')
   .context({
@@ -134,6 +136,18 @@ Person.query()
     }
   });
 ```
+
+```js [Object]
+Person.query()
+  .withGraphFetched({ actedIn: true, mentees: { actedIn: true } })
+  .context({
+    onBuild(builder) {
+      builder.withSchema('someSchema');
+    }
+  });
+```
+
+:::
 
 ## clearContext()
 
@@ -780,12 +794,23 @@ The following example creates a query through `Person`, joins a bunch of relatio
 only the related `Movie`'s columns and returns the results as `Movie` instances instead
 of `Person` instances.
 
-```js
+::: code-group
+
+```js [String]
 const movies = await Person.query()
   .joinRelated('mentees.mentees.actedIn')
   .select('mentees:mentees:actedIn.*')
   .castTo(Movie);
 ```
+
+```js [Object]
+const movies = await Person.query()
+  .joinRelated({ mentees: { mentees: { actedIn: true } } })
+  .select('mentees:mentees:actedIn.*')
+  .castTo(Movie);
+```
+
+:::
 
 If you don't provide any arguments for the method, but provide a generic type argument, the
 result is not changed but its typescript type is cast to the given generic type.
@@ -1289,7 +1314,9 @@ See the [modifier recipe](/recipes/modifiers.html) for more info and examples.
 
 ##### Examples
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query()
   .modifiers({
     selectFields: query => query.select('id', 'name'),
@@ -1301,6 +1328,21 @@ const people = await Person.query()
   .modify('selectFields')
   .withGraphFetched('mentees(selectFields, bornAfter1980)');
 ```
+
+```js [Object]
+const people = await Person.query()
+  .modifiers({
+    selectFields: query => query.select('id', 'name'),
+    // In the following modifier, `bornAfter` is a modifier
+    // registered in Person.modifiers object. Query modifiers
+    // can be used to bind arguments to model modifiers like this.
+    bornAfter1980: query => query.modify('bornAfter', '1980-01-01')
+  })
+  .modify('selectFields')
+  .withGraphFetched({ mentees: { $modify: ['selectFields', 'bornAfter1980'] } });
+```
+
+:::
 
 You can get the currently registered modifiers by calling the method without arguments.
 

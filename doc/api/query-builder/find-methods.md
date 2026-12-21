@@ -181,7 +181,9 @@ Give an alias for any table in the query.
 
 ##### Examples
 
-```js
+::: code-group
+
+```js [String]
 // This query uses joinRelated to join a many-to-many relation which also joins
 // the join table `movie_actors`. We specify that the `movie_actors` table
 // should be called `ma` instead of the default `actedIn_join`.
@@ -190,6 +192,18 @@ await Person.query()
   .joinRelated('actedIn')
   .where('ma.billingOrder', 1);
 ```
+
+```js [Object]
+// This query uses joinRelated to join a many-to-many relation which also joins
+// the join table `movie_actors`. We specify that the `movie_actors` table
+// should be called `ma` instead of the default `actedIn_join`.
+await Person.query()
+  .aliasFor('movie_actors', 'ma')
+  .joinRelated({ actedIn: true })
+  .where('ma.billingOrder', 1);
+```
+
+:::
 
 Model class can be used instead of table name
 
@@ -1163,7 +1177,9 @@ In the query of a relation with many owners, like a modifier of `withGraphFetche
 queryBuilder = queryBuilder.limitPerParent(limit);
 ```
 
-```js
+::: code-group
+
+```js [String]
 // The two latest movies of each director.
 const people = await Person.query()
   .withGraphFetched('directedMovies(latest)')
@@ -1177,6 +1193,36 @@ const reviews = await Movie.relatedQuery('reviews')
   .orderBy('createdAt', 'desc')
   .limitPerParent(1);
 ```
+
+```js [Object]
+// The two latest movies of each director.
+const people = await Person.query()
+  .withGraphFetched({ directedMovies: { $modify: 'latest' } })
+  .modifiers({
+    latest: (query) => query.orderBy('releaseYear', 'desc').limitPerParent(2),
+  });
+
+// The latest review of each movie.
+const reviews = await Movie.relatedQuery('reviews')
+  .for([1, 2, 3])
+  .orderBy('createdAt', 'desc')
+  .limitPerParent(1);
+```
+
+```js [Function]
+// The two latest movies of each director.
+const people = await Person.query().withGraphFetched({
+  directedMovies: { $modify: (query) => query.orderBy('releaseYear', 'desc').limitPerParent(2) },
+});
+
+// The latest review of each movie.
+const reviews = await Movie.relatedQuery('reviews')
+  .for([1, 2, 3])
+  .orderBy('createdAt', 'desc')
+  .limitPerParent(1);
+```
+
+:::
 
 Keeps the first `limit` related rows of each owner, in the order of the query, in a query of a relation: a modifier of [withGraphFetched()](/api/query-builder/eager-methods.html#withgraphfetched), [$relatedQuery()](/api/model/instance-methods.html#relatedquery) or [relatedQuery()](/api/model/static-methods.html#static-relatedquery) with `for()`. The database numbers the related rows of each owner with `row_number()` and returns only the first ones, so the other rows aren't sent or made into models. Loading the 3 largest of 500 items for each of 100 owners took 52 ms instead of 95 ms on MySQL 8.4, and 49 ms instead of 149 ms on Postgres, compared to loading all the items and keeping 3 of each.
 
@@ -1509,7 +1555,9 @@ Works on postgres (`@>`) and MySQL (`JSON_CONTAINS()`), and throws on other data
 
 ##### Examples
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query()
   .joinRelated('mentor')
   .whereJsonSupersetOf('people.awards', 'mentor.awards');
@@ -1525,6 +1573,25 @@ const movies = await Movie.query().whereJsonSupersetOf(
 // These movies have the genre "drama", but they might have additional
 // genres and other metadata as well.
 ```
+
+```js [Object]
+const people = await Person.query()
+  .joinRelated({ mentor: true })
+  .whereJsonSupersetOf('people.awards', 'mentor.awards');
+
+// These people have won all the awards of their mentor. They might have won
+// some additional awards too since their awards are a superset of the mentor's.
+
+const movies = await Movie.query().whereJsonSupersetOf(
+  'metadata',
+  { genres: ['drama'] }
+);
+
+// These movies have the genre "drama", but they might have additional
+// genres and other metadata as well.
+```
+
+:::
 
 Object and array are always their own supersets.
 

@@ -8,7 +8,9 @@ They all end with `castTo(Object)`, which returns plain rows instead of models: 
 
 The average score and the number of reviews of each movie. The left join keeps the movies without reviews:
 
-```js
+::: code-group
+
+```js [String]
 const scores = await Movie.query()
   .leftJoinRelated('reviews')
   .select(
@@ -28,6 +30,29 @@ for (const row of scores) {
   // Paper Moons 1 4
 }
 ```
+
+```js [Object]
+const scores = await Movie.query()
+  .leftJoinRelated({ reviews: true })
+  .select(
+    'movies.id',
+    'movies.title',
+    fn.count(ref('reviews.id')).as('reviewCount'),
+    fn.avg(ref('reviews.score')).as('averageScore'),
+  )
+  .groupBy('movies.id', 'movies.title')
+  .orderBy('movies.id')
+  .castTo(Object);
+
+for (const row of scores) {
+  console.log(row.title, Number(row.reviewCount), Number(row.averageScore));
+  // The Long Night 2 8
+  // Northern Lights 1 8
+  // Paper Moons 1 4
+}
+```
+
+:::
 
 Count `reviews.id`, not `*`: a movie without reviews still has one row in a left join, and `count(*)` would say 1.
 

@@ -28,7 +28,9 @@ See the [query examples](/guide/query-examples.html) section for more examples.
 
 Read models from the database:
 
-```js
+::: code-group
+
+```js [String]
 // Get all rows.
 const people = await Person.query();
 console.log('there are', people.length, 'people in the database');
@@ -60,6 +62,41 @@ console.log(
   'movies'
 );
 ```
+
+```js [Object]
+// Get all rows.
+const people = await Person.query();
+console.log('there are', people.length, 'people in the database');
+
+// Example of a more complex WHERE clause. This generates:
+// SELECT "movies".*
+// FROM "movies"
+// WHERE ("releaseYear" < 2020 AND "runtimeMinutes" > 100)
+// OR ("releaseYear" > 2020 AND "runtimeMinutes" < 100)
+const longOldAndShortNewMovies = await Movie.query()
+  .where(builder => {
+    builder.where('releaseYear', '<', 2020).where('runtimeMinutes', '>', 100);
+  })
+  .orWhere(builder => {
+    builder.where('releaseYear', '>', 2020).where('runtimeMinutes', '<', 100);
+  });
+
+console.log(longOldAndShortNewMovies);
+
+// Get a subset of rows and fetch related models
+// for each row.
+const olderPeople = await Person.query()
+  .where('birthDate', '<', '1975-01-01')
+  .withGraphFetched({ mentees: { mentees: { actedIn: true } } });
+
+console.log(
+  "some older person's mentee's mentee has acted in",
+  olderPeople[0].mentees[0].mentees[0].actedIn.length,
+  'movies'
+);
+```
+
+:::
 
 Insert models to the database:
 
@@ -976,7 +1013,9 @@ Calls the callback for each related model recursively. The callback is called al
 
 ##### Examples
 
-```js
+::: code-group
+
+```js [String]
 const movies = await Movie.query().withGraphFetched('reviews');
 
 Model.traverse(movies, (model, parentModel, relationName) => {
@@ -988,6 +1027,21 @@ Model.traverse(Review, movies, (review) => {
   review.body = review.body.trim();
 });
 ```
+
+```js [Object]
+const movies = await Movie.query().withGraphFetched({ reviews: true });
+
+Model.traverse(movies, (model, parentModel, relationName) => {
+  delete model.createdAt;
+});
+
+// Only called for the reviews.
+Model.traverse(Review, movies, (review) => {
+  review.body = review.body.trim();
+});
+```
+
+:::
 
 ## `static` traverseAsync()
 
@@ -1011,13 +1065,25 @@ The callbacks run at the same time, and the returned promise resolves when all o
 
 There are two ways to call this method:
 
-```js
+::: code-group
+
+```js [String]
 const models = await Movie.query().withGraphFetched('reviews');
 
 await Model.traverseAsync(models, async (model, parentModel, relationName) => {
   await doSomething(model);
 });
 ```
+
+```js [Object]
+const models = await Movie.query().withGraphFetched({ reviews: true });
+
+await Model.traverseAsync(models, async (model, parentModel, relationName) => {
+  await doSomething(model);
+});
+```
+
+:::
 
 and
 

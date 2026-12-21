@@ -92,14 +92,25 @@ class CrewMovie extends Movie {
 
 The `ManyToManyRelation`s give two of the three tables. `crew` has a person once for each job, as a join row is a person and a job:
 
-```js
+::: code-group
+
+```js [String]
 const movie = await CrewMovie.query().findById(1).withGraphFetched('crew');
 console.log(movie.crew.map((person) => person.name));
 ```
 
+```js [Object]
+const movie = await CrewMovie.query().findById(1).withGraphFetched({ crew: true });
+console.log(movie.crew.map((person) => person.name));
+```
+
+:::
+
 To get all three, query the join table's model, with its relations. The rows of one movie, with the person and the job of each:
 
-```js
+::: code-group
+
+```js [String]
 const crew = await MovieCrew.query()
   .where('movieId', 1)
   .withGraphFetched('[person, job]')
@@ -110,15 +121,40 @@ for (const row of crew) {
 }
 ```
 
+```js [Object]
+const crew = await MovieCrew.query()
+  .where('movieId', 1)
+  .withGraphFetched({ person: true, job: true })
+  .orderBy(['personId', 'jobId']);
+
+for (const row of crew) {
+  console.log(`${row.person.name}: ${row.job.name}${row.credited ? '' : ' (uncredited)'}`);
+}
+```
+
+:::
+
 Or the same in one query with `joinRelated()`, selecting the columns of each table:
 
-```js
+::: code-group
+
+```js [String]
 const crew = await MovieCrew.query()
   .select('person.name as personName', 'job.name as jobName', 'movie_crew.credited')
   .joinRelated('[person, job]')
   .where('movie_crew.movieId', 1)
   .orderBy('personName');
 ```
+
+```js [Object]
+const crew = await MovieCrew.query()
+  .select('person.name as personName', 'job.name as jobName', 'movie_crew.credited')
+  .joinRelated({ person: true, job: true })
+  .where('movie_crew.movieId', 1)
+  .orderBy('personName');
+```
+
+:::
 
 ```sql
 select "person"."name" as "personName", "job"."name" as "jobName", "movie_crew"."credited" from "movie_crew" inner join "people" as "person" on "person"."id" = "movie_crew"."personId" inner join "jobs" as "job" on "job"."id" = "movie_crew"."jobId" where "movie_crew"."movieId" = 1 order by "personName" asc

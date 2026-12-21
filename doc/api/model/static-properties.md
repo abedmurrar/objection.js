@@ -280,20 +280,53 @@ class Review extends Model {
 
 Modifiers can be used for relations in a `withGraphFetched` or `withGraphJoined` query.
 
-```js
+::: code-group
+
+```js [String]
 Person.query().withGraphFetched(
   '[actedIn(recent, orderByTitle).actors, directedMovies.reviews(positive)]'
 );
 ```
 
+```js [Object]
+Person.query().withGraphFetched({
+  actedIn: { $modify: ['recent', 'orderByTitle'], actors: true },
+  directedMovies: { reviews: { $modify: 'positive' } },
+});
+```
+
+```js [Functions]
+// The same filters as functions, without the model's modifiers.
+Person.query().withGraphFetched({
+  actedIn: {
+    $modify: (builder) => builder.where('releaseYear', '>=', 2020).orderBy('title'),
+    actors: true,
+  },
+  directedMovies: { reviews: { $modify: (builder) => builder.where('score', '>=', 7) } },
+});
+```
+
+:::
+
 Modifiers can also be used through [modifyGraph](/api/query-builder/eager-methods.html#modifygraph):
 
-```js
+::: code-group
+
+```js [String]
 Person.query()
   .withGraphFetched('[actedIn.actors, directedMovies.reviews]')
   .modifyGraph('actedIn', ['recent', 'orderByTitle'])
   .modifyGraph('directedMovies.reviews', 'positive');
 ```
+
+```js [Object]
+Person.query()
+  .withGraphFetched({ actedIn: { actors: true }, directedMovies: { reviews: true } })
+  .modifyGraph({ actedIn: true }, ['recent', 'orderByTitle'])
+  .modifyGraph({ directedMovies: { reviews: true } }, 'positive');
+```
+
+:::
 
 In TypeScript, modifier names and their arguments are checked when `modifiers` is an object without a type annotation, or a getter. See [Named modifiers are checked](/fork/typescript.html#named-modifiers-are-checked).
 

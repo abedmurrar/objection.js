@@ -39,24 +39,57 @@ Index the parent column. Every level of the tree looks for rows by it.
 
 `^` in a [relation expression](/api/types/#type-relationexpression) repeats a relation until there are no more rows:
 
-```js
+::: code-group
+
+```js [String]
 const ada = await Person.query().findById(1).withGraphFetched('mentees.^');
 
 console.log(ada.mentees[0].name); // Sam Reed
 console.log(ada.mentees[0].mentees[0].name); // Nina Cole
 ```
 
+```js [Object]
+const ada = await Person.query().findById(1).withGraphFetched({
+  mentees: { $recursive: true },
+});
+
+console.log(ada.mentees[0].name); // Sam Reed
+console.log(ada.mentees[0].mentees[0].name); // Nina Cole
+```
+
+:::
+
 It runs one query for each level, not one for each person. `^2` stops after two levels, which is a good idea for a tree that users build:
 
-```js
+::: code-group
+
+```js [String]
 const twoLevels = await Person.query().findById(1).withGraphFetched('mentees.^2');
 ```
 
+```js [Object]
+const twoLevels = await Person.query().findById(1).withGraphFetched({
+  mentees: { $recursive: 2 },
+});
+```
+
+:::
+
 To load whole trees, start from the roots:
 
-```js
+::: code-group
+
+```js [String]
 const roots = await Person.query().whereNull('mentorId').withGraphFetched('mentees.^');
 ```
+
+```js [Object]
+const roots = await Person.query().whereNull('mentorId').withGraphFetched({
+  mentees: { $recursive: true },
+});
+```
+
+:::
 
 ## Everyone below a person
 
@@ -103,9 +136,17 @@ order by "tree"."depth" asc
 
 The recursive part only collects ids and depths, and the join gets the rest. The result is `Person` models, so relations and more conditions work as usual:
 
-```js
+::: code-group
+
+```js [String]
 const teamWithMovies = await descendants(1).withGraphFetched('actedIn');
 ```
+
+```js [Object]
+const teamWithMovies = await descendants(1).withGraphFetched({ actedIn: true });
+```
+
+:::
 
 ## The way up
 

@@ -53,7 +53,9 @@ The same works in `where()` and `orderBy()`. See [relation subqueries](/recipes/
 
 An API that takes the relations to load from a query parameter, like `?include=[actors,reviews]`, lets the client load any relation of the model, and the relations of those. Limit them with [allowGraph()](/api/query-builder/eager-methods.html#allowgraph):
 
-```js
+::: code-group
+
+```js [String]
 const include = '[actors, director.mentor]'; // from the request
 
 try {
@@ -63,6 +65,18 @@ try {
 }
 ```
 
+```js [Object]
+const include = '[actors, director.mentor]'; // from the request
+
+try {
+  await Movie.query().allowGraph({ actors: true, reviews: true }).withGraphFetched(include);
+} catch (err) {
+  console.log(err.statusCode); // 400: director isn't allowed
+}
+```
+
+:::
+
 The same goes for graphs that a client sends to `insertGraph()` and `upsertGraph()`. See [syncing a relation](/recipes/syncing-a-relation.md#graphs-from-user-input).
 
 ## Long aliases of withGraphJoined()
@@ -71,20 +85,45 @@ The same goes for graphs that a client sends to `insertGraph()` and `upsertGraph
 
 <!-- doc-test: throws: is over 63 characters long -->
 
-```js
+::: code-group
+
+```js [String]
 // Throws: identifier director:directedMovies:actors:actedIn:director:directedMovies:id
 // is over 63 characters long and would be truncated by the database engine.
 await Movie.query().withGraphJoined('director.directedMovies.actors.actedIn.director.directedMovies');
 ```
 
+```js [Object]
+// Throws: identifier director:directedMovies:actors:actedIn:director:directedMovies:id
+// is over 63 characters long and would be truncated by the database engine.
+await Movie.query().withGraphJoined({
+  director: {
+    directedMovies: { actors: { actedIn: { director: { directedMovies: true } } } },
+  },
+});
+```
+
+:::
+
 `{ minimize: true }` uses short aliases, and the result is the same:
 
-```js
+::: code-group
+
+```js [String]
 const movies = await Movie.query().withGraphJoined(
   'director.directedMovies.actors.actedIn.director.directedMovies',
   { minimize: true },
 );
 ```
+
+```js [Object]
+const movies = await Movie.query().withGraphJoined(
+  { director: { directedMovies: { actors: { actedIn: { director: { directedMovies: true } } } } } },
+  { minimize: true },
+);
+```
+
+:::
 
 Or load deep graphs with `withGraphFetched()`, which runs a query for each relation and has no aliases.
 

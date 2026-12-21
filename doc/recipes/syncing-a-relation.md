@@ -90,10 +90,20 @@ A graph that a client sends can name relations you didn't mean to let it write, 
 const graphFromTheRequest = { id: 1, actors: [{ id: 2 }, { name: 'Rosa Lind', characterName: 'Ines' }] };
 -->
 
-```js
+::: code-group
+
+```js [String]
 await Movie.query()
   .allowGraph('actors')
   .upsertGraph(graphFromTheRequest, { relate: true, unrelate: true });
 ```
+
+```js [Object]
+await Movie.query()
+  .allowGraph({ actors: true })
+  .upsertGraph(graphFromTheRequest, { relate: true, unrelate: true });
+```
+
+:::
 
 A graph with any other relation throws before anything is written.

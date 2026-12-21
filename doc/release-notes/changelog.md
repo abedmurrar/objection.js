@@ -6,6 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Docs
 
+- Every example with a relation expression shows it as a string and in the [object notation](/api/types/#relationexpression-object-notation), in tabs, and examples with named modifiers also show them as functions in `$modify`, which the string can't take. The object notation is explained with a table of its keys (`$relation`, `$modify` with names, functions or both, `$recursive` as `true` or a depth, `$allRecursive`), and `*` and `$allRecursive` come with a warning: on relations that lead back to themselves, like people and their movies' people, they never end. The recipe test runs every tab.
 - The [testing](/recipes/testing-sql.md#against-a-real-database) recipe covers tests against a real database, each one rolled back, and [custom validation](/recipes/custom-validation.md#zod) has a validator for Zod schemas.
 - The default values recipe is a part of [timestamps and default values](/recipes/timestamps.md), which also covers computed defaults and defaults of the database. The old address forwards to it.
 

@@ -192,7 +192,9 @@ greet(person); // OK: a row is a Person without the relation properties
 
 `withGraphFetched()`, `withGraphJoined()`, `fetchGraph()` and `$fetchGraph()` add the relations they load to the result type. This includes nested relations, aliases (`'directedMovies as films'`, `$relation`) and repeated calls:
 
-```ts
+::: code-group
+
+```ts [String]
 const withMovies = await Person.query()
   .withGraphFetched('[directedMovies.director, mentor]')
   .findById(1)
@@ -207,11 +209,30 @@ const fetched = await person.$fetchGraph('directedMovies');
 fetched.directedMovies; // ModelRow<Movie>[]
 ```
 
+```ts [Object]
+const withMovies = await Person.query()
+  .withGraphFetched({ directedMovies: { director: true }, mentor: true })
+  .findById(1)
+  .throwIfNotFound();
+
+withMovies.directedMovies[0].director; // ModelRow<Person> | null
+withMovies.mentor; // ModelRow<Person> | null
+withMovies.producedMovies; // Error: not loaded
+
+// $fetchGraph() can't change the type of `person`, so use the returned value.
+const fetched = await person.$fetchGraph({ directedMovies: true });
+fetched.directedMovies; // ModelRow<Movie>[]
+```
+
+:::
+
 To-many relations are arrays. To-one relations are `| null`, or `| undefined` for relations declared as optional without `| null` (`mentor?: Person`).
 
 `modifyGraph()` keeps the loaded relations, and `withGraphJoined()` adds them the same way as `withGraphFetched()`:
 
-```ts
+::: code-group
+
+```ts [String]
 const directors = await Person.query()
   .withGraphFetched('directedMovies.reviews')
   // `query` is a query builder of Movie, so 'releaseYear' and 'title' are checked.
@@ -231,11 +252,35 @@ const recentDirectors = await Person.query()
 recentDirectors[0].directedMovies; // ModelRow<Movie>[]
 ```
 
+```ts [Object]
+const directors = await Person.query()
+  .withGraphFetched({ directedMovies: { reviews: true } })
+  // `query` is a query builder of Movie, so 'releaseYear' and 'title' are checked.
+  .modifyGraph({ directedMovies: true }, (query) => query.where('releaseYear', 2024).orderBy('title'))
+  // objection still selects reviews.movieId, which it needs to match reviews to movies.
+  .modifyGraph({ directedMovies: { reviews: true } }, (query) => query.select('id', 'score'));
+
+directors[0].directedMovies[0].reviews; // ModelRow<Review>[]
+
+// One query with a join. Only the people who directed a movie of 2024 are
+// returned, and `directedMovies` only contains those movies.
+const recentDirectors = await Person.query()
+  .withGraphJoined({ directedMovies: true })
+  .where('directedMovies.releaseYear', 2024)
+  .orderBy('people.id');
+
+recentDirectors[0].directedMovies; // ModelRow<Movie>[]
+```
+
+:::
+
 ### `Loaded<M, E>`
 
 `Loaded<M, E>` is the type of a model with the relations of expression `E` loaded, which is handy in annotations. For models with inferred relations, pass `ModelInstance<typeof Person>` as `M`. `Person` itself has no relation properties, so `Loaded<Person, 'directedMovies'>` would type `directedMovies` as `unknown`.
 
-```ts
+::: code-group
+
+```ts [String]
 import { Loaded, ModelInstance } from 'objection';
 
 type PersonModel = ModelInstance<typeof Person>;
@@ -250,9 +295,30 @@ const found = await findWithMovies(1);
 found?.directedMovies[0].reviews; // ModelRow<Review>[] | undefined
 ```
 
+```ts [Object]
+import { Loaded, ModelInstance } from 'objection';
+
+type PersonModel = ModelInstance<typeof Person>;
+
+async function findWithMovies(
+  id: number,
+): Promise<Loaded<PersonModel, 'directedMovies.reviews'> | undefined> {
+  return Person.query().findById(id).withGraphFetched({
+    directedMovies: { reviews: true },
+  });
+}
+
+const found = await findWithMovies(1);
+found?.directedMovies[0].reviews; // ModelRow<Review>[] | undefined
+```
+
+:::
+
 Functions that need some relations can say so in their parameter types. Callers then have to load them:
 
-```ts
+::: code-group
+
+```ts [String]
 // A person with the movies they directed, the reviews of the movies, and
 // their mentor.
 type PersonWithCareer = Loaded<PersonModel, '[directedMovies.reviews, mentor]'>;
@@ -270,6 +336,29 @@ withMoviesOnly.map(reviewScores);
 // Error: ... Property 'mentor' is missing in type 'Row<Person & ...> & { directedMovies: Row<Movie & ...>[]; }'
 ```
 
+```ts [Object]
+// A person with the movies they directed, the reviews of the movies, and
+// their mentor.
+type PersonWithCareer = Loaded<PersonModel, '[directedMovies.reviews, mentor]'>;
+
+function reviewScores(person: PersonWithCareer): number[] {
+  // No `?.` or `!` needed: the type says that the movies and the reviews were loaded.
+  return person.directedMovies.flatMap((movie) => movie.reviews.map((review) => review.score));
+}
+
+const people = await Person.query().withGraphFetched({
+  directedMovies: { reviews: true },
+  mentor: true,
+});
+people.map(reviewScores); // number[][]
+
+const withMoviesOnly = await Person.query().withGraphFetched({ directedMovies: true });
+withMoviesOnly.map(reviewScores);
+// Error: ... Property 'mentor' is missing in type 'Row<Person & ...> & { directedMovies: Row<Movie & ...>[]; }'
+```
+
+:::
+
 ### When all relations are optional again
 
 The types can't see everything that loads relations. In these cases, the result has all of the model's relations as optional properties, as in objection 3:
@@ -282,7 +371,9 @@ The types can't see everything that loads relations. In these cases, the result 
 
 Query builders change in place, but their types don't. A call like `query.withGraphFetched('directedMovies')` whose return value isn't used doesn't change the type of `query`. Chain the calls instead, or give `query` an explicit type. An explicit type is what you want when a relation is only loaded sometimes:
 
-```ts
+::: code-group
+
+```ts [String]
 // With the explicit type, the result has all relations as optional properties.
 const query: QueryBuilder<PersonModel> = Person.query();
 
@@ -296,6 +387,23 @@ people[0].directedMovies; // Movie[] | undefined
 // Without it, `query` keeps the type of Person.query(), which loads nothing,
 // and `people[0].directedMovies` is a compile error even when includeMovies is true.
 ```
+
+```ts [Object]
+// With the explicit type, the result has all relations as optional properties.
+const query: QueryBuilder<PersonModel> = Person.query();
+
+if (includeMovies) {
+  query.withGraphFetched({ directedMovies: true });
+}
+
+const people = await query;
+people[0].directedMovies; // Movie[] | undefined
+
+// Without it, `query` keeps the type of Person.query(), which loads nothing,
+// and `people[0].directedMovies` is a compile error even when includeMovies is true.
+```
+
+:::
 
 ## Relation expressions are checked
 
@@ -323,7 +431,9 @@ The callback of `modifyGraph()` gets the query builder of the related model, inc
 
 The fork can know a model's modifiers when the static `modifiers` is an object without a type annotation, or a getter. In that case, modifier names are checked in `modify('name', ...args)`, in lists of modifiers, and in relation expressions (`'directedMovies(onlyRecent)'`, `$modify: 'onlyRecent'`). The arguments are typed by the modifier:
 
-```ts
+::: code-group
+
+```ts [String]
 class Person extends Model {
   static tableName = 'people';
 
@@ -362,6 +472,50 @@ Person.query().withGraphFetched('mentees(orderByBirthDat)'); // Error
 const people = await Person.query().withGraphFetched('mentees(orderByName)');
 people[0].mentees; // Person[]
 ```
+
+```ts [Object]
+class Person extends Model {
+  static tableName = 'people';
+
+  id!: number;
+  name!: string;
+  birthDate!: string | null;
+  mentorId!: number | null;
+
+  static relationMappings = defineRelations(() => ({
+    mentees: {
+      relation: Model.HasManyRelation,
+      modelClass: Person,
+      join: { from: 'people.id', to: 'people.mentorId' },
+    },
+  }));
+
+  // No type annotation here, so the names and the parameters are known.
+  static modifiers = {
+    orderByBirthDate(query: QueryBuilder<Person>, direction: 'asc' | 'desc') {
+      query.orderBy(Person.ref('birthDate'), direction);
+    },
+    // Modifiers in relation expressions are called without arguments.
+    orderByName(query: QueryBuilder<Person>) {
+      query.orderBy('name');
+    },
+  };
+}
+
+Person.query().modify('orderByBirthDate', 'desc');
+Person.query().modify('orderByBirthDate', 'x'); // Error: 'x' isn't 'asc' | 'desc'
+Person.query().modify('orderByBirthDat'); // Error: Unknown modifier "orderByBirthDat"
+Person.query().withGraphFetched({ mentees: { $modify: 'orderByBirthDat' } }); // Error
+
+// The mentees are loaded, but the types can't see what a named modifier
+// does, so each mentee has all of its relations as optional properties.
+const people = await Person.query().withGraphFetched({
+  mentees: { $modify: 'orderByName' },
+});
+people[0].mentees; // Person[]
+```
+
+:::
 
 **Opt out:** annotate the property, as in `static modifiers: Modifiers = { ... }`. Names added with `modifiers()`, or by a modifier the types can't see, aren't known, so names aren't checked after them.
 
