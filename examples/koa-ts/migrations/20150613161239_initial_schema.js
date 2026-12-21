@@ -1,64 +1,81 @@
+// A part of the example schema of the docs, with the same table and column
+// names: https://abedmurrar.github.io/objection.js/guide/example-schema
 exports.up = (knex) => {
   return knex.schema
-    .createTable('persons', (table) => {
+    .createTable('people', (table) => {
+      // The actors and the directors: one person can act in one movie and
+      // direct another.
       table.increments('id').primary();
+      table.string('name').notNullable();
+      table.date('birthDate');
 
       table
-        .integer('parentId')
+        .integer('mentorId')
         .unsigned()
         .references('id')
-        .inTable('persons')
+        .inTable('people')
         .onDelete('SET NULL')
         .index();
 
-      table.string('firstName');
-      table.string('lastName');
-      table.integer('age');
-      table.json('address');
+      table.json('contact');
     })
     .createTable('movies', (table) => {
       table.increments('id').primary();
-      table.string('name');
-    })
-    .createTable('animals', (table) => {
-      table.increments('id').primary();
+      table.string('title').notNullable();
+      table.integer('releaseYear');
 
       table
-        .integer('ownerId')
+        .integer('directorId')
         .unsigned()
         .references('id')
-        .inTable('persons')
+        .inTable('people')
         .onDelete('SET NULL')
         .index();
-
-      table.string('name');
-      table.string('species');
     })
-    .createTable('persons_movies', (table) => {
-      table.increments('id').primary();
-
-      table
-        .integer('personId')
-        .unsigned()
-        .references('id')
-        .inTable('persons')
-        .onDelete('CASCADE')
-        .index();
-
+    .createTable('movie_actors', (table) => {
       table
         .integer('movieId')
         .unsigned()
+        .notNullable()
         .references('id')
         .inTable('movies')
         .onDelete('CASCADE')
         .index();
+
+      table
+        .integer('personId')
+        .unsigned()
+        .notNullable()
+        .references('id')
+        .inTable('people')
+        .onDelete('CASCADE')
+        .index();
+
+      // The role the person plays in the movie.
+      table.string('characterName');
+      table.primary(['movieId', 'personId']);
+    })
+    .createTable('reviews', (table) => {
+      table.increments('id').primary();
+
+      table
+        .integer('movieId')
+        .unsigned()
+        .notNullable()
+        .references('id')
+        .inTable('movies')
+        .onDelete('CASCADE')
+        .index();
+
+      table.integer('score').notNullable();
+      table.text('body');
     });
 };
 
 exports.down = (knex) => {
   return knex.schema
-    .dropTableIfExists('persons_movies')
-    .dropTableIfExists('animals')
+    .dropTableIfExists('reviews')
+    .dropTableIfExists('movie_actors')
     .dropTableIfExists('movies')
-    .dropTableIfExists('persons');
+    .dropTableIfExists('people');
 };
