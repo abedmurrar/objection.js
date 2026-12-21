@@ -257,15 +257,15 @@ await Movie.query()
   .where(ref('movies.metadata:boxOffice').castInt(), '>', ref('movies.metadata:budget').castInt());
 ```
 
-A string on the right side of `where()` is a value. Use `ref()` to compare two columns, or to set a column to another column:
+A string on the right side of `where()` is a value. Use `ref()` to compare two columns, or to set a column from a column:
 
 ```js
 // select `people`.`name` from `people` inner join `people` as `mentor` on `mentor`.`id` = `people`.`mentorId`
 // where `people`.`birthDate` < `mentor`.`birthDate`
 await Person.query().select('people.name').joinRelated('mentor').where('people.birthDate', '<', ref('mentor.birthDate'));
 
-// update `movies` set `originalTitle` = `title` where `originalTitle` is null
-await Movie.query().patch({ originalTitle: ref('title') }).whereNull('originalTitle');
+// update `reviews` set `score` = `score` + 1 where `movieId` = 1
+await Review.query().patch({ score: ref('score').plus(1) }).where('movieId', 1);
 ```
 
 `Model.ref()` follows the alias of the table, so the same code works with and without `alias()`:
@@ -295,7 +295,7 @@ When used with `withGraphJoined` and `joinRelated` you can use the `from` method
 ```js
 await Person.query()
   .withGraphJoined('mentees.mentees')
-  .where(ref('contact:email').from('mentees:mentees'), 'nina@example.com');
+  .where(ref('contact:email').castText().from('mentees:mentees'), 'nina@example.com');
 ```
 
 ## raw
@@ -319,7 +319,7 @@ const { raw } = require('objection');
 
 const result = await Review.query()
   .select(raw('coalesce(sum(??), 0) as ??', ['score', 'scoreSum']))
-  .where('score', '<', raw('? + ?', [5, 3]));
+  .where(raw('?? >= ?', ['score', 8]));
 
 console.log(result[0].scoreSum);
 ```
@@ -634,7 +634,7 @@ The mixin helper for applying multiple [plugins](/guide/plugins.html). `mixin(Mo
 
 ##### Examples
 
-A plugin is a function that takes a model class and returns a subclass of it. A plugin with options is a function that returns a plugin. These two set timestamps and lowercase some properties:
+A plugin is a function that takes a model class and returns a subclass of it. A plugin with options is a function that returns a plugin. These two set timestamps and trim some properties:
 
 ```js
 const { mixin, Model } = require('objection');
@@ -654,7 +654,7 @@ const Timestamps =
       }
     };
 
-const LowerCase =
+const Trim =
   (...props) =>
   (Model) =>
     class extends Model {
@@ -663,7 +663,7 @@ const LowerCase =
 
         for (const prop of props) {
           if (typeof json[prop] === 'string') {
-            json[prop] = json[prop].toLowerCase();
+            json[prop] = json[prop].trim();
           }
         }
 
@@ -671,13 +671,13 @@ const LowerCase =
       }
     };
 
-class Critic extends mixin(Model, [Timestamps(), LowerCase('email')]) {
-  static tableName = 'critics';
+class Review extends mixin(Model, [Timestamps(), Trim('body')]) {
+  static tableName = 'reviews';
 }
 
-// insert into `critics` (`createdAt`, `email`, `name`, `updatedAt`)
-// values ('2026-11-11 12:00:00.000', 'lia@example.com', 'Lia Park', '2026-11-11 12:00:00.000')
-await Critic.query().insert({ name: 'Lia Park', email: 'Lia@Example.com' });
+// insert into `reviews` (`body`, `createdAt`, `movieId`, `score`, `updatedAt`)
+// values ('Gripping.', '2026-11-11 12:00:00.000', 1, 9, '2026-11-11 12:00:00.000')
+await Review.query().insert({ movieId: 1, score: 9, body: '  Gripping. ' });
 ```
 
 The hooks return what `super` returns instead of being `async`. An `async` hook works too, but objection only waits for hooks that return a promise, so the query then waits where it wouldn't have to. See "Hooks run without promises" in [What is faster](/fork/performance.html#what-is-faster).
@@ -692,19 +692,15 @@ The compose helper for applying multiple [plugins](/guide/plugins.html). It comb
 
 ##### Examples
 
-With the `Timestamps` and `LowerCase` plugins of the [mixin](#mixin) example:
+With the `Timestamps` and `Trim` plugins of the [mixin](#mixin) example:
 
 ```js
 const { compose, Model } = require('objection');
 
-const plugins = compose(Timestamps(), LowerCase('email'));
+const plugins = compose(Timestamps(), Trim('body'));
 
-class Critic extends plugins(Model) {
-  static tableName = 'critics';
-}
-
-class Festival extends plugins(Model) {
-  static tableName = 'festivals';
+class Review extends plugins(Model) {
+  static tableName = 'reviews';
 }
 ```
 
