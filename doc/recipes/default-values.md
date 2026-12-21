@@ -3,15 +3,15 @@
 You can set the default values for properties using the `default` property in [jsonSchema](/api/model/static-properties.html#static-jsonschema).
 
 ```js
-class Person extends Model {
+class MovieProducer extends Model {
   static get jsonSchema() {
     return {
       type: 'object',
       properties: {
-        gender: {
+        credit: {
           type: 'string',
-          enum: ['Male', 'Female', 'Other'],
-          default: 'Female'
+          enum: ['producer', 'executive producer'],
+          default: 'producer'
         }
       }
     };

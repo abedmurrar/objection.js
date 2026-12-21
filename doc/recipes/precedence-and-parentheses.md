@@ -3,15 +3,15 @@
 You can add parentheses to queries by passing a function to any of the [where\*](/api/query-builder/find-methods.html#where) methods.
 
 ```js
-await Person.query()
-  .where('stuff', 1)
+await Movie.query()
+  .where('studioId', 2)
   .where(builder => {
-    builder.where('foo', 2).orWhere('bar', 3);
+    builder.where('releaseYear', '<', 2000).orWhere('runtimeMinutes', '>', 120);
   });
 ```
 
 The generated SQL:
 
 ```sql
-select * from "persons" where "stuff" = 1 and ("foo" = 2 or "bar" = 3)
+select "movies".* from "movies" where "studioId" = 2 and ("releaseYear" < 2000 or "runtimeMinutes" > 120)
 ```
