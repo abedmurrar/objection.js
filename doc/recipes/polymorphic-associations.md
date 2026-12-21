@@ -1,71 +1,77 @@
 # Polymorphic associations
 
-Let's assume we have tables `Comment`, `Issue` and `PullRequest`. Both `Issue` and `PullRequest` can have a list of comments. `Comment` has a column `commentableId` to hold the foreign key and `commentableType` to hold the related model type.
+A polymorphic association is a relation whose rows can belong to rows of several tables. Let's add photos to the [example schema](/guide/example-schema.md): a photo shows a movie or a person, so one `photos` table has the id of the row in `subjectId` and its table in `subjectType`.
 
 ```js
-class Comment extends Model {
-  static get tableName() {
-    return 'comments';
-  }
+await knex.schema.createTable('photos', (table) => {
+  table.increments('id').primary();
+  table.string('subjectType').notNullable();
+  table.integer('subjectId').unsigned().notNullable();
+  table.string('url').notNullable();
+  table.index(['subjectType', 'subjectId']);
+});
+```
+
+Each model gets a `HasManyRelation` to the photos, with a `filter` that only finds the photos of its type and a `beforeInsert` that sets the type of the photos it inserts:
+
+```js
+class Photo extends Model {
+  static tableName = 'photos';
 }
 
-class Issue extends Model {
-  static get tableName() {
-    return 'issues';
-  }
-
-  static get relationMappings() {
-    return {
-      comments: {
-        relation: Model.HasManyRelation,
-        modelClass: Comment,
-
-        filter(builder) {
-          builder.where('commentableType', 'Issue');
-        },
-
-        beforeInsert(model) {
-          model.commentableType = 'Issue';
-        },
-
-        join: {
-          from: 'issues.id',
-          to: 'comments.commentableId'
-        }
-      }
-    };
-  }
+class PhotoMovie extends Movie {
+  static relationMappings = () => ({
+    ...Movie.relationMappings(),
+    photos: {
+      relation: Model.HasManyRelation,
+      modelClass: Photo,
+      filter: (query) => query.where('subjectType', 'movie'),
+      beforeInsert: (photo) => {
+        photo.subjectType = 'movie';
+      },
+      join: { from: 'movies.id', to: 'photos.subjectId' }
+    }
+  });
 }
 
-class PullRequest extends Model {
-  static get tableName() {
-    return 'pullrequests';
-  }
-
-  static get relationMappings() {
-    return {
-      comments: {
-        relation: Model.HasManyRelation,
-        modelClass: Comment,
-
-        filter(builder) {
-          builder.where('commentableType', 'PullRequest');
-        },
-
-        beforeInsert(model) {
-          model.commentableType = 'PullRequest';
-        },
-
-        join: {
-          from: 'pullrequests.id',
-          to: 'comments.commentableId'
-        }
-      }
-    };
-  }
+class PhotoPerson extends Person {
+  static relationMappings = () => ({
+    ...Person.relationMappings(),
+    photos: {
+      relation: Model.HasManyRelation,
+      modelClass: Photo,
+      filter: (query) => query.where('subjectType', 'person'),
+      beforeInsert: (photo) => {
+        photo.subjectType = 'person';
+      },
+      join: { from: 'people.id', to: 'photos.subjectId' }
+    }
+  });
 }
 ```
 
-The `where('commentableType', 'Type')` filter adds a `WHERE "commentableType" = 'Type'` clause to the relation fetch query. The `beforeInsert` hook takes care of setting the type on insert. The conditions of your own query are wrapped in parentheses, apart from the filter, so an `orWhere()` in your query can't match the comments of the other type. See [Breaking changes](/fork/breaking-changes.md#orwhere-no-longer-escapes-the-conditions-objection-adds).
+Movie 1 and person 1 have the same id, but each finds only its own photos:
 
-This kind of associations don't have referential integrity and should be avoided if possible. Instead, consider using the _exclusive arc table_ pattern discussed [here](https://github.com/Vincit/objection.js/issues/19#issuecomment-291621442).
+```js
+await PhotoMovie.relatedQuery('photos').for(1).insert({ url: 'https://example.com/long-night.jpg' });
+await PhotoPerson.relatedQuery('photos').for(1).insert({ url: 'https://example.com/ada.jpg' });
+
+const movie = await PhotoMovie.query().findById(1).withGraphFetched('photos');
+console.log(movie.photos.map((photo) => photo.url));
+```
+
+The filter is a where clause of every query of the relation, `"subjectType" = 'movie'`. The conditions of your own query are wrapped in parentheses apart from it, so an `orWhere()` can't match the photos of people:
+
+```js
+// select "photos".* from "photos"
+// where "photos"."subjectId" in (1) and "subjectType" = 'movie'
+// and ("url" like '%night%' or "url" like '%ada%')
+const photos = await PhotoMovie.relatedQuery('photos')
+  .for(1)
+  .where('url', 'like', '%night%')
+  .orWhere('url', 'like', '%ada%');
+```
+
+See [Breaking changes](/fork/breaking-changes.md#orwhere-no-longer-escapes-the-conditions-objection-adds).
+
+A polymorphic association has no foreign key, so the database doesn't check that a photo's subject exists, and deleting a movie leaves its photos behind. Avoid it where you can: the _exclusive arc_ pattern, a nullable foreign key column for each table (`movieId`, `personId`) with a check that exactly one is set, keeps the foreign keys. It's discussed in [Vincit/objection.js#19](https://github.com/Vincit/objection.js/issues/19#issuecomment-291621442).
