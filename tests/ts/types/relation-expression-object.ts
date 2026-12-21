@@ -124,8 +124,6 @@ declare const withPets: boolean;
   // @ts-expect-error
   Person.query().withGraphFetched({ pets: 'toys' });
   // @ts-expect-error
-  Person.query().withGraphFetched({ pets: null });
-  // @ts-expect-error
   Person.query().withGraphFetched({ mom: { $recursive: 'yes' } });
   // @ts-expect-error
   Person.query().withGraphFetched({ pets: { $modify: 5 } });

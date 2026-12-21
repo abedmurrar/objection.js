@@ -44,6 +44,10 @@ Person.query().withGraphFetched({ pets: { $modfy: 'orderByName' } });
 // @error: '~error': "The value of \"mom.pets\" must be true, false or an object"
 Person.query().withGraphFetched({ mom: { pets: 1 } });
 
+// With strictNullChecks only: without it, null is assignable to every type.
+// @error: '~error': "The value of \"pets\" must be true, false or an object"
+Person.query().withGraphFetched({ pets: null });
+
 // @error: '~error': "$recursive at \"mom\" must be true, false or a depth"
 Person.query().withGraphFetched({ mom: { $recursive: 'yes' } });
 
