@@ -30,7 +30,7 @@ Each query publishes `start` before it runs, `end` when the call that started it
 | `modelClass` | `ModelClass`                                 | The model class of the query.                                                                                                                |
 | `tableName`  | `string`                                     | The table of the model class.                                                                                                                |
 | `operation`  | `string`                                     | `'find'`, `'insert'`, `'update'`, `'patch'`, `'delete'`, `'relate'`, `'unrelate'`, or `'count'` for the count query of `page()` and `resultSize()`. |
-| `relation`   | `{ name, ownerModelClass }` or `null`        | The relation of `$relatedQuery()`, `relatedQuery()` and eager loading, like `{ name: 'pets', ownerModelClass: Person }`.                      |
+| `relation`   | `{ name, ownerModelClass }` or `null`        | The relation of `$relatedQuery()`, `relatedQuery()` and eager loading, like `{ name: 'actors', ownerModelClass: Movie }`.                    |
 | `eager`      | `boolean`                                    | `true` for the queries of `withGraphFetched()`.                                                                                              |
 | `sql`        | `string`                                     | The SQL, with placeholders.                                                                                                                  |
 | `error`      | `Error`                                      | On `error`: the error of the database driver.                                                                                                |

@@ -5,7 +5,7 @@ const { Model } = require('objection');
 class Person extends Model {
   // Table name is the only required property.
   static get tableName() {
-    return 'persons';
+    return 'people';
   }
 
   // Optional JSON schema. This is not the database schema! Nothing is generated
@@ -14,21 +14,20 @@ class Person extends Model {
   static get jsonSchema() {
     return {
       type: 'object',
-      required: ['firstName', 'lastName'],
+      required: ['name'],
 
       properties: {
         id: { type: 'integer' },
-        parentId: { type: ['integer', 'null'] },
-        firstName: { type: 'string', minLength: 1, maxLength: 255 },
-        lastName: { type: 'string', minLength: 1, maxLength: 255 },
-        age: { type: 'number' },
+        name: { type: 'string', minLength: 1, maxLength: 255 },
+        birthDate: { type: ['string', 'null'] },
+        mentorId: { type: ['integer', 'null'] },
 
-        address: {
+        // An object property is stored as JSON in the `contact` column.
+        contact: {
           type: 'object',
           properties: {
-            street: { type: 'string' },
-            city: { type: 'string' },
-            zipCode: { type: 'string' },
+            email: { type: 'string' },
+            phone: { type: 'string' },
           },
         },
       },
@@ -38,18 +37,21 @@ class Person extends Model {
   // Modifiers are reusable query snippets that can be used in various places.
   static get modifiers() {
     return {
-      // Our example modifier is a a semi-dumb fuzzy name match. We split the
-      // name into pieces using whitespace and then try to partially match
-      // each of those pieces to both the `firstName` and the `lastName`
-      // fields.
+      // Our example modifier is a semi-dumb fuzzy name match. We split the
+      // name into pieces using whitespace and then try to match each of those
+      // pieces to the start of any word of the `name` column.
       searchByName(query, name) {
         // This `where` simply creates parentheses so that other `where`
-        // statements don't get mixed with the these.
+        // statements don't get mixed with these.
         query.where((query) => {
           for (const namePart of name.trim().split(/\s+/)) {
-            for (const column of ['firstName', 'lastName']) {
-              query.orWhereRaw('lower(??) like ?', [column, namePart.toLowerCase() + '%']);
-            }
+            // `%` and `_` in the input are matched as themselves, not as
+            // wildcards of `like`.
+            const part = namePart.toLowerCase().replace(/[\\%_]/g, '\\$&');
+
+            // The first word of the name, or a word after a space.
+            query.orWhereRaw('lower(??) like ? escape ?', ['name', part + '%', '\\']);
+            query.orWhereRaw('lower(??) like ? escape ?', ['name', '% ' + part + '%', '\\']);
           }
         });
       },
@@ -60,50 +62,51 @@ class Person extends Model {
   static get relationMappings() {
     // One way to prevent circular references
     // is to require the model classes here.
-    const Animal = require('./Animal');
     const Movie = require('./Movie');
 
     return {
-      pets: {
+      directedMovies: {
         relation: Model.HasManyRelation,
         // The related model. This can be either a Model subclass constructor or an
         // absolute file path to a module that exports one.
-        modelClass: Animal,
+        modelClass: Movie,
         join: {
-          from: 'persons.id',
-          to: 'animals.ownerId',
+          from: 'people.id',
+          to: 'movies.directorId',
         },
       },
 
-      movies: {
+      actedIn: {
         relation: Model.ManyToManyRelation,
         modelClass: Movie,
         join: {
-          from: 'persons.id',
+          from: 'people.id',
           // ManyToMany relation needs the `through` object to describe the join table.
           through: {
-            from: 'persons_movies.personId',
-            to: 'persons_movies.movieId',
+            from: 'movie_actors.personId',
+            to: 'movie_actors.movieId',
+            // Columns of the join table that are read and written with the movies.
+            extra: ['characterName'],
           },
           to: 'movies.id',
         },
       },
 
-      children: {
-        relation: Model.HasManyRelation,
-        modelClass: Person,
-        join: {
-          from: 'persons.id',
-          to: 'persons.parentId',
-        },
-      },
-
-      parent: {
+      mentor: {
         relation: Model.BelongsToOneRelation,
         modelClass: Person,
         join: {
-          from: 'persons.parentId',
-          to: 'persons.id',
+          from: 'people.mentorId',
+          to: 'people.id',
+        },
+      },
+
+      mentees: {
+        relation: Model.HasManyRelation,
+        modelClass: Person,
+        join: {
+          from: 'people.id',
+          to: 'people.mentorId',
         },
       },
     };

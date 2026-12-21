@@ -12,13 +12,15 @@ One `people` table holds the actors, the directors and the producers: the same p
 | --- | --- |
 | `people` | `id`, `name`, `birthDate`, `mentorId` (a person), `awards` (JSON array), `contact` (JSON object with `email` and `phone`) |
 | `studios` | `id`, `name`, `country` |
-| `movies` | `id`, `title`, `releaseYear`, `runtimeMinutes`, `studioId`, `directorId` (a person), `metadata` (JSON object with `budget`, `boxOffice` and `genres`) |
+| `movies` | `id`, `title`, `releaseYear`, `runtimeMinutes`, `studioId`, `directorId` (a person), `metadata` (JSON object with `budget`, `boxOffice` and `genres`, and any other keys, like `language`) |
 | `movie_actors` | `movieId` and `personId`, together the primary key, `characterName`, `billingOrder` |
 | `movie_producers` | `movieId` and `personId`, together the primary key, `credit` (`'producer'` or `'executive producer'`) |
-| `reviews` | `id`, `movieId`, `score` (1 to 10), `body`, `createdAt` |
+| `reviews` | `id`, `movieId`, `score` (1 to 10), `body`, `createdAt`, `updatedAt` |
 | `posters` | `id`, `movieId` (unique), `url` |
 | `agencies` | `id`, `name` |
 | `representations` | `personId` (unique), `agencyId` |
+
+The JSON columns are `jsonb` on PostgreSQL, which [JSON queries](/recipes/json-queries) and partial JSON updates need, and `json` on MySQL and MariaDB.
 
 ## Relations
 

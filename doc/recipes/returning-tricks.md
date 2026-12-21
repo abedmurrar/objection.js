@@ -7,60 +7,60 @@ Because PostgreSQL (and some others) support [returning('\*')](/api/query-builde
 Insert and return a Model instance in 1 query:
 
 ```js
-const jennifer = await Person.query()
-  .insert({ firstName: 'Jennifer', lastName: 'Lawrence' })
+const review = await Review.query()
+  .insert({ movieId: 1, score: 8, body: 'Tense and well made.' })
   .returning('*');
 
-console.log(jennifer.createdAt); // NOW()-ish
-console.log(jennifer.id); // Sequence ID
+console.log(review.createdAt); // NOW()-ish
+console.log(review.id); // Sequence ID
 ```
 
 Update a single row by ID and return the updated Model instance in 1 query:
 
 ```js
-const jennifer = await Person.query()
-  .patch({ firstName: 'Jenn', lastName: 'Lawrence' })
-  .where('id', 1234)
+const movie = await Movie.query()
+  .patch({ title: 'The Long Night (Director\'s Cut)', runtimeMinutes: 151 })
+  .where('id', 1)
   .returning('*')
   .first();
 
-console.log(jennifer.updatedAt); // NOW()-ish
-console.log(jennifer.firstName); // "Jenn"
+console.log(movie.releaseYear); // 2024, from the database
+console.log(movie.title); // "The Long Night (Director's Cut)"
 ```
 
 Patch a Model instance and receive DB updates to Model instance in 1 query:
 
 ```js
-const updateJennifer = await jennifer
+const updatedMovie = await movie
   .$query()
-  .patch({ firstName: 'J.', lastName: 'Lawrence' })
+  .patch({ runtimeMinutes: 149 })
   .returning('*');
 
-console.log(updateJennifer.updatedAt); // NOW()-ish
-console.log(updateJennifer.firstName); // "J."
+console.log(updatedMovie.title); // from the database
+console.log(updatedMovie.runtimeMinutes); // 149
 ```
 
-Delete all Persons named Jennifer and return the deleted rows as Model instances in 1 query:
+Delete all reviews with a score below 5 and return the deleted rows as Model instances in 1 query:
 
 ```js
-const deletedJennifers = await Person.query()
+const deletedReviews = await Review.query()
   .delete()
-  .where({ firstName: 'Jennifer' })
+  .where('score', '<', 5)
   .returning('*');
 
-console.log(deletedJennifers.length); // How many Jennifers there were
-console.log(deletedJennifers[0].lastName); // Maybe "Lawrence"
+console.log(deletedReviews.length); // How many low scores there were
+console.log(deletedReviews[0].body); // Maybe "Not funny."
 ```
 
-Delete all of Jennifer's dogs and return the deleted Model instances in 1 query:
+Delete the reviews of a movie that have no text and return the deleted Model instances in 1 query:
 
 ```js
-const jennsDeletedDogs = await jennifer
-  .$relatedQuery('pets')
+const deletedReviews = await movie
+  .$relatedQuery('reviews')
   .delete()
-  .where({ species: 'dog' })
+  .whereNull('body')
   .returning('*');
 
-console.log(jennsDeletedDogs.length); // How many dogs Jennifer had
-console.log(jennsDeletedDogs[0].name); // Maybe "Fido"
+console.log(deletedReviews.length); // How many reviews had no text
+console.log(deletedReviews[0].score); // Maybe 6
 ```

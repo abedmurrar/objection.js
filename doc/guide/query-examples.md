@@ -4,7 +4,7 @@ sidebarDepth: 3
 
 # Query examples
 
-The `Person` model used in the examples is defined [here](/guide/models.html#examples).
+The `Person`, `Movie` and `Review` models used in the examples are defined in [the example schema](/guide/example-schema).
 
 All queries are started with one of the [Model](/api/model/) methods [query](/api/model/static-methods.html#static-query), [\$query](/api/model/instance-methods.html#query), [relatedQuery](/api/model/static-methods.html#static-relatedquery) or [\$relatedQuery](/api/model/instance-methods.html#relatedquery). All these methods return a [QueryBuilder](/api/query-builder/) instance that can be used just like a [knex QueryBuilder](https://knexjs.org/guide/query-builder.html) but they also have a bunch of methods added by objection.
 
@@ -32,12 +32,12 @@ Fetch an item by id:
 ```js
 const person = await Person.query().findById(1);
 
-console.log(person.firstName);
+console.log(person.name);
 console.log(person instanceof Person); // --> true
 ```
 
 ```sql
-select "persons".* from "persons" where "persons"."id" = 1
+select "people".* from "people" where "people"."id" = 1
 ```
 
 Fetch all people from the database:
@@ -50,126 +50,126 @@ console.log('there are', people.length, 'People in total');
 ```
 
 ```sql
-select "persons".* from "persons"
+select "people".* from "people"
 ```
 
 The return value of the [query](/api/model/static-methods.html#static-query) method is an instance of [QueryBuilder](/api/query-builder/) that has all the methods a [knex QueryBuilder](https://knexjs.org/guide/query-builder.html) has and a lot more. Here is a simple example that uses some of them:
 
 ```js
-const middleAgedJennifers = await Person.query()
-  .select('age', 'firstName', 'lastName')
-  .where('age', '>', 40)
-  .where('age', '<', 60)
-  .where('firstName', 'Jennifer')
-  .orderBy('lastName');
+const latestAdaMovies = await Movie.query()
+  .select('releaseYear', 'runtimeMinutes', 'title')
+  .where('releaseYear', '>', 2015)
+  .where('releaseYear', '<', 2020)
+  .where('directorId', 1)
+  .orderBy('title');
 
-console.log('The last name of the first middle aged Jennifer is');
-console.log(middleAgedJennifers[0].lastName);
+console.log('The title of the first movie Ada Brook directed in 2016-2019 is');
+console.log(latestAdaMovies[0].title);
 ```
 
 ```sql
-select "age", "firstName", "lastName"
-from "persons"
-where "age" > 40
-and "age" < 60
-and "firstName" = 'Jennifer'
-order by "lastName" asc
+select "releaseYear", "runtimeMinutes", "title"
+from "movies"
+where "releaseYear" > 2015
+and "releaseYear" < 2020
+and "directorId" = 1
+order by "title" asc
 ```
 
 The next example shows how easy it is to build complex queries:
 
 ```js
-const people = await Person.query()
-  .select('persons.*', 'parent.firstName as parentFirstName')
-  .innerJoin('persons as parent', 'persons.parentId', 'parent.id')
-  .where('persons.age', '<', Person.query().avg('persons.age'))
+const movies = await Movie.query()
+  .select('movies.*', 'director.name as directorName')
+  .innerJoin('people as director', 'movies.directorId', 'director.id')
+  .where('movies.runtimeMinutes', '<', Movie.query().avg('movies.runtimeMinutes'))
   .whereExists(
-    Animal.query()
+    Review.query()
       .select(1)
-      .whereColumn('persons.id', 'animals.ownerId')
+      .whereColumn('movies.id', 'reviews.movieId')
   )
-  .orderBy('persons.lastName');
+  .orderBy('movies.title');
 
-console.log(people[0].parentFirstName);
+console.log(movies[0].directorName);
 ```
 
 ```sql
-select "persons".*, "parent"."firstName" as "parentFirstName"
-from "persons"
-inner join "persons"
-  as "parent"
-  on "persons"."parentId" = "parent"."id"
-where "persons"."age" < (
-  select avg("persons"."age")
-  from "persons"
+select "movies".*, "director"."name" as "directorName"
+from "movies"
+inner join "people"
+  as "director"
+  on "movies"."directorId" = "director"."id"
+where "movies"."runtimeMinutes" < (
+  select avg("movies"."runtimeMinutes")
+  from "movies"
 )
 and exists (
   select 1
-  from "animals"
-  where "persons"."id" = "animals"."ownerId"
+  from "reviews"
+  where "movies"."id" = "reviews"."movieId"
 )
-order by "persons"."lastName" asc
+order by "movies"."title" asc
 ```
 
 Model classes can be used in place of table names in joins, `from` and the other methods that take a table. Use `Model.ref()` to refer to their columns, also inside join callbacks. An object maps an alias to a model class:
 
 ```js
 const people = await Person.query()
-  .innerJoin(Animal, Animal.ref('ownerId'), Person.ref('id'))
-  .leftJoin(Movie, (join) => {
-    join.on(Movie.ref('directorId'), Person.ref('id')).andOnVal(Movie.ref('year'), '>', 2000);
+  .innerJoin(Movie, Movie.ref('directorId'), Person.ref('id'))
+  .leftJoin(Review, (join) => {
+    join.on(Review.ref('movieId'), Movie.ref('id')).andOnVal(Review.ref('score'), '>', 7);
   })
-  .innerJoin({ parent: Person }, 'parent.id', Person.ref('parentId'));
+  .innerJoin({ mentor: Person }, 'mentor.id', Person.ref('mentorId'));
 ```
 
 ```sql
-select "persons".*
-from "persons"
-inner join "animals" on "animals"."ownerId" = "persons"."id"
-left join "movies" on "movies"."directorId" = "persons"."id" and "movies"."year" > 2000
-inner join "persons" as "parent" on "parent"."id" = "persons"."parentId"
+select "people".*
+from "people"
+inner join "movies" on "movies"."directorId" = "people"."id"
+left join "reviews" on "reviews"."movieId" = "movies"."id" and "reviews"."score" > 7
+inner join "people" as "mentor" on "mentor"."id" = "people"."mentorId"
 ```
 
-`Model.ref()` refers to the table of the model, or to the alias set with [alias](/api/query-builder/find-methods.html#alias) or `from({ alias: Model })` for the root model. Refer to the columns of an aliased join with `ref('parent.id')`.
+`Model.ref()` refers to the table of the model, or to the alias set with [alias](/api/query-builder/find-methods.html#alias) or `from({ alias: Model })` for the root model. Refer to the columns of an aliased join with `ref('mentor.id')`.
 
 In addition to knex methods, the [QueryBuilder](/api/query-builder/) has a lot of helpers for dealing with relations like the [joinRelated](/api/query-builder/join-methods.html#joinrelated) method:
 
 ```js
 const people = await Person.query()
-  .select('parent:parent.name as grandParentName')
-  .joinRelated('parent.parent');
+  .select('mentor:mentor.name as grandMentorName')
+  .joinRelated('mentor.mentor');
 
-console.log(people[0].grandParentName);
+console.log(people[0].grandMentorName);
 ```
 
 ```sql
-select "parent:parent"."firstName" as "grandParentName"
-from "persons"
-inner join "persons"
-  as "parent"
-  on "parent"."id" = "persons"."parentId"
-inner join "persons"
-  as "parent:parent"
-  on "parent:parent"."id" = "parent"."parentId"
+select "mentor:mentor"."name" as "grandMentorName"
+from "people"
+inner join "people"
+  as "mentor"
+  on "mentor"."id" = "people"."mentorId"
+inner join "people"
+  as "mentor:mentor"
+  on "mentor:mentor"."id" = "mentor"."mentorId"
 ```
 
 Objection allows a bit more modern syntax with groupings and subqueries. Where knex requires you to use an old fashioned `function` an `this`, with objection you can use arrow functions:
 
 ```js
-const nonMiddleAgedJennifers = await Person.query()
-  .where(builder => builder.where('age', '<', 40).orWhere('age', '>', 60))
-  .where('firstName', 'Jennifer')
-  .orderBy('lastName');
+const otherAdaMovies = await Movie.query()
+  .where(builder => builder.where('releaseYear', '<', 2016).orWhere('releaseYear', '>', 2019))
+  .where('directorId', 1)
+  .orderBy('title');
 
-console.log('The last name of the first non middle aged Jennifer is');
-console.log(nonMiddleAgedJennifers[0].lastName);
+console.log('The title of the first movie Ada Brook directed before 2016 or after 2019 is');
+console.log(otherAdaMovies[0].title);
 ```
 
 ```sql
-select "persons".* from "persons"
-where ("age" < 40 or "age" > 60)
-and "firstName" = 'Jennifer'
-order by "lastName" asc
+select "movies".* from "movies"
+where ("releaseYear" < 2016 or "releaseYear" > 2019)
+and "directorId" = 1
+order by "title" asc
 ```
 
 ### Insert queries
@@ -184,27 +184,25 @@ In addition to the examples here, you can find more examples behind these links.
 ##### Examples
 
 ```js
-const jennifer = await Person.query().insert({
-  firstName: 'Jennifer',
-  lastName: 'Lawrence'
+const iris = await Person.query().insert({
+  name: 'Iris Vale',
+  birthDate: '1988-04-14'
 });
 
-console.log(jennifer instanceof Person); // --> true
-console.log(jennifer.firstName); // --> 'Jennifer'
-console.log(jennifer.fullName()); // --> 'Jennifer Lawrence'
+console.log(iris instanceof Person); // --> true
+console.log(iris.name); // --> 'Iris Vale'
 ```
 
 ```sql
-insert into "persons" ("firstName", "lastName") values ('Jennifer', 'Lawrence')
+insert into "people" ("birthDate", "name") values ('1988-04-14', 'Iris Vale') returning "id"
 ```
 
 Just like with any query, you can mix in `raw` statements, subqueries, `knex.raw` instances etc.
 
 ```js
-const jennifer = await Person.query().insert({
-  firstName: 'Average',
-  lastName: 'Person',
-  age: Person.query().avg('age')
+const movie = await Movie.query().insert({
+  title: 'Average Length',
+  runtimeMinutes: Movie.query().avg('runtimeMinutes')
 });
 ```
 
@@ -222,45 +220,45 @@ In addition to the examples here, you can find more examples behind these links.
 Update an item by id:
 
 ```js
-const numUpdated = await Person.query()
+const numUpdated = await Movie.query()
   .findById(1)
   .patch({
-    firstName: 'Jennifer'
+    title: 'The Longest Night'
   });
 ```
 
 ```sql
-update "persons" set "firstName" = 'Jennifer' where "id" = 1
+update "movies" set "title" = 'The Longest Night' where "movies"."id" = 1
 ```
 
 Update multiple items:
 
 ```js
-const numUpdated = await Person.query()
-  .patch({ lastName: 'Dinosaur' })
-  .where('age', '>', 60);
+const numUpdated = await Movie.query()
+  .patch({ studioId: 2 })
+  .where('releaseYear', '<', 2020);
 
-console.log('all people over 60 years old are now dinosaurs');
-console.log(numUpdated, 'people were updated');
+console.log('all movies released before 2020 now belong to Harbor Films');
+console.log(numUpdated, 'movies were updated');
 ```
 
 ```sql
-update "persons" set "lastName" = 'Dinosaur' where "age" > 60
+update "movies" set "studioId" = 2 where "releaseYear" < 2020
 ```
 
 Update and fetch an item:
 
 ```js
-const updatedPerson = await Person.query().patchAndFetchById(246, {
-  lastName: 'Updated'
+const updatedPerson = await Person.query().patchAndFetchById(3, {
+  name: 'Lia Reed'
 });
 
-console.log(updatedPerson.lastName); // --> Updated.
+console.log(updatedPerson.name); // --> Lia Reed.
 ```
 
 ```sql
-update "persons" set "lastName" = 'Updated' where "id" = 246
-select "persons".* from "persons" where "id" = 246
+update "people" set "name" = 'Lia Reed' where "people"."id" = 3;
+select "people".* from "people" where "people"."id" = 3
 ```
 
 ### Delete queries
@@ -278,7 +276,7 @@ const numDeleted = await Person.query().deleteById(1);
 ```
 
 ```sql
-delete from "persons" where id = 1
+delete from "people" where "people"."id" = 1
 ```
 
 Delete multiple items:
@@ -286,37 +284,37 @@ Delete multiple items:
 ```js
 const numDeleted = await Person.query()
   .delete()
-  .where(raw('lower("firstName")'), 'like', '%ennif%');
+  .where(raw('lower("name")'), 'like', '%park%');
 
 console.log(numDeleted, 'people were deleted');
 ```
 
 ```sql
-delete from "persons" where lower("firstName") like '%ennif%'
+delete from "people" where lower("name") like '%park%'
 ```
 
 You can always use [subqueries](/recipes/subqueries.html), [raw](/api/objection/#raw), [ref](/api/objection/#ref), [val](/api/objection/#val) and all query building methods with [delete](/api/query-builder/mutate-methods.html#delete) queries, just like with every query in objection. With some databases, you cannot use joins with deletes (db restriction, not objection). You can replace joins with subqueries like this:
 
 ```js
-// This query deletes all people that have a pet named "Fluffy".
+// This query deletes all people that directed a movie titled "Paper Moons".
 await Person.query()
   .delete()
   .whereIn(
     'id',
     Person.query()
-      .select('persons.id')
-      .joinRelated('pets')
-      .where('pets.name', 'Fluffy')
+      .select('people.id')
+      .joinRelated('directedMovies')
+      .where('directedMovies.title', 'Paper Moons')
   );
 ```
 
 ```sql
-delete from "persons"
+delete from "people"
 where "id" in (
-  select "persons"."id"
-  from "persons"
-  inner join "animals" as "pets" on "pets"."ownerId" = "persons"."id"
-  where "pets"."name" = 'Fluffy'
+  select "people"."id"
+  from "people"
+  inner join "movies" as "directedMovies" on "directedMovies"."directorId" = "people"."id"
+  where "directedMovies"."title" = 'Paper Moons'
 )
 ```
 
@@ -324,16 +322,16 @@ where "id" in (
 // This is another way to implement the previous query.
 await Person.query()
   .delete()
-  .whereExists(Person.relatedQuery('pets').where('pets.name', 'Fluffy'));
+  .whereExists(Person.relatedQuery('directedMovies').where('directedMovies.title', 'Paper Moons'));
 ```
 
 ```sql
-delete from "persons"
+delete from "people"
 where exists (
-  select "pets".*
-  from "animals" as "pets"
-  where "pets"."ownerId" = "persons"."id"
-  and "pets"."name" = 'Fluffy'
+  select "directedMovies".*
+  from "movies" as "directedMovies"
+  where "directedMovies"."directorId" = "people"."id"
+  and "directedMovies"."title" = 'Paper Moons'
 )
 ```
 
@@ -356,103 +354,103 @@ In addition to the examples here, you can find more examples behind these links.
 
 ##### Examples
 
-This example fetches the person's pets. `'pets'` is the name of a relation defined in [relationMappings](/api/model/static-properties.html#static-relationmappings).
+This example fetches the movies the person directed. `'directedMovies'` is the name of a relation defined in [relationMappings](/api/model/static-properties.html#static-relationmappings).
 
 ```js
 const person = await Person.query().findById(1);
 ```
 
 ```sql
-select "persons".* from "persons" where "persons"."id" = 1
+select "people".* from "people" where "people"."id" = 1
 ```
 
 ```js
-const dogs = await person
-  .$relatedQuery('pets')
-  .where('species', 'dog')
-  .orderBy('name');
+const longMovies = await person
+  .$relatedQuery('directedMovies')
+  .where('runtimeMinutes', '>', 100)
+  .orderBy('title');
 ```
 
 ```sql
-select "animals".* from "animals"
-where "animals"."ownerId" in (1)
-and "species" = 'dog'
-order by "name" asc
+select "movies".* from "movies"
+where "movies"."directorId" in (1)
+and "runtimeMinutes" > 100
+order by "title" asc
 ```
 
-The above example needed two queries to find pets of a person. You can do this with one single query using the static [relatedQuery](/api/model/static-methods.html#static-relatedquery) method:
+The above example needed two queries to find the movies of a person. You can do this with one single query using the static [relatedQuery](/api/model/static-methods.html#static-relatedquery) method:
 
 ```js
-const dogs = await Person.relatedQuery('pets')
+const longMovies = await Person.relatedQuery('directedMovies')
   .for(1)
-  .where('species', 'dog')
-  .orderBy('name');
+  .where('runtimeMinutes', '>', 100)
+  .orderBy('title');
 ```
 
 ```sql
-select "animals".* from "animals"
-where "animals"."ownerId" in (1)
-and "species" = 'dog'
-order by "name" asc
+select "movies".* from "movies"
+where "movies"."directorId" in (1)
+and "runtimeMinutes" > 100
+order by "title" asc
 ```
 
 With `HasManyRelation`s and `BelongsToOneRelation`s the `relatedQuery` helper may just seem like unnecessary bloat. You can of course simply write the SQL directly. The following code should be clear to anyone even without any objection experience:
 
 ```js
-const dogs = await Pet.query()
-  .where('species', 'dog')
-  .where('ownerId', 1)
-  .orderBy('name')
+const longMovies = await Movie.query()
+  .where('runtimeMinutes', '>', 100)
+  .where('directorId', 1)
+  .orderBy('title')
 ```
 
 ```sql
-select "animals".* from "animals"
-where "species" = 'dog'
-and "ownerId" = 1
-order by "name" asc
+select "movies".* from "movies"
+where "runtimeMinutes" > 100
+and "directorId" = 1
+order by "title" asc
 ```
 
 The `relatedQuery` helper comes in handy with `ManyToManyRelation` where the needed SQL is more complex. it also provides a unified API for all kinds of relations. You can write the same code regardless of the relation type. Or you may simply prefer the `relatedQuery` style. Now back to the examples :)
 
-If you want to fetch dogs for multiple people in one query, you can pass an array of identifiers to the `for` method like this:
+If you want to fetch long movies for multiple people in one query, you can pass an array of identifiers to the `for` method like this:
 
 ```js
-const dogs = await Person.relatedQuery('pets')
-  .for([1, 2])
-  .where('species', 'dog')
-  .orderBy('name');
+const longMovies = await Person.relatedQuery('directedMovies')
+  .for([1, 6])
+  .where('runtimeMinutes', '>', 100)
+  .orderBy('title');
 ```
 
 ```sql
-select "animals".* from "animals"
-where "animals"."ownerId" in (1, 2)
-and "species" = 'dog'
-order by "name" asc
+select "movies".* from "movies"
+where "movies"."directorId" in (1, 6)
+and "runtimeMinutes" > 100
+order by "title" asc
 ```
 
-You can even give it a subquery! The following example fetches all dogs of all people named Jennifer using one single query:
+You can even give it a subquery! The following example fetches all long movies of all people named Ada Brook using one single query:
 
 ```js
 // Note that there is no `await` here. This query does not get executed.
-// jennifersSubQuery is of type QueryBuilder<Person>.
-const jennifersSubQuery = Person.query().where('name', 'Jennifer');
+// adasSubQuery is of type QueryBuilder<Person>.
+const adasSubQuery = Person.query().where('name', 'Ada Brook');
 
 // This is the only executed query in this example.
-const dogs = await Person.relatedQuery('pets')
-  .for(jennifersSubQuery)
-  .where('species', 'dog')
-  .orderBy('name');
+const longMovies = await Person.relatedQuery('directedMovies')
+  .for(adasSubQuery)
+  .where('runtimeMinutes', '>', 100)
+  .orderBy('title');
 ```
 
 ```sql
-select "animals".* from "animals"
-where "animals"."ownerId" in (
-  select "persons"."id"
-  from "persons"
-  where "name" = 'Jennifer'
+select "movies".* from "movies"
+where "movies"."directorId" in (
+  select "people"."id"
+  from "people"
+  where "name" = 'Ada Brook'
 )
-and "species" = 'dog'
-order by "name" asc
+and "runtimeMinutes" > 100
+order by "title" asc
 ```
 
 ### Relation insert queries
@@ -462,52 +460,54 @@ Chain the [insert](/api/query-builder/mutate-methods.html#insert) method to a [r
 
 ##### Examples
 
-Add a pet for a person:
+Add a movie for a director:
 
 ```js
 const person = await Person.query().findById(1);
 ```
 
 ```sql
-select "persons".* from "persons" where "persons"."id" = 1
+select "people".* from "people" where "people"."id" = 1
 ```
 
 ```js
-const fluffy = await person.$relatedQuery('pets').insert({ name: 'Fluffy' });
+const quietHarbor = await person.$relatedQuery('directedMovies').insert({ title: 'Quiet Harbor' });
 ```
 
 ```sql
-insert into "animals" ("name", "ownerId") values ('Fluffy', 1)
+insert into "movies" ("directorId", "title") values (1, 'Quiet Harbor') returning "id"
 ```
 
-Just like with [relation find queries](#relation-find-queries), you can save a query and add a pet for a person using one single query by utilizing the static `relatedQuery` method:
+Just like with [relation find queries](#relation-find-queries), you can save a query and add a movie for a director using one single query by utilizing the static `relatedQuery` method:
 
 ```js
-const fluffy = await Person.relatedQuery('pets')
+const quietHarbor = await Person.relatedQuery('directedMovies')
   .for(1)
-  .insert({ name: 'Fluffy' });
+  .insert({ title: 'Quiet Harbor' });
 ```
 
 ```sql
-insert into "animals" ("name", "ownerId") values ('Fluffy', 1)
+insert into "movies" ("directorId", "title") values (1, 'Quiet Harbor') returning "id"
 ```
 
-If you want to write columns to the join table of a many-to-many relation you first need to specify the columns in the `extra` array of the `through` object in [relationMappings](/api/model/static-properties.html#static-relationmappings) (see the examples behind the link). For example, if you specified an array `extra: ['awesomeness']` in [relationMappings](/api/model/static-properties.html#static-relationmappings) then `awesomeness` is written to the join table in the following example:
+If you want to write columns to the join table of a many-to-many relation you first need to specify the columns in the `extra` array of the `through` object in [relationMappings](/api/model/static-properties.html#static-relationmappings) (see the examples behind the link). For example, the `actedIn` relation of `Person` specifies an array `extra: ['characterName', 'billingOrder']` in its [relationMappings](/api/model/static-properties.html#static-relationmappings), so `characterName` and `billingOrder` are written to the join table in the following example:
 
 ```js
-const movie = await Person.relatedQuery('movies')
-  .for(100)
-  .insert({ name: 'The room', awesomeness: 9001 });
+const movie = await Person.relatedQuery('actedIn')
+  .for(3)
+  .insert({ title: 'Quiet Harbor', characterName: 'Nora', billingOrder: 1 });
 
-console.log('best movie ever was added');
+console.log('Lia Park got a new role');
 ```
 
 ```sql
-insert into "movies" ("name")
-values ('The room')
+insert into "movies" ("title")
+values ('Quiet Harbor')
+returning "id";
 
-insert into "persons_movies" ("movieId", "personId", "awesomeness")
-values (14, 100, 9001)
+insert into "movie_actors" ("billingOrder", "characterName", "movieId", "personId")
+values (1, 'Nora', 4, 3)
+returning "movieId"
 ```
 
 See [this recipe](/recipes/extra-properties.html) for more information about `extra` properties.
@@ -525,147 +525,137 @@ In addition to the examples here, you can find more examples behind these links.
 In the following example we relate an actor to a movie. In this example the relation between `Person` and `Movie` is a many-to-many relation but `relate` also works for all other relation types.
 
 ```js
-const actor = await Person.query().findById(100);
+const actor = await Person.query().findById(5);
 ```
 
 ```sql
-select "persons".* from "persons" where "persons"."id" = 100
+select "people".* from "people" where "people"."id" = 5
 ```
 
 ```js
-const movie = await Movie.query().findById(200);
+const movie = await Movie.query().findById(2);
 ```
 
 ```sql
-select "movies".* from "movies" where "movies"."id" = 200
+select "movies".* from "movies" where "movies"."id" = 2
 ```
 
 ```js
-await actor.$relatedQuery('movies').relate(movie);
+await actor.$relatedQuery('actedIn').relate(movie);
 ```
 
 ```sql
-insert into "persons_movies" ("personId", "movieId") values (100, 200)
+insert into "movie_actors" ("movieId", "personId") values (2, 5) returning "movieId"
 ```
 
-You can also pass the id `200` directly to `relate` instead of passing a model instance. A more objectiony way of doing this would be to once again utilize the static [relatedQuery](/api/model/static-methods.html#static-relatedquery) method:
+You can also pass the id `2` directly to `relate` instead of passing a model instance. A more objectiony way of doing this would be to once again utilize the static [relatedQuery](/api/model/static-methods.html#static-relatedquery) method:
 
 ```js
-await Person.relatedQuery('movies')
-  .for(100)
-  .relate(200);
+await Person.relatedQuery('actedIn')
+  .for(5)
+  .relate(2);
 ```
 
 ```sql
-insert into "persons_movies" ("personId", "movieId") values (100, 200)
+insert into "movie_actors" ("movieId", "personId") values (2, 5) returning "movieId"
 ```
 
-Actually in this case, the cleanest way of all would be to just insert a row to the `persons_movies` table. Note that you can create models for pivot (join) tables too. There's nothing wrong with that.
+Actually in this case, the cleanest way of all would be to just insert a row to the `movie_actors` table. Note that you can create models for pivot (join) tables too. There's nothing wrong with that.
 
-Here's one more example that relates four movies to the first person whose first name Arnold. Note that this query only works on Postgres because on other databases it would require multiple queries.
+Here's one more example that relates two movies to the first person whose name is Nina Cole. Note that this query only works on Postgres because on other databases it would require multiple queries.
 
 ```js
-await Person.relatedQuery('movies')
+await Person.relatedQuery('actedIn')
   .for(
     Person.query()
-      .where('firstName', 'Arnold')
+      .where('name', 'Nina Cole')
       .limit(1)
   )
-  .relate([100, 200, 300, 400]);
+  .relate([1, 2]);
 ```
 
 ### Relation unrelate queries
 
-Unrelating is the inverse of [relating](#relation-relate-queries). For example if an actor is related to a movie through a `movies` relation, unrelating them means removing this association, but neither the movie nor the actor get deleted from the database.
+Unrelating is the inverse of [relating](#relation-relate-queries). For example if an actor is related to a movie through an `actedIn` relation, unrelating them means removing this association, but neither the movie nor the actor get deleted from the database.
 
 ##### Examples
 
-The first example `unrelates` all movies whose name starts with the string 'Terminator' from an actor.
+The first example `unrelates` all movies whose title starts with the string 'The ' from an actor.
 
 ```js
-const actor = await Person.query().findById(100);
+const actor = await Person.query().findById(2);
 ```
 
 ```sql
-select "persons".* from "persons" where "persons"."id" = 100
+select "people".* from "people" where "people"."id" = 2
 ```
 
 ```js
 await actor
-  .$relatedQuery('movies')
+  .$relatedQuery('actedIn')
   .unrelate()
-  .where('name', 'like', 'Terminator%');
+  .where('title', 'like', 'The %');
 ```
 
 ```sql
-delete from "persons_movies"
-where "persons_movies"."movieId" in (
-  select "movies"."id"
+delete from "movie_actors"
+where "movie_actors"."personId" in (2)
+and exists (
+  select 1
   from "movies"
-  inner join "persons_movies" on "movies"."id" = "persons_movies"."movieId"
-  where "persons_movies"."personId" in (100)
-  and "name" like 'Terminator%'
+  where "movies"."id" = "movie_actors"."movieId"
+  and "title" like 'The %'
 )
-and "persons_movies"."personId" in (100)
 ```
 
 The same using the static [relatedQuery](/api/model/static-methods.html#static-relatedquery) method:
 
 ```js
-await Person.relatedQuery('movies')
-  .for(100)
+await Person.relatedQuery('actedIn')
+  .for(2)
   .unrelate()
-  .where('name', 'like', 'Terminator%');
+  .where('title', 'like', 'The %');
 ```
 
 ```sql
-delete from "persons_movies"
-where "persons_movies"."movieId" in (
-  select "movies"."id"
+delete from "movie_actors"
+where "movie_actors"."personId" in (2)
+and exists (
+  select 1
   from "movies"
-  inner join "persons_movies" on "movies"."id" = "persons_movies"."movieId"
-  where "persons_movies"."personId" in (100)
-  and "name" like 'Terminator%'
+  where "movies"."id" = "movie_actors"."movieId"
+  and "title" like 'The %'
 )
-and "persons_movies"."personId" in (100)
 ```
 
-The next query removes all Terminator movies from Arnold Schwarzenegger:
+The next query removes all movies whose title starts with 'The ' from Sam Reed:
 
 ```js
 // Once again, note that we don't await this query. This query
 // is not executed. It's a placeholder that will be used to build
 // a subquery when the `relatedQuery` gets executed.
-const arnold = Person.query().findOne({
-  firstName: 'Arnold',
-  lastName: 'Schwarzenegger'
+const sam = Person.query().findOne({
+  name: 'Sam Reed'
 });
 
-await Person.relatedQuery('movies')
-  .for(arnold)
+await Person.relatedQuery('actedIn')
+  .for(sam)
   .unrelate()
-  .where('name', 'like', 'Terminator%');
+  .where('title', 'like', 'The %');
 ```
 
 ```sql
-delete from "persons_movies"
-where "persons_movies"."movieId" in (
-  select "movies"."id"
-  from "movies"
-  inner join "persons_movies" on "movies"."id" = "persons_movies"."movieId"
-  where "persons_movies"."personId" in (
-    select "persons"."id"
-    from "persons"
-    where "firstName" = 'Arnold'
-    and "lastName" = 'Schwarzenegger'
-  )
-  and "name" like 'Terminator%'
+delete from "movie_actors"
+where "movie_actors"."personId" in (
+  select "people"."id"
+  from "people"
+  where "name" = 'Sam Reed'
 )
-and "persons_movies"."personId" in (
-  select "persons"."id"
-  from "persons"
-  where "firstName" = 'Arnold'
-  and "lastName" = 'Schwarzenegger'
+and exists (
+  select 1
+  from "movies"
+  where "movies"."id" = "movie_actors"."movieId"
+  and "title" like 'The %'
 )
 ```
 
@@ -678,17 +668,17 @@ See the [API documentation](/api/query-builder/mutate-methods.html#update) of `u
 ##### Examples
 
 ```js
-await Person.relatedQuery('pets')
-  .for([1, 2])
-  .patch({ name: raw(`concat(name, ' the doggo')`) })
-  .where('species', 'dog');
+await Person.relatedQuery('directedMovies')
+  .for([1, 6])
+  .patch({ title: raw(`concat(title, ' (restored)')`) })
+  .where('releaseYear', '<', 2020);
 ```
 
 ```sql
-update "animals"
-set "name" = concat(name, ' the doggo')
-where "animals"."ownerId" in (1, 2)
-and "species" = 'dog'
+update "movies"
+set "title" = concat(title, ' (restored)')
+where "movies"."directorId" in (1, 6)
+and "releaseYear" < 2020
 ```
 
 ### Relation delete queries
@@ -700,16 +690,16 @@ See the [API documentation](/api/query-builder/mutate-methods.html#delete) of `d
 ##### Examples
 
 ```js
-await Person.relatedQuery('pets')
-  .for([1, 2])
+await Person.relatedQuery('directedMovies')
+  .for([1, 6])
   .delete()
-  .where('species', 'dog');
+  .where('releaseYear', '<', 2020);
 ```
 
 ```sql
-delete from "animals"
-where "animals"."ownerId" in (1, 2)
-and "species" = 'dog'
+delete from "movies"
+where "movies"."directorId" in (1, 6)
+and "releaseYear" < 2020
 ```
 
 ## Eager loading
@@ -720,19 +710,19 @@ Because the relation expressions are strings (there's also an optional [object n
 
 In TypeScript, the result types only contain the relations the query loaded, and relation expressions are checked at compile time. See [Loaded relations](/guide/relations.html#loaded-relations).
 
-By giving the expression `[pets, children.pets]` for [allowGraph](/api/query-builder/eager-methods.html#allowgraph) the value passed to [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) is allowed to be one of:
+By giving the expression `[directedMovies, mentees.directedMovies]` for [allowGraph](/api/query-builder/eager-methods.html#allowgraph) the value passed to [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) is allowed to be one of:
 
-- `'pets'`
-- `'children'`
-- `'children.pets'`
-- `'[pets, children]'`
-- `'[pets, children.pets]'`
+- `'directedMovies'`
+- `'mentees'`
+- `'mentees.directedMovies'`
+- `'[directedMovies, mentees]'`
+- `'[directedMovies, mentees.directedMovies]'`
 
 Examples of expressions that would cause an error:
 
-- `'movies'`
-- `'children.children'`
-- `'[pets, children.children]'`
+- `'actedIn'`
+- `'mentees.mentees'`
+- `'[directedMovies, mentees.mentees]'`
 - `'notEvenAnExistingRelation'`
 
 In addition to the [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) and [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) methods, relations can be fetched using the [fetchGraph](/api/model/static-methods.html#static-fetchgraph) and
@@ -742,41 +732,41 @@ In addition to the [withGraphFetched](/api/query-builder/eager-methods.html#with
 
 ##### Examples
 
-Fetch the `pets` relation for all results of a query:
+Fetch the `directedMovies` relation for all results of a query:
 
 ```js
-const people = await Person.query().withGraphFetched('pets');
+const people = await Person.query().withGraphFetched('directedMovies');
 
-// Each person has the `pets` property populated with Animal objects related
-// through the `pets` relation.
-console.log(people[0].pets[0].name);
-console.log(people[0].pets[0] instanceof Animal); // --> true
+// Each person has the `directedMovies` property populated with Movie objects
+// related through the `directedMovies` relation.
+console.log(people[0].directedMovies[0].title);
+console.log(people[0].directedMovies[0] instanceof Movie); // --> true
 ```
 
 Fetch multiple relations on multiple levels:
 
 ```js
 const people = await Person.query().withGraphFetched(
-  '[pets, children.[pets, children]]'
+  '[directedMovies, mentees.[directedMovies, mentees]]'
 );
 
-// Each person has the `pets` property populated with Animal objects related
-// through the `pets` relation. The `children` property contains the Person's
-// children. Each child also has the `pets` and `children` relations eagerly
-// fetched.
-console.log(people[0].pets[0].name);
-console.log(people[1].children[2].pets[1].name);
-console.log(people[1].children[2].children[0].name);
+// Each person has the `directedMovies` property populated with Movie objects
+// related through the `directedMovies` relation. The `mentees` property
+// contains the people the person mentors. Each mentee also has the
+// `directedMovies` and `mentees` relations eagerly fetched.
+console.log(people[0].directedMovies[0].title);
+console.log(people[0].mentees[0].name);
+console.log(people[0].mentees[0].mentees[0].name);
 ```
 
 Here's the previous query using the [object notation](/api/types/#relationexpression-object-notation)
 
 ```js
 const people = await Person.query().withGraphFetched({
-  pets: true,
-  children: {
-    pets: true,
-    children: true
+  directedMovies: true,
+  mentees: {
+    directedMovies: true,
+    mentees: true
   }
 });
 ```
@@ -784,33 +774,33 @@ const people = await Person.query().withGraphFetched({
 Fetch one relation recursively:
 
 ```js
-const people = await Person.query().withGraphFetched('[pets, children.^]');
+const people = await Person.query().withGraphFetched('[directedMovies, mentees.^]');
 
-// The children relation is from Person to Person. If we want to fetch the whole
-// descendant tree of a person we can just say "fetch this relation recursively"
-// using the `.^` notation.
+// The mentees relation is from Person to Person. If we want to fetch the whole
+// tree of the people a person mentors, their mentees and so on, we can just say
+// "fetch this relation recursively" using the `.^` notation.
 console.log(
-  people[0].children[0].children[0].children[0].children[0].firstName
+  people[0].mentees[0].mentees[0].name
 );
 ```
 
 Limit recursion to 3 levels:
 
 ```js
-const people = await Person.query().withGraphFetched('[pets, children.^3]');
+const people = await Person.query().withGraphFetched('[directedMovies, mentees.^3]');
 
-console.log(people[0].children[0].children[0].children[0].firstName);
+console.log(people[0].mentees[0].mentees[0].name);
 ```
 
 Relations can be modified using the [modifyGraph](/api/query-builder/eager-methods.html#modifygraph) method:
 
 ```js
 const people = await Person.query()
-  .withGraphFetched('[children.[pets, movies], movies]')
-  .modifyGraph('children.pets', builder => {
-    // Only select pets older than 10 years old for children
-    // and only return their names.
-    builder.where('age', '>', 10).select('name');
+  .withGraphFetched('[mentees.[directedMovies, actedIn], actedIn]')
+  .modifyGraph('mentees.directedMovies', builder => {
+    // Only select movies longer than 100 minutes for mentees
+    // and only return their titles.
+    builder.where('runtimeMinutes', '>', 100).select('title');
   });
 ```
 
@@ -819,35 +809,35 @@ Relations can also be modified using modifiers like this:
 ```js
 const people = await Person.query()
   .withGraphFetched(
-    '[pets(selectName, onlyDogs), children(orderByAge).[pets, children]]'
+    '[directedMovies(selectTitle, onlyLong), mentees(orderByBirthDate).[actedIn, mentees]]'
   )
   .modifiers({
-    selectName: builder => {
-      builder.select('name');
+    selectTitle: builder => {
+      builder.select('title');
     },
 
-    orderByAge: builder => {
-      builder.orderBy('age');
+    orderByBirthDate: builder => {
+      builder.orderBy('birthDate');
     },
 
-    onlyDogs: builder => {
-      builder.where('species', 'dog');
+    onlyLong: builder => {
+      builder.where('runtimeMinutes', '>', 100);
     }
   });
 
-console.log(people[0].children[0].pets[0].name);
-console.log(people[0].children[0].movies[0].id);
+console.log(people[0].directedMovies[0].title);
+console.log(people[0].mentees[0].actedIn[0].id);
 ```
 
 A `limit()` in a modifier limits the rows of all the parents together. [limitPerParent](/api/query-builder/find-methods.html#limitperparent) loads the first rows of each parent instead, in one query:
 
 ```js
-// The three youngest children of each person.
+// The three youngest mentees of each person.
 const people = await Person.query()
-  .withGraphFetched('children(youngest)')
+  .withGraphFetched('mentees(youngest)')
   .modifiers({
     youngest: builder => {
-      builder.orderBy('age').limitPerParent(3);
+      builder.orderBy('birthDate', 'desc').limitPerParent(3);
     }
   });
 ```
@@ -861,28 +851,28 @@ class Person extends Model {
   static get modifiers() {
     return {
       defaultSelects(builder) {
-        builder.select('id', 'firstName');
+        builder.select('id', 'name');
       },
 
-      orderByAge(builder) {
-        builder.orderBy('age');
+      orderByBirthDate(builder) {
+        builder.orderBy('birthDate');
       }
     };
   }
 }
 
-// Animal.js
+// Movie.js
 
-class Animal extends Model {
+class Movie extends Model {
   static get modifiers() {
     return {
-      orderByName(builder) {
-        builder.orderBy('name');
+      orderByTitle(builder) {
+        builder.orderBy('title');
       },
 
       // Note that this modifier takes an argument.
-      onlySpecies(builder, species) {
-        builder.where('species', species);
+      releasedAfter(builder, year) {
+        builder.where('releaseYear', '>', year);
       }
     };
   }
@@ -892,34 +882,33 @@ class Animal extends Model {
 
 const people = await Person.query().modifiers({
   // This way you can bind arguments to modifiers.
-  onlyDogs: query => query.modify('onlySpecies', 'dog')
-}).withGraphFetched(`
-    children(defaultSelects, orderByAge).[
-      pets(onlyDogs, orderByName),
-      movies
+  recent: query => query.modify('releasedAfter', 2020)
+}).withGraphFetched(`[
+    mentees(defaultSelects, orderByBirthDate).[
+      actedIn(recent, orderByTitle),
+      directedMovies
     ]
-  `);
+  ]`);
 
-console.log(people[0].children[0].pets[0].name);
-console.log(people[0].children[0].movies[0].id);
+console.log(people[0].mentees[0].name);
+console.log(people[0].mentees[0].actedIn[0].title);
 ```
 
 Relations can be aliased using `as` keyword:
 
 ```js
 const people = await Person.query().withGraphFetched(`[
-    children(orderByAge) as kids .[
-      pets(filterDogs) as dogs,
-      pets(filterCats) as cats
-
-      movies.[
+    mentees(orderByBirthDate) as students .[
+      actedIn(onlyDramas) as dramas,
+      actedIn(onlyComedies) as comedies,
+      directedMovies.[
         actors
       ]
     ]
   ]`);
 
-console.log(people[0].kids[0].dogs[0].name);
-console.log(people[0].kids[0].movies[0].id);
+console.log(people[0].students[0].dramas[0].title);
+console.log(people[0].students[0].comedies[0].title);
 ```
 
 Example usage for [allowGraph](/api/query-builder/eager-methods.html#allowgraph) in an express route:
@@ -927,7 +916,7 @@ Example usage for [allowGraph](/api/query-builder/eager-methods.html#allowgraph)
 ```js
 expressApp.get('/people', async (req, res) => {
   const people = await Person.query()
-    .allowGraph('[pets, children.pets]')
+    .allowGraph('[directedMovies, mentees.directedMovies]')
     .withGraphFetched(req.query.eager);
 
   res.send(people);
@@ -938,9 +927,9 @@ expressApp.get('/people', async (req, res) => {
 
 ```js
 const people = await Person.query()
-  .withGraphJoined('[pets, children.pets]')
-  .where('pets.age', '>', 10)
-  .where('children:pets.age', '>', 10);
+  .withGraphJoined('[directedMovies, mentees.directedMovies]')
+  .where('directedMovies.releaseYear', '>', 2020)
+  .where('mentees:directedMovies.releaseYear', '>', 2020);
 ```
 
 ## Graph inserts
@@ -963,18 +952,16 @@ You can read more about graph inserts from [this blog post](https://www.vincit.f
 // rows have foreign keys set, but no other columns get fetched from
 // the database. You can use `insertGraphAndFetch` for that.
 const graph = await Person.query().insertGraph({
-  firstName: 'Sylvester',
-  lastName: 'Stallone',
+  name: 'Iris Vale',
 
-  children: [
+  mentees: [
     {
-      firstName: 'Sage',
-      lastName: 'Stallone',
+      name: 'Max Ford',
 
-      pets: [
+      directedMovies: [
         {
-          name: 'Fluffy',
-          species: 'dog'
+          title: 'Quiet Harbor',
+          releaseYear: 2025
         }
       ]
     }
@@ -982,7 +969,7 @@ const graph = await Person.query().insertGraph({
 });
 ```
 
-The query above will insert 'Sylvester', 'Sage' and 'Fluffy' into db and create relationships between them as defined in the [relationMappings](/api/model/static-properties.html#static-relationmappings) of the models. Technically [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) builds a dependency graph from the object graph and inserts the models that don't depend on any other models until the whole graph is inserted.
+The query above will insert 'Iris Vale', 'Max Ford' and 'Quiet Harbor' into db and create relationships between them as defined in the [relationMappings](/api/model/static-properties.html#static-relationmappings) of the models. Technically [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) builds a dependency graph from the object graph and inserts the models that don't depend on any other models until the whole graph is inserted.
 
 If you need to refer to the same model in multiple places you can use the special properties `#id` and `#ref` like this:
 
@@ -990,24 +977,22 @@ If you need to refer to the same model in multiple places you can use the specia
 await Person.query().insertGraph(
   [
     {
-      firstName: 'Jennifer',
-      lastName: 'Lawrence',
+      name: 'Iris Vale',
 
-      movies: [
+      actedIn: [
         {
-          '#id': 'silverLiningsPlaybook',
-          name: 'Silver Linings Playbook',
-          duration: 122
+          '#id': 'quietHarbor',
+          title: 'Quiet Harbor',
+          runtimeMinutes: 104
         }
       ]
     },
     {
-      firstName: 'Bradley',
-      lastName: 'Cooper',
+      name: 'Max Ford',
 
-      movies: [
+      actedIn: [
         {
-          '#ref': 'silverLiningsPlaybook'
+          '#ref': 'quietHarbor'
         }
       ]
     }
@@ -1018,7 +1003,7 @@ await Person.query().insertGraph(
 
 Note that you need to also set the `allowRefs` option to `true` for this to work.
 
-The query above will insert only one movie (the 'Silver Linings Playbook') but both 'Jennifer' and 'Bradley' will have the movie related to them through the many-to-many relation `movies`. The `#id` can be any string. There are no format or length requirements for them. It is quite easy to create circular dependencies using `#id` and `#ref`. Luckily [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) detects them and rejects the query with a clear error message.
+The query above will insert only one movie (the 'Quiet Harbor') but both 'Iris' and 'Max' will have the movie related to them through the many-to-many relation `actedIn`. The `#id` can be any string. There are no format or length requirements for them. It is quite easy to create circular dependencies using `#id` and `#ref`. Luckily [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) detects them and rejects the query with a clear error message.
 
 You can refer to the properties of other models anywhere in the graph using expressions of format `#ref{<id>.<property>}` as long as the reference doesn't create a circular dependency. For example:
 
@@ -1027,13 +1012,12 @@ await Person
   .query()
   .insertGraph([
     {
-      "#id": 'jenni',
-      firstName: 'Jennifer',
-      lastName: 'Lawrence',
+      "#id": 'iris',
+      name: 'Iris Vale',
 
-      pets: [{
-        name: "I am the dog of #ref{jenni.firstName} whose id is #ref{jenni.id}",
-        species: 'dog'
+      directedMovies: [{
+        title: "A movie by #ref{iris.name} whose id is #ref{iris.id}",
+        releaseYear: 2025
       }]
     }
   ], { allowRefs: true });
@@ -1041,20 +1025,19 @@ await Person
 
 Again, make sure you set the `allowRefs` option to `true`.
 
-The query above will insert a pet named `I am the dog of Jennifer whose id is 523` for Jennifer. If `#ref{}` is used within a string, the references are replaced with the referred values inside the string. If the reference string contains nothing but the reference, the referred value is copied to its place preserving its type.
+The query above will insert a movie titled `A movie by Iris Vale whose id is 7` for Iris. If `#ref{}` is used within a string, the references are replaced with the referred values inside the string. If the reference string contains nothing but the reference, the referred value is copied to its place preserving its type.
 
-Existing rows can be related to newly inserted rows by using the `relate` option. `relate` can be `true` in which case all models in the graph that have an identifier get related. `relate` can also be an array of relation paths like `['children', 'children.movies.actors']` in which case only objects in those paths get related even if they have an identifier.
+Existing rows can be related to newly inserted rows by using the `relate` option. `relate` can be `true` in which case all models in the graph that have an identifier get related. `relate` can also be an array of relation paths like `['mentees', 'mentees.actedIn.actors']` in which case only objects in those paths get related even if they have an identifier.
 
 ```js
 await Person.query().insertGraph(
   [
     {
-      firstName: 'Jennifer',
-      lastName: 'Lawrence',
+      name: 'Iris Vale',
 
-      movies: [
+      actedIn: [
         {
-          id: 2636
+          id: 2
         }
       ]
     }
@@ -1065,24 +1048,23 @@ await Person.query().insertGraph(
 );
 ```
 
-The query above would create a new person `Jennifer Lawrence` and add an existing movie (id = 2636) to its `movies` relation. The next query would do the same:
+The query above would create a new person `Iris Vale` and add an existing movie (id = 2) to their `actedIn` relation. The next query would do the same:
 
 ```js
 await Person.query().insertGraph(
   [
     {
-      firstName: 'Jennifer',
-      lastName: 'Lawrence',
+      name: 'Iris Vale',
 
-      movies: [
+      actedIn: [
         {
-          id: 2636
+          id: 2
         }
       ]
     }
   ],
   {
-    relate: ['movies']
+    relate: ['actedIn']
   }
 );
 ```
@@ -1093,17 +1075,16 @@ The `relate` option can also contain nested relations:
 await Person.query().insertGraph(
   [
     {
-      firstName: 'Jennifer',
-      lastName: 'Lawrence',
+      name: 'Iris Vale',
 
-      movies: [
+      actedIn: [
         {
-          name: 'Silver Linings Playbook',
-          duration: 122,
+          title: 'Quiet Harbor',
+          runtimeMinutes: 104,
 
           actors: [
             {
-              id: 2516
+              id: 3
             }
           ]
         }
@@ -1111,7 +1092,7 @@ await Person.query().insertGraph(
     }
   ],
   {
-    relate: ['movies.actors']
+    relate: ['actedIn.actors']
   }
 );
 ```
@@ -1123,17 +1104,16 @@ If you need to mix inserts and relates inside a single relation, you can use the
 ```js
 await Person.query().insertGraph([
   {
-    firstName: 'Jennifer',
-    lastName: 'Lawrence',
+    name: 'Iris Vale',
 
-    movies: [
+    actedIn: [
       {
-        '#dbRef': 2636
+        '#dbRef': 2
       },
       {
         // This will be inserted with an id.
         id: 100,
-        name: 'New movie'
+        title: 'New movie'
       }
     ]
   }
@@ -1180,22 +1160,22 @@ It's also really easy to create a server that doesn't work well with multiple us
 6. Delete the removed rows of `BelongsToOneRelation`s.
 7. Upsert the relations of related models, in nested `upsertGraph` calls.
 
-So a person whose `code` the graph changes gets it before the badges that the graph inserts with that `code` as their foreign key. A relate in step 1 to such an owner waits for step 5.
+So when a relation joins on a column other than the id, like movies that store the `code` of their studio, a studio whose `code` the graph changes gets it before the movies that the graph inserts with that `code` as their foreign key. A relate in step 1 to such an owner waits for step 5.
 
 A `BelongsToOneRelation` row that the graph replaces or removes is deleted after its owner stops referencing it, which works with every foreign key: `ON DELETE CASCADE` doesn't delete the owner too. With `noInsert` or `noRelate`, a replacement that the graph skips doesn't replace the current row either, and the row is kept. Removing the row sets the owner's foreign key to `null` first, like [unrelate](/api/query-builder/mutate-methods.html#unrelate): if the owner's [jsonSchema](/api/model/static-properties.html#static-jsonschema) doesn't allow `null`, the validation fails and nothing is deleted, and a `NOT NULL` column makes the patch fail.
 
-A row that the graph leaves out in one place but relates or patches in another, like a pet that moves from one person to another, is moved there, not deleted. Rows that move to another parent are moved before their old parent is deleted, so they survive `ON DELETE CASCADE` and foreign keys without `ON DELETE` action. New and changed rows can take the unique keys of the rows they replace, and a relate into a `HasOneRelation` waits for the removal of the current related model, so it can take its unique foreign key too.
+A row that the graph leaves out in one place but relates or patches in another, like a movie that moves from one director to another, is moved there, not deleted. Rows that move to another parent are moved before their old parent is deleted, so they survive `ON DELETE CASCADE` and foreign keys without `ON DELETE` action. New and changed rows can take the unique keys of the rows they replace, and a relate into a `HasOneRelation` waits for the removal of the current related model, so it can take its unique foreign key too.
 
-A row related from another owner can't take the unique key of a row that the graph removes in its new place, as the relate runs before the delete. With `unique(ownerId, name)` on the pets, relating person 2's pet `'Fluffy'` to person 1 while dropping person 1's own `'Fluffy'` fails with a `UniqueViolationError`. Delete the conflicting row with a separate query first:
+A row related from another owner can't take the unique key of a row that the graph removes in its new place, as the relate runs before the delete. With `unique(directorId, title)` on the movies, relating person 6's movie `'Paper Moons'` to person 1 while dropping person 1's own `'Paper Moons'` fails with a `UniqueViolationError`. Delete the conflicting row with a separate query first:
 
 ```js
 await Person.transaction(async (trx) => {
-  await Pet.query(trx).delete().where({ ownerId: 1, name: 'Fluffy' });
-  await Person.query(trx).upsertGraph({ id: 1, pets: [{ id: 1 }, { id: 2 }] }, { relate: true });
+  await Movie.query(trx).delete().where({ directorId: 1, title: 'Paper Moons' });
+  await Person.query(trx).upsertGraph({ id: 1, directedMovies: [{ id: 1 }, { id: 3 }] }, { relate: true });
 });
 ```
 
-A relation whose key is in a json column, like `join: { from: 'persons.id', to: 'pets.data:ownerId' }`, is related and unrelated by writing that key only, so the other values of the column are kept. The key is written as a [field expression](/api/types/#type-fieldexpression) when the graph gives the column nothing else; if the graph or a `$beforeUpdate()` hook gives the column other values, the column is written whole.
+A relation whose key is in a json column, like `join: { from: 'people.id', to: 'movies.metadata:directorId' }`, is related and unrelated by writing that key only, so the other values of the column are kept. The key is written as a [field expression](/api/types/#type-fieldexpression) when the graph gives the column nothing else; if the graph or a `$beforeUpdate()` hook gives the column other values, the column is written whole.
 
 ##### Examples
 
@@ -1203,48 +1183,43 @@ For the following examples, assume this is the content of the database:
 
 ```js
 [{
-  id: 1,
-  firstName: 'Jennifer',
-  lastName: 'Aniston',
+  id: 2,
+  name: 'Sam Reed',
 
   // This is a BelongsToOneRelation
-  parent: {
-    id: 2,
-    firstName: 'Nancy',
-    lastName: 'Dow'
+  mentor: {
+    id: 1,
+    name: 'Ada Brook'
   },
 
   // This is a HasManyRelation
-  pets: [{
-    id: 1,
-    name: 'Doggo',
-    species: 'Dog',
-  }, {
-    id: 2,
-    name: 'Kat',
-    species: 'Cat',
+  mentees: [{
+    id: 5,
+    name: 'Nina Cole'
   }],
 
   // This is a ManyToManyRelation
-  movies: [{
+  actedIn: [{
     id: 1,
-    name: 'Horrible Bosses',
+    title: 'The Long Night',
 
     reviews: [{
       id: 1,
-      title: 'Meh',
-      stars: 3,
-      text: 'Meh'
+      score: 9,
+      body: 'Gripping.'
+    }, {
+      id: 2,
+      score: 7,
+      body: 'Slow start.'
     }]
   }, {
-    id: 2,
-    name: 'Wanderlust',
+    id: 3,
+    title: 'Paper Moons',
 
     reviews: [{
-      id: 2,
-      title: 'Brilliant',
-      stars: 5,
-      text: 'Makes me want to travel'
+      id: 4,
+      score: 4,
+      body: 'Not funny.'
     }]
   }]
 }]
@@ -1258,62 +1233,54 @@ By default [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) met
 // rows have foreign keys set but no other columns get fetched from
 // the database. You can use `upsertGraphAndFetch` for that.
 const graph = await Person.query().upsertGraph({
-  // This updates the `Jennifer Aniston` person since the id property is present.
-  id: 1,
-  firstName: 'Jonnifer',
+  // This updates the `Sam Reed` person since the id property is present.
+  id: 2,
+  name: 'Samuel Reed',
 
-  parent: {
+  mentor: {
     // This also gets updated since the id property is present. If no id was given
-    // here, Nancy Dow would get deleted, a new Person John Aniston would
-    // get inserted and related to Jennifer.
-    id: 2,
-    firstName: 'John',
-    lastName: 'Aniston'
+    // here, Ada Brook would get deleted, a new person Ada Brooks would
+    // get inserted and related to Sam.
+    id: 1,
+    name: 'Ada Brooks'
   },
 
-  // Notice that Kat the Cat is not listed in `pets`. It will get deleted.
-  pets: [
+  // Notice that Nina Cole is not listed in `mentees`. She will get deleted.
+  mentees: [
     {
-      // Jennifer just got a new pet. Insert it and relate it to Jennifer. Notice
+      // Sam just got a new mentee. Insert her and relate her to Sam. Notice
       // that there is no id!
-      name: 'Wolfgang',
-      species: 'Dog'
-    },
-    {
-      // It turns out Doggo is a cat. Update it.
-      id: 1,
-      species: 'Cat'
+      name: 'Iris Vale',
+      birthDate: '1988-04-14'
     }
   ],
 
-  // Notice that Wanderlust is missing from the list. It will get deleted.
-  // It is also worth mentioning that the Wanderlust's `reviews` or any
-  // other relations are NOT recursively deleted (unless you have
-  // defined `ON DELETE CASCADE` or other hooks in the db).
-  movies: [
+  // Notice that The Long Night is missing from the list. It will get deleted.
+  // It is also worth mentioning that objection doesn't recursively delete
+  // The Long Night's `reviews` or any other relations. Here the database
+  // deletes them, since the tables reference movies with `ON DELETE CASCADE`.
+  actedIn: [
     {
-      id: 1,
+      id: 3,
 
       // Upsert graphs can be arbitrarily deep. This modifies the
-      // reviews of "Horrible Bosses".
+      // reviews of "Paper Moons".
       reviews: [
         {
           // Update a review.
-          id: 1,
-          stars: 2,
-          text: 'Even more Meh'
+          id: 4,
+          score: 5,
+          body: 'Funnier the second time.'
         },
         {
           // And insert another one.
-          stars: 5,
-          title: 'Loved it',
-          text: 'Best movie ever'
+          score: 9,
+          body: 'Best movie ever'
         },
         {
           // And insert a third one.
-          stars: 4,
-          title: '4 / 5',
-          text: 'Would see again'
+          score: 8,
+          body: 'Would see again'
         }
       ]
     }
@@ -1331,54 +1298,48 @@ const options = {
 
 await Person.query().upsertGraph(
   {
-    // This updates the `Jennifer Aniston` person since the id property is present.
-    id: 1,
-    firstName: 'Jonnifer',
+    // This updates the `Sam Reed` person since the id property is present.
+    id: 2,
+    name: 'Samuel Reed',
 
-    // Unrelate the parent. This doesn't delete it.
-    parent: null,
+    // Unrelate the mentor. This doesn't delete her.
+    mentor: null,
 
-    // Notice that Kat the Cat is not listed in `pets`. It will get unrelated.
-    pets: [
+    // Notice that Nina Cole is not listed in `mentees`. She will get unrelated.
+    mentees: [
       {
-        // Jennifer just got a new pet. Insert it and relate it to Jennifer. Notice
+        // Sam just got a new mentee. Insert her and relate her to Sam. Notice
         // that there is no id!
-        name: 'Wolfgang',
-        species: 'Dog'
-      },
-      {
-        // It turns out Doggo is a cat. Update it.
-        id: 1,
-        species: 'Cat'
+        name: 'Iris Vale',
+        birthDate: '1988-04-14'
       }
     ],
 
-    // Notice that Wanderlust is missing from the list. It will get unrelated.
-    movies: [
+    // Notice that The Long Night is missing from the list. It will get unrelated.
+    actedIn: [
       {
-        id: 1,
+        id: 3,
 
         // Upsert graphs can be arbitrarily deep. This modifies the
-        // reviews of "Horrible Bosses".
+        // reviews of "Paper Moons".
         reviews: [
           {
             // Update a review.
-            id: 1,
-            stars: 2,
-            text: 'Even more Meh'
+            id: 4,
+            score: 5,
+            body: 'Funnier the second time.'
           },
           {
             // And insert another one.
-            stars: 5,
-            title: 'Loved it',
-            text: 'Best movie ever'
+            score: 9,
+            body: 'Best movie ever'
           }
         ]
       },
       {
-        // This is some existing movie that isn't currently related to Jennifer.
+        // This is some existing movie that Sam doesn't act in yet.
         // It will get related.
-        id: 1253
+        id: 2
       }
     ]
   },
@@ -1391,58 +1352,51 @@ await Person.query().upsertGraph(
 ```js
 const options = {
   // Only enable `unrelate` functionality for these two paths.
-  unrelate: ['pets', 'movies.reviews'],
-  // Only enable `relate` functionality for 'movies' relation.
-  relate: ['movies'],
-  // Disable deleting for movies.
-  noDelete: ['movies']
+  unrelate: ['mentees', 'actedIn.reviews'],
+  // Only enable `relate` functionality for 'actedIn' relation.
+  relate: ['actedIn'],
+  // Disable deleting for actedIn.
+  noDelete: ['actedIn']
 };
 
 await Person.query().upsertGraph(
   {
-    id: 1,
+    id: 2,
 
-    // This gets deleted since `unrelate` list doesn't have 'parent' in it
+    // This gets deleted since `unrelate` list doesn't have 'mentor' in it
     // and deleting is the default behaviour.
-    parent: null,
+    mentor: null,
 
-    // Notice that Kat the Cat is not listed in `pets`. It will get unrelated.
-    pets: [
-      {
-        // It turns out Doggo is a cat. Update it.
-        id: 1,
-        species: 'Cat'
-      }
-    ],
+    // Notice that Nina Cole is not listed in `mentees`. She will get unrelated.
+    mentees: [],
 
-    // Notice that Wanderlust is missing from the list. It will NOT get unrelated
-    // or deleted since `unrelate` list doesn't contain `movies` and `noDelete`
+    // Notice that The Long Night is missing from the list. It will NOT get unrelated
+    // or deleted since `unrelate` list doesn't contain `actedIn` and `noDelete`
     // list does.
-    movies: [
+    actedIn: [
       {
-        id: 1,
+        id: 3,
 
         // Upsert graphs can be arbitrarily deep. This modifies the
-        // reviews of "Horrible Bosses".
+        // reviews of "Paper Moons".
         reviews: [
           {
             // Update a review.
-            id: 1,
-            stars: 2,
-            text: 'Even more Meh'
+            id: 4,
+            score: 5,
+            body: 'Funnier the second time.'
           },
           {
             // And insert another one.
-            stars: 5,
-            title: 'Loved it',
-            text: 'Best movie ever'
+            score: 9,
+            body: 'Best movie ever'
           }
         ]
       },
       {
-        // This is some existing movie that isn't currently related to Jennifer.
+        // This is some existing movie that Sam doesn't act in yet.
         // It will get related.
-        id: 1253
+        id: 2
       }
     ]
   },
@@ -1450,7 +1404,7 @@ await Person.query().upsertGraph(
 );
 ```
 
-The models below a model that gets related are upserted against the current relations of that model, with the options of their own relation paths. If movie 1253 above had `reviews`, they would be upserted as the reviews of that movie: reviews with an id need to be related to it already, unless the `relate` option covers them, and its current reviews that are missing from the list get deleted, or unrelated with the `unrelate` option.
+The models below a model that gets related are upserted against the current relations of that model, with the options of their own relation paths. If movie 2 above had `reviews`, they would be upserted as the reviews of that movie: reviews with an id need to be related to it already, unless the `relate` option covers them, and its current reviews that are missing from the list get deleted, or unrelated with the `unrelate` option.
 
 You can disable updates, inserts, deletes etc. for the whole [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) operation or for individual relations by using the `noUpdate`, `noInsert`, `noDelete` etc. options. See [UpsertGraphOptions](/api/types/#type-upsertgraphoptions) docs for more info.
 
@@ -1461,21 +1415,23 @@ The options say what happens to all the rows of a relation that a graph leaves o
 ```js
 await Person.query().upsertGraph(
   {
-    id: 1,
-    pets: [
+    id: 2,
+    actedIn: [
       // Deleted, though noDelete is set.
-      { id: 2, '#delete': true },
+      { id: 1, '#delete': true },
       // Unrelated, though noUnrelate is set.
       { id: 3, '#unrelate': true },
+    ],
+    mentees: [
       // Kept, and patched as usual.
-      { id: 4, name: 'Fluffy' },
+      { id: 5, birthDate: '1999-05-21' },
     ],
   },
   { noDelete: true, noUnrelate: true },
 );
 ```
 
-With these options, the pets that the list leaves out stay where they are, so a list of only the rows to change is enough: `pets: [{ id: 2, '#delete': true }]` deletes pet 2 and nothing else. Without them, the rows left out are deleted as usual.
+With these options, the movies that the list leaves out stay where they are, so a list of only the rows to change is enough: `actedIn: [{ id: 1, '#delete': true }]` deletes movie 1 and nothing else. Without them, the rows left out are deleted as usual.
 
 How the markers work:
 
@@ -1491,10 +1447,10 @@ How the markers work:
 
 ```js
 await Person.query().upsertGraph(
-  { id: 1, pets: [{ id: 2 }, { name: 'Fluffy' }] },
+  { id: 1, directedMovies: [{ id: 2 }, { title: 'Quiet Harbor' }] },
   { noInsert: true },
 );
-// ValidationError: the model at pets.1 isn't written in strict mode:
+// ValidationError: the model at directedMovies.1 isn't written in strict mode:
 // noInsert turns off its insert
 ```
 
@@ -1502,7 +1458,7 @@ In strict mode, these throw:
 
 - a model that no option inserts, relates or patches;
 - an option that the method doesn't take, like `relat: true`, or `unrelate` passed to `insertGraph()`;
-- a relation path in an option that names a relation the model doesn't have, like `noInsert: ['petz']`;
+- a relation path in an option that names a relation the model doesn't have, like `noInsert: ['mentess']`;
 - in `insertGraph()`, new models below a related model, which it doesn't insert. These throw with `strict: false` too.
 
 A relation path of `''` names the root models, like `insertMissing: ['']`.
@@ -1510,9 +1466,10 @@ A relation path of `''` names the root models, like `insertMissing: ['']`.
 With `strict: false`, the graph methods skip these parts as 4.x did:
 
 ```js
-// Inserts nothing below person 1, and patches pet 2.
+// Skips the insert of 'Quiet Harbor', keeps movie 2 as it is, and
+// deletes movie 1, which the list leaves out.
 await Person.query().upsertGraph(
-  { id: 1, pets: [{ id: 2 }, { name: 'Fluffy' }] },
+  { id: 1, directedMovies: [{ id: 2 }, { title: 'Quiet Harbor' }] },
   { noInsert: true, strict: false },
 );
 ```
