@@ -24,7 +24,7 @@ npm start
 
 We also have a [typescript version](https://github.com/abedmurrar/objection.js/tree/main/examples/koa-ts) of the example.
 
-Also check out our [API reference](/api/query-builder/) and [recipe book](/recipes/raw-queries.html).
+Also check out our [API reference](/api/query-builder/) and [recipe book](/recipes/).
 
 If installing the example project seems like too much work, here is a simple standalone example. Just copy this into a file and run it. It uses two tables of [the example schema](/guide/example-schema) that the rest of these docs use: `people` and `movies`, related by the director of each movie.
 

@@ -83,4 +83,6 @@ What you don't get:
 - **A query language of its own.** SQL is the query language. You don't have to write SQL strings: the query builder is [knex](https://knexjs.org), and the [raw](/api/objection/#raw) helper is there for anything it can't express.
 - **A database schema generated from the models.** That gets in the way as soon as things aren't trivial, so the schema is left to you. knex has a great [migration tool](https://knexjs.org/guide/migrations.html) for this job.
 
+Looking for how to do something? [Find a recipe](/recipes/): upserts, soft deletes, locking, reports, trees and more, with code that is tested on every database.
+
 The best way to get started is the [example project](https://github.com/abedmurrar/objection.js/tree/main/examples/koa). There's also a [TypeScript version](https://github.com/abedmurrar/objection.js/tree/main/examples/koa-ts).

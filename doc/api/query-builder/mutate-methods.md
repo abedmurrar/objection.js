@@ -907,7 +907,7 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#truncate)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#onconflict)
 
-Use `insert(...).onConflict(columns).merge()` to upsert. It works on postgres, MySQL and SQLite. On MySQL it compiles to `on duplicate key update`, and the columns don't appear in the SQL. See [Upserts](/fork/knex.md#upserts).
+Use `insert(...).onConflict(columns).merge()` to upsert. It works on postgres, MySQL and SQLite. On MySQL it compiles to `on duplicate key update`, and the columns don't appear in the SQL. See [Upserts](/fork/knex.md#upserts), and the recipe [upserts and bulk writes](/recipes/upserts-and-bulk-writes.md) for counters and imports.
 
 ##### Return value
 

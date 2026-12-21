@@ -268,3 +268,7 @@ try {
   );
 }
 ```
+
+## Locks and deadlocks
+
+A transaction alone doesn't stop two users from overwriting each other's changes. See [locking and concurrent updates](/recipes/locking-and-concurrent-updates.md) for version columns, row locks, job queues and retrying after a deadlock.

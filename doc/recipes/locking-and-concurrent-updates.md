@@ -1,0 +1,228 @@
+# Locking and concurrent updates
+
+Two people open the same movie, both save, and the first one's change is gone. This page shows how to prevent that, from the cheapest way to the strictest, and how to share a queue of jobs between workers. The examples use the [example schema](/guide/example-schema.md).
+
+| You want to | Use |
+| --- | --- |
+| add to a number, or flip a status | [one update](#let-the-database-do-it) |
+| save a form that was open for a while | [a version column](#a-version-column) |
+| read a row, decide, then write it | [forUpdate()](#locking-the-row) |
+| hand out jobs to several workers | [skipLocked()](#a-queue-of-jobs) |
+
+## Let the database do it
+
+Reading a value, changing it in JavaScript and writing it back loses updates that happen in between. An expression in the `patch()` doesn't:
+
+```js
+// Wrong: another request can change the runtime between the two queries.
+const movie = await Movie.query().findById(1);
+await movie.$query().patch({ runtimeMinutes: movie.runtimeMinutes + 13 });
+
+// Right: one query, and the database adds.
+await Movie.query()
+  .findById(1)
+  .patch({ runtimeMinutes: Movie.ref('runtimeMinutes').plus(13) });
+```
+
+A condition works the same way. Only one of two requests at the same time gets the free slot, and the other one gets a count of 0:
+
+```js
+const updated = await Movie.query().findById(3).whereNull('releaseYear').patch({ releaseYear: 2027 });
+
+if (updated === 0) {
+  console.log('Somebody else has set the year');
+}
+```
+
+## A version column
+
+A lock can't stay open while a person fills in a form. Instead, count the changes of each row, and only save when the row still has the version that the form was opened with. This is called optimistic locking:
+
+```js
+await knex.schema.alterTable('movies', (table) => {
+  table.integer('version').notNullable().defaultTo(1);
+});
+
+async function saveMovie({ id, version, ...changes }) {
+  const updated = await Movie.query()
+    .findById(id)
+    .where('version', version)
+    .patch({ ...changes, version: Movie.ref('version').plus(1) });
+
+  if (updated === 0) {
+    // Changed by someone else since it was read, or deleted.
+    const error = new Error('The movie was changed by someone else. Reload it and try again.');
+    error.statusCode = 409;
+    throw error;
+  }
+}
+```
+
+The client gets the `version` with the movie, and sends it back when it saves:
+
+```js
+const { id, version } = await Movie.query().findById(1);
+
+await saveMovie({ id, version, title: 'The Longest Night' }); // the first one saves
+
+try {
+  await saveMovie({ id, version, title: 'A Long Night' }); // the second one is told
+} catch (err) {
+  console.log(err.statusCode); // 409
+}
+```
+
+This only protects writes that check the version, so make every write of the table go through `saveMovie()`.
+
+## Locking the row
+
+When code has to read a row and decide before it writes, lock the row in a transaction. [forUpdate()](/api/query-builder/find-methods.html#forupdate) makes others who want to lock or change the row wait until the transaction ends:
+
+```js
+const maxReviews = 3;
+
+async function addReview(movieId, review) {
+  return Movie.transaction(async (trx) => {
+    const movie = await Movie.query(trx).findById(movieId).forUpdate().throwIfNotFound();
+    const count = await movie.$relatedQuery('reviews', trx).resultSize();
+
+    if (count >= maxReviews) {
+      throw new Error('This movie has enough reviews');
+    }
+
+    return movie.$relatedQuery('reviews', trx).insert(review);
+  });
+}
+
+await addReview(1, { score: 8 });
+```
+
+Without the lock, two requests could both count 2 reviews and both insert one. The lock on the movie makes them take turns.
+
+- Pass `trx` to every query. A lock without a transaction is released as soon as its query ends.
+- Lock first, and read after it. On MySQL and MariaDB, the first plain read of a transaction decides what its later plain reads see, so a count from before the lock stays old.
+- Everybody who adds reviews has to lock the movie. A plain read doesn't wait for a lock.
+- Keep the transaction short, and don't call another service inside it: the others are waiting.
+- `forUpdate()` locks the rows of the main query, not the relations that `withGraphFetched()` loads.
+- SQLite has no row locks, as it allows one writer at a time. `forUpdate()` does nothing there.
+
+`noWait()` fails right away instead of waiting, for a user who'd rather hear "somebody is editing this":
+
+<!-- doc-test: only postgres mysql -->
+
+```js
+await Movie.transaction(async (trx) => {
+  const movie = await Movie.query(trx).findById(1).forUpdate().noWait();
+  await movie.$query(trx).patch({ runtimeMinutes: 130 });
+});
+```
+
+## A queue of jobs
+
+[skipLocked()](/api/query-builder/find-methods.html#skiplocked) passes over the rows that others have locked. Several workers can then take jobs from one table, and no two of them get the same job:
+
+```js
+await knex.schema.createTable('jobs', (table) => {
+  table.increments('id').primary();
+  table.string('task').notNullable();
+  table.string('status').notNullable().defaultTo('waiting');
+  table.index(['status', 'id']);
+});
+
+class Job extends Model {
+  static tableName = 'jobs';
+}
+
+await Job.query().insert([{ task: 'resize poster 1' }, { task: 'resize poster 2' }]);
+```
+
+<!-- doc-test: only postgres mysql -->
+
+```js
+async function takeJob() {
+  return Job.transaction(async (trx) => {
+    const job = await Job.query(trx)
+      .where('status', 'waiting')
+      .orderBy('id')
+      .limit(1)
+      .first()
+      .forUpdate()
+      .skipLocked();
+
+    if (job) {
+      await job.$query(trx).patch({ status: 'running' });
+    }
+
+    return job;
+  });
+}
+
+const jobs = await Promise.all([takeJob(), takeJob()]);
+console.log(jobs[0].id !== jobs[1].id); // true
+```
+
+Keep the `limit(1)`. `first()` only picks the first row of the result, so without the limit, one worker locks every waiting job, and the others get nothing.
+
+MySQL can end one of two `takeJob()` calls with a deadlock when many workers ask at once, so [retry it](#retrying-after-a-deadlock).
+
+The transaction only marks the job. The work itself comes after it, so that a slow job doesn't hold a lock and a connection. A worker that crashes leaves its job `running`: store when it started, and put old ones back to `waiting`.
+
+`skipLocked()` needs MySQL 8, MariaDB 10.6 or Postgres, and knex throws on SQLite.
+
+## Retrying after a deadlock
+
+Two transactions that wait for each other's locks are a deadlock. The database ends it by failing one of them, which is safe to run again from the start:
+
+```js
+const retryable = new Set([
+  'ER_LOCK_DEADLOCK', // MySQL and MariaDB
+  '40P01', // Postgres: deadlock
+  '40001', // Postgres: serialization failure
+]);
+
+async function withRetry(work, attempts = 3) {
+  for (let attempt = 1; ; ++attempt) {
+    try {
+      return await Movie.transaction(work);
+    } catch (err) {
+      // objection wraps the errors of the driver in a DBError.
+      const code = err.nativeError?.code ?? err.code;
+
+      if (attempt === attempts || !retryable.has(code)) {
+        throw err;
+      }
+
+      // Wait a little, and not the same time as the other one.
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * 50 * attempt));
+    }
+  }
+}
+
+await withRetry(async (trx) => {
+  await Movie.query(trx).findById(1).patch({ runtimeMinutes: 128 });
+  await Movie.query(trx).findById(2).patch({ runtimeMinutes: 102 });
+});
+```
+
+<!-- doc-test: run
+let runs = 0;
+const result = await withRetry(async () => {
+  if (++runs < 3) {
+    throw Object.assign(new Error('deadlock'), { nativeError: { code: 'ER_LOCK_DEADLOCK' } });
+  }
+  return 'done';
+});
+if (runs !== 3 || result !== 'done') {
+  throw new Error('withRetry() should have retried twice');
+}
+-->
+
+Run the whole transaction again, not only the query that failed, since its earlier queries were rolled back. Don't send emails or call other services inside, as they'd happen twice.
+
+Deadlocks get rare when every transaction locks its rows in the same order, for example by id.
+
+## Related recipes
+
+- [Transactions](/guide/transactions.md)
+- [Error handling](/recipes/error-handling.md): the error classes and their properties
+- [Upserts and bulk writes](/recipes/upserts-and-bulk-writes.md): counters without locks

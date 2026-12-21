@@ -173,6 +173,8 @@ On SQLite and MySQL, `hasReviews` and `hasGoodReviews` are `0` or `1`. On postgr
 
 ## Filtered aggregates
 
+For whole reports built from these, see [reports and totals](/recipes/reports-and-totals.md).
+
 Aggregate functions have a `filter(condition)` method that only aggregates the rows matching the condition. This works with `fn.count()`, `fn.sum()`, `fn.avg()`, `fn.min()`, `fn.max()`, `fn.countDistinct()`, `fn.groupConcat()`, `fn.jsonArrayAgg()`, `fn.std()`, `fn.variance()`, and the others. It's written as `CASE WHEN condition THEN value END`, so it works on every database. A second `filter()` adds its condition with `AND`. On non-aggregate functions, `filter()` throws.
 
 `fn.count()` without arguments is `COUNT(*)`.

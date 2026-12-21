@@ -1,1 +1,82 @@
-raw-queries.md
+# Find a recipe
+
+Short, complete answers to things that apps need, from the first query to production. Their code runs in the tests on SQLite, MySQL, MariaDB and Postgres, on the [example schema](/guide/example-schema.md).
+
+New to objection? Start with [getting started](/guide/getting-started.md), and then read the [tips that are easy to miss](/recipes/tips.md).
+
+## Writing queries
+
+| I want to | Recipe |
+| --- | --- |
+| use an SQL function or a piece of raw SQL | [Raw queries](/recipes/raw-queries.md) |
+| mix `and` with `or` | [Precedence and parentheses](/recipes/precedence-and-parentheses.md) |
+| compare with the result of another query | [Subqueries](/recipes/subqueries.md) |
+| select or filter by a joined table | [Joins](/recipes/joins.md) |
+| reuse a filter in many queries | [Modifiers](/recipes/modifiers.md) |
+| get averages, counts, a top 3 or a running total | [Reports and totals](/recipes/reports-and-totals.md) |
+| add my own methods to queries | [Custom query builder](/recipes/custom-query-builder.md) |
+
+## Relations
+
+| I want to | Recipe |
+| --- | --- |
+| find rows by what they're related to | [Relation subqueries](/recipes/relation-subqueries.md) |
+| load only the latest 3 comments of each post | [The latest rows of each parent](/recipes/latest-rows-per-parent.md) |
+| load categories in categories, or nested replies | [Trees and hierarchies](/recipes/trees-and-hierarchies.md) |
+| store more columns in a join table | [Join table extra properties](/recipes/extra-properties.md) |
+| let comments belong to posts, photos or anything | [Polymorphic associations](/recipes/polymorphic-associations.md) |
+| relate three tables through one join table | [Ternary relationships](/recipes/ternary-relationships.md) |
+
+## Writing data
+
+| I want to | Recipe |
+| --- | --- |
+| insert a row, or update it if it exists | [Upserts and bulk writes](/recipes/upserts-and-bulk-writes.md) |
+| count views or likes without losing any | [Counters](/recipes/upserts-and-bulk-writes.md#counters) |
+| import thousands of rows | [Importing many rows](/recipes/upserts-and-bulk-writes.md#importing-many-rows), or [large graphs](/recipes/large-graph-inserts.md) with their relations |
+| save a form with a list, like tags or a cast | [Syncing a relation](/recipes/syncing-a-relation.md) |
+| stop two users from overwriting each other | [A version column](/recipes/locking-and-concurrent-updates.md#a-version-column) |
+| build a job queue on a table | [A queue of jobs](/recipes/locking-and-concurrent-updates.md#a-queue-of-jobs) |
+| retry after a deadlock | [Retrying after a deadlock](/recipes/locking-and-concurrent-updates.md#retrying-after-a-deadlock) |
+| hide deleted rows and restore them | [Soft deletes](/recipes/soft-deletes.md) |
+| get the changed rows back from a write | [PostgreSQL "returning" tricks](/recipes/returning-tricks.md) |
+
+## JSON
+
+| I want to | Recipe |
+| --- | --- |
+| search and sort by a field of a JSON column | [JSON queries](/recipes/json-queries.md) |
+| store a plain string in a JSON column | [JSON columns that hold strings](/recipes/json-string-columns.md) |
+| make JSON queries fast on Postgres | [Indexing PostgreSQL JSONB columns](/recipes/indexing-postgresql-jsonb-columns.md) |
+
+## Models
+
+| I want to | Recipe |
+| --- | --- |
+| use another id column than `id` | [Custom id column](/recipes/custom-id-column.md) |
+| use an id of several columns | [Composite keys](/recipes/composite-keys.md) |
+| set `createdAt` and `updatedAt` | [Timestamps](/recipes/timestamps.md) |
+| give a property a default | [Default values](/recipes/default-values.md) |
+| validate with my own rules or library | [Custom validation](/recipes/custom-validation.md) |
+| keep `snake_case` in the database and `camelCase` in the code | [Snake case to camel case conversion](/recipes/snake-case-to-camel-case-conversion.md) |
+| write a plugin in TypeScript | [TypeScript plugins](/recipes/plugins.md) |
+
+## In an app
+
+| I want to | Recipe |
+| --- | --- |
+| let a client filter and sort a list, safely | [Filtering and sorting from a request](/recipes/filtering-and-sorting.md) |
+| page a list, or scroll it without end | [Paging](/recipes/paging.md) |
+| turn database errors into responses | [Error handling](/recipes/error-handling.md) |
+| give each customer a database | [Multitenancy using multiple databases](/recipes/multitenancy-using-multiple-databases.md) |
+| test a query without a database | [Testing the SQL of a query](/recipes/testing-sql.md) |
+
+## Speed and monitoring
+
+| I want to | Recipe |
+| --- | --- |
+| spend less time building the same query | [Caching the SQL of small queries](/recipes/sql-cache.md) |
+| read a million rows without running out of memory | [Streaming](/recipes/streaming.md) |
+| see each query in my monitoring | [Tracing](/recipes/tracing.md) |
+
+Is something missing? [Open an issue](https://github.com/abedmurrar/objection.js/issues) and say what you wanted to do.
