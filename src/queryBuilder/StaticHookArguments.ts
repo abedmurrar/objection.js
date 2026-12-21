@@ -87,11 +87,24 @@ class StaticHookArguments {
       // The value the query was resolved with, e.g. by `cancelQuery()` or the
       // 0 of a patch of only join table extras, isn't the result of the find
       // query either (dito a7f584ad).
-      return this[BUILDER_SYMBOL]
-        .toFindQuery()
-        .clearResolve()
-        .clearWithGraphFetched()
-        .runAfter(asArray);
+      const findQuery = this[BUILDER_SYMBOL].toFindQuery().clearResolve().clearWithGraphFetched();
+
+      // The rows are found for the hook, not loaded into the relation property
+      // of the owners: after `$relatedQuery('pets').delete()`, the owner kept the
+      // deleted pets. A write on the find query, like the `patch()` of a soft
+      // delete, had its count assigned to the owners as rows, and threw.
+      findQuery.forEachOperation(
+        (op) => 'assignResultToOwner' in op,
+        (op) => {
+          (op as unknown as { assignResultToOwner: boolean }).assignResultToOwner = false;
+        },
+      );
+
+      // A find query resolves to an array. A write on it, like
+      // `asFindQuery().patch()`, resolves to its count, not `[count]`.
+      return findQuery.runAfter((result: unknown, builder: QueryBuilder) =>
+        builder.isFind() ? asArray(result) : result,
+      );
     };
   }
 
