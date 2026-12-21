@@ -144,13 +144,16 @@ console.log(people[0].directedMovies[0].actors[0].id);
 ```
 
 ```js [Functions]
-// The modifiers as functions in `$modify`, without naming them first.
+// The modifiers as functions in `$modify`, without registering them with
+// `modifiers()` first.
+const selectTitle = (builder) => builder.select('title', 'id');
+const goodReviews = (builder) => builder.where('score', '>=', 7);
+const orderByScore = (builder) => builder.orderBy('score');
+
 const people = await Person.query().withGraphFetched({
   directedMovies: {
-    $modify: (builder) => builder.select('title', 'id'),
-    reviews: {
-      $modify: [(builder) => builder.where('score', '>=', 7), (builder) => builder.orderBy('score')],
-    },
+    $modify: selectTitle,
+    reviews: { $modify: [goodReviews, orderByScore] },
     actors: true,
   },
 });
@@ -277,16 +280,13 @@ console.log(people[0].directedMovies[0].actors[0].id);
 ```js [Functions]
 // Names and functions can be mixed in `$modify`. A function can pass the
 // arguments of a model modifier, so `modifiers()` isn't needed.
+const releasedAfter2020 = (builder) => builder.modify('releasedAfter', 2020);
+const minScore7 = (builder) => builder.modify('minScore', 7);
+
 const people = await Person.query().withGraphFetched({
   directedMovies: {
-    $modify: [
-      'defaultSelects',
-      'orderByReleaseYear',
-      (builder) => builder.modify('releasedAfter', 2020),
-    ],
-    reviews: {
-      $modify: [(builder) => builder.modify('minScore', 7), 'orderByScore'],
-    },
+    $modify: ['defaultSelects', 'orderByReleaseYear', releasedAfter2020],
+    reviews: { $modify: [minScore7, 'orderByScore'] },
     actors: true,
   },
 });
@@ -371,12 +371,16 @@ console.log(people[0].films[0].actors[0].id);
 ```
 
 ```js [Functions]
+const orderByReleaseYear = (builder) => builder.orderBy('releaseYear');
+const goodReviews = (builder) => builder.where('score', '>=', 7);
+const badReviews = (builder) => builder.where('score', '<', 4);
+
 const people = await Person.query().withGraphFetched({
   films: {
     $relation: 'directedMovies',
-    $modify: (builder) => builder.orderBy('releaseYear'),
-    praise: { $relation: 'reviews', $modify: (builder) => builder.where('score', '>=', 7) },
-    complaints: { $relation: 'reviews', $modify: (builder) => builder.where('score', '<', 4) },
+    $modify: orderByReleaseYear,
+    praise: { $relation: 'reviews', $modify: goodReviews },
+    complaints: { $relation: 'reviews', $modify: badReviews },
     actors: { actedIn: true },
   },
 });

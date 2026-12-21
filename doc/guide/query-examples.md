@@ -957,11 +957,13 @@ console.log(people[0].mentees[0].actedIn[0].id);
 ```
 
 ```js [Functions]
+const selectTitle = (builder) => builder.select('title');
+const longerThan100Minutes = (builder) => builder.where('runtimeMinutes', '>', 100);
+const orderByBirthDate = (builder) => builder.orderBy('birthDate');
+
 const people = await Person.query().withGraphFetched({
-  directedMovies: {
-    $modify: [(builder) => builder.select('title'), (builder) => builder.where('runtimeMinutes', '>', 100)],
-  },
-  mentees: { $modify: (builder) => builder.orderBy('birthDate'), actedIn: true, mentees: true },
+  directedMovies: { $modify: [selectTitle, longerThan100Minutes] },
+  mentees: { $modify: orderByBirthDate, actedIn: true, mentees: true },
 });
 
 console.log(people[0].directedMovies[0].title);
@@ -998,8 +1000,10 @@ const people = await Person.query()
 
 ```js [Function]
 // The three youngest mentees of each person.
+const youngestThree = (builder) => builder.orderBy('birthDate', 'desc').limitPerParent(3);
+
 const people = await Person.query().withGraphFetched({
-  mentees: { $modify: (builder) => builder.orderBy('birthDate', 'desc').limitPerParent(3) },
+  mentees: { $modify: youngestThree },
 });
 ```
 
@@ -1115,10 +1119,12 @@ console.log(people[0].mentees[0].actedIn[0].title);
 
 // Names and functions can be mixed in `$modify`, and a function can pass the
 // arguments of a model modifier, so `modifiers()` isn't needed.
+const releasedAfter2020 = (query) => query.modify('releasedAfter', 2020);
+
 const people = await Person.query().withGraphFetched({
   mentees: {
     $modify: ['defaultSelects', 'orderByBirthDate'],
-    actedIn: { $modify: [(query) => query.modify('releasedAfter', 2020), 'orderByTitle'] },
+    actedIn: { $modify: [releasedAfter2020, 'orderByTitle'] },
     directedMovies: true,
   },
 });

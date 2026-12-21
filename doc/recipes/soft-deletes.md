@@ -148,9 +148,11 @@ console.log(withHistory.reviews.length); // 1
 ```
 
 ```js [Function]
+const includeDeleted = (query) => query.withDeleted();
+
 const withHistory = await Movie.query()
   .findById(1)
-  .withGraphFetched({ reviews: { $modify: (query) => query.withDeleted() } });
+  .withGraphFetched({ reviews: { $modify: includeDeleted } });
 
 console.log(withHistory.reviews.length); // 1
 ```

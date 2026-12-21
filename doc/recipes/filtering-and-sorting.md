@@ -211,11 +211,11 @@ console.log(movies[0].actors[0].contact); // undefined
 ```
 
 ```js [Function]
+const selectIdAndName = (query) => query.select('people.id', 'people.name');
+
 const movies = await Movie.query()
   .select('id', 'title')
-  .withGraphFetched({
-    actors: { $modify: (query) => query.select('people.id', 'people.name') },
-  });
+  .withGraphFetched({ actors: { $modify: selectIdAndName } });
 
 console.log(movies[0].actors[0].contact); // undefined
 ```
