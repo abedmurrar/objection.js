@@ -53,6 +53,12 @@ function copyHiddenProperties(modelClass: ModelClass, BoundModelClass: ModelClas
     modelClass.getValidator();
   }
 
+  // The same for the cache of the table metadata: metadata that the class or
+  // one of its bound classes fetches later is found by the others.
+  if (!Object.hasOwn(modelClass, '$$tableMetadata')) {
+    defineNonEnumerableProperty(modelClass, '$$tableMetadata', new Map());
+  }
+
   for (const prop of staticHiddenProps) {
     // $$relations is bound separately, see `bindRelations()`.
     if (Object.hasOwn(modelClass, prop) && prop !== '$$relations') {
