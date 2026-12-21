@@ -1,0 +1,45 @@
+name: release-soft-delete
+
+# Publishes @abedmurrar/objection-soft-delete (packages/objection-soft-delete)
+# when a tag objection-soft-delete-v<version> is pushed. See RELEASING.md.
+
+on:
+  push:
+    tags: ['objection-soft-delete-v*']
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and provenance
+
+    defaults:
+      run:
+        working-directory: packages/objection-soft-delete
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          registry-url: https://registry.npmjs.org
+
+      - name: Check the tag
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "objection-soft-delete-v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "The tag $GITHUB_REF_NAME doesn't match the version $version in package.json."
+            exit 1
+          fi
+
+      # Trusted publishing, as in release.yml. The first version was published
+      # by hand, since npm configures a trusted publisher on an existing package.
+      - name: Publish to npm
+        run: npm publish --provenance --access public

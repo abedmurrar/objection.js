@@ -43,6 +43,7 @@ Releases are published under npm's `latest` dist-tag. Prereleases, when there ar
 | [The first related rows of each parent](../api/query-builder/find-methods.md#limitperparent) | `limitPerParent(n)` in a query of a relation loads the first `n` related rows of each owner, in one query with `row_number()`, where `limit(n)` limits the rows of all owners together. |
 | [Tracing](../recipes/tracing.md)          | Every query is published on the `objection:query` tracing channel of `node:diagnostics_channel`, with its model, relation and SQL but not its values, for OpenTelemetry and APM tools.                                           |
 | [Ported from ditojs/objection](./dito.md) | Fixes and options ported from Jürg Lehni's fork, which publishes the `objection` package, like `snakeCaseMappers({ preserveJsonKeys: true })` and `noDoubleUnderscores`, with links to the original commits.                                                                                                              |
+| [Plugins](../guide/plugins.md)            | `@abedmurrar/objection-soft-delete`, a soft delete plugin with `withDeleted()`, `onlyDeleted()`, `restore()` and `hardDelete()`, and which community plugins work with this package. |
 | [TypeScript](./typescript.md)             | Relations inferred from `relationMappings`, results that only contain loaded relations, checked relation expressions, modifiers and `Model.ref()` columns, typed `fn`/`ref` results, and a simpler custom query builder setup. |
 
 ## Compared with objection.js 3.1.5

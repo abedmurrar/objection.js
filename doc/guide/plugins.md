@@ -2,6 +2,30 @@
 
 A curated list of plugins and modules for objection. Only plugins that follow [the best practices](/guide/plugins.html#plugin-development-best-practices) are accepted on this list. Other modules like plugins for other frameworks and things that cannot be implemented following the best practices are an exception to this rule. If you are a developer of or otherwise know of a good plugin/module for objection, please create a pull request or an issue to get it added to this list.
 
+## Plugins of this package
+
+These are written for `@abedmurrar/objection`, and tested with it on every database it supports. Their code is in the [packages](https://github.com/abedmurrar/objection.js/tree/main/packages) folder of the repository.
+
+### objection-soft-delete
+
+[@abedmurrar/objection-soft-delete](https://github.com/abedmurrar/objection.js/tree/main/packages/objection-soft-delete): `delete()` sets a column to the time of the delete instead of deleting the rows, and every find leaves the deleted rows out, also in relations and graphs. The query builder gets `withDeleted()`, `onlyDeleted()`, `restore()` and `hardDelete()`, typed for TypeScript.
+
+```js
+const softDelete = require('@abedmurrar/objection-soft-delete');
+
+class Review extends softDelete()(Model) {
+  static tableName = 'reviews';
+}
+
+await Review.query().deleteById(1); // sets deletedAt
+await Review.query().withDeleted(); // finds it too
+await Review.query().findById(1).restore();
+```
+
+See [its README](https://github.com/abedmurrar/objection.js/tree/main/packages/objection-soft-delete#readme) for the rest, and the [soft deletes recipe](/recipes/soft-deletes.md) for how it works.
+
+## Community plugins
+
 These plugins are written for objection.js 3 or older. Each one below was run against this package (5.1.0) on SQLite, and the list says which ones work.
 
 To use them, install this package under the name `objection`, as described in [Installation](/guide/installation.html), and add an `overrides` entry to your `package.json`:
@@ -20,7 +44,7 @@ To use them, install this package under the name `objection`, as described in [I
 
 Without the alias, a plugin that imports from `'objection'`, like objection-filter and objectionjs-graphql, gets objection.js 3 installed next to this package as its peer dependency, and uses that one. Without `overrides`, `npm install` stops with `ERESOLVE`, because the plugins ask for `objection@^3` or older.
 
-## 3rd party plugins
+### 3rd party plugins
 
 | Plugin | What it does | With this package |
 | --- | --- | --- |
@@ -30,9 +54,9 @@ Without the alias, a plugin that imports from `'objection'`, like objection-filt
 | [objection-password](https://github.com/scoutforpets/objection-password) | Password hashing with bcrypt | Works: hashing on insert and patch, `verifyPassword()` |
 | [objection-unique](https://github.com/seegno/objection-unique) | Unique validation | Works, also in transactions |
 | [objection-visibility](https://github.com/oscaroox/objection-visibility) | Hidden and visible properties in JSON | Works |
-| [objection-soft-delete](https://github.com/griffinpp/objection-soft-delete) | Soft deletes | **Doesn't work** with objection.js 3 or later: `delete()` calls `mergeContext()`, which 3.0 removed, and its `deleted` and `notDeleted` filters use `namedFilters`, which `modifiers` replaced. See the [soft deletes recipe](/recipes/soft-deletes.md) instead. |
+| [objection-soft-delete](https://github.com/griffinpp/objection-soft-delete) | Soft deletes | **Doesn't work** with objection.js 3 or later: `delete()` calls `mergeContext()`, which 3.0 removed, and its `deleted` and `notDeleted` filters use `namedFilters`, which `modifiers` replaced. Use [objection-soft-delete](#objection-soft-delete) of this package instead. |
 
-## Other 3rd party modules
+### Other 3rd party modules
 
 | Module | What it does | With this package |
 | --- | --- | --- |
