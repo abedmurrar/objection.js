@@ -2294,6 +2294,87 @@ module.exports = (session) => {
           });
         });
       });
+
+      // A soft delete, as the docs of the static hooks show it: the hook turns
+      // the delete into a patch of the rows it would delete.
+      describe('asFindQuery().patch() in place of the delete', () => {
+        const softDelete = async ({ asFindQuery, cancelQuery }) => {
+          cancelQuery(await asFindQuery().patch({ name: 'deleted' }));
+        };
+
+        // Sorted here: the databases sort lower and upper case differently.
+        const namesOf = async (model) => (await model.query()).map((row) => row.name).sort();
+
+        it('resolves to the count, not an array, for a delete with conditions', async () => {
+          Pet.beforeDelete = createHookSpy(softDelete);
+
+          const count = await Pet.query().whereIn('species', ['dog', 'cat']).delete();
+
+          expect(count).to.equal(2);
+          expect(await namesOf(Pet)).to.eql(['Jamie', 'Rob', 'deleted', 'deleted']);
+        });
+
+        it('patches the related rows of $relatedQuery().delete()', async () => {
+          Pet.beforeDelete = createHookSpy(softDelete);
+          const jennifer = await Person.query().findOne({ name: 'Jennifer' });
+
+          const count = await jennifer.$relatedQuery('pets').where('species', 'dog').delete();
+
+          expect(count).to.equal(1);
+          expect(await namesOf(Pet)).to.eql(['Cato', 'Jamie', 'Rob', 'deleted']);
+        });
+
+        it('patches the related rows of a many to many $relatedQuery().delete()', async () => {
+          Movie.beforeDelete = createHookSpy(softDelete);
+          const jennifer = await Person.query().findOne({ name: 'Jennifer' });
+
+          const count = await jennifer
+            .$relatedQuery('movies')
+            .where('name', 'Hungergames')
+            .delete();
+
+          expect(count).to.equal(1);
+          expect(await namesOf(Movie)).to.contain('deleted');
+          expect(await namesOf(Movie)).to.not.contain('Hungergames');
+          expect(await namesOf(Movie)).to.contain('Silver Linings Playbook');
+        });
+
+        it('patches the related rows of a static relatedQuery().delete()', async () => {
+          Pet.beforeDelete = createHookSpy(softDelete);
+          const jennifer = await Person.query().findOne({ name: 'Jennifer' });
+
+          const count = await Person.relatedQuery('pets').for(jennifer.id).delete();
+
+          expect(count).to.equal(2);
+          expect(await namesOf(Pet)).to.eql(['Jamie', 'Rob', 'deleted', 'deleted']);
+        });
+
+        it('patches the rows that upsertGraph() removes', async () => {
+          Pet.beforeDelete = createHookSpy(softDelete);
+          const jennifer = await Person.query()
+            .findOne({ name: 'Jennifer' })
+            .withGraphFetched('pets');
+          const doggo = jennifer.pets.find((pet) => pet.name === 'Doggo');
+
+          await Person.query().upsertGraph({ id: jennifer.id, pets: [{ id: doggo.id }] });
+
+          expect(await namesOf(Pet)).to.eql(['Doggo', 'Jamie', 'Rob', 'deleted']);
+        });
+      });
+
+      it("asFindQuery() of $relatedQuery().delete() doesn't load the rows into the owner", async () => {
+        let found;
+        Pet.beforeDelete = createHookSpy(async ({ asFindQuery }) => {
+          found = await asFindQuery();
+        });
+        const jennifer = await Person.query().findOne({ name: 'Jennifer' });
+
+        await jennifer.$relatedQuery('pets').where('species', 'dog').delete();
+
+        expect(found.map((pet) => pet.name)).to.eql(['Doggo']);
+        // The deleted pet used to end up in `jennifer.pets`.
+        expect(jennifer.pets).to.equal(undefined);
+      });
     });
 
     describe('afterDelete', () => {

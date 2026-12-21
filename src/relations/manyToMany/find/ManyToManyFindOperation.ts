@@ -22,6 +22,13 @@ class ManyToManyFindOperation extends RelationFindOperation {
   }
 
   onBuild(builder: RelationQueryBuilder): void {
+    if (!builder.isFind()) {
+      // A write on the find query of `asFindQuery()`, like the patch of a soft
+      // delete. The write joins the join table and filters by the owners in its
+      // own subquery, where a second join would be ambiguous.
+      return;
+    }
+
     const relatedModelClass = this.relation.relatedModelClass;
 
     this.maybeApplyAlias(builder);
