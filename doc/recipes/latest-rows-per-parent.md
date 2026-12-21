@@ -6,7 +6,9 @@ A list page often shows a few related rows of each item: the three latest review
 
 In a modifier of `withGraphFetched()`, the related rows of all the movies are read with one query, so `limit()` limits them all together:
 
-```js
+::: code-group
+
+```js [String]
 // Wrong: 3 reviews in all, not 3 of each movie.
 const movies = await Movie.query()
   .withGraphFetched('reviews(latest)')
@@ -15,11 +17,31 @@ const movies = await Movie.query()
   });
 ```
 
+```js [Object]
+// Wrong: 3 reviews in all, not 3 of each movie.
+const movies = await Movie.query()
+  .withGraphFetched({ reviews: { $modify: 'latest' } })
+  .modifiers({
+    latest: (query) => query.orderBy('createdAt', 'desc').limit(3),
+  });
+```
+
+```js [Function]
+// Wrong: 3 reviews in all, not 3 of each movie.
+const movies = await Movie.query().withGraphFetched({
+  reviews: { $modify: (query) => query.orderBy('createdAt', 'desc').limit(3) },
+});
+```
+
+:::
+
 ## limitPerParent()
 
 `limitPerParent(n)` keeps the first `n` rows of each owner, in the order of the query:
 
-```js
+::: code-group
+
+```js [String]
 const movies = await Movie.query()
   .withGraphFetched('reviews(latest)')
   .modifiers({
@@ -30,6 +52,32 @@ for (const movie of movies) {
   console.log(movie.title, movie.reviews.map((review) => review.score));
 }
 ```
+
+```js [Object]
+const movies = await Movie.query()
+  .withGraphFetched({ reviews: { $modify: 'latest' } })
+  .modifiers({
+    latest: (query) => query.orderBy('createdAt', 'desc').orderBy('id', 'desc').limitPerParent(3),
+  });
+
+for (const movie of movies) {
+  console.log(movie.title, movie.reviews.map((review) => review.score));
+}
+```
+
+```js [Function]
+const movies = await Movie.query().withGraphFetched({
+  reviews: {
+    $modify: (query) => query.orderBy('createdAt', 'desc').orderBy('id', 'desc').limitPerParent(3),
+  },
+});
+
+for (const movie of movies) {
+  console.log(movie.title, movie.reviews.map((review) => review.score));
+}
+```
+
+:::
 
 The database numbers the reviews of each movie with `row_number()` in a subquery, and the query returns only the first three of each, so the other reviews aren't sent or made into models:
 
@@ -67,7 +115,9 @@ console.log(reviews.map((review) => `${review.movieId}: ${review.score}`));
 
 In a many-to-many relation, the query can order by the extra columns of the join table. The two top-billed actors of each movie:
 
-```js
+::: code-group
+
+```js [String]
 const movies = await Movie.query()
   .withGraphFetched('actors(topBilled)')
   .modifiers({
@@ -78,6 +128,30 @@ for (const movie of movies) {
   console.log(movie.title, movie.actors.map((actor) => `${actor.name} as ${actor.characterName}`));
 }
 ```
+
+```js [Object]
+const movies = await Movie.query()
+  .withGraphFetched({ actors: { $modify: 'topBilled' } })
+  .modifiers({
+    topBilled: (query) => query.orderBy('movie_actors.billingOrder').limitPerParent(2),
+  });
+
+for (const movie of movies) {
+  console.log(movie.title, movie.actors.map((actor) => `${actor.name} as ${actor.characterName}`));
+}
+```
+
+```js [Function]
+const movies = await Movie.query().withGraphFetched({
+  actors: { $modify: (query) => query.orderBy('movie_actors.billingOrder').limitPerParent(2) },
+});
+
+for (const movie of movies) {
+  console.log(movie.title, movie.actors.map((actor) => `${actor.name} as ${actor.characterName}`));
+}
+```
+
+:::
 
 A person who acts in several of the movies counts for each of them.
 

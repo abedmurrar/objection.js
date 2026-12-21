@@ -175,7 +175,9 @@ inner join `movies` as `other` on json_extract(`movies`.`metadata`, '$.genres[0]
 
 The `on` option of `joinRelated()` and its variants adds conditions to the `ON` clause of a joined table, by the table's alias. A left join then filters the related rows without dropping the owners, and the conditions can compare the related table with its owner, which a modifier in the relation expression can't, since it filters the related table in a subquery of its own.
 
-```js
+::: code-group
+
+```js [String]
 // Every person, with their mentees who are older than they are, or named Nina Cole.
 await Person.query()
   .select('people.id', 'mentees.name as menteeName')
@@ -186,6 +188,20 @@ await Person.query()
     },
   });
 ```
+
+```js [Object]
+// Every person, with their mentees who are older than they are, or named Nina Cole.
+await Person.query()
+  .select('people.id', 'mentees.name as menteeName')
+  .leftJoinRelated({ mentees: true }, {
+    on: {
+      mentees: (join) =>
+        join.on('mentees.birthDate', '<', 'people.birthDate').orOnVal('mentees.name', 'Nina Cole'),
+    },
+  });
+```
+
+:::
 
 ```sql
 select `people`.`id`, `mentees`.`name` as `menteeName` from `people`

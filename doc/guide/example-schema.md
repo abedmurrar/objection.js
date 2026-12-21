@@ -63,7 +63,9 @@ Model.knex(knex);
 
 One `insertGraph()` writes a movie with each of its relations. The `#id` and `#ref` make the director the mentor of the first actor:
 
-```js
+::: code-group
+
+```js [String]
 const movie = await Movie.query().insertGraph(
   {
     title: 'The Long Night',
@@ -92,3 +94,42 @@ const found = await Movie.query()
   .findById(movie.id)
   .withGraphFetched('[director.agency, actors, producers, studio, reviews, poster]');
 ```
+
+```js [Object]
+const movie = await Movie.query().insertGraph(
+  {
+    title: 'The Long Night',
+    releaseYear: 2024,
+    runtimeMinutes: 128,
+    metadata: { budget: 40000000, genres: ['drama', 'thriller'] },
+    studio: { name: 'North Pictures', country: 'Canada' },
+    director: {
+      '#id': 'director',
+      name: 'Ada Brook',
+      awards: ['Best Director'],
+      agency: { name: 'Bright Talent' },
+    },
+    actors: [
+      { name: 'Sam Reed', characterName: 'Jonah', billingOrder: 1, mentor: { '#ref': 'director' } },
+      { name: 'Lia Park', characterName: 'Mara', billingOrder: 2 },
+    ],
+    producers: [{ name: 'Omar Hale', credit: 'executive producer' }],
+    reviews: [{ score: 9, body: 'Gripping.' }],
+    poster: { url: 'https://example.com/long-night.jpg' },
+  },
+  { allowRefs: true },
+);
+
+const found = await Movie.query()
+  .findById(movie.id)
+  .withGraphFetched({
+    director: { agency: true },
+    actors: true,
+    producers: true,
+    studio: true,
+    reviews: true,
+    poster: true,
+  });
+```
+
+:::

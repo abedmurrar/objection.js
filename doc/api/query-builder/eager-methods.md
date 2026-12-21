@@ -44,7 +44,9 @@ Note that while [withGraphJoined](/api/query-builder/eager-methods.html#withgrap
 
 Fetches all people named Ada Brook with all the movies they directed. `'directedMovies'` is the name of the relation defined in [relationMappings](/api/model/static-properties.html#static-relationmappings).
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query()
   .where('name', 'Ada Brook')
   .withGraphFetched('directedMovies');
@@ -52,33 +54,46 @@ const people = await Person.query()
 console.log(people[0].directedMovies[0].title);
 ```
 
+```js [Object]
+const people = await Person.query()
+  .where('name', 'Ada Brook')
+  .withGraphFetched({ directedMovies: true });
+
+console.log(people[0].directedMovies[0].title);
+```
+
+:::
+
 Fetch `directedMovies` relation for each result Person and `reviews` and `actors`
 relations for all the movies.
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query().withGraphFetched('directedMovies.[reviews, actors]');
 
 console.log(people[0].directedMovies[0].reviews[0].body);
 console.log(people[0].directedMovies[0].actors[0].id);
 ```
 
-[Relation expressions](/api/types/#relationexpression-object-notation) can also be objects. This is equivalent to the previous example:
-
-```js
+```js [Object]
 const people = await Person.query().withGraphFetched({
-  directedMovies: {
-    reviews: true,
-    actors: true
-  }
+  directedMovies: { reviews: true, actors: true },
 });
 
 console.log(people[0].directedMovies[0].reviews[0].body);
 console.log(people[0].directedMovies[0].actors[0].id);
 ```
 
+:::
+
+Each example shows the expression as a string and as an object: both are [relation expressions](/api/types/#type-relationexpression) and load the same relations. The object notation can also take modifier functions in `$modify`, where the string takes only names.
+
 Relation results can be filtered and modified by giving modifier function names as arguments for the relations:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query()
   .withGraphFetched(
     'directedMovies(selectTitleAndId).[reviews(onlyGood, orderByScore), actors]'
@@ -101,9 +116,56 @@ console.log(people[0].directedMovies[0].reviews[0].body);
 console.log(people[0].directedMovies[0].actors[0].id);
 ```
 
+```js [Object]
+const people = await Person.query()
+  .withGraphFetched({
+    directedMovies: {
+      $modify: 'selectTitleAndId',
+      reviews: { $modify: ['onlyGood', 'orderByScore'] },
+      actors: true,
+    },
+  })
+  .modifiers({
+    selectTitleAndId(builder) {
+      builder.select('title', 'id');
+    },
+
+    orderByScore(builder) {
+      builder.orderBy('score');
+    },
+
+    onlyGood(builder) {
+      builder.where('score', '>=', 7);
+    }
+  });
+
+console.log(people[0].directedMovies[0].reviews[0].body);
+console.log(people[0].directedMovies[0].actors[0].id);
+```
+
+```js [Functions]
+// The modifiers as functions in `$modify`, without naming them first.
+const people = await Person.query().withGraphFetched({
+  directedMovies: {
+    $modify: (builder) => builder.select('title', 'id'),
+    reviews: {
+      $modify: [(builder) => builder.where('score', '>=', 7), (builder) => builder.orderBy('score')],
+    },
+    actors: true,
+  },
+});
+
+console.log(people[0].directedMovies[0].reviews[0].body);
+console.log(people[0].directedMovies[0].actors[0].id);
+```
+
+:::
+
 Reusable modifiers can be defined for a model class using [modifiers](/api/model/static-properties.html#static-modifiers). Also see the [modifiers recipe](/recipes/modifiers.md).
 
-```js
+::: code-group
+
+```js [String]
 class Movie extends Model {
   static get modifiers() {
     return {
@@ -157,9 +219,89 @@ console.log(people[0].directedMovies[0].reviews[0].body);
 console.log(people[0].directedMovies[0].actors[0].id);
 ```
 
+```js [Object]
+class Movie extends Model {
+  static get modifiers() {
+    return {
+      // Note that this modifier takes an argument!
+      releasedAfter(builder, year) {
+        builder.where('releaseYear', '>', year);
+      },
+
+      defaultSelects(builder) {
+        builder.select('id', 'title', 'releaseYear');
+      },
+
+      orderByReleaseYear(builder) {
+        builder.orderBy('releaseYear');
+      }
+    };
+  }
+}
+
+class Review extends Model {
+  static get modifiers() {
+    return {
+      orderByScore(builder) {
+        builder.orderBy('score');
+      },
+
+      minScore(builder, score) {
+        builder.where('score', '>=', score);
+      }
+    };
+  }
+}
+
+const people = await Person.query().modifiers({
+  // You can bind arguments to Model modifiers like this
+  releasedAfter2020(builder) {
+    builder.modify('releasedAfter', 2020);
+  },
+
+  goodReviews(builder) {
+    builder.modify('minScore', 7);
+  }
+}).withGraphFetched({
+  directedMovies: {
+    $modify: ['defaultSelects', 'orderByReleaseYear', 'releasedAfter2020'],
+    reviews: { $modify: ['goodReviews', 'orderByScore'] },
+    actors: true,
+  },
+});
+
+console.log(people[0].directedMovies[0].reviews[0].body);
+console.log(people[0].directedMovies[0].actors[0].id);
+```
+
+```js [Functions]
+// Names and functions can be mixed in `$modify`. A function can pass the
+// arguments of a model modifier, so `modifiers()` isn't needed.
+const people = await Person.query().withGraphFetched({
+  directedMovies: {
+    $modify: [
+      'defaultSelects',
+      'orderByReleaseYear',
+      (builder) => builder.modify('releasedAfter', 2020),
+    ],
+    reviews: {
+      $modify: [(builder) => builder.modify('minScore', 7), 'orderByScore'],
+    },
+    actors: true,
+  },
+});
+
+console.log(people[0].directedMovies[0].reviews[0].body);
+console.log(people[0].directedMovies[0].actors[0].id);
+```
+
+:::
+
 Filters can also be registered using the [modifyGraph](/api/query-builder/eager-methods.html#modifygraph) method:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query()
   .withGraphFetched('directedMovies.[reviews, actors]')
   .modifyGraph('directedMovies', builder => {
@@ -175,9 +317,29 @@ console.log(people[0].directedMovies[0].reviews[0].body);
 console.log(people[0].directedMovies[0].actors[0].id);
 ```
 
+```js [Object]
+// The same modifiers as functions in `$modify`, without modifyGraph().
+const people = await Person.query().withGraphFetched({
+  directedMovies: {
+    // Order the movies by release year and only select id.
+    $modify: (builder) => builder.orderBy('releaseYear').select('id'),
+    // Only select `reviews` and `actors` whose id > 1 for the movies.
+    reviews: { $modify: (builder) => builder.where('id', '>', 1) },
+    actors: { $modify: (builder) => builder.where('id', '>', 1) },
+  },
+});
+
+console.log(people[0].directedMovies[0].reviews[0].body);
+console.log(people[0].directedMovies[0].actors[0].id);
+```
+
+:::
+
 Relations can be given aliases using the `as` keyword:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query().withGraphFetched(`[
     directedMovies(orderByReleaseYear) as films .[
       reviews(goodReviews) as praise,
@@ -193,9 +355,43 @@ console.log(people[0].films[0].praise[0].body);
 console.log(people[0].films[0].actors[0].id);
 ```
 
+```js [Object]
+const people = await Person.query().withGraphFetched({
+  films: {
+    $relation: 'directedMovies',
+    $modify: 'orderByReleaseYear',
+    praise: { $relation: 'reviews', $modify: 'goodReviews' },
+    complaints: { $relation: 'reviews', $modify: 'badReviews' },
+    actors: { actedIn: true },
+  },
+});
+
+console.log(people[0].films[0].praise[0].body);
+console.log(people[0].films[0].actors[0].id);
+```
+
+```js [Functions]
+const people = await Person.query().withGraphFetched({
+  films: {
+    $relation: 'directedMovies',
+    $modify: (builder) => builder.orderBy('releaseYear'),
+    praise: { $relation: 'reviews', $modify: (builder) => builder.where('score', '>=', 7) },
+    complaints: { $relation: 'reviews', $modify: (builder) => builder.where('score', '<', 4) },
+    actors: { actedIn: true },
+  },
+});
+
+console.log(people[0].films[0].praise[0].body);
+console.log(people[0].films[0].actors[0].id);
+```
+
+:::
+
 Eager loading is optimized to avoid the N + 1 queries problem. Consider this query:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query()
   .where('id', 1)
   .withGraphFetched('mentees.mentees');
@@ -203,6 +399,17 @@ const people = await Person.query()
 console.log(people[0].mentees.length); // --> 10
 console.log(people[0].mentees[9].mentees.length); // --> 10
 ```
+
+```js [Object]
+const people = await Person.query()
+  .where('id', 1)
+  .withGraphFetched({ mentees: { mentees: true } });
+
+console.log(people[0].mentees.length); // --> 10
+console.log(people[0].mentees[9].mentees.length); // --> 10
+```
+
+:::
 
 The person has 10 mentees and they all have 10 mentees. The query above will return 100 database rows but will generate only three database queries when using `withGraphFetched` and only one query when using `withGraphJoined`.
 
@@ -220,12 +427,23 @@ As mentioned, this method uses [SQL joins](https://www.postgresql.org/docs/12/tu
 
 By default left join is used but you can define the join type using the [joinOperation](/api/types/#type-graphoptions) option. It applies to the relations of the call it's passed to, so one query can join some relations with `innerJoin` and others with `leftJoin`:
 
-```js
+::: code-group
+
+```js [String]
 // People who have directed movies, with the movies they acted in if they have any.
 const people = await Person.query()
   .withGraphJoined('directedMovies', { joinOperation: 'innerJoin' })
   .withGraphJoined('actedIn', { joinOperation: 'leftJoin' });
 ```
+
+```js [Object]
+// People who have directed movies, with the movies they acted in if they have any.
+const people = await Person.query()
+  .withGraphJoined({ directedMovies: true }, { joinOperation: 'innerJoin' })
+  .withGraphJoined({ actedIn: true }, { joinOperation: 'leftJoin' });
+```
+
+:::
 
 A query that uses both `withGraphJoined()` and `withGraphFetched()` joins all its relations, whichever method comes first, so its `where()` and `orderBy()` can refer to the joined tables.
 
@@ -261,7 +479,9 @@ All examples in [withGraphFetched](/api/query-builder/eager-methods.html#withgra
 
 Using `withGraphJoined` all the relations are joined to the main query and you can reference them in any query building method. Note that nested relations are named by concatenating relation names using `:` as a separator. See the next example:
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query()
   .withGraphJoined('directedMovies.[reviews, actors]')
   .whereIn('directedMovies.title', ['The Long Night', 'Northern Lights'])
@@ -272,17 +492,42 @@ console.log(people[0].directedMovies[0].reviews[0].body);
 console.log(people[0].directedMovies[0].actors[0].id);
 ```
 
+```js [Object]
+const people = await Person.query()
+  .withGraphJoined({ directedMovies: { reviews: true, actors: true } })
+  .whereIn('directedMovies.title', ['The Long Night', 'Northern Lights'])
+  .where('directedMovies:reviews.body', 'Gripping.')
+  .where('directedMovies:actors.name', 'like', 'Lia%');
+
+console.log(people[0].directedMovies[0].reviews[0].body);
+console.log(people[0].directedMovies[0].actors[0].id);
+```
+
+:::
+
 Using [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) you can refer to columns only by their name because the column names are unique in the query. With `withGraphJoined` you often need to also mention the table name. Consider the following example. We join the relation `directedMovies` to a `people` query. Both tables have the `id` column. We need to use `where('people.id', '>', 100)` instead of `where('id', '>', 100)` so that objection knows which `id` you mean. If you don't do this, you get an `ambiguous column name` error.
 
-```js
+::: code-group
+
+```js [String]
 const people = await Person.query()
   .withGraphJoined('directedMovies')
   .where('people.id', '>', 100);
 ```
 
+```js [Object]
+const people = await Person.query()
+  .withGraphJoined({ directedMovies: true })
+  .where('people.id', '>', 100);
+```
+
+:::
+
 ## graphExpressionObject()
 
-```js
+::: code-group
+
+```js [String]
 const builder = Person.query().withGraphFetched('directedMovies.reviews(onlyId)');
 
 const expr = builder.graphExpressionObject();
@@ -293,6 +538,22 @@ expr.directedMovies.actors = true;
 // You can modify the object and pass it back to the `withGraphFetched` method.
 builder.withGraphFetched(expr);
 ```
+
+```js [Object]
+const builder = Person.query().withGraphFetched({
+  directedMovies: { reviews: { $modify: 'onlyId' } },
+});
+
+const expr = builder.graphExpressionObject();
+console.log(expr.directedMovies.reviews.$modify);
+// prints ["onlyId"]
+
+expr.directedMovies.actors = true;
+// You can modify the object and pass it back to the `withGraphFetched` method.
+builder.withGraphFetched(expr);
+```
+
+:::
 
 Returns the object representation of the relation expression passed to either `withGraphFetched` or `withGraphJoined`, or `null` if neither has been called.
 
@@ -334,32 +595,65 @@ See the examples.
 
 This will throw because `actors` is not allowed.
 
-```js
+::: code-group
+
+```js [String]
 await Person.query()
   .allowGraph('[directedMovies.reviews, actedIn]')
   .withGraphFetched('actedIn.actors');
 ```
 
+```js [Object]
+await Person.query()
+  .allowGraph({ directedMovies: { reviews: true }, actedIn: true })
+  .withGraphFetched({ actedIn: { actors: true } });
+```
+
+:::
+
 This will not throw:
 
-```js
+::: code-group
+
+```js [String]
 await Person.query()
   .allowGraph('[directedMovies.reviews, actedIn]')
   .withGraphFetched('directedMovies.reviews');
 ```
 
+```js [Object]
+await Person.query()
+  .allowGraph({ directedMovies: { reviews: true }, actedIn: true })
+  .withGraphFetched({ directedMovies: { reviews: true } });
+```
+
+:::
+
 Calling `allowGraph` multiple times merges the expressions. The following is equivalent to the previous example:
 
-```js
+::: code-group
+
+```js [String]
 await Person.query()
   .allowGraph('directedMovies.reviews')
   .allowGraph('actedIn')
   .withGraphFetched(req.query.eager);
 ```
 
+```js [Object]
+await Person.query()
+  .allowGraph({ directedMovies: { reviews: true } })
+  .allowGraph({ actedIn: true })
+  .withGraphFetched(req.query.eager);
+```
+
+:::
+
 Usage in `insertGraph` and `upsertGraph` works the same way. The following will not throw.
 
-```js
+::: code-group
+
+```js [String]
 const insertedPerson = await Person.query()
   .allowGraph('[directedMovies.reviews, actedIn]')
   .insertGraph({
@@ -382,9 +676,36 @@ const insertedPerson = await Person.query()
   });
 ```
 
+```js [Object]
+const insertedPerson = await Person.query()
+  .allowGraph({ directedMovies: { reviews: true }, actedIn: true })
+  .insertGraph({
+    name: 'Iris Vale',
+    directedMovies: [
+      {
+        title: 'Low Tide',
+        reviews: [
+          {
+            score: 8,
+            body: 'Tense.'
+          },
+          {
+            score: 6,
+            body: 'Too long.'
+          }
+        ]
+      }
+    ]
+  });
+```
+
+:::
+
 This will throw because `mentees` is not allowed:
 
-```js
+::: code-group
+
+```js [String]
 const insertedPerson = await Person.query()
   .allowGraph('[directedMovies.reviews, actedIn]')
   .upsertGraph({
@@ -409,6 +730,34 @@ const insertedPerson = await Person.query()
     mentees: [irisMentee]
   });
 ```
+
+```js [Object]
+const insertedPerson = await Person.query()
+  .allowGraph({ directedMovies: { reviews: true }, actedIn: true })
+  .upsertGraph({
+    name: 'Iris Vale',
+
+    directedMovies: [
+      {
+        title: 'Low Tide',
+        reviews: [
+          {
+            score: 8,
+            body: 'Tense.'
+          },
+          {
+            score: 6,
+            body: 'Too long.'
+          }
+        ]
+      }
+    ],
+
+    mentees: [irisMentee]
+  });
+```
+
+:::
 
 You can use [clearAllowGraph](/api/query-builder/eager-methods.html#clearallowgraph) to clear any previous calls to `allowGraph`.
 
@@ -469,7 +818,9 @@ In TypeScript, the `pathExpression` is checked. When it is a single relation pat
 
 The following query would filter out the reviews of the directed movies that score 5 or less:
 
-```js
+::: code-group
+
+```js [String]
 Person.query()
   .withGraphFetched('[directedMovies.[reviews, actors], actedIn]')
   .modifyGraph('directedMovies.reviews', builder => {
@@ -477,9 +828,24 @@ Person.query()
   });
 ```
 
+```js [Object]
+// The same as a function in `$modify`.
+Person.query().withGraphFetched({
+  directedMovies: {
+    reviews: { $modify: (builder) => builder.where('score', '>', 5) },
+    actors: true,
+  },
+  actedIn: true,
+});
+```
+
+:::
+
 The path expression can have multiple targets. The next example sorts both the reviews and actors of the directed movies by id:
 
-```js
+::: code-group
+
+```js [String]
 Person.query()
   .withGraphFetched('[directedMovies.[reviews, actors], actedIn]')
   .modifyGraph('directedMovies.[reviews, actors]', builder => {
@@ -487,9 +853,23 @@ Person.query()
   });
 ```
 
+```js [Object]
+// A function can be given to several relations.
+const byId = (builder) => builder.orderBy('id');
+
+Person.query().withGraphFetched({
+  directedMovies: { reviews: { $modify: byId }, actors: { $modify: byId } },
+  actedIn: true,
+});
+```
+
+:::
+
 This example only selects movies whose title contains the word 'Night':
 
-```js
+::: code-group
+
+```js [String]
 Person.query()
   .withGraphFetched('[directedMovies.[reviews, actors], actedIn]')
   .modifyGraph('[directedMovies, actedIn]', builder => {
@@ -497,10 +877,32 @@ Person.query()
   });
 ```
 
+```js [Object]
+const nightOnly = (builder) => builder.where('title', 'like', '%Night%');
+
+Person.query().withGraphFetched({
+  directedMovies: { $modify: nightOnly, reviews: true, actors: true },
+  actedIn: { $modify: nightOnly },
+});
+```
+
+:::
+
 The modifier can also be a [Model modifier](/api/model/static-properties.html#static-modifiers) name, or an array of them:
 
-```js
+::: code-group
+
+```js [String]
 Person.query()
   .withGraphFetched('[directedMovies.[reviews, actors], actedIn]')
   .modifyGraph('actedIn', 'selectId');
 ```
+
+```js [Object]
+Person.query().withGraphFetched({
+  directedMovies: { reviews: true, actors: true },
+  actedIn: { $modify: 'selectId' },
+});
+```
+
+:::

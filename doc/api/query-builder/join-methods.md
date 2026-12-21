@@ -33,28 +33,59 @@ Joins a set of relations described by `relationExpression`. See the examples for
 
 Join one relation:
 
-```js
+::: code-group
+
+```js [String]
 await Person.query()
   .joinRelated('directedMovies')
   .where('directedMovies.releaseYear', 2024);
 ```
 
+```js [Object]
+await Person.query()
+  .joinRelated({ directedMovies: true })
+  .where('directedMovies.releaseYear', 2024);
+```
+
+:::
+
 Give an alias for a single relation:
 
-```js
+::: code-group
+
+```js [String]
 await Person.query()
   .joinRelated('directedMovies', { alias: 'm' })
   .where('m.releaseYear', 2024);
 ```
 
+```js [Object]
+await Person.query()
+  .joinRelated({ directedMovies: true }, { alias: 'm' })
+  .where('m.releaseYear', 2024);
+```
+
+:::
+
 Join two relations:
 
-```js
+::: code-group
+
+```js [String]
 await Person.query()
   .joinRelated('[directedMovies, mentor]')
   .where('directedMovies.releaseYear', 2024)
   .where('mentor.name', 'Ada Brook');
 ```
+
+```js [Object]
+await Person.query()
+  .joinRelated({ directedMovies: true, mentor: true })
+  .where('directedMovies.releaseYear', 2024)
+  .where('mentor.name', 'Ada Brook');
+```
+
+:::
 
 You can also use the [object notation](/api/types/#relationexpression-object-notation)
 
@@ -70,16 +101,29 @@ await Person.query()
 
 Join multiple nested relations. Note that when referring to nested relations `:` must be used as a separator instead of `.`. This limitation comes from the way knex parses table references.
 
-```js
+::: code-group
+
+```js [String]
 await Person.query()
   .select('people.id', 'mentor:mentor.name as grandMentorName')
   .joinRelated('[directedMovies, mentor.[directedMovies, mentor]]')
   .where('mentor:directedMovies.releaseYear', 2024);
 ```
 
+```js [Object]
+await Person.query()
+  .select('people.id', 'mentor:mentor.name as grandMentorName')
+  .joinRelated({ directedMovies: true, mentor: { directedMovies: true, mentor: true } })
+  .where('mentor:directedMovies.releaseYear', 2024);
+```
+
+:::
+
 Give aliases for a bunch of relations:
 
-```js
+::: code-group
+
+```js [String]
 await Person.query()
   .select('people.id', 'mr:mr.name as grandMentorName')
   .joinRelated('[directedMovies, mentor.[directedMovies, mentor]]', {
@@ -91,20 +135,54 @@ await Person.query()
   .where('mr:dm.releaseYear', 2024);
 ```
 
+```js [Object]
+await Person.query()
+  .select('people.id', 'mr:mr.name as grandMentorName')
+  .joinRelated({ directedMovies: true, mentor: { directedMovies: true, mentor: true } }, {
+    aliases: {
+      mentor: 'mr',
+      directedMovies: 'dm'
+    }
+  })
+  .where('mr:dm.releaseYear', 2024);
+```
+
+:::
+
 You can also give aliases using the relation expression:
 
-```js
+::: code-group
+
+```js [String]
 await Person.query()
   .select('people.id', 'mr:mr.name as grandMentorName')
   .joinRelated('[directedMovies as dm, mentor as mr.[directedMovies as dm, mentor as mr]]')
   .where('mr:dm.releaseYear', 2024);
 ```
 
+```js [Object]
+await Person.query()
+  .select('people.id', 'mr:mr.name as grandMentorName')
+  .joinRelated({
+    dm: { $relation: 'directedMovies' },
+    mr: {
+      $relation: 'mentor',
+      dm: { $relation: 'directedMovies' },
+      mr: { $relation: 'mentor' },
+    },
+  })
+  .where('mr:dm.releaseYear', 2024);
+```
+
+:::
+
 ##### Conditions on the join
 
 A `where()` on a left-joined table drops the people who have no matching mentee. The `on` option adds the conditions to the join instead, so every person stays, with `null` mentee columns when no mentee matches. The conditions can compare the related table with its owner, which a [modifier](/api/types/#type-relationexpression) of the relation expression can't: a modifier filters the related table in a subquery of its own.
 
-```js
+::: code-group
+
+```js [String]
 // Every person, with their mentees that are younger than they are.
 await Person.query()
   .select('people.id', 'mentees.name as menteeName')
@@ -114,6 +192,19 @@ await Person.query()
     },
   });
 ```
+
+```js [Object]
+// Every person, with their mentees that are younger than they are.
+await Person.query()
+  .select('people.id', 'mentees.name as menteeName')
+  .leftJoinRelated({ mentees: true }, {
+    on: {
+      mentees: (join) => join.on('mentees.birthDate', '>', 'people.birthDate'),
+    },
+  });
+```
+
+:::
 
 ```sql
 select "people"."id", "mentees"."name" as "menteeName"

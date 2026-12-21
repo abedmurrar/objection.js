@@ -4,6 +4,8 @@
 // The ```js blocks of a page run in order, as one program, on the example
 // schema of the docs (doc/examples/movies.js) with the rows of `seedMovies()`.
 // A block can use what an earlier block of the page declares at its top level.
+// Every tab of a `::: code-group`, like ```js [String] and ```js [Object], runs,
+// in order, and a marker before the group applies to each of its tabs.
 // Comments that the site doesn't show tell the test what else to do:
 //
 //   <!-- doc-test: skip-page: why -->  The page isn't run.
@@ -37,12 +39,28 @@ function parsePage(markdown) {
   let skipPage = null;
   let onlyPage = null;
   let pending = {};
-  const token = /```js\n([\s\S]*?)```|<!--\s*doc-test:/g;
+  let inGroup = false;
+  const token =
+    /```js(?:[ \t]+\[[^\]\n]*\])?\n([\s\S]*?)```|^:::[ \t]*code-group[ \t]*$|^:::[ \t]*$|<!--\s*doc-test:/gm;
 
   for (let match = token.exec(markdown); match; match = token.exec(markdown)) {
     if (match[1] !== undefined) {
       steps.push({ code: match[1], ...pending });
-      pending = {};
+
+      if (!inGroup) {
+        pending = {};
+      }
+
+      continue;
+    }
+
+    if (match[0].startsWith(':::')) {
+      inGroup = match[0].includes('code-group');
+
+      if (!inGroup) {
+        pending = {};
+      }
+
       continue;
     }
 

@@ -52,13 +52,25 @@ class PhotoPerson extends Person {
 
 Movie 1 and person 1 have the same id, but each finds only its own photos:
 
-```js
+::: code-group
+
+```js [String]
 await PhotoMovie.relatedQuery('photos').for(1).insert({ url: 'https://example.com/long-night.jpg' });
 await PhotoPerson.relatedQuery('photos').for(1).insert({ url: 'https://example.com/ada.jpg' });
 
 const movie = await PhotoMovie.query().findById(1).withGraphFetched('photos');
 console.log(movie.photos.map((photo) => photo.url));
 ```
+
+```js [Object]
+await PhotoMovie.relatedQuery('photos').for(1).insert({ url: 'https://example.com/long-night.jpg' });
+await PhotoPerson.relatedQuery('photos').for(1).insert({ url: 'https://example.com/ada.jpg' });
+
+const movie = await PhotoMovie.query().findById(1).withGraphFetched({ photos: true });
+console.log(movie.photos.map((photo) => photo.url));
+```
+
+:::
 
 The filter is a where clause of every query of the relation, `"subjectType" = 'movie'`. The conditions of your own query are wrapped in parentheses apart from it, so an `orWhere()` can't match the photos of people:
 

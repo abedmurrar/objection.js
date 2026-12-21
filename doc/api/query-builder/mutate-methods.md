@@ -224,7 +224,9 @@ Field expression keys work on postgres and MySQL, and throw on other databases. 
 
 A patch can have joins, which limit it to the rows that they match:
 
-```js
+::: code-group
+
+```js [String]
 // Removes the mentor of the people who acted in Paper Moons.
 await Person.query()
   .patch({ mentorId: null })
@@ -232,17 +234,39 @@ await Person.query()
   .where('actedIn.title', 'Paper Moons');
 ```
 
+```js [Object]
+// Removes the mentor of the people who acted in Paper Moons.
+await Person.query()
+  .patch({ mentorId: null })
+  .joinRelated({ actedIn: true })
+  .where('actedIn.title', 'Paper Moons');
+```
+
+:::
+
 MySQL and MariaDB compile the joins into the update, with the columns that it sets qualified by the table. On the other databases, whose updates can't have joins, the rows are filtered by their ids in a subquery that has the joins and the where clauses, so the model needs an [idColumn](/api/model/static-properties.html#static-idcolumn).
 
 The values can read the joined tables:
 
-```js
+::: code-group
+
+```js [String]
 // The director of The Long Night becomes the mentor of its actors.
 await Person.query()
   .patch({ mentorId: ref('actedIn.directorId') })
   .joinRelated('actedIn')
   .where('actedIn.title', 'The Long Night');
 ```
+
+```js [Object]
+// The director of The Long Night becomes the mentor of its actors.
+await Person.query()
+  .patch({ mentorId: ref('actedIn.directorId') })
+  .joinRelated({ actedIn: true })
+  .where('actedIn.title', 'The Long Night');
+```
+
+:::
 
 On the databases without joins in updates, each such value is read from a query of the updated row with the joins: `set "mentorId" = (select "actedIn"."directorId" from "people" as "objection_joined_row" inner join ... where ... and "objection_joined_row"."id" = "people"."id" limit 1)`. When the joins match a row several times, it gets the value of one of them, as on MySQL.
 
@@ -502,14 +526,28 @@ console.log('removed', numberOfDeletedRows, 'people');
 
 You can always use subqueries and all query building methods with `delete` queries, just like with every query in objection, joins too:
 
-```js
+::: code-group
+
+```js [String]
 // This query deletes all people that directed a movie titled "Paper Moons".
 await Person.query().delete().joinRelated('directedMovies').where('directedMovies.title', 'Paper Moons');
 ```
 
+```js [Object]
+// This query deletes all people that directed a movie titled "Paper Moons".
+await Person.query()
+  .delete()
+  .joinRelated({ directedMovies: true })
+  .where('directedMovies.title', 'Paper Moons');
+```
+
+:::
+
 SQLite can't compile a delete with joins, so there the rows are filtered by their ids in a subquery that has the joins and the where clauses, and the model needs an [idColumn](/api/model/static-properties.html#static-idcolumn). The same queries written with subqueries:
 
-```js
+::: code-group
+
+```js [String]
 // This query deletes all people that directed a movie titled "Paper Moons".
 await Person.query()
   .delete()
@@ -526,6 +564,26 @@ await Person.query()
   .delete()
   .whereExists(Person.relatedQuery('directedMovies').where('directedMovies.title', 'Paper Moons'));
 ```
+
+```js [Object]
+// This query deletes all people that directed a movie titled "Paper Moons".
+await Person.query()
+  .delete()
+  .whereIn(
+    'id',
+    Person.query()
+      .select('people.id')
+      .joinRelated({ directedMovies: true })
+      .where('directedMovies.title', 'Paper Moons')
+  );
+
+// This is another way to implement the same query.
+await Person.query()
+  .delete()
+  .whereExists(Person.relatedQuery('directedMovies').where('directedMovies.title', 'Paper Moons'));
+```
+
+:::
 
 Delete can of course be used with [\$relatedQuery](/api/model/instance-methods.html#relatedquery) and [\$query](/api/model/instance-methods.html#query) too.
 

@@ -56,6 +56,8 @@ class Person extends Model {
 }
 
 const people = await Person.query().where('name', 'like', 'A%').withGraphFetched('directedMovies');
+// The same in object notation, which takes a modifier function too:
+// withGraphFetched({ directedMovies: { $modify: (query) => query.orderBy('title') } })
 
 people[0].directedMovies[0].title; // `directedMovies` is in the type because the query loaded it
 people[0].name;

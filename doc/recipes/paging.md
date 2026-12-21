@@ -16,7 +16,9 @@ There are some cases where [page](/api/query-builder/other-methods.html#page) an
 
 1. In [modifyGraph](/api/query-builder/eager-methods.html#modifygraph) or modifiers:
 
-```js
+::: code-group
+
+```js [String]
 // This doesn't work because the query `qb` fetches the
 // `reviews` for all movies at once. Paging that query
 // will not fetch 10 results for each movie, but
@@ -26,17 +28,41 @@ const result = await Movie.query()
   .modifyGraph('reviews', qb => qb.page(0, 10));
 ```
 
+```js [Object]
+// This doesn't work because the query `qb` fetches the
+// `reviews` for all movies at once. Paging that query
+// will not fetch 10 results for each movie, but
+// 10 results in total.
+const result = await Movie.query().withGraphFetched({
+  reviews: { $modify: (qb) => qb.page(0, 10) },
+});
+```
+
+:::
+
 To load the first rows of each parent, use [limitPerParent](/api/query-builder/find-methods.html#limitperparent) in the modifier instead:
 
-```js
+::: code-group
+
+```js [String]
 const movies = await Movie.query()
   .withGraphFetched('reviews')
   .modifyGraph('reviews', qb => qb.orderBy('score', 'desc').limitPerParent(10));
 ```
 
+```js [Object]
+const movies = await Movie.query().withGraphFetched({
+  reviews: { $modify: (qb) => qb.orderBy('score', 'desc').limitPerParent(10) },
+});
+```
+
+:::
+
 2. When `withGraphJoined` is used:
 
-```js
+::: code-group
+
+```js [String]
 // This doesn't work because of the way SQL joins work.
 // Databases return the nested relations as a flattened
 // list of records. Paging the query will page the
@@ -46,6 +72,19 @@ const result = await Movie.query()
   .withGraphJoined('reviews')
   .page(0, 10);
 ```
+
+```js [Object]
+// This doesn't work because of the way SQL joins work.
+// Databases return the nested relations as a flattened
+// list of records. Paging the query will page the
+// flattened results which has alot more rows than
+// the root query.
+const result = await Movie.query()
+  .withGraphJoined({ reviews: true })
+  .page(0, 10);
+```
+
+:::
 
 3. On updates and deletes, which have no rows to count. Use `limit()` and `offset()` there, which pick the rows like they do in a find:
 
