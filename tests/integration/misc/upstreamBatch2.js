@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model, raw, ref, val } = require('../../../');
+const { Model, fn, raw, ref, val } = require('../../../');
 
 // Upstream objection.js issues that the fork had too, each in a describe.
 module.exports = (session) => {
@@ -314,6 +314,48 @@ module.exports = (session) => {
           .orderBy('age');
 
         expect(rows.map((it) => it.age)).to.eql([30, 40, 50]);
+      });
+
+      // Only MySQL has joins in updates. On the other databases the joins are
+      // in a subquery, and the values read the joined row from a query of their own.
+      it('patch() should read the values from the joined tables', async () => {
+        const numUpdated = await Pet.query(knex)
+          .joinRelated('owner')
+          .where('owner.name', 'Bob')
+          .patch({ name: ref('owner.name') });
+
+        expect(Number(numUpdated)).to.equal(1);
+        const names = (await knex('ub2_jpets').orderBy('id')).map((it) => it.name);
+        expect(names).to.eql(['Fido', 'Bob']);
+      });
+
+      it('patch() should read functions of joined columns next to the own columns', async () => {
+        await Owner.query(knex)
+          .joinRelated('pets')
+          .where('pets.name', 'Rex')
+          .patch({ name: fn.upper(ref('pets.name')), age: ref('ub2_persons.age').plus(1) });
+
+        const rows = (await knex('ub2_persons').orderBy('id')).map((it) => [
+          it.id,
+          it.name,
+          it.age,
+        ]);
+        expect(rows).to.eql([
+          [1, 'Ann', 30],
+          [2, 'REX', 41],
+          [3, 'Cid', 50],
+        ]);
+      });
+
+      it('patch() should take one of the joined rows when the joins match several', async () => {
+        await knex('ub2_jpets').insert({ id: 3, ownerId: 2, name: 'Max' });
+        await Owner.query(knex)
+          .joinRelated('pets')
+          .where('ub2_persons.id', 2)
+          .patch({ name: ref('pets.name') });
+
+        const name = (await knex('ub2_persons').where('id', 2))[0].name;
+        expect(['Rex', 'Max']).to.contain(name);
       });
     });
 

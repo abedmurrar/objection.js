@@ -26,6 +26,10 @@ class UpdateOperation extends QueryBuilderOperation {
   // Set when the query is resolved because the model has nothing to write to
   // its table: the update still applies to everything else, like join rows.
   declare hasNothingToUpdate: boolean;
+  // Set by `filterJoinedWriteByIds()` on databases whose updates can't have
+  // joins: a query of the updated row with the joins, that SQL values like
+  // `ref('joined.column')` are read from.
+  declare joinedValueQuery: QueryBuilder | null;
 
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
@@ -33,6 +37,7 @@ class UpdateOperation extends QueryBuilderOperation {
     this.model = null!;
     this.modelOptions = Object.assign({}, this.opt.modelOptions || {});
     this.hasNothingToUpdate = false;
+    this.joinedValueQuery = null;
   }
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
@@ -66,6 +71,10 @@ class UpdateOperation extends QueryBuilderOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     const json = this.model.$toDatabaseJson(builder);
     const convertedJson = convertFieldExpressionsToRaw(builder, json);
+
+    if (this.joinedValueQuery !== null) {
+      readSqlValuesFromJoinedRow(builder, json, convertedJson, this.joinedValueQuery);
+    }
 
     if (builder.operationsSummary().hasJoinOperation && isMySql(builder.unsafeKnex())) {
       // A column of the same name in a joined table, like `name`, made the
@@ -153,6 +162,39 @@ function createJsonColumnError(builder: QueryBuilder, key: string, column: strin
     type: ValidationErrorType.ModelValidation,
     data: { [modelClass.columnNameToPropertyName(key)]: [item] },
   });
+}
+
+// The joins of an update moved to a subquery that filters the rows by their
+// ids, so a SQL value that reads a joined column, like
+// `ref('actedIn.directorId')`, named a table that isn't in the update. Each SQL
+// value is read from a query of the updated row with the joins instead. Like
+// MySQL's `update ... join`, a row that the joins match several times gets the
+// value of one of them.
+function readSqlValuesFromJoinedRow(
+  builder: QueryBuilder,
+  json: Record<string, unknown>,
+  convertedJson: Record<string, unknown>,
+  joinedValueQuery: QueryBuilder,
+): void {
+  const isSqlValue = (value: unknown) => isKnexQueryBuilder(value) || isKnexRaw(value);
+  // A field expression like `metadata:budget` is converted to SQL of its
+  // column even for a plain value, which doesn't read the joins.
+  const columnsWithSqlFieldValues = new Set(
+    Object.keys(json)
+      .filter((key) => key.indexOf(':') > -1 && isSqlValue(json[key]))
+      .map((key) => ref(key).column),
+  );
+
+  for (const key of Object.keys(convertedJson)) {
+    if ((key in json && isSqlValue(json[key])) || columnsWithSqlFieldValues.has(key)) {
+      convertedJson[key] = joinedValueQuery
+        .clone()
+        .select(convertedJson[key] as never)
+        .limit(1)
+        .subqueryOf(builder)
+        .toKnexQuery();
+    }
+  }
 }
 
 function convertFieldExpressionsToRaw(

@@ -18,7 +18,7 @@ The TypeScript-only types are listed in [TypeScript types](#typescript-types) at
 | relation     | function                                                                                           | The relation type. One of `Model.BelongsToOneRelation`, `Model.HasOneRelation`, `Model.HasManyRelation`, `Model.ManyToManyRelation` and `Model.HasOneThroughRelation`.                                                                                                                                                                                                                                                             |
 | modelClass   | [Model](/api/model/)<br>function<br>string                                                         | Constructor of the related model class, a function that returns one, an absolute path to a module that exports one or a path relative to [modelPaths](/api/model/static-properties.html#static-modelpaths) that exports a model class.                                                                                                                                                                                             |
 | join         | [RelationJoin](/api/types/#type-relationjoin)                                                      | Describes how the models are related to each other. See [RelationJoin](/api/types/#type-relationjoin).                                                                                                                                                                                                                                                                                                                             |
-| modify       | function([QueryBuilder](/api/query-builder/))<br>string<br>object                                  | Optional modifier for the relation query. If specified as a function, it will be called each time before fetching the relation. If specified as a string, modifier with specified name will be applied each time when fetching the relation. If specified as an object, it will be used as an additional query parameter - e. g. passing {name: 'Jenny'} would additionally narrow fetched rows to the ones with the name 'Jenny'. |
+| modify       | function([QueryBuilder](/api/query-builder/))<br>string<br>object                                  | Optional modifier for the relation query. If specified as a function, it will be called each time before fetching the relation. If specified as a string, modifier with specified name will be applied each time when fetching the relation. If specified as an object, it will be used as an additional query parameter - e. g. passing {name: 'Ada Brook'} would additionally narrow fetched rows to the ones with the name 'Ada Brook'. |
 | filter       | function([QueryBuilder](/api/query-builder/))<br>string<br>object                                  | Alias for modify.                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | beforeInsert | function([Model](/api/model/),&nbsp;[QueryContext](/api/query-builder/other-methods.html#context)) | Optional insert hook that is called for each inserted model instance. This function can be async.                                                                                                                                                                                                                                                                                                                                  |
 
@@ -28,7 +28,7 @@ In TypeScript, the types of the relation properties are inferred from the mappin
 
 | Property | Type                                                       | Description                                                                                                                                                                                                                                                                                                                                                                                         |
 | -------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| from     | string<br>[ReferenceBuilder](/api/objection/#ref)<br>Array | The relation column in the owner table. Must be given with the table name. For example `persons.id`. Composite key can be specified using an array of columns e.g. `['persons.a', 'persons.b']`. Note that neither this nor `to` need to be foreign keys or primary keys. You can join any column to any column. You can even join nested json fields using the [ref](/api/objection/#ref) helper.  |
+| from     | string<br>[ReferenceBuilder](/api/objection/#ref)<br>Array | The relation column in the owner table. Must be given with the table name. For example `people.id`. Composite key can be specified using an array of columns e.g. `['people.a', 'people.b']`. Note that neither this nor `to` need to be foreign keys or primary keys. You can join any column to any column. You can even join nested json fields using the [ref](/api/objection/#ref) helper.  |
 | to       | string<br>[ReferenceBuilder](/api/objection/#ref)<br>Array | The relation column in the related table. Must be given with the table name. For example `movies.id`. Composite key can be specified using an array of columns e.g. `['movies.a', 'movies.b']`. Note that neither this nor `from` need to be foreign keys or primary keys. You can join any column to any column. You can even join nested json fields using the [ref](/api/objection/#ref) helper. |
 | through  | [RelationThrough](/api/types/#type-relationthrough)        | Describes the join table if the models are related through one.                                                                                                                                                                                                                                                                                                                                     |
 
@@ -36,11 +36,11 @@ In TypeScript, the types of the relation properties are inferred from the mappin
 
 | Property     | Type                                                                                               | Description                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ------------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| from         | string<br>[ReferenceBuilder](/api/objection/#ref)<br>Array                                         | The column that is joined to `from` property of the `RelationJoin`. For example `Person_movies.actorId` where `Person_movies` is the join table. Composite key can be specified using an array of columns e.g. `['persons_movies.a', 'persons_movies.b']`. You can join nested json fields using the [ref](/api/objection/#ref) helper.                                                                                              |
-| to           | string<br>[ReferenceBuilder](/api/objection/#ref)<br>Array                                         | The column that is joined to `to` property of the `RelationJoin`. For example `Person_movies.movieId` where `Person_movies` is the join table. Composite key can be specified using an array of columns e.g. `['persons_movies.a', 'persons_movies.b']`. You can join nested json fields using the [ref](/api/objection/#ref) helper.                                                                                                |
+| from         | string<br>[ReferenceBuilder](/api/objection/#ref)<br>Array                                         | The column that is joined to `from` property of the `RelationJoin`. For example `movie_actors.personId` where `movie_actors` is the join table. Composite key can be specified using an array of columns e.g. `['movie_actors.a', 'movie_actors.b']`. You can join nested json fields using the [ref](/api/objection/#ref) helper.                                                                                              |
+| to           | string<br>[ReferenceBuilder](/api/objection/#ref)<br>Array                                         | The column that is joined to `to` property of the `RelationJoin`. For example `movie_actors.movieId` where `movie_actors` is the join table. Composite key can be specified using an array of columns e.g. `['movie_actors.a', 'movie_actors.b']`. You can join nested json fields using the [ref](/api/objection/#ref) helper.                                                                                                |
 | modelClass   | string<br>ModelClass                                                                               | If you have a model class for the join table, you should specify it here. This is optional so you don't need to create a model class if you don't want to.                                                                                                                                                                                                                                                                           |
 | extra        | string<br>string[]<br>Object                                                                       | Join table columns listed here are automatically joined to the related objects when they are fetched and automatically written to the join table instead of the related table on insert and update. The values can be aliased by providing an object `{propertyName: 'columnName', otherPropertyName: 'otherColumnName'} instead of array` See [this recipe](/recipes/extra-properties.html) for more info.                          |
-| modify       | function([QueryBuilder](/api/query-builder/))<br>string<br>object                                  | Optional modifier for the join table query. If specified as a function, it will be called each time before fetching the relation. If specified as a string, modifier with specified name will be applied each time when fetching the relation. If specified as an object, it will be used as an additional query parameter - e. g. passing {name: 'Jenny'} would additionally narrow fetched rows to the ones with the name 'Jenny'. |
+| modify       | function([QueryBuilder](/api/query-builder/))<br>string<br>object                                  | Optional modifier for the join table query. If specified as a function, it will be called each time before fetching the relation. If specified as a string, modifier with specified name will be applied each time when fetching the relation. If specified as an object, it will be used as an additional query parameter - e. g. passing {credit: 'producer'} would additionally narrow fetched rows to the ones with the credit 'producer'. |
 | filter       | function([QueryBuilder](/api/query-builder/))<br>string<br>object                                  | Alias for modify.                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | beforeInsert | function([Model](/api/model/),&nbsp;[QueryContext](/api/query-builder/other-methods.html#context)) | Optional insert hook that is called for each inserted join table model instance. This function can be async.                                                                                                                                                                                                                                                                                                                         |
 
@@ -73,7 +73,7 @@ In TypeScript, the types of the relation properties are inferred from the mappin
 | separator     | string  | Separator between relations in nested `withGraphJoined` query. Defaults to `:`. Dot (`.`) cannot be used at the moment because of the way knex parses the identifiers.                                                                                                                                                                                                                                                                                                        |
 | aliases       | Object  | Aliases for relations in a `withGraphJoined` query. Defaults to an empty object.                                                                                                                                                                                                                                                                                                                                                                                              |
 | joinOperation | string  | Which join type to use `['leftJoin', 'innerJoin', 'rightJoin', ...]` or any other knex join method name. Defaults to `leftJoin`. Only applies to the relations of the `withGraphJoined()` call it's passed to.                                                                                                                                                                                                                                                                                                                                              |
-| maxBatchSize  | integer | For how many parents should a relation be fetched using a single query at a time. If you set this to `1` then a separate query is used for each parent to fetch a relation. For example if you want to fetch pets for 5 persons, you get five queries (one for each person). Setting this to `1` will allow you to use stuff like `limit` and aggregate functions in `modifyGraph` and other graph modifiers. This can be used to replace the `naiveEager` objection 1.x had. |
+| maxBatchSize  | integer | For how many parents should a relation be fetched using a single query at a time. If you set this to `1` then a separate query is used for each parent to fetch a relation. For example if you want to fetch the directed movies of 5 people, you get five queries (one for each person). Setting this to `1` will allow you to use stuff like `limit` and aggregate functions in `modifyGraph` and other graph modifiers. This can be used to replace the `naiveEager` objection 1.x had. |
 
 ## `type` UpsertGraphOptions
 
@@ -133,13 +133,13 @@ In TypeScript, the types of the relation properties are inferred from the mappin
 
 | Property    | Type                                                | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ----------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| items       | Model[]                                             | Items for which the query was started. For example in case of an instance query `person.$query()` or `person.$relatedQuery('pets')` `items` would equal `[person]`. In case of `Person.relatedQuery('pets').for([matt, jennifer])` `items` would equal `[matt, jennifer]`. In many cases like `Person.query()` or `Person.query().findById(1)` this array is empty. It's only populated when the query has been explicitly started for a set of model instances.                                                                                                                     |
+| items       | Model[]                                             | Items for which the query was started. For example in case of an instance query `person.$query()` or `person.$relatedQuery('directedMovies')` `items` would equal `[person]`. In case of `Person.relatedQuery('directedMovies').for([ada, theo])` `items` would equal `[ada, theo]`. In many cases like `Person.query()` or `Person.query().findById(1)` this array is empty. It's only populated when the query has been explicitly started for a set of model instances.                                                                                                                     |
 | inputItems  | Model[]                                             | Items that were passed as an input for the query. For example in case of `Person.query().insert(person)` or `Person.query().patch(person)` `inputItems` would equal `[person]`.                                                                                                                                                                                                                                                                                                                                                                                                      |
 | asFindQuery | ()&nbsp;=>&nbsp;[QueryBuilder](/api/query-builder/) | A function that returns a query builder that can be used to fetch the items that were/would get affected by the query being executed. Modifying this query builder doesn't affect the query being executed. For example calling `await asFindQuery().select('id')` in a `beforeDelete` hook would get you the identifiers of all the items that will get deleted by the query. This query is automatically executed inside any existing transaction. This query builder always returns an array even if the query being executed would return an object, a number or something else. Neither is the value that the query being executed was resolved with, e.g. by `cancelQuery()` or [resolve](/api/query-builder/other-methods.html#resolve), used: the returned query still fetches the rows. In the `after` hooks of a many-to-many patch with join table extras, it finds the patched rows by their ids. |
 | transaction | knex<br>Transaction                                 | If the query being executed has a transaction, this property will contain it. Otherwise this holds the knex instance installed for the query. Either way, this can and should be passed to any queries executed in the static hooks.                                                                                                                                                                                                                                                                                                                                                 |
 | context     | object                                              | The context of the query. See [context](/api/query-builder/other-methods.html#context).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | modelOptions | [ModelOptions](#type-modeloptions)                 | The model options of an insert, update or patch query, like `{ patch: true }` for a patch. `undefined` for other queries.                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| relation    | [Relation](#class-relation)                         | If the query is for a relation, this property holds the [Relation](#class-relation) object. For example when you call `person.$relatedQuery('pets)` or `Person.relatedQuery('movies')` the `relation` will be a relation object for pets and movies relation of `Person` respectively.                                                                                                                                                                                                                                                                                               |
+| relation    | [Relation](#class-relation)                         | If the query is for a relation, this property holds the [Relation](#class-relation) object. For example when you call `person.$relatedQuery('directedMovies')` or `Person.relatedQuery('actedIn')` the `relation` will be a relation object for directedMovies and actedIn relation of `Person` respectively.                                                                                                                                                                                                                                                                                               |
 | cancelQuery | function(any)                                       | Cancels the query being executed. You can pass an arugment for the function and that value will be the result of the query.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | result      | any[]                                               | The result of the query. Only available in `after*` hooks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
@@ -149,8 +149,8 @@ Field expressions are strings that allow you to refer to fields inside JSON colu
 
 Syntax: `<column reference>[:<json field reference>]`
 
-e.g. `persons.jsonColumnName:details.names[1]` would refer to value `'Second'` in column `persons.jsonColumnName` which has
-`{ details: { names: ['First', 'Second', 'Last'] } }` object stored in it.
+e.g. `movies.metadata:genres[1]` would refer to value `'thriller'` in column `movies.metadata` which has
+`{ genres: ['drama', 'thriller', 'mystery'] }` object stored in it.
 
 First part `<column reference>` is compatible with column references used in knex e.g. `MyFancyTable.tributeToThBestColumnNameEver`.
 
@@ -174,38 +174,38 @@ There are some special methods that accept `FieldExpression` strings directly, l
 ```js
 const { ref } = require('objection');
 
-await Person.query()
+await Movie.query()
   .select([
-    'id',
-    ref('persons.jsonColumn:details.name').castText().as('name'),
-    ref('persons.jsonColumn:details.age').castInt().as('age'),
+    'movies.id',
+    ref('movies.metadata:budget').castInt().as('budget'),
+    ref('movies.metadata:genres[0]').castText().as('genre'),
   ])
   .join(
-    'someTable',
-    ref('persons.jsonColumn:details.name').castText(),
+    'studios',
+    ref('movies.studioId'),
     '=',
-    ref('someTable.name')
+    ref('studios.id')
   )
-  .where('age', '>', ref('someTable.ageLimit'));
+  .where(ref('movies.metadata:boxOffice').castInt(), '>', ref('movies.metadata:budget').castInt());
 ```
 
-In the above example, we assume `persons` table has a column named `jsonColumn` of type `jsonb` on postgres or `json` on MySQL.
+In the above example, we assume `movies` table has a column named `metadata` of type `jsonb` on postgres or `json` on MySQL.
 
 Field expressions can also be used as keys in [patch](/api/query-builder/mutate-methods.html#patch), [update](/api/query-builder/mutate-methods.html#update) and `onConflict().merge()` to change a single field. A `NULL` column is treated as an empty object (or array, if the path starts with an index):
 
 ```js
-await Notification.query()
-  .patch({ 'payload:courseName': 'Physics' })
-  .where(ref('payload:courseId').castInt(), 5);
+await Person.query()
+  .patch({ 'contact:phone': '555-0199' })
+  .where(ref('contact:email').castText(), 'ada@example.com');
 ```
 
 | SQL                 | postgres                                | MySQL                                              |
 | ------------------- | --------------------------------------- | -------------------------------------------------- |
-| `ref('payload:a')`  | `"payload"#>'{a}'`                      | `JSON_EXTRACT(payload, '$."a"')`                   |
-| `.castText()`       | `CAST("payload"#>>'{a}' AS text)`       | `JSON_UNQUOTE(JSON_EXTRACT(payload, '$."a"'))`     |
-| `.castInt()`        | `CAST("payload"#>>'{a}' AS integer)`    | `CAST(JSON_UNQUOTE(JSON_EXTRACT(…)) AS SIGNED)`    |
-| `.castBool()`       | `CAST("payload"#>>'{a}' AS boolean)`    | `(JSON_UNQUOTE(JSON_EXTRACT(…)) IN ('true', '1'))` |
-| patch `'payload:a'` | `jsonb_set(COALESCE(payload, '{}'), …)` | `JSON_SET(COALESCE(payload, JSON_OBJECT()), …)`    |
+| `ref('contact:a')`  | `"contact"#>'{a}'`                      | `JSON_EXTRACT(contact, '$."a"')`                   |
+| `.castText()`       | `CAST("contact"#>>'{a}' AS text)`       | `JSON_UNQUOTE(JSON_EXTRACT(contact, '$."a"'))`     |
+| `.castInt()`        | `CAST("contact"#>>'{a}' AS integer)`    | `CAST(JSON_UNQUOTE(JSON_EXTRACT(…)) AS SIGNED)`    |
+| `.castBool()`       | `CAST("contact"#>>'{a}' AS boolean)`    | `(JSON_UNQUOTE(JSON_EXTRACT(…)) IN ('true', '1'))` |
+| patch `'contact:a'` | `jsonb_set(COALESCE(contact, '{}'), …)` | `JSON_SET(COALESCE(contact, JSON_OBJECT()), …)`    |
 
 On MySQL the casts use MySQL's types: `castInt()` and `castBigInt()` cast to `SIGNED`, `castText()` to `CHAR`, `castDecimal()` to `DECIMAL(65,30)`, `castReal()` to `DOUBLE` and `castJson()` to `JSON`. `castText()` of a JSON field doesn't cast at all, so the value keeps the same case sensitive collation as MySQL's `->>` operator.
 
@@ -215,44 +215,44 @@ Relation expression is a simple DSL for expressing relation trees.
 
 These strings are all valid relation expressions:
 
-- `children`
-- `children.movies`
-- `[children, pets]`
-- `[children.movies, pets]`
-- `[children.[movies, pets], pets]`
-- `[children.[movies.actors.[children, pets], pets], pets]`
-- `[children as kids, pets(filterDogs) as dogs]`
+- `mentees`
+- `mentees.actedIn`
+- `[mentees, directedMovies]`
+- `[mentees.actedIn, directedMovies]`
+- `[mentees.[actedIn, directedMovies], directedMovies]`
+- `[mentees.[actedIn.actors.[mentees, directedMovies], directedMovies], directedMovies]`
+- `[mentees as students, directedMovies(dramas) as dramas]`
 
 There are two tokens that have special meaning: `*` and `^`. `*` means "all relations recursively" and `^` means "this relation recursively".
 
-For example `children.*` means "relation `children` and all its relations, and all their relations and ...".
+For example `mentees.*` means "relation `mentees` and all its relations, and all their relations and ...".
 
 ::: warning
 The \* token must be used with caution or you will end up fetching your entire database.
 :::
 
-Expression `parent.^` is equivalent to `parent.parent.parent.parent...` up to the point a relation no longer has results for the `parent` relation. The recursion can be limited to certain depth by giving the depth after the `^` character. For example `parent.^3` is equal to `parent.parent.parent`.
+Expression `mentor.^` is equivalent to `mentor.mentor.mentor.mentor...` up to the point a relation no longer has results for the `mentor` relation. The recursion can be limited to certain depth by giving the depth after the `^` character. For example `mentor.^3` is equal to `mentor.mentor.mentor`.
 
 Relations can be aliased using the `as` keyword.
 
-For example the expression `children.[movies.actors.[pets, children], pets]` represents a tree:
+For example the expression `mentees.[actedIn.actors.[directedMovies, mentees], directedMovies]` represents a tree:
 
 ```
-              children
-              (Person)
-                 |
-         -----------------
-         |               |
-       movies           pets
-      (Movie)         (Animal)
-         |
-       actors
-      (Person)
-         |
-    -----------
-    |         |
-   pets    children
- (Animal)  (Person)
+                 mentees
+                 (Person)
+                    |
+          ---------------------
+          |                   |
+       actedIn          directedMovies
+       (Movie)             (Movie)
+          |
+        actors
+       (Person)
+          |
+    ------------------
+    |                |
+directedMovies    mentees
+   (Movie)        (Person)
 
 ```
 
@@ -260,18 +260,18 @@ The model classes are shown in parenthesis. When given to `withGraphFetched` met
 
 ```js
 const people = await Person.query().withGraphFetched(
-  'children.[movies.actors.[pets, children], pets]'
+  'mentees.[actedIn.actors.[directedMovies, mentees], directedMovies]'
 );
 
-// All persons have the given relation tree fetched.
-console.log(people[0].children[0].movies[0].actors[0].pets[0].name);
+// All people have the given relation tree fetched.
+console.log(people[0].mentees[0].actedIn[0].actors[0].name);
 ```
 
 Relation expressions can have arguments. Arguments are used to refer to modifier functions (either [global](/api/model/static-properties.html#static-modifiers) or [local](/api/query-builder/other-methods.md#modifiers)). Arguments are listed in parenthesis after the relation names like this:
 
 ```js
 Person.query().withGraphFetched(
-  `children(arg1, arg2).[movies.actors(arg3), pets]`
+  `mentees(arg1, arg2).[actedIn.actors(arg3), directedMovies]`
 );
 ```
 
@@ -279,11 +279,11 @@ You can spread relation expressions to multiple lines and add whitespace:
 
 ```js
 Person.query().withGraphFetched(`[
-    children.[
-      pets,
-      movies.actors.[
-        pets,
-        children
+    mentees.[
+      directedMovies,
+      actedIn.actors.[
+        directedMovies,
+        mentees
       ]
     ]
   ]`);
@@ -293,13 +293,13 @@ Relation expressions can be aliased using `as` keyword:
 
 ```js
 Person.query().withGraphFetched(`[
-    children as kids.[
-      pets(filterDogs) as dogs,
-      pets(filterCats) as cats,
+    mentees as students.[
+      directedMovies(dramas) as dramas,
+      directedMovies(comedies) as comedies,
 
-      movies.actors.[
-        pets,
-        children as kids
+      actedIn.actors.[
+        directedMovies,
+        mentees as students
       ]
     ]
   ]`);
@@ -312,77 +312,77 @@ In addition to the string expressions, a more verbose object notation can also b
 The string expression in the comment is equivalent to the object expression below it:
 
 ```js
-// `children`
+// `mentees`
 {
-  children: true
+  mentees: true
 }
 ```
 
 ```js
-// `children.movies`
+// `mentees.actedIn`
 {
-  children: {
-    movies: true
+  mentees: {
+    actedIn: true
   }
 }
 ```
 
 ```js
-// `[children, pets]`
+// `[mentees, directedMovies]`
 {
-  children: true,
-  pets: true
+  mentees: true,
+  directedMovies: true
 }
 ```
 
 ```js
-// `[children.[movies, pets], pets]`
+// `[mentees.[actedIn, directedMovies], directedMovies]`
 {
-  children: {
-    movies: true,
-    pets: true
+  mentees: {
+    actedIn: true,
+    directedMovies: true
   },
-  pets: true
+  directedMovies: true
 }
 ```
 
 ```js
-// `parent.^`
+// `mentor.^`
 {
-  parent: {
+  mentor: {
     $recursive: true
   }
 }
 ```
 
 ```js
-// `parent.^5`
+// `mentor.^5`
 {
-  parent: {
+  mentor: {
     $recursive: 5
   }
 }
 ```
 
 ```js
-// `parent.*`
+// `mentor.*`
 {
-  parent: {
+  mentor: {
     $allRecursive: true
   }
 }
 ```
 
 ```js
-// `[children as kids, pets(filterDogs) as dogs]`
+// `[mentees as students, directedMovies(dramas) as dramas]`
 {
-  kids: {
-    $relation: 'children'
+  students: {
+    $relation: 'mentees'
   },
 
-  dogs: {
-    $relation: 'pets',
-    $modify: ['filterDogs']
+  dramas: {
+    $relation: 'directedMovies',
+    $modify: ['dramas']
   }
 }
 ```
@@ -508,7 +508,7 @@ try {
 
 | Property             | Type                                                   | Description                                                                                                                                                                                                                                    |
 | -------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| name                 | string                                                 | Name of the relation. For example `pets` or `children`.                                                                                                                                                                                        |
+| name                 | string                                                 | Name of the relation. For example `directedMovies` or `mentees`.                                                                                                                                                                                        |
 | ownerModelClass      | function                                               | The model class that has defined the relation.                                                                                                                                                                                                 |
 | relatedModelClass    | function                                               | The model class of the related objects.                                                                                                                                                                                                        |
 | ownerProp            | [RelationProperty](/api/types/#class-relationproperty) | The relation property in the `ownerModelClass`.                                                                                                                                                                                                |
@@ -522,14 +522,16 @@ Note that `Relation` instances are actually instances of the relation classes us
 
 ```js
 class Person extends Model {
+  static tableName = 'people';
+
   static get relationMappings() {
     return {
-      pets: {
+      directedMovies: {
         relation: Model.HasManyRelation,
-        modelClass: Animal,
+        modelClass: Movie,
         join: {
-          from: 'persons.id',
-          to: 'animals.ownerId',
+          from: 'people.id',
+          to: 'movies.directorId',
         },
       },
     };
@@ -538,10 +540,10 @@ class Person extends Model {
 
 const relations = Person.getRelations();
 
-console.log(relations.pets instanceof Model.HasManyRelation); // --> true
-console.log(relations.pets.name); // --> pets
-console.log(relations.pets.ownerProp.cols); // --> ['id']
-console.log(relations.pets.relatedProp.cols); // --> ['ownerId']
+console.log(relations.directedMovies instanceof Model.HasManyRelation); // --> true
+console.log(relations.directedMovies.name); // --> directedMovies
+console.log(relations.directedMovies.ownerProp.cols); // --> ['id']
+console.log(relations.directedMovies.relatedProp.cols); // --> ['directorId']
 ```
 
 ## `class` RelationProperty
@@ -659,7 +661,7 @@ In addition to other casts, wraps the reference in `to_jsonb()` on postgres and 
 
 #### as()
 
-Gives an alias for the reference `.select(ref('age').as('youngness'))`
+Gives an alias for the reference `.select(ref('runtimeMinutes').as('length'))`
 
 #### from()
 
@@ -880,7 +882,7 @@ These types only exist in the typings. Import them from `'objection'` like the c
 | Type                                         | Description                                                                                                                                                                                                                     |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ModelRow<M>`                                | A row of model `M`: the model without its relation properties. This is the type of query results that don't load relations. See [Results only contain the relations the query loaded](/fork/typescript.html#results-only-contain-the-relations-the-query-loaded). |
-| `Loaded<M, E>`                               | Model `M` with the relations of the relation expression `E` loaded, like `Loaded<PersonModel, '[pets.toys, mom]'>`. See [`Loaded<M, E>`](/fork/typescript.html#loaded-m-e).                                                     |
+| `Loaded<M, E>`                               | Model `M` with the relations of the relation expression `E` loaded, like `Loaded<Person, '[directedMovies.reviews, mentor]'>`. See [`Loaded<M, E>`](/fork/typescript.html#loaded-m-e).                                                     |
 | `ModelInstance<MC>`                          | The instance type of model class `MC`, with the relation properties inferred from its `relationMappings`. See [Relations inferred from `relationMappings`](/fork/typescript.html#relations-inferred-from-relationmappings). |
 | `RelationsOf<MC>`                            | The relation properties inferred from the `relationMappings` of model class `MC`, for `interface Person extends RelationsOf<typeof Person> {}`.                                                                                  |
 | `AnyQueryBuilder<M>`                         | A query builder of model `M` of any result kind. Use it for functions that take query builders. See [`AnyQueryBuilder<M>`](/fork/typescript.html#anyquerybuilder-m).                                                            |
