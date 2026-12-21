@@ -8,6 +8,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - Every example with a relation expression shows it as a string and in the [object notation](/api/types/#relationexpression-object-notation), in tabs, and examples with named modifiers also show them as functions in `$modify`, which the string can't take. The object notation is explained with a table of its keys (`$relation`, `$modify` with names, functions or both, `$recursive` as `true` or a depth, `$allRecursive`), and `*` and `$allRecursive` come with a warning: on relations that lead back to themselves, like people and their movies' people, they never end. The recipe test runs every tab.
 - The Function tabs of the examples define their modifier functions as named constants above the query, like `const goodReviews = (query) => query.where('score', '>=', 7)`, and pass them by name: `{ reviews: { $modify: goodReviews } }`
+- The [plugins](/guide/plugins.md) page says which community plugins work with this package, as tested on 5.1.0, and how to install them: the package under the name `objection`, and an `overrides` entry for their `objection@^3` peer dependency. objection-soft-delete and objection-graphql don't work with objection.js 3 or later
 
 ## 5.1.0 (2026-12-21)
 
