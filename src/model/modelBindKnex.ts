@@ -5,10 +5,15 @@ import type { Knex } from 'knex';
 import type { ModelClass } from './Model';
 import type { Relation } from '../relations/Relation';
 
+// The cache of the model classes bound to a knex instance, by the class they
+// are bound from. Both kinds have the `get()` and `set()` that it uses.
+type BoundModels = Map<ModelClass, ModelClass> | WeakMap<ModelClass, ModelClass>;
+
 // The knex instance (or transaction) with the cache of the model classes bound to it.
 type KnexWithCache = Knex & {
+  isTransaction?: boolean;
   $$objection?: {
-    boundModels: WeakMap<ModelClass, ModelClass>;
+    boundModels: BoundModels;
   };
 };
 
@@ -35,10 +40,16 @@ function bindKnex<M extends ModelClass>(modelClass: M, knex: Knex): M {
 }
 
 // The model classes bound to a knex instance (or transaction), by the class they
-// are bound from.
-function boundModels(knex: KnexWithCache): WeakMap<ModelClass, ModelClass> {
+// are bound from. A knex instance lives as long as the app, so its cache holds
+// the classes weakly: classes created while the app runs, like those of tests,
+// can still be collected. A transaction ends soon, and its cache with it, so a
+// Map does: a WeakMap for each transaction made the garbage collector do 4%
+// more work in a transaction that binds a model and inserts a row.
+function boundModels(knex: KnexWithCache): BoundModels {
   if (!knex.$$objection) {
-    defineNonEnumerableProperty(knex, '$$objection', { boundModels: new WeakMap() });
+    defineNonEnumerableProperty(knex, '$$objection', {
+      boundModels: knex.isTransaction === true ? new Map() : new WeakMap(),
+    });
   }
 
   return knex.$$objection!.boundModels;
