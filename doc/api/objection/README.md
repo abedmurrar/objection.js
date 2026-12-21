@@ -343,11 +343,9 @@ await Review.query()
     })
   )
   .where(
-    'score',
-    '<',
-    raw(':value1 + :value2', {
-      value1: 5,
-      value2: 3
+    raw(':column: >= :minScore', {
+      column: 'score',
+      minScore: 8
     })
   );
 ```
@@ -380,7 +378,7 @@ Factory function that returns a [ValueBuilder](/api/types/#class-valuebuilder) i
 ##### Examples
 
 ```js
-const { val, ref } = require('objection');
+const { val, ref, raw } = require('objection');
 
 // Compare json objects
 await Person.query().where(
@@ -389,12 +387,9 @@ await Person.query().where(
   val({ email: 'lia@example.com' })
 );
 
-// Insert an array (postgres).
-await Model.query().insert({
-  numbers: val([1, 2, 3])
-    .asArray()
-    .castTo('real[]')
-});
+// Compare with an array (postgres).
+// select "people".* from "people" where "id" = any(CAST(ARRAY[1, 3] AS integer[]))
+await Person.query().where('id', '=', raw('any(?)', [val([1, 3]).asArray().castTo('integer[]')]));
 ```
 
 Select a constant, for example to tell the rows of a union apart:
@@ -736,6 +731,8 @@ The JSON keys of field expressions are kept as written. Convert them too, as bef
 
 ```js
 class Movie extends Model {
+  static tableName = 'movies';
+
   static get columnNameMappers() {
     return snakeCaseMappers({ preserveJsonKeys: false });
   }
