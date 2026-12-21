@@ -1213,6 +1213,81 @@ declare namespace Objection {
   type RelationExpression<M extends Model> = string | object;
 
   /**
+   * A relation expression of model `M`, in string notation, like
+   * `'[actors(orderByName).agency, director]'`, or in object notation, like
+   * `{ actors: { $modify: 'orderByName', agency: true }, director: true }`.
+   * The methods that take relation expressions check them against this type.
+   *
+   * In object notation, the keys are the relations to load, `true` loads one
+   * and `false` or `undefined` skips it. A node can have:
+   *
+   * - `$relation`: the relation, when the key is an alias,
+   * - `$modify`: modifiers, by name or as functions, or an array of them,
+   * - `$recursive`: `true` to load the relation recursively, or the depth,
+   * - `$allRecursive`: `true` to load all relations recursively.
+   *
+   * The functions of `$modify` get the query builder of the related model.
+   * `RelationExpression<M>` is the wider type of an expression of any model.
+   */
+  // `object` takes expressions typed as `RelationExpression<M>`, which aren't
+  // checked. Object literals are checked by `CheckRelationExpression`.
+  type RelationExpressionOf<M> = string | object | RelationExpressionNode<M>;
+
+  // A node of object notation for model `M`: its relations by name, and aliases
+  // (any other key), which say their relation with `$relation`. Everything that
+  // depends on `M` is inside object types, which TypeScript builds only when
+  // they are used: this type is part of the query builder of `M`, so building
+  // it eagerly would build that query builder again.
+  type RelationExpressionNode<M> = {
+    $relation?: KnownRelationNames<M> | (string & {});
+    $modify?: ExpressionModifier<M> | readonly ExpressionModifier<M>[];
+    $recursive?: boolean | number;
+    $allRecursive?: boolean;
+  } & {
+    [R in KnownRelationNames<M>]?: boolean | RelationExpressionNode<ExpressionRelatedModel<M, R>>;
+  } & {
+    // An alias, which can be the node of any relation, told apart by
+    // `$relation`. The other types are only here because the keys above must
+    // fit this index signature too: `CheckRelationExpression` reports the wrong
+    // ones. Models whose relations can't be known take anything.
+    [alias: string]:
+      | AliasNode<M>
+      | UncheckedNode<M>
+      | string
+      | number
+      | boolean
+      | Function
+      | readonly unknown[]
+      | undefined;
+  };
+
+  // The relations of model `M` that can be checked: none of models whose
+  // relations can't be known.
+  type KnownRelationNames<M> =
+    IsUncheckedModel<RelationsModel<M>> extends true ? never : RelationNameKeys<RelationsModel<M>>;
+
+  type ExpressionRelatedModel<M, R> = RelatedModel<RelationsModel<M>, R & keyof RelationsModel<M>>;
+
+  type UncheckedNode<M> = IsUncheckedModel<RelationsModel<M>> extends true ? any : never;
+
+  type AliasNode<M> = {
+    [R in KnownRelationNames<M>]: RelationExpressionNode<ExpressionRelatedModel<M, R>> & {
+      $relation?: R;
+    };
+  }[KnownRelationNames<M>];
+
+  // A modifier of a node: a name, a function that gets the query builder of
+  // the related model, or an object of `where()` values, like `modify()` takes.
+  type ExpressionModifier<M> =
+    | string
+    | ((query: ExpressionQueryBuilder<RelationsModel<M>>, ...args: any[]) => unknown)
+    | Record<string, Expression<PrimitiveValue>>;
+
+  type ExpressionQueryBuilder<M> = M extends Model
+    ? RowQueryBuilder<QueryBuilderType<M>, M>
+    : AnyQueryBuilder;
+
+  /**
    * A parsed relation expression, from `RelationExpression.create()`.
    */
   interface ParsedRelationExpression {
@@ -1230,7 +1305,78 @@ declare namespace Objection {
    * that says what's wrong with it. Expressions that aren't known at compile time
    * (like a `string`) aren't checked.
    */
+  // The type of a parameter that takes a relation expression `E` of model `M`.
+  // It's `E` when `E` is valid, and otherwise `E & { '~error': message }`, which
+  // shows what's wrong in the error. The parameter can't be a conditional type,
+  // or the functions of `$modify` wouldn't get their types from the constraint
+  // of `E` (see `RelationExpressionNode`).
+  type CheckedRelationExpression<M, E, CheckModifiers extends boolean = true> = E &
+    ExpressionError<CheckRelationExpression<M, E, CheckModifiers>, E>;
+
+  type ExpressionError<Result, E> = [Result] extends [E] ? unknown : { '~error': Result };
+
   type CheckRelationExpression<M, E, CheckModifiers extends boolean = true> =
+    ObjectKeyErrors<E, ''> extends infer KeyErrors
+      ? [KeyErrors] extends [never]
+        ? CheckRelationGraph<M, E, CheckModifiers>
+        : KeyErrors
+      : never;
+
+  // The errors of the keys and values of an expression in object notation,
+  // like `$modfy` or `{ actors: 1 }`. The relation names and the modifiers are
+  // checked by `CheckRelationGraph`. Expressions that aren't known at compile
+  // time, like `any` or an object type with an index signature, aren't checked.
+  type ObjectKeyErrors<E, Path extends string> =
+    IsAnyType<E> extends true
+      ? never
+      : E extends string | Function | readonly unknown[]
+        ? never
+        : E extends object
+          ? string extends keyof E
+            ? never
+            : {
+                [K in keyof E & string]: K extends `$${string}`
+                  ? NodeKeyError<K, E[K], AtPath<Path>>
+                  : [E[K]] extends [boolean | undefined]
+                    ? never
+                    : E[K] extends Function | readonly unknown[]
+                      ? NodeValueError<JoinPath<Path, K>>
+                      : E[K] extends object
+                        ? ObjectKeyErrors<E[K], JoinPath<Path, K>>
+                        : NodeValueError<JoinPath<Path, K>>;
+              }[keyof E & string]
+          : never;
+
+  type NodeKeyError<K extends string, V, At extends string> = K extends '$relation' | '$name'
+    ? [V] extends [string | null | undefined]
+      ? never
+      : `${K} ${At} must be a string`
+    : K extends '$modify'
+      ? [V] extends [ModifierValue | readonly ModifierValue[] | null | undefined]
+        ? never
+        : `$modify ${At} must be a modifier name, a function, an object or an array of them`
+      : K extends '$recursive'
+        ? [V] extends [boolean | number | null | undefined]
+          ? never
+          : `$recursive ${At} must be true, false or a depth`
+        : K extends '$allRecursive'
+          ? [V] extends [boolean | null | undefined]
+            ? never
+            : `$allRecursive ${At} must be true or false`
+          : K extends '$childNames'
+            ? never
+            : `Unknown key "${K}" ${At}. The keys of a node are $relation, $modify, $recursive and $allRecursive`;
+
+  type ModifierValue = string | Function | Record<string, unknown>;
+
+  type NodeValueError<Path extends string> =
+    `The value of "${Path}" must be true, false or an object`;
+
+  type JoinPath<Path extends string, K extends string> = Path extends '' ? K : `${Path}.${K}`;
+
+  type AtPath<Path extends string> = Path extends '' ? 'at the root' : `at "${Path}"`;
+
+  type CheckRelationGraph<M, E, CheckModifiers extends boolean> =
     ParseRelationExpression<E> extends infer G
       ? G extends ParseError<infer Message>
         ? Message
@@ -1266,6 +1412,7 @@ declare namespace Objection {
           | (CheckModifiers extends true
               ? ModifierNameErrors<RelatedModel<M, N['rel']>, N['mods'], `${Path}${Prop}`>
               : never)
+          | ModifierFunctionErrors<RelatedModel<M, N['rel']>, N['mods'], `${Path}${Prop}`>
           | GraphErrors<RelatedModel<M, N['rel']>, N['children'], `${Path}${Prop}.`, CheckModifiers>
       : Path extends `${infer Parent}.`
         ? `Unknown relation "${N['rel']}" at "${Parent}"`
@@ -1284,6 +1431,21 @@ declare namespace Objection {
             : `Unknown modifier "${Mods[I]}" for "${Path}"`
           : never;
       }[number];
+
+  // The functions of `$modify` must take the query builder of the related
+  // model, like `$modify: (query: QueryBuilder<Movie>) => ...` for movies.
+  type ModifierFunctionErrors<RM, Mods extends readonly unknown[], Path extends string> =
+    IsUncheckedModel<RM> extends true
+      ? never
+      : {
+          [I in keyof Mods]: Mods[I] extends (query: infer Q, ...args: any[]) => any
+            ? IsAnyType<Q> extends true
+              ? never
+              : ExpressionQueryBuilder<RelationsModel<RM>> extends Q
+                ? never
+                : `The $modify function of "${Path}" takes the query builder of another model`
+            : never;
+        }[number];
 
   // The names that are accepted as relations of `M`: its relation properties, and
   // the properties typed as objects, since relations are sometimes declared with
@@ -1498,21 +1660,21 @@ declare namespace Objection {
     <
       MC extends AbstractModelConstructor,
       T extends PartialModelObject<Extract<ModelInstance<MC>, Model>>,
-      const E extends RelationExpression<Extract<ModelInstance<MC>, Model>>,
+      const E extends RelationExpressionOf<Extract<ModelInstance<MC>, Model>>,
     >(
       this: MC,
       modelOrObject: T,
-      expression: CheckRelationExpression<ModelInstance<MC>, E>,
+      expression: CheckedRelationExpression<ModelInstance<MC>, E>,
       options?: FetchGraphOptions,
     ): StaticFetchGraphQueryBuilder<MC, T, E, 'one'>;
     <
       MC extends AbstractModelConstructor,
       T extends PartialModelObject<Extract<ModelInstance<MC>, Model>>,
-      const E extends RelationExpression<Extract<ModelInstance<MC>, Model>>,
+      const E extends RelationExpressionOf<Extract<ModelInstance<MC>, Model>>,
     >(
       this: MC,
       modelOrObject: T[],
-      expression: CheckRelationExpression<ModelInstance<MC>, E>,
+      expression: CheckedRelationExpression<ModelInstance<MC>, E>,
       options?: FetchGraphOptions,
     ): StaticFetchGraphQueryBuilder<MC, T, E, 'many'>;
   }
@@ -2255,8 +2417,8 @@ declare namespace Objection {
   }
 
   interface JoinRelatedMethod<QB extends AnyQueryBuilder> {
-    <const E extends RelationExpression<ModelType<QB>>>(
-      expr: CheckRelationExpression<GraphModel<QB>, E, ChecksModifierNames<QB>>,
+    <const E extends RelationExpressionOf<ModelType<QB>>>(
+      expr: CheckedRelationExpression<GraphModel<QB>, E, ChecksModifierNames<QB>>,
       opt?: JoinRelatedOptions,
     ): QB;
   }
@@ -2418,7 +2580,7 @@ declare namespace Objection {
     // was. Given the expression type too, the expression is checked against the
     // model and the result has the loaded relations:
     // `withGraphFetched<MessageModel, 'user'>('user')`.
-    <RM extends Model = never, const E extends RelationExpression<RM> = never>(
+    <RM extends Model = never, const E extends RelationExpressionOf<RM> = never>(
       expr: [RM] extends [never]
         ? never
         : [E] extends [never]
@@ -2426,8 +2588,8 @@ declare namespace Objection {
           : CheckRelationExpression<RelationsModel<RM>, E>,
       options?: GraphOptions,
     ): [E] extends [never] ? QB : WithGraphQueryBuilder<QB, E>;
-    <const E extends RelationExpression<ModelType<QB>>>(
-      expr: CheckRelationExpression<GraphModel<QB>, E, ChecksModifierNames<QB>>,
+    <const E extends RelationExpressionOf<ModelType<QB>>>(
+      expr: CheckedRelationExpression<GraphModel<QB>, E, ChecksModifierNames<QB>>,
       options?: GraphOptions,
     ): GraphQueryBuilder<QB, E>;
   }
@@ -2452,15 +2614,15 @@ declare namespace Objection {
 
   interface AllowGraphMethod<QB extends AnyQueryBuilder> {
     // With the model given explicitly, as for `withGraphFetched<RM>()`.
-    <RM extends Model = never, const E extends RelationExpression<RM> = never>(
+    <RM extends Model = never, const E extends RelationExpressionOf<RM> = never>(
       expr: [RM] extends [never]
         ? never
         : [E] extends [never]
           ? RelationExpression<RM>
           : CheckRelationExpression<RelationsModel<RM>, E>,
     ): QB;
-    <const E extends RelationExpression<ModelType<QB>>>(
-      expr: CheckRelationExpression<GraphModel<QB>, E, ChecksModifierNames<QB>>,
+    <const E extends RelationExpressionOf<ModelType<QB>>>(
+      expr: CheckedRelationExpression<GraphModel<QB>, E, ChecksModifierNames<QB>>,
     ): QB;
   }
 
@@ -2733,7 +2895,7 @@ declare namespace Objection {
       expr: [RM] extends [never] ? never : RelationExpression<ModelType<QB>>,
       modifier: Modifier<QueryBuilderType<RM>>,
     ): QB;
-    <const E extends RelationExpression<ModelType<QB>>>(
+    <const E extends RelationExpressionOf<ModelType<QB>>>(
       expr: CheckGraphPath<QB['~state']['item'], GraphModel<QB>, E>,
       modifier: Modifier<GraphPathQueryBuilder<QB['~state']['item'], GraphModel<QB>, E>>,
     ): QB;
@@ -4250,15 +4412,15 @@ declare namespace Objection {
     bindKnex(trxOrKnex: TransactionOrKnex): this;
     bindTransaction(trxOrKnex: TransactionOrKnex): this;
 
-    fetchGraph<T extends PartialModelObject<M>, const E extends RelationExpression<M>>(
+    fetchGraph<T extends PartialModelObject<M>, const E extends RelationExpressionOf<M>>(
       modelOrObject: T,
-      expression: CheckRelationExpression<M, E>,
+      expression: CheckedRelationExpression<M, E>,
       options?: FetchGraphOptions,
     ): FetchGraphQueryBuilder<QueryBuilderType<M>, M, T, E, 'one'>;
 
-    fetchGraph<T extends PartialModelObject<M>, const E extends RelationExpression<M>>(
+    fetchGraph<T extends PartialModelObject<M>, const E extends RelationExpressionOf<M>>(
       modelOrObject: T[],
-      expression: CheckRelationExpression<M, E>,
+      expression: CheckedRelationExpression<M, E>,
       options?: FetchGraphOptions,
     ): FetchGraphQueryBuilder<QueryBuilderType<M>, M, T, E, 'many'>;
 
@@ -4528,9 +4690,9 @@ declare namespace Objection {
 
     // `this` is a type parameter so that the signature is the same for every model,
     // which makes comparing models much faster.
-    $fetchGraph<T extends Model, const E extends RelationExpression<Model>>(
+    $fetchGraph<T extends Model, const E extends RelationExpressionOf<Model>>(
       this: T,
-      expression: CheckRelationExpression<ModelOfRow<T>, E>,
+      expression: CheckedRelationExpression<ModelOfRow<T>, E>,
       options?: FetchGraphOptions,
     ): FetchGraphQueryBuilder<QueryBuilderType<T>, ModelOfRow<T>, T, E, 'one'>;
 
