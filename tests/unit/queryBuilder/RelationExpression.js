@@ -1267,6 +1267,89 @@ describe('RelationExpression', () => {
     });
   });
 
+  describe('object notation', () => {
+    it('skips relations that are false or undefined', () => {
+      const withB = false;
+      const expr = RelationExpression.create({ a: true, b: withB, c: undefined, d: { e: false } });
+
+      expect(expr.toString()).to.equal('[a, d]');
+      expect(expr.node.$childNames).to.eql(['a', 'd']);
+      expect(expr.node.d.$childNames).to.eql([]);
+    });
+
+    it('takes modifiers as names, functions, objects and arrays of them', () => {
+      const byName = (query) => query;
+      const expr = RelationExpression.create({
+        a: { $modify: byName },
+        b: { $modify: ['x', byName, { name: 'y' }] },
+        c: { $modify: 'z', $recursive: 2 },
+        d: { $relation: 'e', $allRecursive: true },
+      });
+
+      expect(expr.node.a.$modify).to.eql([byName]);
+      expect(expr.node.b.$modify).to.eql(['x', byName, { name: 'y' }]);
+      expect(expr.node.c.$recursive).to.equal(2);
+      expect(expr.node.d.$relation).to.equal('e');
+    });
+
+    it('takes the nodes of toPojo() back', () => {
+      const pojo = RelationExpression.create('[a(x).b.^2, c as d.*]').toPojo();
+
+      expect(RelationExpression.create(pojo).toString()).to.equal('[a(x).b.^2, c as d.*]');
+    });
+
+    it('throws for a misspelled key', () => {
+      expectParseError({ a: { $modfy: 'x' } }, 'unknown key "$modfy" at "a"');
+      expectParseError({ a: { b: { $relaton: 'c' } } }, 'unknown key "$relaton" at "a.b"');
+      expectParseError({ $allRecursiv: true }, 'unknown key "$allRecursiv" at the root');
+    });
+
+    it('throws for a value that is not a node', () => {
+      expectParseError({ a: 1 }, 'the value of "a" must be true, false or an object, not 1');
+      expectParseError(
+        { a: { b: 'c' } },
+        'the value of "a.b" must be true, false or an object, not "c"',
+      );
+      expectParseError({ a: null }, 'the value of "a" must be true, false or an object, not null');
+      expectParseError(
+        { a: ['b'] },
+        'the value of "a" must be true, false or an object, not an array',
+      );
+      expectParseError({ a: () => {} }, 'the value of "a" must be true, false or an object');
+    });
+
+    it('throws for a value of a $ key of the wrong type', () => {
+      expectParseError({ a: { $relation: 1 } }, '$relation at "a" must be a string, not 1');
+      expectParseError(
+        { a: { $modify: 5 } },
+        '$modify at "a" must be a modifier name, a function, an object or an array of them, not 5',
+      );
+      expectParseError({ a: { $modify: ['x', 5] } }, '$modify at "a" must be');
+      expectParseError(
+        { a: { $recursive: 'yes' } },
+        '$recursive at "a" must be true, false or a depth, not "yes"',
+      );
+      expectParseError(
+        { a: { $recursive: -1 } },
+        '$recursive at "a" must be true, false or a depth, not -1',
+      );
+      expectParseError(
+        { a: { $recursive: 1.5 } },
+        '$recursive at "a" must be true, false or a depth, not 1.5',
+      );
+      expectParseError(
+        { $allRecursive: 'yes' },
+        '$allRecursive at the root must be true or false, not "yes"',
+      );
+    });
+
+    function expectParseError(expr, message) {
+      expect(() => RelationExpression.create(expr)).to.throwException((err) => {
+        expect(err.message).to.contain(message);
+      });
+    }
+  });
+
   describe('#toString', () => {
     testToString('a');
     testToString('a.b');

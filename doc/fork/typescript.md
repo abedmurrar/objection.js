@@ -407,25 +407,74 @@ people[0].directedMovies; // Movie[] | undefined
 
 ## Relation expressions are checked
 
-A type-level parser follows the runtime grammar of relation expressions, in string and object notation. `withGraphFetched()`, `withGraphJoined()`, `fetchGraph()`, `$fetchGraph()`, `modifyGraph()`, `allowGraph()` and `joinRelated()` (and its variants) reject unknown relations, syntax errors, and `$modify` functions written for another model:
+A type-level parser follows the runtime grammar of relation expressions, in string and object notation. `withGraphFetched()`, `withGraphJoined()`, `fetchGraph()`, `$fetchGraph()`, `modifyGraph()`, `allowGraph()` and `joinRelated()` (and its variants) reject unknown relations and syntax errors. The error shows the message as `'~error'`:
 
 ```ts
 Person.query().withGraphFetched('directedMovie');
-// Error: ... parameter of type '"Unknown relation \"directedMovie\""'
+// Error: ... Type 'string' is not assignable to type '{ '~error': "Unknown relation \"directedMovie\""; }'
 
 Person.query().withGraphFetched('[directedMovies, mentor.directedMovies.reviewz]');
-// Error: ... '"Unknown relation \"reviewz\" at \"mentor.directedMovies\""'
+// Error: ... '~error': "Unknown relation \"reviewz\" at \"mentor.directedMovies\""
 
 Person.query().withGraphFetched('[directedMovies, mentor');
-// Error: ... '"Missing \"]\" in relation expression"'
+// Error: ... '~error': "Missing \"]\" in relation expression"
 
 Person.query().withGraphFetched({ directedMovies: { reviewz: true } });
-// Error: ... '"Unknown relation \"reviewz\" at \"directedMovies\""'
+// Error: ... '~error': "Unknown relation \"reviewz\" at \"directedMovies\""
+```
+
+In object notation, the keys and values are checked too, like at runtime, where the same mistakes throw a `ValidationError`:
+
+```ts
+Person.query().withGraphFetched({ directedMovies: { $modfy: 'onlyRecent' } });
+// Error: ... '~error': "Unknown key \"$modfy\" at \"directedMovies\". The keys of a node are $relation, $modify, $recursive and $allRecursive"
+
+Person.query().withGraphFetched({ mentor: { $recursive: 'yes' } });
+// Error: ... '~error': "$recursive at \"mentor\" must be true, false or a depth"
+
+Person.query().withGraphFetched({ directedMovies: { reviews: 1 } });
+// Error: ... '~error': "The value of \"directedMovies.reviews\" must be true, false or an object"
+```
+
+The functions of `$modify` get the query builder of the related model, without a type annotation, also under an alias. A function written for another model is an error:
+
+```ts
+await Person.query().withGraphFetched({
+  directedMovies: {
+    // query: QueryBuilder<Movie>
+    $modify: (query) => query.orderBy('releaseYear', 'desc').limit(3),
+    // query: QueryBuilder<Review>
+    reviews: { $modify: (query) => query.where('score', '>=', 4) },
+  },
+  // An alias: query is the query builder of producedMovies, with its `credit`.
+  films: { $relation: 'producedMovies', $modify: (query) => query.where('credit', 'producer') },
+});
+```
+
+A function defined outside the expression, to name it or reuse it, takes the type of its parameter from an annotation. It's checked against the relation where it's used:
+
+```ts
+const latestFirst = (query: QueryBuilder<Movie>) => query.orderBy('releaseYear', 'desc');
+const goodReviews = (query: QueryBuilder<Review>) => query.where('score', '>=', 7);
+
+await Person.query().withGraphFetched({
+  directedMovies: { $modify: latestFirst, reviews: { $modify: goodReviews } },
+});
+
+Person.query().withGraphFetched({ directedMovies: { $modify: goodReviews } });
+// Error: ... '~error': "The $modify function of \"directedMovies\" takes the query builder of another model"
+```
+
+A relation whose value is `false` or `undefined` isn't loaded, so relations can be loaded on a condition. With a `boolean`, the loaded relation is optional in the result type:
+
+```ts
+const people = await Person.query().withGraphFetched({ directedMovies: { reviews: withReviews } });
+// people[0].directedMovies[0].reviews: Review[] | undefined
 ```
 
 The callback of `modifyGraph()` gets the query builder of the related model, including for aliases. You can still pass the model explicitly: `modifyGraph<Movie>(expr, modifier)`.
 
-**Opt out:** pass the expression type for a single call, as in `withGraphFetched<string>(expression)`. Expressions typed as `string` aren't checked. Neither is anything after `castTo(Model)`. For relations that exist at runtime but not in the types, declare a property (`memberships?: Membership[]`) or use inferred `relationMappings`.
+**Opt out:** pass the expression type for a single call, as in `withGraphFetched<string>(expression)`. Expressions typed as `string`, `object` or `RelationExpression<M>` aren't checked. Neither is anything after `castTo(Model)`. For relations that exist at runtime but not in the types, declare a property (`memberships?: Membership[]`) or use inferred `relationMappings`.
 
 ## Named modifiers are checked
 

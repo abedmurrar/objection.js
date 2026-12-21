@@ -44,7 +44,7 @@ Releases are published under npm's `latest` dist-tag. Prereleases, when there ar
 | [Tracing](../recipes/tracing.md)          | Every query is published on the `objection:query` tracing channel of `node:diagnostics_channel`, with its model, relation and SQL but not its values, for OpenTelemetry and APM tools.                                           |
 | [Ported from ditojs/objection](./dito.md) | Fixes and options ported from Jürg Lehni's fork, which publishes the `objection` package, like `snakeCaseMappers({ preserveJsonKeys: true })` and `noDoubleUnderscores`, with links to the original commits.                                                                                                              |
 | [Plugins](../guide/plugins.md)            | `@abedmurrar/objection-soft-delete`, a soft delete plugin with `withDeleted()`, `onlyDeleted()`, `restore()` and `hardDelete()`, and which community plugins work with this package. |
-| [TypeScript](./typescript.md)             | Relations inferred from `relationMappings`, results that only contain loaded relations, checked relation expressions, modifiers and `Model.ref()` columns, typed `fn`/`ref` results, and a simpler custom query builder setup. |
+| [TypeScript](./typescript.md)             | Relations inferred from `relationMappings`, results that only contain loaded relations, checked relation expressions in string and object notation (with typed `$modify` functions), modifiers and `Model.ref()` columns, typed `fn`/`ref` results, and a simpler custom query builder setup. |
 
 ## Compared with objection.js 3.1.5
 

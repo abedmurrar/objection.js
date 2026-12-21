@@ -384,11 +384,13 @@ Every string expression has an object form that loads the same relations, and th
 | Key             | Value                                         | String form              |
 | --------------- | --------------------------------------------- | ------------------------ |
 | `$relation`     | The name of the relation when the key is an alias. | `mentees as students` |
-| `$modify`       | A modifier name, a modifier function, or an array of both. The functions get the query builder of the related model. | `mentees(dramas)`, names only |
+| `$modify`       | A modifier name, a modifier function, an object of `where()` values, or an array of them. The functions get the query builder of the related model. | `mentees(dramas)`, names only |
 | `$recursive`    | `true` to load the relation recursively, or the depth as a number. | `mentor.^`, `mentor.^5` |
 | `$allRecursive` | `true` to load all relations recursively. See the warning above. | `mentor.*` |
 
 A relation's value is `true` to load it, `false` to leave it out, or an object for its own relations and keys. `false` makes it easy to build an expression from conditions, like `{ directedMovies: includeMovies }`.
+
+A key that starts with `$` but isn't one of these, like `$modfy`, and a value of the wrong type, like `{ mentor: 1 }` or `$recursive: 'yes'`, throw a `ValidationError` that names the key and its path, instead of being ignored. In TypeScript they are compile errors, and the functions of `$modify` get the query builder of their relation without a type annotation: see [relation expressions are checked](/fork/typescript.md#relation-expressions-are-checked).
 
 ```js
 const people = await Person.query().withGraphFetched({
