@@ -13,6 +13,13 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - The type error for a relation name that can't be checked suggests `relatedQuery<Movie>(name)`, a model of the docs' example schema, instead of `relatedQuery<Pet>(name)`, and the examples in the typings' comments, which editors show on hover, use the movie schema too.
 
+### Docs
+
+- Seven new recipes, run on SQLite, MySQL and Postgres: [the latest rows of each parent](/recipes/latest-rows-per-parent.md) with `limitPerParent()`, [syncing a relation](/recipes/syncing-a-relation.md) with `upsertGraph()` (and why a many-to-many list needs `unrelate: true`, or the people it leaves out are deleted), [caching the SQL of small queries](/recipes/sql-cache.md), [inserting large graphs](/recipes/large-graph-inserts.md) with `insertBatchSize`, [JSON columns that hold strings](/recipes/json-string-columns.md), [testing the SQL of a query](/recipes/testing-sql.md), and [tips that are easy to miss](/recipes/tips.md).
+- Strict graph writes: a misspelled option throws an `Error`, not a `ValidationError` of type `InvalidGraph` as the guide and the migration notes said. The graph errors are `ValidationError`s.
+- SQLite takes at most 500 rows in an insert statement, since knex writes them as a `select` of each row joined with `union all`: an `insertBatchSize` over 500 fails with `too many terms in compound SELECT` there.
+- A JSON column that allows strings is shown with `anyOf`: `type: ['object', 'string']` makes Ajv's strict mode warn.
+
 ## 5.0.0 (2026-12-21)
 
 The first stable 5.0 release, the same code as 5.0.0-beta.3. This section gathers the entries of the four 5.0.0 betas below. See [Migration from 4.x to 5.0](/release-notes/migration.md#migration-from-4-x-to-5-0) for how to keep the 4.x behaviour where that's possible.
