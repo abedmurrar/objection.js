@@ -1315,8 +1315,9 @@ declare namespace Objection {
 
   type ExpressionError<Result, E> = [Result] extends [E] ? unknown : { '~error': Result };
 
-  type CheckRelationExpression<M, E, CheckModifiers extends boolean = true> =
-    ObjectKeyErrors<E, ''> extends infer KeyErrors
+  type CheckRelationExpression<M, E, CheckModifiers extends boolean = true> = E extends string
+    ? CheckRelationGraph<M, E, CheckModifiers>
+    : ObjectKeyErrors<E, ''> extends infer KeyErrors
       ? [KeyErrors] extends [never]
         ? CheckRelationGraph<M, E, CheckModifiers>
         : KeyErrors

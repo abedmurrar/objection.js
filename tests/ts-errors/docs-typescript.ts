@@ -162,7 +162,9 @@ export async function relationExpressions(withReviews: boolean) {
     films: { $relation: 'producedMovies', $modify: (query) => query.where('credit', 'producer') },
   });
 
-  const people = await Person.query().withGraphFetched({ directedMovies: { reviews: withReviews } });
+  const people = await Person.query().withGraphFetched({
+    directedMovies: { reviews: withReviews },
+  });
   // @error: Object is possibly 'undefined'.
   people[0].directedMovies[0].reviews.length;
 }
