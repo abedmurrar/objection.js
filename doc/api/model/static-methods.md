@@ -34,29 +34,29 @@ const people = await Person.query();
 console.log('there are', people.length, 'people in the database');
 
 // Example of a more complex WHERE clause. This generates:
-// SELECT "persons".*
-// FROM "persons"
-// WHERE ("firstName" = 'Jennifer' AND "age" < 30)
-// OR ("firstName" = 'Mark' AND "age" > 30)
-const marksAndJennifers = await Person.query()
+// SELECT "movies".*
+// FROM "movies"
+// WHERE ("releaseYear" < 2020 AND "runtimeMinutes" > 100)
+// OR ("releaseYear" > 2020 AND "runtimeMinutes" < 100)
+const longOldAndShortNewMovies = await Movie.query()
   .where(builder => {
-    builder.where('firstName', 'Jennifer').where('age', '<', 30);
+    builder.where('releaseYear', '<', 2020).where('runtimeMinutes', '>', 100);
   })
   .orWhere(builder => {
-    builder.where('firstName', 'Mark').where('age', '>', 30);
+    builder.where('releaseYear', '>', 2020).where('runtimeMinutes', '<', 100);
   });
 
-console.log(marksAndJennifers);
+console.log(longOldAndShortNewMovies);
 
 // Get a subset of rows and fetch related models
 // for each row.
-const oldPeople = await Person.query()
-  .where('age', '>', 60)
-  .withGraphFetched('children.children.movies');
+const olderPeople = await Person.query()
+  .where('birthDate', '<', '1975-01-01')
+  .withGraphFetched('mentees.mentees.actedIn');
 
 console.log(
-  "some old person's grand child has appeared in",
-  oldPeople[0].children[0].children[0].movies.length,
+  "some older person's mentee's mentee has acted in",
+  olderPeople[0].mentees[0].mentees[0].actedIn.length,
   'movies'
 );
 ```
@@ -64,50 +64,50 @@ console.log(
 Insert models to the database:
 
 ```js
-const sylvester = await Person.query().insert({
-  firstName: 'Sylvester',
-  lastName: 'Stallone'
+const mia = await Person.query().insert({
+  name: 'Mia Stone',
+  birthDate: '1988-04-14'
 });
 
-console.log(sylvester.fullName());
-// --> 'Sylvester Stallone'.
+console.log(mia.name);
+// --> 'Mia Stone'.
 
 // Batch insert.
 const inserted = await Person.query().insert([
-  { firstName: 'Arnold', lastName: 'Schwarzenegger' },
-  { firstName: 'Sylvester', lastName: 'Stallone' }
+  { name: 'Eli Ward', birthDate: '1975-02-08' },
+  { name: 'Mia Stone', birthDate: '1988-04-14' }
 ]);
 
-console.log(inserted[0].fullName()); // --> 'Arnold Schwarzenegger'
+console.log(inserted[0].name); // --> 'Eli Ward'
 ```
 
 `update` and `patch` can be used to update models. Only difference between the mentioned methods is that `update` validates the input objects using the model class's full jsonSchema and `patch` ignores the `required` property of the schema. Use `update` when you want to update _all_ properties of a model and `patch` when only a subset should be updated.
 
 ```js
-const numUpdatedRows = await Person.query()
-  .update({ firstName: 'Jennifer', lastName: 'Lawrence', age: 35 })
-  .where('id', jennifer.id);
+const numUpdatedRows = await Movie.query()
+  .update({ title: 'The Long Night', releaseYear: 2024, runtimeMinutes: 130 })
+  .where('id', movie.id);
 
 console.log(numUpdatedRows);
 
-// This will throw assuming that `firstName` or `lastName`
-// is a required property for a Person.
-await Person.query().update({ age: 100 });
+// This will throw assuming that `title`
+// is a required property for a Movie.
+await Movie.query().update({ runtimeMinutes: 120 });
 
 // This will _not_ throw.
-await Person.query().patch({ age: 100 });
+await Movie.query().patch({ runtimeMinutes: 120 });
 
-console.log('Everyone is now 100 years old');
+console.log('Every movie is now two hours long');
 ```
 
 Models can be deleted using the delete method. Naturally the delete query can be chained with any knex\* methods:
 
 ```js
-await Person.query()
+await Movie.query()
   .delete()
-  .where('age', '>', 90);
+  .where('releaseYear', '<', 2020);
 
-console.log('anyone over 90 is now removed from the database');
+console.log('the movies released before 2020 are now removed from the database');
 ```
 
 ## `static` relatedQuery()
@@ -138,84 +138,84 @@ This method is best explained through examples. See the examples below and the f
 
 ##### Examples
 
-This example fetches `pets` for a person with id 1. `pets` is the name of the relation defined in [relationMappings](/api/model/static-properties.html#static-relationmappings).
+This example fetches `directedMovies` for a person with id 1. `directedMovies` is the name of the relation defined in [relationMappings](/api/model/static-properties.html#static-relationmappings).
 
 ```js
 const personId = 1;
-const pets = await Person.relatedQuery('pets').for(personId);
+const movies = await Person.relatedQuery('directedMovies').for(personId);
 ```
 
 ```sql
-select "animals".* from "animals"
-where "animals"."ownerId" = 1
+select "movies".* from "movies"
+where "movies"."directorId" in (1)
 ```
 
-Just like to any query, you can chain any methods. The following example only fetches dogs and sorts them by name:
+Just like to any query, you can chain any methods. The following example only fetches movies released since 2020 and sorts them by title:
 
 ```js
-const dogs = await Person.relatedQuery('pets')
+const recentMovies = await Person.relatedQuery('directedMovies')
   .for(1)
-  .where('species', 'dog')
-  .orderBy('name');
+  .where('releaseYear', '>=', 2020)
+  .orderBy('title');
 ```
 
 ```sql
-select "animals".* from "animals"
-where "species" = 'dog'
-and "animals"."ownerId" = 1
-order by "name" asc
+select "movies".* from "movies"
+where "movies"."directorId" in (1)
+and "releaseYear" >= 2020
+order by "title" asc
 ```
 
-If you want to fetch dogs of multiple people in one query, you can pass an array of identifiers to the [for](/api/query-builder/other-methods.html#for) method like this:
+If you want to fetch the recent movies of multiple people in one query, you can pass an array of identifiers to the [for](/api/query-builder/other-methods.html#for) method like this:
 
 ```js
-const dogs = await Person.relatedQuery('pets')
-  .for([1, 2])
-  .where('species', 'dog')
-  .orderBy('name');
+const recentMovies = await Person.relatedQuery('directedMovies')
+  .for([1, 6])
+  .where('releaseYear', '>=', 2020)
+  .orderBy('title');
 ```
 
 ```sql
-select "animals".* from "animals"
-where "species" = 'dog'
-and "animals"."ownerId" in (1, 2)
-order by "name" asc
+select "movies".* from "movies"
+where "movies"."directorId" in (1, 6)
+and "releaseYear" >= 2020
+order by "title" asc
 ```
 
-You can even give it a subquery! The following example fetches all dogs of all people named Jennifer.
+You can even give it a subquery! The following example fetches all recent movies directed by all people named Ada Brook.
 
 ```js
 // Note that there is no `await` here. This query does not get executed.
-const jennifers = Person.query().where('name', 'Jennifer');
+const adas = Person.query().where('name', 'Ada Brook');
 
 // This is the only executed query in this example.
-const allDogsOfAllJennifers = await Person.relatedQuery('pets')
-  .for(jennifers)
-  .where('species', 'dog')
-  .orderBy('name');
+const recentMoviesOfAllAdas = await Person.relatedQuery('directedMovies')
+  .for(adas)
+  .where('releaseYear', '>=', 2020)
+  .orderBy('title');
 ```
 
 ```sql
-select "animals".* from "animals"
-where "species" = 'dog'
-and "animals"."ownerId" in (
-  select "persons"."id"
-  from "persons"
-  where "name" = 'Jennifer'
+select "movies".* from "movies"
+where "movies"."directorId" in (
+  select "people"."id"
+  from "people"
+  where "name" = 'Ada Brook'
 )
-order by "name" asc
+and "releaseYear" >= 2020
+order by "title" asc
 ```
 
-`relatedQuery` also works with `relate` , `unrelate`, `delete` and all other query methods. The following example relates a person with id 100 to a movie with id 200 for the many-to-many relation `movies`:
+`relatedQuery` also works with `relate` , `unrelate`, `delete` and all other query methods. The following example relates a person with id 1 to a movie with id 3 for the many-to-many relation `actedIn`:
 
 ```js
-await Person.relatedQuery('movies')
-  .for(100)
-  .relate(200);
+await Person.relatedQuery('actedIn')
+  .for(1)
+  .relate(3);
 ```
 
 ```sql
-insert into "persons_movies" ("personId", "movieId") values (100, 200)
+insert into "movie_actors" ("movieId", "personId") values (3, 1) returning "movieId"
 ```
 
 See more examples [here](/guide/query-examples.html#relation-queries).
@@ -224,40 +224,40 @@ See more examples [here](/guide/query-examples.html#relation-queries).
 
 ```js
 const people = await Person.query().select([
-  'persons.*',
+  'people.*',
 
-  Person.relatedQuery('pets')
+  Person.relatedQuery('directedMovies')
     .count()
-    .where('species', 'dog')
-    .as('dogCount'),
+    .where('releaseYear', '>=', 2020)
+    .as('recentMovieCount'),
 
-  Person.relatedQuery('movies')
-    .max('createdAt')
-    .as('mostRecentMovieDate')
+  Person.relatedQuery('actedIn')
+    .max('releaseYear')
+    .as('lastRoleYear')
 ]);
 
 console.log(people[0].id);
-console.log(people[0].dogCount);
-console.log(people[0].mostRecentMovieDate);
+console.log(people[0].recentMovieCount);
+console.log(people[0].lastRoleYear);
 ```
 
 Find models that have at least one item in a relation:
 
 ```js
-const peopleThatHavePets = await Person.query().whereExists(
-  Person.relatedQuery('pets')
+const peopleThatHaveDirected = await Person.query().whereExists(
+  Person.relatedQuery('directedMovies')
 );
 ```
 
 Generates something like this:
 
 ```sql
-select "persons".*
-from "persons"
+select "people".*
+from "people"
 where exists (
-  select "pets".*
-  from "animals" as "pets"
-  where "pets"."ownerId" = "persons"."id"
+  select "directedMovies".*
+  from "movies" as "directedMovies"
+  where "directedMovies"."directorId" = "people"."id"
 )
 ```
 
@@ -312,23 +312,23 @@ See the [transaction guide](/guide/transactions.html).
 
 ```js
 try {
-  const scrappy = await Person.transaction(async trx => {
-    const jennifer = await Person.query(trx).insert({
-      firstName: 'Jennifer',
-      lastName: 'Lawrence'
+  const quietHarbor = await Person.transaction(async trx => {
+    const mia = await Person.query(trx).insert({
+      name: 'Mia Stone',
+      birthDate: '1988-04-14'
     });
 
-    const scrappy = await jennifer
-      .$relatedQuery('pets', trx)
-      .insert({ name: 'Scrappy' });
+    const quietHarbor = await mia
+      .$relatedQuery('directedMovies', trx)
+      .insert({ title: 'Quiet Harbor' });
 
-    return scrappy;
+    return quietHarbor;
   });
 
-  console.log('Great success! Both Jennifer and Scrappy were inserted');
+  console.log('Great success! Both Mia and Quiet Harbor were inserted');
 } catch (err) {
   console.log(
-    'Something went wrong. Neither Jennifer nor Scrappy were inserted'
+    'Something went wrong. Neither Mia nor Quiet Harbor were inserted'
   );
 }
 ```
@@ -428,11 +428,11 @@ See these sections for more information:
 This is the default since 5.0, through [useAfterFindInGraphs](/api/model/static-properties.html#static-useafterfindingraphs). With `useAfterFindInGraphs = false` on the related model class, as in 4.x, `withGraphFetched()` assigns the related models to their owners before the hook runs, so what the hook returns doesn't end up in the graph, and `withGraphJoined()` doesn't call the hook.
 
 ```js
-class Pet extends Model {
-  // Pets of other tenants are filtered out, also in `withGraphFetched('pets')`
-  // and `withGraphJoined('pets')`.
+class Movie extends Model {
+  // Movies of other studios are filtered out, also in
+  // `withGraphFetched('directedMovies')` and `withGraphJoined('directedMovies')`.
   static afterFind({ result, context }) {
-    return result.filter((pet) => pet.tenantId === context.tenantId);
+    return result.filter((movie) => movie.studioId === context.studioId);
   }
 }
 ```
@@ -676,11 +676,11 @@ const Person = require('./models/Person');
 await transaction(Person.knex(), async trx => {
   const TransactingPerson = Person.bindTransaction(trx);
 
-  await TransactingPerson.query().insert({ firstName: 'Jennifer' });
+  const mia = await TransactingPerson.query().insert({ name: 'Mia Stone' });
 
   return TransactingPerson.query()
-    .patch({ lastName: 'Lawrence' })
-    .where('id', jennifer.id);
+    .patch({ birthDate: '1988-04-14' })
+    .where('id', mia.id);
 });
 ```
 
@@ -691,11 +691,11 @@ const { transaction } = require('objection');
 const Person = require('./models/Person');
 
 await transaction(Person, async TransactingPerson => {
-  await TransactingPerson.query().insert({ firstName: 'Jennifer' });
+  const mia = await TransactingPerson.query().insert({ name: 'Mia Stone' });
 
   return TransactingPerson.query()
-    .patch({ lastName: 'Lawrence' })
-    .where('id', jennifer.id);
+    .patch({ birthDate: '1988-04-14' })
+    .where('id', mia.id);
 });
 ```
 
@@ -729,14 +729,14 @@ The `json` object is also passed through the [\$parseJson](/api/model/instance-m
 Create a model instance:
 
 ```js
-const jennifer = Person.fromJson({ firstName: 'Jennifer' });
+const lia = Person.fromJson({ name: 'Lia Park' });
 ```
 
 Create a model instance skipping validation:
 
 ```js
-const jennifer = Person.fromJson(
-  { firstName: 'Jennifer' },
+const lia = Person.fromJson(
+  { birthDate: '1992-11-05' },
   { skipValidation: true }
 );
 ```
@@ -924,10 +924,10 @@ Load related models for a set of models using a [RelationExpression](/api/types/
 ##### Examples
 
 ```js
-const people = await Person.fetchGraph([person1, person2], 'children.pets');
+const people = await Person.fetchGraph([person1, person2], 'mentees.directedMovies');
 
-const person1 = people[0];
-const person2 = people[1];
+const ada = people[0];
+const sam = people[1];
 ```
 
 Relations can be filtered by giving modifier functions as arguments for the relations:
@@ -935,27 +935,25 @@ Relations can be filtered by giving modifier functions as arguments for the rela
 ```js
 const people = await Person.fetchGraph(
   [person1, person2],
-  `
-    children(orderByAge).[
-      pets(onlyDogs, orderByName),
-      movies
-    ]
-  `
+  `mentees(orderByBirthDate).[
+    directedMovies(onlyRecent, orderByTitle),
+    actedIn
+  ]`
 ).modifiers({
-  orderByAge(builder) {
-    builder.orderBy('age');
+  orderByBirthDate(builder) {
+    builder.orderBy('birthDate');
   },
 
-  orderByName(builder) {
-    builder.orderBy('name');
+  orderByTitle(builder) {
+    builder.orderBy('title');
   },
 
-  onlyDogs(builder) {
-    builder.where('species', 'dog');
+  onlyRecent(builder) {
+    builder.where('releaseYear', '>=', 2020);
   }
 });
 
-console.log(people[1].children[0].pets[0]);
+console.log(people[1].mentees[0].actedIn[0]);
 ```
 
 ## `static` traverse()
@@ -979,15 +977,15 @@ Calls the callback for each related model recursively. The callback is called al
 ##### Examples
 
 ```js
-const people = await Person.query().withGraphFetched('pets');
+const movies = await Movie.query().withGraphFetched('reviews');
 
-Model.traverse(people, (model, parentModel, relationName) => {
+Model.traverse(movies, (model, parentModel, relationName) => {
   delete model.createdAt;
 });
 
-// Only called for the pets.
-Model.traverse(Animal, people, (animal) => {
-  animal.name = animal.name.trim();
+// Only called for the reviews.
+Model.traverse(Review, movies, (review) => {
+  review.body = review.body.trim();
 });
 ```
 
@@ -1014,7 +1012,7 @@ The callbacks run at the same time, and the returned promise resolves when all o
 There are two ways to call this method:
 
 ```js
-const models = await SomeModel.query();
+const models = await Movie.query().withGraphFetched('reviews');
 
 await Model.traverseAsync(models, async (model, parentModel, relationName) => {
   await doSomething(model);
@@ -1024,11 +1022,11 @@ await Model.traverseAsync(models, async (model, parentModel, relationName) => {
 and
 
 ```js
-const persons = await Person.query();
+const people = await Person.query();
 
-Model.traverseAsync(
+await Model.traverseAsync(
   Person,
-  persons,
+  people,
   async (person, parentModel, relationName) => {
     await doSomethingWithPerson(person);
   }
@@ -1064,7 +1062,7 @@ This method is mainly useful for plugin developers and for other generic usages.
 ## `static` getRelation()
 
 ```js
-const relation = Person.getRelation('pets');
+const relation = Person.getRelation('directedMovies');
 ```
 
 Returns the [Relation](/api/types/#class-relation) object of one relation defined in [relationMappings](/api/model/static-properties.html#static-relationmappings).
@@ -1108,8 +1106,8 @@ Runs the property through possible `columnNameMappers` and `$parseDatabaseJson` 
 If you have defined `columnNameMappers = snakeCaseMappers()` for your model:
 
 ```js
-const propName = Person.columnNameToPropertyName('foo_bar');
-console.log(propName); // --> 'fooBar'
+const propName = Person.columnNameToPropertyName('birth_date');
+console.log(propName); // --> 'birthDate'
 ```
 
 ## `static` propertyNameToColumnName()
@@ -1137,8 +1135,8 @@ Runs the property through possible `columnNameMappers` and `$formatDatabaseJson`
 If you have defined `columnNameMappers = snakeCaseMappers()` for your model:
 
 ```js
-const columnName = Person.propertyNameToColumnName('fooBar');
-console.log(columnName); // --> 'foo_bar'
+const columnName = Person.propertyNameToColumnName('birthDate');
+console.log(columnName); // --> 'birth_date'
 ```
 
 ## `static` fetchTableMetadata()
@@ -1216,11 +1214,11 @@ Returns a [ReferenceBuilder](/api/types/#class-referencebuilder) instance that i
 
 ```js
 const { ref } = Person;
-await Person.query().where(ref('firstName'), 'Jennifer');
+await Person.query().where(ref('name'), 'Ada Brook');
 ```
 
 ```sql
-select "persons".* from "persons" where "persons"."firstName" = 'Jennifer'
+select "people".* from "people" where "people"."name" = 'Ada Brook'
 ```
 
 `ref` uses the correct table name even when an alias has been given to the table.
@@ -1229,28 +1227,28 @@ select "persons".* from "persons" where "persons"."firstName" = 'Jennifer'
 const { ref } = Person;
 await Person.query()
   .alias('p')
-  .where(ref('firstName'), 'Jennifer');
+  .where(ref('name'), 'Ada Brook');
 ```
 
 ```sql
-select "p".* from "persons" as "p" where "p"."firstName" = 'Jennifer'
+select "p".* from "people" as "p" where "p"."name" = 'Ada Brook'
 ```
 
 Note that the following two ways to use `Model.ref` are completely equivalent:
 
 ```js
 const { ref } = Person;
-await Person.query().where(ref('firstName'), 'Jennifer');
+await Person.query().where(ref('name'), 'Ada Brook');
 ```
 
 ```js
-await Person.query().where(Person.ref('firstName'), 'Jennifer');
+await Person.query().where(Person.ref('name'), 'Ada Brook');
 ```
 
 Fields of JSON columns can be referenced with [field expressions](/api/types/#type-fieldexpression), on postgres and [MySQL](/fork/mysql.html#json-field-expressions):
 
 ```js
-await Person.query().where(Person.ref('address:city').castText(), 'Helsinki');
+await Person.query().where(Person.ref('contact:email').castText(), 'ada@example.com');
 ```
 
 `Model.ref()` also works in join callbacks. See [`Model.ref()` in join callbacks](/fork/joins.html#model-ref-in-join-callbacks).
