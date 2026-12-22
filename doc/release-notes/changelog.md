@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- The where clauses that an [onBuild()](/api/query-builder/other-methods.md#onbuild) hook or a `context({ onBuild })` hook adds are grouped apart from the query's own. A filter added in a hook, like the `deletedAt is null` of a soft delete plugin or a tenant condition, was and-ed with the query's clauses without parentheses, so `Review.query().where('score', 9).orWhere('score', 7)` ran `where "deletedAt" is null and "score" = 9 or "score" = 7` and found the deleted reviews with a score of 7. [@abedmurrar/objection-soft-delete](https://www.npmjs.com/package/@abedmurrar/objection-soft-delete) and the [soft deletes](/recipes/soft-deletes.md) recipe add their filter this way. A hook that calls `orWhere()` now ors within its own group, and can no longer widen the query's conditions.
+
 ### Docs
 
 - The [upserts](/recipes/upserts-and-bulk-writes.md#many-rows-in-one-statement) recipe covers upserts of many rows in one statement: the SQL that knex writes for MySQL and MariaDB, postgres and SQLite, that every row is validated as an insert and runs `$beforeInsert()` but not `$beforeUpdate()`, that `merge()` lists the same columns for every row, and which databases return the ids of the rows: MySQL returns none. MySQL 8.4 warns that `values()` in `on duplicate key update` is deprecated, and still runs it.
