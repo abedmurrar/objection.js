@@ -28,18 +28,21 @@ See [its README](https://github.com/abedmurrar/objection.js/tree/main/packages/o
 
 [objection-datatables](https://github.com/abedmurrar/objection-datatables) 3: [server-side processing](https://datatables.net/manual/server-side) for DataTables 3 and 2. `dataTable(req.query)` reads the request that DataTables sends, selects, searches, orders and pages the rows, loads the requested relations, and resolves to the reply that DataTables reads. Only the columns and relation columns you list can be read, and the search stays inside the query's own filters.
 
+A column like `director.agency.name` loads the relations on the way with only the requested columns, the search covers the columns of relations, and a column of a relation of one row orders the rows. The query's own [`allowGraph()`](/api/query-builder/eager-methods.md#allowgraph) narrows the relations for one route.
+
 ```js
 const dataTable = require('objection-datatables');
 
 class Movie extends dataTable({
   columns: ['id', 'title', 'genre', 'year'],
-  relations: { director: ['name'] },
+  relations: { director: ['name'], 'director.agency': ['name'], actors: ['name'] },
 })(Model) {
   static tableName = 'movies';
 }
 
 app.get('/movies', async (req, res) => {
-  res.json(await Movie.query().where('year', '>=', 1990).dataTable(req.query));
+  // A request for actors[, ].name is left out here: allowGraph() doesn't name them.
+  res.json(await Movie.query().where('year', '>=', 1990).allowGraph('director.agency').dataTable(req.query));
 });
 ```
 
