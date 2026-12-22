@@ -174,6 +174,30 @@ module.exports = (session) => {
         expect(ids(await Pet.query())).to.eql([13, 14]);
       });
 
+      it('patchMany() and updateMany() only change the rows of the filters, in every batch', async () => {
+        const rows = [
+          { id: 1, name: 'a' },
+          { id: 3, name: 'b' },
+          { id: 2, name: 'c' },
+          { id: 4, name: 'd' },
+        ];
+
+        expect(await Person.query().filters(acme).patchMany(rows, { batchSize: 1 })).to.equal(2);
+        expect((await personRow(1)).name).to.equal('a');
+        expect((await personRow(2)).name).to.equal('c');
+        expect((await personRow(3)).name).to.equal('Carol');
+        expect((await personRow(4)).name).to.equal('Dave');
+
+        const full = (id, name) => ({ id, tenantId: 'globex', name, parentId: null });
+        expect(
+          await Person.query()
+            .filters(acme)
+            .updateMany([full(3, 'e'), full(4, 'f')]),
+        ).to.equal(0);
+        expect((await personRow(3)).name).to.equal('Carol');
+        expect((await personRow(4)).name).to.equal('Dave');
+      });
+
       it("inserts aren't filtered", async () => {
         await Person.query().filters(acme).insert({ id: 5, tenantId: 'globex', name: 'Eve' });
 
