@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.4.0 (2026-12-22)
+
 ### Features
 
 - [`trx.afterCommit(callback)` and `trx.afterRollback(callback)`](/guide/transactions.md#after-commit-and-after-rollback): run work like sending an email or queueing a job only once the transaction has committed, or clean up after it rolled back. The callbacks run one by one in registration order, and the promise of `Model.transaction()`, `transaction()`, `trx.commit()` and `trx.rollback()` settles after them. The callbacks of a nested transaction (a savepoint) run when the outermost transaction commits, and are dropped when the savepoint rolls back. A callback that throws doesn't reject a committed transaction: its error goes to knex's `log.error`. [`transaction.afterCommit(trxOrKnex, callback)` and `transaction.afterRollback(trxOrKnex, callback)`](/api/objection/#transaction-aftercommit) do the same for any knex transaction, and outside a transaction `afterCommit()` runs the callback right away. Typed as `TransactionWithHooks`. A transaction that registers no callback does no extra work after it ends, and queries don't change.
