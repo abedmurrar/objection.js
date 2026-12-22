@@ -1210,6 +1210,27 @@ declare namespace Objection {
     [key: string]: Modifier<QB>;
   }
 
+  /**
+   * A named filter of a model's static `filters`. It gets the query and the
+   * argument that `filters()` gives the name, and adds its conditions.
+   */
+  type FilterFunction<QB extends AnyQueryBuilder = AnyQueryBuilder> = (qb: QB, arg: any) => void;
+
+  /**
+   * The named filters of a model, which `filters()` turns on for a query and
+   * every query it starts.
+   *
+   * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/named-filters | Named filters}
+   */
+  interface Filters<QB extends AnyQueryBuilder = AnyQueryBuilder> {
+    [name: string]: FilterFunction<QB>;
+  }
+
+  interface FiltersMethod<QB extends AnyQueryBuilder> {
+    (filters: Readonly<Record<string, unknown>>): QB;
+    (): Record<string, unknown>;
+  }
+
   type RelationExpression<M extends Model> = string | object;
 
   /**
@@ -3704,6 +3725,18 @@ declare namespace Objection {
      */
     modify: ModifyMethod<this>;
     modifiers: ModifiersMethod<this>;
+    /**
+     * Turns on named filters of the models' static `filters` by name, with
+     * their arguments, for the query and every query it starts: eager loading,
+     * joins, graph operations and subqueries. Without arguments, returns them.
+     *
+     * ```ts
+     * const people = await Person.query().filters({ tenant: 7 }).withGraphFetched('pets');
+     * ```
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/named-filters | Named filters}
+     */
+    filters: FiltersMethod<this>;
 
     isFind: BooleanReturningMethod;
     isExecutable: BooleanReturningMethod;
@@ -4331,6 +4364,13 @@ declare namespace Objection {
      */
     modifiers: Modifiers;
     /**
+     * Named conditions that `filters()` turns on by name for a query and every
+     * query it starts. Defaults to `null`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/named-filters | Named filters}
+     */
+    filters: Filters | null;
+    /**
      * Converts between the names of columns and properties.
      *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/snake-case-to-camel-case-conversion | Snake case to camel case conversion}
@@ -4519,6 +4559,13 @@ declare namespace Objection {
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/modifiers | Modifiers}
      */
     static modifiers: Modifiers;
+    /**
+     * Named conditions that `filters()` turns on by name for a query and every
+     * query it starts. Defaults to `null`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/named-filters | Named filters}
+     */
+    static filters: Filters | null;
     /**
      * Converts between the names of columns and properties.
      *

@@ -170,6 +170,7 @@ describe('integration tests', () => {
       require('./nonPrimaryKeyRelations')(session);
       require('./staticHooks')(session);
       require('./softDeletePlugin')(session);
+      require('./namedFilters')(session);
       require('./modifiers')(session);
       require('./toKnexQuery')(session);
       require('./relationOwnerGrouping')(session);

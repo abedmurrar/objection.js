@@ -330,6 +330,27 @@ Person.query()
 
 In TypeScript, modifier names and their arguments are checked when `modifiers` is an object without a type annotation, or a getter. See [Named modifiers are checked](/fork/typescript.html#named-modifiers-are-checked).
 
+## `static` filters
+
+Named conditions that [filters()](/api/query-builder/other-methods.html#filters) turns on for a query and every query it starts: eager loading, joins, the reads and writes of graph operations, and its subqueries. Each filter gets the query and the argument that `filters()` gives its name. Defaults to `null`. Nothing is on unless a query asks for it.
+
+Use `query.tableRef()` for the table: inside joins and relation subqueries it has an alias.
+
+```js
+class Movie extends Model {
+  static filters = {
+    studio: (query, studioId) => query.where(`${query.tableRef()}.studioId`, studioId),
+    released: (query) => query.whereNotNull(`${query.tableRef()}.releaseYear`),
+  };
+}
+
+const movies = await Person.query()
+  .withGraphFetched('directedMovies')
+  .filters({ studio: 1, released: true });
+```
+
+A query applies the filters of its model class that it has names for, and leaves out the others. Inserts aren't filtered. See the [named filters recipe](/recipes/named-filters.md) for where filters reach and what they don't do.
+
 ## `static` modelPaths
 
 ```js

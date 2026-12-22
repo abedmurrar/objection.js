@@ -44,6 +44,9 @@ features:
   - title: Conditions on related joins
     details: leftJoinRelated('mentees', { on }) adds conditions to the join of the related table, so the rows can be filtered by their owner's columns and every owner stays.
     link: /fork/joins#conditions-on-the-join-of-joinrelated
+  - title: Named filters for every query of a request
+    details: "Person.query().filters({ tenant: 7 }) applies the models' named filters to that query and every query it starts: eager loading, joins, upsertGraph() reads and writes, and subqueries. Explicit, never on by default."
+    link: /recipes/named-filters
   - title: Graph upserts row by row
     details: "{ id: 2, '#delete': true } or '#unrelate': true in an upsertGraph() deletes or unrelates that row, whatever the options say for the rest of the graph, and only if the relation holds it."
     link: /guide/query-examples#deleting-or-unrelating-one-row

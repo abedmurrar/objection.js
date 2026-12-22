@@ -1,5 +1,6 @@
 import type { Knex } from 'knex';
 import { withWhereScope } from '../queryBuilder/whereScopes';
+import { hasFiltersToApply } from '../queryBuilder/filters';
 import { RelationProperty } from './RelationProperty';
 
 import { RelationFindOperation } from './RelationFindOperation';
@@ -270,7 +271,7 @@ class Relation {
   ): RelationQueryBuilder {
     let relatedJoinSelect = this.applyModify(relatedJoinSelectQuery).as(relatedTableAlias);
 
-    if (relatedJoinSelect.isSelectAll()) {
+    if (relatedJoinSelect.isSelectAll() && !hasFiltersToApply(relatedJoinSelect)) {
       // No need to join a subquery if the query is `select * from "RelatedTable"`.
       relatedJoinSelect = aliasedTableName(relatedTable, relatedTableAlias);
     }

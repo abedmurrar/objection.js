@@ -4,6 +4,7 @@ import { wrapDbError } from '../utils/wrapDbError';
 
 import { raw } from './RawBuilder';
 import { createModifier } from '../utils/createModifier';
+import { addFilters, getFilters, inheritFilters } from './filters';
 import { ValidationErrorType } from '../model/ValidationError';
 import { isObject, isFunction, asArray } from '../utils/objectUtils';
 import { isPromise } from '../utils/promiseUtils/isPromise';
@@ -225,6 +226,17 @@ class QueryBuilder extends QueryBuilderBase {
       return { ...this._modifiers };
     } else {
       this._modifiers = { ...this._modifiers, ...modifiers };
+      return this;
+    }
+  }
+
+  filters(): Record<string, unknown>;
+  filters(filterArgs: Record<string, unknown>): this;
+  filters(filterArgs?: Record<string, unknown>): Record<string, unknown> | this {
+    if (arguments.length === 0) {
+      return getFilters(this);
+    } else {
+      addFilters(this, filterArgs);
       return this;
     }
   }
@@ -696,7 +708,14 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   toKnexQuery(knexBuilder: KnexLike = this.knex().queryBuilder()): KnexLike {
-    const prebuiltQuery = prebuildQuery(this.clone());
+    const builder = this.clone();
+
+    if (this._parentQuery !== null && !this._isPartialQuery) {
+      // A subquery gets the filters of the query it's in.
+      inheritFilters(builder, this._parentQuery);
+    }
+
+    const prebuiltQuery = prebuildQuery(builder);
     return buildKnexQuery(prebuiltQuery, knexBuilder);
   }
 
