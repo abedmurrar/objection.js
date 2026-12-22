@@ -321,6 +321,7 @@ export import CancelQueryThunk = objection.CancelQueryThunk;
 export import StaticHookArguments = objection.StaticHookArguments;
 export import Transaction = objection.Transaction;
 export import TransactionOrKnex = objection.TransactionOrKnex;
+export import TransactionWithHooks = objection.TransactionWithHooks;
 export import RelationMappings = objection.RelationMappings;
 export import RelationMappingsThunk = objection.RelationMappingsThunk;
 export import ModelClassFactory = objection.ModelClassFactory;

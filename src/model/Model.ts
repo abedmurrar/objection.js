@@ -705,7 +705,8 @@ class Model {
       knexOrTrx = null;
     }
 
-    return ((knexOrTrx as Knex | null) || this.knex()).transaction(cb);
+    const { runInTransaction } = require('../transaction') as typeof TransactionModule;
+    return runInTransaction((knexOrTrx as Knex | null) || this.knex(), [cb]);
   }
 
   static startTransaction(knexOrTrx?: Knex): Promise<Knex.Transaction> {

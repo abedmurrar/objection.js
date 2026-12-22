@@ -269,6 +269,79 @@ try {
 }
 ```
 
+## After commit and after rollback
+
+Some work must only happen once the data is really in the database: sending an email, putting a job on a queue, telling a cache. Done inside the transaction callback, it also happens when the transaction rolls back later, and a job that runs at once may not see the rows yet. `trx.afterCommit(callback)` runs the callback after the transaction commits, and `trx.afterRollback(callback)` after it rolls back:
+
+```js
+const ada = await Person.transaction(async (trx) => {
+  const ada = await Person.query(trx).insert({ name: 'Ada Brook' });
+
+  trx.afterCommit(() => mailer.sendWelcome(ada.email));
+  trx.afterRollback(() => uploads.remove(ada.avatarPath));
+
+  await ada.$relatedQuery('directedMovies', trx).insert({ title: 'The Long Night' });
+
+  return ada;
+});
+// Here the transaction has been committed and the welcome email sent.
+```
+
+- The callbacks run one by one, in the order they were registered, and each one is awaited. The promise of `Person.transaction()`, `transaction()`, `trx.commit()` and `trx.rollback()` settles after them.
+- A callback that throws or rejects doesn't stop the other callbacks, and doesn't change how the transaction ended: a committed transaction still resolves with its result, and a rolled back one rejects with its own error. The error goes to the `error` function of knex's [log option](https://knexjs.org/guide/#log), wrapped in an error whose `cause` is the original error. Without that option, knex prints it. Catch the error in the callback to handle it yourself.
+- The transactions of `Model.transaction()`, `Model.startTransaction()`, `transaction()` and `transaction.start()` have the methods, and so do the nested transactions they start with `trx.transaction()` or `trx.savepoint()`. A transaction from `knex.transaction()` doesn't: use `transaction.afterCommit(trx, callback)` for it (below).
+- Registering on a transaction that has already committed or rolled back throws.
+
+### Nested transactions
+
+A nested transaction runs in a savepoint, which only commits with the outermost transaction. So the `afterCommit()` callbacks of a nested transaction run when the outermost transaction commits. If the savepoint rolls back, its `afterCommit()` callbacks are dropped, and its `afterRollback()` callbacks run right away:
+
+```js
+await Person.transaction(async (trx) => {
+  await Person.query(trx).insert({ name: 'Ada Brook' });
+  trx.afterCommit(() => console.log('1. Ada'));
+
+  try {
+    await trx.transaction(async (inner) => {
+      await Person.query(inner).insert({ name: 'Sam Reed' });
+      inner.afterCommit(() => console.log('never: the savepoint rolled back'));
+      inner.afterRollback(() => console.log('Sam rolled back'));
+      throw new Error('no Sam');
+    });
+  } catch {}
+
+  await trx.transaction(async (inner) => {
+    await Person.query(inner).insert({ name: 'Lia Park' });
+    inner.afterCommit(() => console.log('2. Lia'));
+  });
+});
+// Sam rolled back
+// 1. Ada
+// 2. Lia
+```
+
+When the outermost transaction rolls back, the `afterRollback()` callbacks of the nested transactions that were released into it run too, since their rows are rolled back with it.
+
+### Code that may or may not run in a transaction
+
+`transaction.afterCommit(trxOrKnex, callback)` and `transaction.afterRollback(trxOrKnex, callback)` take the transaction as an argument. They work with any knex transaction, also one that knex started, and with code that gets a transaction or a knex instance:
+
+```js
+const { transaction } = require('objection');
+
+async function createPerson(attrs, trxOrKnex) {
+  const person = await Person.query(trxOrKnex).insert(attrs);
+  await transaction.afterCommit(trxOrKnex, () => mailer.sendWelcome(person.email));
+  return person;
+}
+```
+
+Outside a transaction, the insert has already been written: `transaction.afterCommit()` runs the callback right away, and its promise settles with the callback, so an error rejects it. `transaction.afterRollback()` never runs its callback outside a transaction, since there is nothing to roll back. In a transaction, both register the callback like the methods do and resolve right away.
+
+::: tip
+With a transaction from `knex.transaction(callback)`, the callbacks still run after the commit, but the promise of `knex.transaction()` doesn't wait for them. `trx.commit()` and `trx.rollback()` do.
+:::
+
 ## Locks and deadlocks
 
 A transaction alone doesn't stop two users from overwriting each other's changes. See [locking and concurrent updates](/recipes/locking-and-concurrent-updates.md) for version columns, row locks, job queues and retrying after a deadlock.

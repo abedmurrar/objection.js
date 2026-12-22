@@ -207,6 +207,8 @@ try {
 }
 ```
 
+The transaction has `trx.afterCommit(callback)` and `trx.afterRollback(callback)`, which run the callback after the transaction commits or rolls back. See [after commit and after rollback](/guide/transactions.html#after-commit-and-after-rollback).
+
 `transaction.start()` starts a transaction without a callback. It takes a model class or a knex instance. You then commit or roll back yourself:
 
 ```js
@@ -218,6 +220,30 @@ try {
 } catch (err) {
   await trx.rollback();
   throw err;
+}
+```
+
+### transaction.afterCommit()
+
+```js
+await transaction.afterCommit(trxOrKnex, callback);
+await transaction.afterRollback(trxOrKnex, callback);
+```
+
+Registers a callback that runs after the transaction commits, or after it rolls back, like [trx.afterCommit()](/guide/transactions.html#after-commit-and-after-rollback). It takes the transaction as an argument, so it works with any knex transaction, also one that knex started, and with code that may or may not run in a transaction.
+
+| Argument  | Type                                | Description                                                                                                                                                        |
+| --------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| trxOrKnex | Transaction, knex, null, undefined  | In a transaction, the callback is registered and the promise resolves right away. Otherwise `afterCommit()` runs the callback now, and `afterRollback()` never does. |
+| callback  | function                            | Called without arguments. It can return a promise, which is awaited.                                                                                              |
+
+```js
+const { transaction } = require('objection');
+
+async function createPerson(attrs, trxOrKnex) {
+  const person = await Person.query(trxOrKnex).insert(attrs);
+  await transaction.afterCommit(trxOrKnex, () => mailer.sendWelcome(person.email));
+  return person;
 }
 ```
 

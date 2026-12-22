@@ -155,6 +155,7 @@ describe('integration tests', () => {
       require('./manyToManyModify')(session);
       require('./withGraph')(session);
       require('./transactions')(session);
+      require('./transactionHooks')(session);
       require('./queryContext')(session);
       require('./compositeKeys')(session);
       require('./compositeKeysMatrix')(session);
