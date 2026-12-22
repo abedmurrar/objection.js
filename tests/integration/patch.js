@@ -337,6 +337,124 @@ module.exports = (session) => {
           });
       });
 
+      // Like knex's: the amount defaults to 1, and an object gives each property
+      // its own amount. A missing amount failed with "Undefined binding(s)".
+      describe('increment() and decrement() like knex', () => {
+        const rowsOf = async () => {
+          const rows = await session.knex('model2').orderBy('id_col');
+          return rows.map((row) => [row.id_col, row.model1_id, row.model2_prop2]);
+        };
+
+        it('increment() without an amount adds 1', async () => {
+          const numUpdated = await Model2.query().increment('model2Prop2').where('id_col', 2);
+          expect(numUpdated).to.equal(1);
+          expect(await rowsOf()).to.eql([
+            [1, 1, 2],
+            [2, 1, 2],
+          ]);
+        });
+
+        it('decrement() without an amount subtracts 1', async () => {
+          await Model2.query().decrement('model2Prop2').where('id_col', 2);
+          expect(await rowsOf()).to.eql([
+            [1, 1, 2],
+            [2, 1, 0],
+          ]);
+        });
+
+        it('increment() of an object changes each property by its amount in one query', async () => {
+          const query = Model2.query()
+            .increment({ model2Prop2: 5, model1Id: 1 })
+            .where('id_col', 1);
+          expect(
+            query
+              .toKnexQuery()
+              .toSQL()
+              .sql.match(/update/gi),
+          ).to.have.length(1);
+
+          expect(await query).to.equal(1);
+          expect(await rowsOf()).to.eql([
+            [1, 2, 7],
+            [2, 1, 1],
+          ]);
+        });
+
+        it('decrement() of an object changes each property by its amount in one query', async () => {
+          await Model2.query().decrement({ model2Prop2: 5, model1Id: -1 }).where('id_col', 1);
+          expect(await rowsOf()).to.eql([
+            [1, 2, -3],
+            [2, 1, 1],
+          ]);
+        });
+
+        it('takes a string of a decimal number', async () => {
+          await Model2.query().increment('model2Prop2', '3').where('id_col', 1);
+          await Model2.query().decrement('model2Prop2', '-1').where('id_col', 2);
+          expect(await rowsOf()).to.eql([
+            [1, 1, 5],
+            [2, 1, 2],
+          ]);
+        });
+
+        // The sqlite3 driver binds a BigInt as NULL, in every query.
+        if (!session.isSqlite()) {
+          it('takes a BigInt', async () => {
+            await Model2.query().decrement('model2Prop2', 10n).where('id_col', 2);
+            expect(await rowsOf()).to.eql([
+              [1, 1, 2],
+              [2, 1, -9],
+            ]);
+          });
+        }
+
+        for (const [name, call, message] of [
+          [
+            'null',
+            (query) => query.increment('model2Prop2', null),
+            'increment(): the amount of "model2Prop2" must be a number, got null',
+          ],
+          [
+            'NaN',
+            (query) => query.decrement('model2Prop2', Number.NaN),
+            'decrement(): the amount of "model2Prop2" must be a number, got NaN',
+          ],
+          [
+            'a string that is no number',
+            (query) => query.increment('model2Prop2', '1; drop table model2'),
+            'increment(): the amount of "model2Prop2" must be a number, got a string that is no decimal number',
+          ],
+          [
+            'an object amount',
+            (query) => query.increment({ model2Prop2: 1, model1Id: {} }),
+            'increment(): the amount of "model1Id" must be a number, got a value of type object',
+          ],
+          [
+            'an empty object',
+            (query) => query.increment({}),
+            'increment() takes a property name and an amount, or an object of amounts, like increment({ a: 1, b: 2 })',
+          ],
+          [
+            'a number instead of a property',
+            (query) => query.decrement(5),
+            'decrement() takes a property name and an amount, or an object of amounts, like decrement({ a: 1, b: 2 })',
+          ],
+        ]) {
+          it(`rejects ${name} and writes nothing`, async () => {
+            const before = await rowsOf();
+
+            try {
+              await call(Model2.query().where('id_col', 1));
+              throw new Error('should not get here');
+            } catch (err) {
+              expect(err.message).to.equal(message);
+            }
+
+            expect(await rowsOf()).to.eql(before);
+          });
+        }
+      });
+
       it('should validate (1)', (done) => {
         const ModelWithSchema = subClassWithSchema(Model1, {
           type: 'object',

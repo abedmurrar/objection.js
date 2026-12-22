@@ -55,7 +55,6 @@ Found on 2026-12-22 by comparing knex 3.3 with the fork (the report "Knex featur
 | # | Item | Size | Checked |
 | --- | --- | --- | --- |
 | 9 | `[ ]` **`INSERT ... SELECT`**: `insert()` of a query, `raw()` or a function throws a clear error since 5.5.1, and the docs of `insert()` write it with `knex.raw()`. Maybe support it, like `insert(query, columns)`, which returns no models and runs no hooks. | medium | idea |
-| 10 | `[ ]` **`increment()` and `decrement()`**: `increment('a')` type-checks but fails with "Undefined binding(s)"; knex defaults the amount to 1 and takes `increment({ a: 1, b: 2 })`. | small | reproduced |
 | 11 | `[ ]` **`timeout()` and `options()` reach only the first query**: not the queries of `insertGraph()`, `upsertGraph()`, the relations of `withGraphFetched()`, the fetch of `insertAndFetch()` or the count of `page()`. So `timeout(ms, { cancel: true })` doesn't bound a graph. | medium | reproduced |
 | 12 | `[ ]` **`clear()` takes knex's names**: `clear('order')` and `clear('columns')` do nothing, `clear('join')` leaves `leftJoin()`, `clear('with')` leaves `withRecursive()`. | small | reproduced |
 | 13 | `[ ]` **Arguments dropped without an error**: `first('id')` drops the columns, `insert(data, returning)` the second argument, and `stream()` takes no options for the driver (`highWaterMark`, `batchSize`). | small | reproduced |
