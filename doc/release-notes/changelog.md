@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.5.0 (2026-12-22)
+
 ### Features
 
 - Named filters: a model declares conditions by name in [`static filters`](/api/model/static-properties.md#static-filters), and [`filters({ tenant: 7 })`](/api/query-builder/other-methods.md#filters) turns them on for a query and every query it starts: eager loading with `withGraphFetched()` and `withGraphJoined()`, `joinRelated()`, the reads and writes of `insertGraph()` and `upsertGraph()`, and its subqueries, like `relatedQuery()` in a `select()`. Each query applies the filters that its model class declares, in its own parentheses, to finds, patches, updates and deletes; inserts aren't filtered. Nothing is on by default, and a name that no reachable model declares throws. For tenants in shared tables, or only the published rows. A query without filters does no extra work. See [Named filters](/recipes/named-filters.md).
