@@ -71,7 +71,7 @@ The scenarios that are dominated by rows, graphs and validation are unchanged by
 
 ## The SQL cache
 
-`static useSqlCache = true` on a model class (off by default) caches the compiled SQL of its plain queries by their shape, and runs a query of a known shape with its new values, without building and compiling it in knex again. A shape is what the query does without its values: `findById(1)` and `findById(2)` have the same shape. Only `findById()`, `where()` of a column with a plain value, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, and `patch()` and `update()` of plain values are cached, and the first run of each shape checks that knex bound exactly the values the cache read. See [useSqlCache](/api/model/static-properties.md#static-usesqlcache) for what is cached and what isn't.
+`static useSqlCache = true` on a model class (off by default) caches the compiled SQL of its plain queries by their shape, and runs a query of a known shape with its new values, without building and compiling it in knex again. A shape is what the query does without its values: `findById(1)` and `findById(2)` have the same shape. Only `findById()`, `findByIds()` and the queries of eager loading by one column, `where()` of a column with a plain value, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, and `patch()` and `update()` of plain values are cached, and the first run of each shape checks that knex bound exactly the values the cache read. See [useSqlCache](/api/model/static-properties.md#static-usesqlcache) for what is cached and what isn't.
 
 On MySQL 8.4 through mysql2, with one connection, the median of 7 rounds of 3000 queries each, measured against knex building the same query:
 
@@ -94,6 +94,8 @@ With the round trip, through `bench/orms` with `--contenders fork,fork-sql-cache
 | `upsertGraph()`  |       16.33 ms | 15.43 ms (-6%) |        2.72 ms |  2.72 ms (0%) |
 
 Inserts aren't cached, and took the same time with and without the cache over 9 rounds. The writes on MySQL wait for the disk, which hides what the cache saves there.
+
+The queries of `withGraphFetched()` find the related rows of all the owners with `IN (...)`, one placeholder per owner, so each number of owners was SQL of its own and they weren't cached. The list is now padded by repeating its last value to one of 32 lengths, and each length is cached. With `useSqlCache` on every model, loading `pets.toys` of 91 to 100 people on MySQL 8.4, which pads the queries to 2 lengths each, took 6 to 11% less CPU time in Node per load: two builds in one process, alternating, 20 rounds of 100 loads each, in both orders (1.811 against 1.608 ms, and 2.034 against 1.919 ms). The machine was busy, so the exact figure is uncertain.
 
 ## Compared with other ORMs
 

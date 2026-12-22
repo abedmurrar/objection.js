@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Performance
+
+- [`useSqlCache`](/api/model/static-properties.md#static-usesqlcache) caches `findByIds()` and the queries of `withGraphFetched()` and `fetchGraph()` for relations other than many-to-many: a `whereInComposite()` of one column with up to 512 values of one type. Each length of the list was SQL of its own, so the list is padded by repeating its last value to one of 32 lengths, at most a quarter more values, which find the same rows. Loading `pets.toys` of 91 to 100 people on MySQL took 6 to 11% less CPU time in Node. A model without `useSqlCache` builds its lists as before.
+
 ## 5.2.6 (2026-12-22)
 
 ### Security
