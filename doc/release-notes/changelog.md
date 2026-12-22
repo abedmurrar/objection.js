@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.2.5 (2026-12-22)
+
 ### Security
 
 - `castTo()` of [`ref()`](/api/types/#class-referencebuilder) and [`val()`](/api/types/#class-valuebuilder) throws for a type that isn't a type name. The type is written into the SQL, so `ref('id').castTo('int) or 1=1 --')` added a condition to the query when an app passed a type from a request. Type names like `integer`, `varchar(255)`, `decimal(10, 2)`, `double precision`, `timestamp(3) with time zone`, `public.mytype` and `integer[]` work as before; use `raw()` for any other cast. `fn.cast()` already checked its type. Found in the issues of other ORMs: peewee had the same hole in `cast()` ([peewee#3095](https://github.com/coleifer/peewee/issues/3095)).
