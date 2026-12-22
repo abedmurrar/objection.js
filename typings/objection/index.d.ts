@@ -2795,6 +2795,15 @@ declare namespace Objection {
     (cb: OnErrorCallback<QB>): QB;
   }
 
+  export interface UpdateManyOptions {
+    /**
+     * How many rows one `update` statement writes. The default is 500. A list
+     * with more rows is written with one statement per batch, in the query's
+     * transaction.
+     */
+    batchSize?: number;
+  }
+
   export interface InsertGraphOptions {
     relate?: boolean | string[];
     allowRefs?: boolean;
@@ -3463,6 +3472,50 @@ declare namespace Objection {
       update: U & CheckModelUpdate<M, U>,
     ): this['~one'];
     patchAndFetchById(id: MaybeCompositeId, update: PartialModelObject<M>): this['~one'];
+
+    /**
+     * Updates each row by its id with the values of that row, with one statement
+     * (`set col = case id when ? then ? ... else col end where id in (...)`), and
+     * returns how many rows it found. Each row is validated like `update()`,
+     * with the required properties, and runs `$beforeUpdate()` and
+     * `$afterUpdate()`. A column that a row leaves out keeps its value.
+     *
+     * ```ts
+     * await Movie.query().updateMany([
+     *   { id: 1, title: 'The Long Night', runtimeMinutes: 131 },
+     *   { id: 2, title: 'Northern Lights', runtimeMinutes: 104 },
+     * ]);
+     * ```
+     */
+    updateMany<T extends object = never>(
+      rows: readonly NoInfer<T>[],
+      options?: UpdateManyOptions,
+    ): this['~count'];
+    updateMany<U extends object>(
+      rows: readonly (U & CheckModelUpdate<M, U>)[],
+      options?: UpdateManyOptions,
+    ): this['~count'];
+    updateMany(rows: readonly PartialModelObject<M>[], options?: UpdateManyOptions): this['~count'];
+    /**
+     * Like `updateMany()`, with the validation of `patch()`: the rows don't need
+     * the required properties.
+     *
+     * ```ts
+     * await Movie.query().patchMany([
+     *   { id: 1, runtimeMinutes: 131 },
+     *   { id: 2, releaseYear: 2020 },
+     * ]);
+     * ```
+     */
+    patchMany<T extends object = never>(
+      rows: readonly NoInfer<T>[],
+      options?: UpdateManyOptions,
+    ): this['~count'];
+    patchMany<U extends object>(
+      rows: readonly (U & CheckModelUpdate<M, U>)[],
+      options?: UpdateManyOptions,
+    ): this['~count'];
+    patchMany(rows: readonly PartialModelObject<M>[], options?: UpdateManyOptions): this['~count'];
 
     del(): this['~count'];
     /**

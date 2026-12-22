@@ -283,6 +283,7 @@ export import OnBuildKnexCallback = objection.OnBuildKnexCallback;
 export import OnBuildKnexMethod = objection.OnBuildKnexMethod;
 export import OnErrorCallback = objection.OnErrorCallback;
 export import OnErrorMethod = objection.OnErrorMethod;
+export import UpdateManyOptions = objection.UpdateManyOptions;
 export import InsertGraphOptions = objection.InsertGraphOptions;
 export import InsertGraphMethod = objection.InsertGraphMethod;
 export import UpsertGraphOptions = objection.UpsertGraphOptions;

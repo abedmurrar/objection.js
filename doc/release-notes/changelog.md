@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- [patchMany()](/api/query-builder/mutate-methods.md#patchmany) and [updateMany()](/api/query-builder/mutate-methods.md#updatemany) update a list of rows by their ids, each with its own values, in one statement: `Movie.query().patchMany([{ id: 1, runtimeMinutes: 131 }, { id: 2, title: 'Northern Lights' }])`. Each column gets a `case` of the ids, with every value bound, and a column that a row leaves out keeps its value. The rows are validated like those of `patch()` and `update()`, run `$beforeUpdate()` and `$afterUpdate()`, can have composite ids, raw values and JSON field expressions, and the query's other where clauses still apply. A long list is written in batches of 500 rows (the `batchSize` option), in the query's transaction. Patching 10,000 rows took 130 ms on MySQL 8.4, where 2,000 `patch()` calls in a transaction took 320 to 390 ms. It works on MySQL, MariaDB, postgres and SQLite.
+
 ## 5.2.4 (2026-12-22)
 
 ### Bug fixes

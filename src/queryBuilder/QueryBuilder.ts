@@ -24,6 +24,7 @@ import { buildCachedKnexQuery } from './sqlCache';
 import type { StreamTrace } from './tracing';
 import { DeleteOperation } from './operations/DeleteOperation';
 import { UpdateOperation } from './operations/UpdateOperation';
+import { UpdateManyOperation } from './operations/UpdateManyOperation';
 import { InsertOperation } from './operations/InsertOperation';
 import { RelateOperation } from './operations/RelateOperation';
 import { UnrelateOperation } from './operations/UnrelateOperation';
@@ -1145,6 +1146,18 @@ class QueryBuilder extends QueryBuilderBase {
     });
   }
 
+  updateMany(rows: unknown, options?: Record<string, unknown>): this {
+    return writeOperation(this, () => {
+      this.addOperation(updateManyOperation(this, 'updateMany', {}, options), [rows]);
+    });
+  }
+
+  patchMany(rows: unknown, options?: Record<string, unknown>): this {
+    return writeOperation(this, () => {
+      this.addOperation(updateManyOperation(this, 'patchMany', { patch: true }, options), [rows]);
+    });
+  }
+
   delete(...args: unknown[]): this {
     return writeOperation(this, () => {
       if (args.length) {
@@ -1940,7 +1953,8 @@ function buildAndExecute(builder: QueryBuilder): unknown {
   } else if (queryExecutorOperation !== null) {
     return queryExecutorOperation.queryExecutor(builder);
   } else if ((hooks & HookBits.onAfterBuild) !== 0) {
-    // Only many-to-many patches with join table extras have these hooks.
+    // Only many-to-many patches with join table extras, `updateMany()` and
+    // `patchMany()` have these hooks.
     return runKnexQueryAfterBuildHooks(builder);
   } else {
     return runKnexQuery(builder);
@@ -2396,6 +2410,24 @@ function patchOperationFactory(): Operation {
   return new UpdateOperation('patch', {
     modelOptions: { patch: true },
   });
+}
+
+// `updateMany()` and `patchMany()` update rows of the table by their ids, so
+// they don't apply to `$query()` and relation queries, whose writes are filtered
+// by the instance or the relation instead.
+function updateManyOperation(
+  builder: QueryBuilder,
+  name: string,
+  modelOptions: Record<string, unknown>,
+  options: Record<string, unknown> | undefined,
+): Operation {
+  if (builder._patchOperationFactory !== patchOperationFactory) {
+    throw new Error(
+      `${name}() only works on a query of the table, like ${builder.modelClass().name}.query(), not on $query(), relation queries or a query with its own patch operation factory.`,
+    );
+  }
+
+  return new UpdateManyOperation(name, { modelOptions, opt: options });
 }
 
 function relateOperationFactory(): Operation {
