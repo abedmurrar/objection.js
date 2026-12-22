@@ -48,7 +48,7 @@ Tried and dropped, so they aren't tried again:
 
 Bugs that a script reproduced on the fork in the review of the upstream and dito issues (2026-11-18), or later, and that haven't shipped. The numbers stay as they were.
 
-None open. Fix 8, the values of an update with joins that read the joined tables on Postgres and SQLite, is in review.
+None open. Fix 8, the values of an update with joins that read the joined tables on Postgres and SQLite, shipped in 5.0.1 (#227).
 
 Shipped on 2026-12-20: fix 1, graph writes in the wrong order. It shipped one reproduced case at a time from 4.12.4 (#129) to 4.14.6, and its last two known cases, the rows that a `HasManyRelation` keeps below a row that moves to a new owner, in 4.16.2 (#195). A new case gets a row of its own.
 
