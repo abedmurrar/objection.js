@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.5.2 (2026-12-22)
+
 ### Bug fixes
 
 - [increment() and decrement()](/api/query-builder/mutate-methods.md#increment) work like knex's: the amount defaults to 1, so `increment('views')` adds 1 where it failed with "Undefined binding(s)", and an object changes several columns by their own amounts in one query, `increment({ runtimeMinutes: 5, releaseYear: 1 })`. The typings take both forms. An amount that is no number, a string of a decimal number or a BigInt rejects the query: `null` set the column to `NULL`.
