@@ -32,6 +32,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | I want to | Recipe |
 | --- | --- |
 | insert a row, or update it if it exists | [Upserts and bulk writes](/recipes/upserts-and-bulk-writes.md) |
+| insert or update many rows with one statement | [Many rows in one statement](/recipes/upserts-and-bulk-writes.md#many-rows-in-one-statement) |
 | count views or likes without losing any | [Counters](/recipes/upserts-and-bulk-writes.md#counters) |
 | import thousands of rows | [Importing many rows](/recipes/upserts-and-bulk-writes.md#importing-many-rows), or [large graphs](/recipes/large-graph-inserts.md) with their relations |
 | save a form with a list, like tags or a cast | [Syncing a relation](/recipes/syncing-a-relation.md) |

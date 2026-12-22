@@ -1,6 +1,6 @@
 # Upserts and bulk writes
 
-Insert a row or update the one that's there, count something without reading it first, import thousands of rows, and change many rows with one query. The examples use the [example schema](/guide/example-schema.md), and one more table that counts the views of each movie per day:
+Insert a row or update the one that's there, upsert many rows with one statement, count something without reading it first, import thousands of rows, and change many rows with one query. The examples use the [example schema](/guide/example-schema.md), and one more table that counts the views of each movie per day:
 
 ```js
 await knex.schema.createTable('movie_views', (table) => {
@@ -80,9 +80,73 @@ console.log(views); // 2
 
 The database adds, so no view is lost when many requests count at the same time. When the row always exists, [increment()](/api/query-builder/mutate-methods.html#increment) is enough: `MovieViews.query().findById(id).increment('views', 1)`.
 
+## Many rows in one statement
+
+Give `insert()` an array, and each row is inserted, or merged into the row that has its unique columns, all in one statement:
+
+```js
+const posters = await Poster.query()
+  .insert([
+    { movieId: 1, url: 'https://example.com/long-night-3.jpg' },
+    { movieId: 2, url: 'https://example.com/northern-lights-2.jpg' },
+    { movieId: 3, url: 'https://example.com/paper-moons-2.jpg' },
+  ])
+  .onConflict('movieId')
+  .merge(['url']);
+
+console.log(posters.length); // 3
+```
+
+knex writes the statement for each database:
+
+```sql
+-- MySQL and MariaDB
+insert into `posters` (`movieId`, `url`) values (?, ?), (?, ?), (?, ?)
+on duplicate key update `url` = values(`url`)
+
+-- postgres
+insert into "posters" ("movieId", "url") values (?, ?), (?, ?), (?, ?)
+on conflict ("movieId") do update set "url" = excluded."url" returning "id"
+
+-- SQLite
+insert into `posters` (`movieId`, `url`) select ? as `movieId`, ? as `url` union all ...
+on conflict (`movieId`) do update set `url` = excluded.`url` returning `id`
+```
+
+MySQL 8.0.20 and later warn that `values()` in `on duplicate key update` is deprecated, and MySQL 8.4 still runs it. MariaDB has no such warning.
+
+What the models of the rows go through:
+
+- Each row is validated as an insert, also when it ends up updating a row. It needs every required property, like the `title` of a movie, even with `merge(['runtimeMinutes'])`.
+- `$beforeInsert()` and `$afterInsert()` run for every row. `$beforeUpdate()` and `$afterUpdate()` don't run, for any row.
+- The list of `merge()` applies to every row: a row can't merge other columns than the others. Send the rows that update other columns in an upsert of their own.
+
+The models that it returns have the values you passed, not the stored rows, and whether a model has its id depends on the database:
+
+| Database | The ids in the returned models |
+| --- | --- |
+| postgres, SQLite | every row's, inserted or updated |
+| MariaDB 10.5 and later, with knex's `mariadb` client | every row's |
+| MySQL, and MariaDB with the `mysql2` client | none, unless you passed them |
+
+MySQL reports one insert id per statement, which can't tell which rows it inserted. When you need the ids, pass them in the rows, or read the rows again by their unique columns:
+
+```js
+const stored = await Poster.query().whereIn('movieId', [1, 2, 3]).orderBy('movieId');
+
+console.log(stored.map((it) => it.url).join(', '));
+// https://example.com/long-night-3.jpg, https://example.com/northern-lights-2.jpg, https://example.com/paper-moons-2.jpg
+```
+
+On postgres and SQLite, `returning('*')` gives the stored rows instead, in the same statement.
+
+To merge a value computed from each row and the stored row, give `merge()` an object with [fn.excluded()](/fork/expressions.html#fn-excluded), like in [Counters](#counters): `merge({ views: MovieViews.ref('views').plus(fn.excluded('views')) })` adds each row's own count. A plain value in that object, like `merge({ views: 0 })`, is the same for every row.
+
+For a list too long for one statement, see the next section.
+
 ## Importing many rows
 
-`insert()` of an array writes all of its rows with one statement, and it works with `onConflict()` too. Split a large import, as databases limit [the size of a statement](/recipes/large-graph-inserts.md#how-big-a-batch-can-be):
+Split a large import into batches, as databases limit [the size of a statement](/recipes/large-graph-inserts.md#how-big-a-batch-can-be), and run them in a transaction:
 
 ```js
 const rows = [];

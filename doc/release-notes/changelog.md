@@ -8,9 +8,25 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - A modifier of a many-to-many relation in `withGraphJoined()` can select the `extra` columns of the join table, like `actors(m)` with `m` selecting `'people.name', 'characterName'` or `'movie_actors.characterName'`. The SQL failed, since the join table isn't in the subquery of the modifier; the columns are now selected from the join table. `withGraphFetched()` already selected them. A modifier that picks columns still gets no `extra` columns it doesn't select, as before. See [Picking the columns](/recipes/extra-properties.md#picking-the-columns).
 
-### Documentation
+### Docs
 
 - [ref().model()](/api/types/#class-referencebuilder), which qualifies a column with the table or alias that the query uses for a model class when the query is built, is documented, and [tableRef()](/api/query-builder/other-methods.md#tableref) says why it returns the table name, not the relation name, in a modifier of a `relatedQuery()` used as a subquery.
+- The [upserts](/recipes/upserts-and-bulk-writes.md#many-rows-in-one-statement) recipe covers upserts of many rows in one statement: the SQL that knex writes for MySQL and MariaDB, postgres and SQLite, that every row is validated as an insert and runs `$beforeInsert()` but not `$beforeUpdate()`, that `merge()` lists the same columns for every row, and which databases return the ids of the rows: MySQL returns none. MySQL 8.4 warns that `values()` in `on duplicate key update` is deprecated, and still runs it.
+
+## 5.2.5 (2026-12-22)
+
+### Security
+
+- `castTo()` of [`ref()`](/api/types/#class-referencebuilder) and [`val()`](/api/types/#class-valuebuilder) throws for a type that isn't a type name. The type is written into the SQL, so `ref('id').castTo('int) or 1=1 --')` added a condition to the query when an app passed a type from a request. Type names like `integer`, `varchar(255)`, `decimal(10, 2)`, `double precision`, `timestamp(3) with time zone`, `public.mytype` and `integer[]` work as before; use `raw()` for any other cast. `fn.cast()` already checked its type. Found in the issues of other ORMs: peewee had the same hole in `cast()` ([peewee#3095](https://github.com/coleifer/peewee/issues/3095)).
+
+### Bug fixes
+
+- A modifier name that every object has, like `constructor`, `toString` or `__proto__`, throws `ModifierNotFoundError` in `modify()` and in relation expressions like `pets(constructor)`, like any other unknown modifier. It found the function of `Object.prototype` and changed nothing, so a filter name from a request could be skipped without an error.
+- A relation name like `constructor` throws "unknown relation" in `withGraphFetched()`, `withGraphJoined()`, `joinRelated()` and `relatedQuery()`. It threw "Duplicate relation name" or "mapping.relation is not a constructor".
+
+### Examples
+
+- [`examples/movies`](https://github.com/abedmurrar/objection.js/tree/main/examples/movies): a REST API on Express 5 and MySQL 8.4 with the schema of the docs, laid out like a real project: migrations, seeds, one model per file, services and routes, configuration from the environment, a `docker-compose.yml`, and tests against a real database. CI runs its tests against the packed package on every pull request.
 
 ## 5.2.4 (2026-12-22)
 
