@@ -1,5 +1,16 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+
+// The installed version of a package of bench/orms, so that a label can't
+// name another version than the one that runs.
+// Read from the file: some packages don't export their package.json.
+function installed(name) {
+  const file = path.join(__dirname, '..', 'node_modules', name, 'package.json');
+  return JSON.parse(fs.readFileSync(file, 'utf8')).version;
+}
+
 // The contenders, in display order. `fork` is the checkout given with `--lib`.
 // `clients` are the `BENCH_CLIENT`s a contender runs on, `mysql2` if not given.
 const CONTENDERS = {
@@ -33,12 +44,16 @@ const CONTENDERS = {
     options: { variant: 'objection-3.1.5' },
     label: 'objection 3.1.5',
   },
-  knex: { file: 'knex.js', options: {}, label: 'knex 3.3.0 (no ORM)' },
-  kysely: { file: 'kysely.js', options: {}, label: 'kysely 0.29.8' },
-  drizzle: { file: 'drizzle.js', options: {}, label: 'drizzle-orm 0.45.4' },
-  sequelize: { file: 'sequelize.js', options: {}, label: 'sequelize 6.37.8' },
-  typeorm: { file: 'typeorm.js', options: {}, label: 'typeorm 1.1.2' },
-  'mikro-orm': { file: 'mikro-orm.js', options: {}, label: 'mikro-orm 7.2.6' },
+  knex: { file: 'knex.js', options: {}, label: `knex ${installed('knex')} (no ORM)` },
+  kysely: { file: 'kysely.js', options: {}, label: `kysely ${installed('kysely')}` },
+  drizzle: { file: 'drizzle.js', options: {}, label: `drizzle-orm ${installed('drizzle-orm')}` },
+  sequelize: { file: 'sequelize.js', options: {}, label: `sequelize ${installed('sequelize')}` },
+  typeorm: { file: 'typeorm.js', options: {}, label: `typeorm ${installed('typeorm')}` },
+  'mikro-orm': {
+    file: 'mikro-orm.js',
+    options: {},
+    label: `mikro-orm ${installed('@mikro-orm/core')}`,
+  },
 };
 
 module.exports = { CONTENDERS };
