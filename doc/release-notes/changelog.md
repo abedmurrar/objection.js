@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.2.8 (2026-12-22)
+
 ### Bug fixes
 
 - A modifier of a many-to-many relation in `withGraphJoined()` can select the `extra` columns of the join table, like `actors(m)` with `m` selecting `'people.name', 'characterName'` or `'movie_actors.characterName'`. The SQL failed, since the join table isn't in the subquery of the modifier; the columns are now selected from the join table. `withGraphFetched()` already selected them. A modifier that picks columns still gets no `extra` columns it doesn't select, as before. See [Picking the columns](/recipes/extra-properties.md#picking-the-columns).
