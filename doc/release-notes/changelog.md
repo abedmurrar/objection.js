@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.2.6 (2026-12-22)
+
 ### Security
 
 - The where clauses that an [onBuild()](/api/query-builder/other-methods.md#onbuild) hook or a `context({ onBuild })` hook adds are grouped apart from the query's own. A filter added in a hook, like the `deletedAt is null` of a soft delete plugin or a tenant condition, was and-ed with the query's clauses without parentheses, so `Review.query().where('score', 9).orWhere('score', 7)` ran `where "deletedAt" is null and "score" = 9 or "score" = 7` and found the deleted reviews with a score of 7. [@abedmurrar/objection-soft-delete](https://www.npmjs.com/package/@abedmurrar/objection-soft-delete) and the [soft deletes](/recipes/soft-deletes.md) recipe add their filter this way. A hook that calls `orWhere()` now ors within its own group, and can no longer widen the query's conditions.
