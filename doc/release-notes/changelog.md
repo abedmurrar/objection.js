@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Docs
+
+- [Compared with other ORMs](/fork/performance.md#compared-with-other-orms) has the results of 5.2.5 against the latest versions of knex, kysely, drizzle-orm, sequelize, typeorm and mikro-orm, from 5 rounds on MySQL 8.4. The fork is still the fastest of the ORMs at finding rows and at eager loading.
+
 ## 5.4.0 (2026-12-22)
 
 ### Features
