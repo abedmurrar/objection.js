@@ -80,11 +80,11 @@ The projects in [`examples/`](examples) are small and old: two Koa APIs from 201
 
 | # | Item | Size | Notes |
 | --- | --- | --- | --- |
-| 1 | `[ ]` **The movie database**: one project with the whole schema of the docs ([Example schema](doc/guide/example-schema.md), `doc/examples/movies.js`): people, agencies, representations, studios, movies, actors and producers, reviews and posters. Migrations, seeds, one model per file with its relations, modifiers and JSON columns, and code for the queries the docs show: eager loading, graph inserts and upserts, relation queries, paging. An HTTP API on top, configuration from the environment, tests against a real database. | large | The docs' examples and this project share the schema, so a reader can run what the docs show. |
+| 1 | `[~]` **The movie database**: one project with the whole schema of the docs ([Example schema](doc/guide/example-schema.md), `doc/examples/movies.js`): people, agencies, representations, studios, movies, actors and producers, reviews and posters. Migrations, seeds, one model per file with its relations, modifiers and JSON columns, and code for the queries the docs show: eager loading, graph inserts and upserts, relation queries, paging. An HTTP API on top, configuration from the environment, tests against a real database. | large | The docs' examples and this project share the schema, so a reader can run what the docs show. |
 | 2 | `[ ]` **The layout of a real project** for every example: `src/` with `db/` (the knex connection and its configuration), `models/`, `services/` or `routes/`; `migrations/` and `seeds/`; `.env.example`; a `docker-compose.yml` for its database; tests; a README that starts it in a few commands. | medium | Applies to item 1 and the new examples. |
 | 3 | `[ ]` **More examples**, each small but complete: a REST API on Express 5 with MySQL; a typed API on Fastify with TypeScript and PostgreSQL; a multi-tenant app with a schema or database per tenant (`bindKnex()`); a job that streams a large table (`stream()`, `cursorPage()`); an admin list with the soft delete and DataTables plugins; the two plugin samples, brought up to date. | large | One pull request per example. MySQL and MariaDB first, as everywhere. |
 | 4 | `[ ]` **Replace the old examples**: `koa`, `koa-ts` and `minimal` give way to the projects above. | small | After items 1 and 3. |
-| 5 | `[ ]` **Examples in CI**: each example installs this checkout and runs its tests, so that an example can't break unseen. | medium | With item 1. |
+| 5 | `[~]` **Examples in CI**: each example installs this checkout and runs its tests, so that an example can't break unseen. | medium | With item 1. |
 
 ## Tests and tooling
 

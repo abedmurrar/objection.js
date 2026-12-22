@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Examples
+
+- [`examples/movies`](https://github.com/abedmurrar/objection.js/tree/main/examples/movies): a REST API on Express 5 and MySQL 8.4 with the schema of the docs, laid out like a real project: migrations, seeds, one model per file, services and routes, configuration from the environment, a `docker-compose.yml`, and tests against a real database. CI runs its tests against the packed package on every pull request.
+
 ## 5.2.4 (2026-12-22)
 
 ### Bug fixes
