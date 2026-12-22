@@ -8,7 +8,9 @@ function softDelete(options = {}) {
   const column = options.column ?? 'deletedAt';
 
   if (typeof column !== 'string' || column.length === 0) {
-    throw new TypeError('@abedmurrar/objection-soft-delete: the column option must be a column name');
+    throw new TypeError(
+      '@abedmurrar/objection-soft-delete: the column option must be a column name',
+    );
   }
 
   return (ModelClass) => {
