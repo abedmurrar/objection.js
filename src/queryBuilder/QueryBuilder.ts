@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import { effectiveWhereScope, hasWhereAncestor } from './whereScopes';
+import { effectiveWhereScope, hasWhereAncestor, withWhereScope } from './whereScopes';
 import { wrapDbError } from '../utils/wrapDbError';
 
 import { raw } from './RawBuilder';
@@ -2226,10 +2226,13 @@ function hasOnBuildFuncs(func: unknown): boolean {
   return isFunction(func) || (Array.isArray(func) && func.length !== 0);
 }
 
-// `func` is a function or an array of functions and arrays.
+// `func` is a function or an array of functions and arrays. The where clauses
+// of each function are in their own scope, see `OnBuildOperation`.
 function callOnBuildFuncs(builder: QueryBuilder, func: unknown): void {
   if (isFunction(func)) {
-    (func as (this: QueryBuilder, builder: QueryBuilder) => void).call(builder, builder);
+    withWhereScope(builder, () =>
+      (func as (this: QueryBuilder, builder: QueryBuilder) => void).call(builder, builder),
+    );
   } else if (Array.isArray(func)) {
     func.forEach((func) => callOnBuildFuncs(builder, func));
   }

@@ -8,6 +8,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [`trx.afterCommit(callback)` and `trx.afterRollback(callback)`](/guide/transactions.md#after-commit-and-after-rollback): run work like sending an email or queueing a job only once the transaction has committed, or clean up after it rolled back. The callbacks run one by one in registration order, and the promise of `Model.transaction()`, `transaction()`, `trx.commit()` and `trx.rollback()` settles after them. The callbacks of a nested transaction (a savepoint) run when the outermost transaction commits, and are dropped when the savepoint rolls back. A callback that throws doesn't reject a committed transaction: its error goes to knex's `log.error`. [`transaction.afterCommit(trxOrKnex, callback)` and `transaction.afterRollback(trxOrKnex, callback)`](/api/objection/#transaction-aftercommit) do the same for any knex transaction, and outside a transaction `afterCommit()` runs the callback right away. Typed as `TransactionWithHooks`. A transaction that registers no callback does no extra work after it ends, and queries don't change.
 
+## 5.2.6 (2026-12-22)
+
+### Security
+
+- The where clauses that an [onBuild()](/api/query-builder/other-methods.md#onbuild) hook or a `context({ onBuild })` hook adds are grouped apart from the query's own. A filter added in a hook, like the `deletedAt is null` of a soft delete plugin or a tenant condition, was and-ed with the query's clauses without parentheses, so `Review.query().where('score', 9).orWhere('score', 7)` ran `where "deletedAt" is null and "score" = 9 or "score" = 7` and found the deleted reviews with a score of 7. [@abedmurrar/objection-soft-delete](https://www.npmjs.com/package/@abedmurrar/objection-soft-delete) and the [soft deletes](/recipes/soft-deletes.md) recipe add their filter this way. A hook that calls `orWhere()` now ors within its own group, and can no longer widen the query's conditions.
+
 ### Docs
 
 - The [upserts](/recipes/upserts-and-bulk-writes.md#many-rows-in-one-statement) recipe covers upserts of many rows in one statement: the SQL that knex writes for MySQL and MariaDB, postgres and SQLite, that every row is validated as an insert and runs `$beforeInsert()` but not `$beforeUpdate()`, that `merge()` lists the same columns for every row, and which databases return the ids of the rows: MySQL returns none. MySQL 8.4 warns that `values()` in `on duplicate key update` is deprecated, and still runs it.

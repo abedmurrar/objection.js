@@ -98,6 +98,24 @@ module.exports = (session) => {
       expect(await Review.query().resultSize()).to.equal(2);
     });
 
+    it('orWhere() of a find should not bring back the deleted rows', async () => {
+      await Review.query().deleteById(2);
+
+      // `deletedAt is null and score = 9 or score = 7` would find row 2.
+      expect(ids(await Review.query().where('score', 9).orWhere('score', 7))).to.eql([1]);
+      expect(ids(await Review.query().where('score', 9).orWhere('score', 7).withDeleted())).to.eql([
+        1, 2,
+      ]);
+      expect(ids(await Review.query().where('score', 9).orWhere('score', 7).onlyDeleted())).to.eql([
+        2,
+      ]);
+
+      const movie = await Movie.query().findById(1);
+      expect(
+        ids(await movie.$relatedQuery('reviews').where('score', 9).orWhere('score', 7)),
+      ).to.eql([1]);
+    });
+
     it('withDeleted() and onlyDeleted()', async () => {
       await Review.query().deleteById(1);
 
