@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2 (2026-12-22)
+
+- The error for a bad `column` option names the package with its scope, `@abedmurrar/objection-soft-delete`.
+
 ## 1.0.1 (2026-12-22)
 
 - Published from GitHub Actions with npm provenance, which links the package to the commit and the workflow that built it. No changes to the code.

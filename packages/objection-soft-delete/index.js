@@ -2,13 +2,13 @@
 
 // Marks the delete queries of `hardDelete()` in their context. A symbol can't
 // collide with the keys of a user's context.
-const hardDeleteKey = Symbol('objection-soft-delete: hard delete');
+const hardDeleteKey = Symbol('@abedmurrar/objection-soft-delete: hard delete');
 
 function softDelete(options = {}) {
   const column = options.column ?? 'deletedAt';
 
   if (typeof column !== 'string' || column.length === 0) {
-    throw new TypeError('objection-soft-delete: the column option must be a column name');
+    throw new TypeError('@abedmurrar/objection-soft-delete: the column option must be a column name');
   }
 
   return (ModelClass) => {
