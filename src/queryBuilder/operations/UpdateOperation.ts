@@ -261,4 +261,4 @@ function convertFieldExpressionsToRaw(
   return convertedJson;
 }
 
-export { UpdateOperation, convertFieldExpressionsToRaw };
+export { UpdateOperation, convertFieldExpressionsToRaw, removeFieldExpressions };

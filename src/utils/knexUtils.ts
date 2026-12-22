@@ -318,6 +318,13 @@ function isMsSql(knex: unknown): boolean {
   return getDialect(knex) === 'mssql';
 }
 
+// The most values bound in one statement: SQL Server accepts 2100 parameters,
+// SQLite 32766 (since 3.32) and Postgres 65535. MySQL and MariaDB have no such
+// limit, as knex sends them the values in the SQL.
+function maxBoundValues(knex: unknown): number {
+  return isMsSql(knex) ? 2000 : 30000;
+}
+
 function isKnexQueryBuilder(value: unknown): boolean {
   return (
     hasConstructor(value) &&
@@ -353,6 +360,7 @@ export {
   isSqlite,
   isMsSql,
   isOracle,
+  maxBoundValues,
   isKnexQueryBuilder,
   isKnexJoinBuilder,
   isKnexRaw,

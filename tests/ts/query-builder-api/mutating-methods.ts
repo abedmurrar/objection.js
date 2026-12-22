@@ -1,6 +1,7 @@
 import { raw, ref } from '../../../';
 import { Movie } from '../fixtures/movie';
 import { Person } from '../fixtures/person';
+import { expectType } from '../_utils/expect';
 
 (async () => {
   await Person.query().insert({ firstName: 'Jennifer', lastName: 'Lawrence' });
@@ -69,6 +70,31 @@ import { Person } from '../fixtures/person';
   });
 
   await Person.query().patchAndFetchById(134, { age: 24 });
+
+  expectType<number>()(
+    await Person.query().patchMany([
+      { id: 1, age: 24 },
+      { id: 2, firstName: 'Jennifer', age: raw('age + 1') },
+    ]),
+  );
+  expectType<number>()(
+    await Person.query().updateMany([{ id: 1, firstName: 'Jennifer', lastName: 'Lawrence' }], {
+      batchSize: 100,
+    }),
+  );
+  expectType<number>()(
+    await Person.query().patchMany([
+      { id: 1, 'detailsJsonColumn:address.street': 'Elm street' },
+      { id: 2, 'detailsJsonColumn:address.street': 'Oak street' },
+    ]),
+  );
+  await Person.query().where('age', '>', 20).patchMany([]);
+  // @ts-expect-error: not a property of Person
+  await Person.query().patchMany([{ id: 1, notAColumn: 1 }]);
+  // @ts-expect-error: the rows are an array
+  await Person.query().patchMany({ id: 1, age: 24 });
+  // @ts-expect-error: batchSize is a number
+  await Person.query().patchMany([{ id: 1, age: 24 }], { batchSize: '100' });
 
   let jennifer = await Person.query().findOne({ firstName: 'Jennifer' });
   let updatedJennifer = await jennifer!.$query().patchAndFetch({ age: 24 });

@@ -338,6 +338,71 @@ const updatedAda = await ada.$query().patchAndFetch({ birthDate: '1970-03-02' })
 console.log(updatedAda.name);
 ```
 
+## patchMany()
+
+```js
+queryBuilder = queryBuilder.patchMany(rows, options);
+```
+
+Updates each row of a list by its id, with the values of that row, in one statement, and returns how many rows it found. Use it when each row gets different values, like the new prices of a list of products. [patch()](/api/query-builder/mutate-methods.html#patch) gives all the rows it finds the same values.
+
+```js
+const numberOfUpdatedRows = await Movie.query().patchMany([
+  { id: 1, runtimeMinutes: 131 },
+  { id: 2, title: 'Northern Lights (restored)', runtimeMinutes: 104 },
+  { id: 3, releaseYear: 2022 },
+]);
+
+console.log(numberOfUpdatedRows); // 3
+```
+
+Every value is bound, and each column gets a `case` of the ids of the rows that set it:
+
+```sql
+-- MySQL and MariaDB
+update `movies` set
+  `runtimeMinutes` = case `id` when ? then ? when ? then ? else `runtimeMinutes` end,
+  `title` = case `id` when ? then ? else `title` end,
+  `releaseYear` = case `id` when ? then ? else `releaseYear` end
+where `movies`.`id` in (?, ?, ?)
+```
+
+Postgres and SQLite get the same statement, with their quotes. A column that a row leaves out keeps its value, through the `else`: above, The Long Night keeps its title.
+
+What it does with the rows:
+
+- Each row needs its id, all the columns of a composite id, and no two rows may have the same id. Otherwise the query rejects with a [ValidationError](/api/types/#class-validationerror) before any hook runs.
+- Each row is validated like the object of `patch()`: against the [jsonSchema](/api/model/static-properties.html#static-jsonschema), without its `required` properties. [updateMany()](#updatemany) validates them with the `required` properties, like `update()`. If a row fails, nothing is written.
+- `$beforeUpdate()` and `$afterUpdate()` run for every row, with `opt.patch` set, as for `patch()`. What `$beforeUpdate()` sets, like an `updatedAt`, is written too. The static `beforeUpdate()` and `afterUpdate()` hooks run once, with the rows in `inputItems`, and `asFindQuery()` finds the rows of the list.
+- The values can be [raw](/api/objection/#raw), [ref](/api/objection/#ref) and other query properties, and the keys [FieldExpressions](/api/types/#type-fieldexpression) on postgres, MySQL and MariaDB, all per row. JSON columns take objects and arrays.
+- The id filter is a where clause of its own, so the query's other where clauses still apply: `Movie.query().where('studioId', studioId).patchMany(rows)` only updates the rows of that studio, also when the query has an `orWhere()`.
+- An empty list, or rows with only their ids, resolve to `0` without a statement.
+
+It returns the number of rows the statement found, also those whose values were already stored, and not rows whose ids aren't in the table. MySQL itself counts only the changed rows, but the `mysql2` and `mariadb` drivers turn on its `FOUND_ROWS` flag, which counts the rows found. A `mysql2` connection with `flags: ['-FOUND_ROWS']` gets the number of changed rows.
+
+A long list is written in batches of 500 rows, one statement each. Each statement compares every row it updates with the ids of its `case`, so large statements get slow: patching 10,000 rows took 3.2 seconds on postgres in statements of 5,000 rows, and 0.17 seconds in statements of 500. The `batchSize` option sets another size. The batches run in the transaction of the query, so run it in a [transaction](/guide/transactions.html) to write all of them or none:
+
+```js
+await Movie.transaction(async (trx) => {
+  await Movie.query(trx).patchMany(rows, { batchSize: 200 });
+});
+```
+
+`patchMany()` only works on the query of a table, like `Movie.query()`. It throws on [\$query()](/api/model/instance-methods.html#query) and relation queries, and with joins, `limit()` or `offset()`: it picks the rows by their ids. Use `whereExists()` to update only the rows that have related rows.
+
+##### Arguments
+
+| Argument | Type | Description |
+| --- | --- | --- |
+| rows | Array&lt;Object&nbsp;&#124;&nbsp;[Model](/api/model/)&gt; | The rows, each with its id and the values to set |
+| options | Object | `batchSize`: the most rows one statement writes, 500 by default |
+
+##### Return value
+
+| Type | Description |
+| --- | --- |
+| [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. It resolves to the number of rows found. |
+
 ## update()
 
 ```js
@@ -455,6 +520,34 @@ const updatedAda = await ada.$query().updateAndFetch({ name: 'Ada Brook', birthD
 
 console.log(updatedAda.name);
 ```
+
+## updateMany()
+
+```js
+queryBuilder = queryBuilder.updateMany(rows, options);
+```
+
+Like [patchMany()](#patchmany), but each row is validated like the object of [update()](/api/query-builder/mutate-methods.html#update): with the `required` properties of the [jsonSchema](/api/model/static-properties.html#static-jsonschema). `$beforeUpdate()` and `$afterUpdate()` get `opt.patch` unset. A column that a row leaves out still keeps its value: unlike its name, it doesn't replace the whole row.
+
+```js
+await Movie.query().updateMany([
+  { id: 1, title: 'The Long Night', runtimeMinutes: 131 },
+  { id: 2, title: 'Northern Lights', runtimeMinutes: 104 },
+]);
+```
+
+##### Arguments
+
+| Argument | Type | Description |
+| --- | --- | --- |
+| rows | Array&lt;Object&nbsp;&#124;&nbsp;[Model](/api/model/)&gt; | The rows, each with its id and the values to set |
+| options | Object | `batchSize`: the most rows one statement writes, 500 by default |
+
+##### Return value
+
+| Type | Description |
+| --- | --- |
+| [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. It resolves to the number of rows found. |
 
 ## upsertGraph()
 
