@@ -750,6 +750,8 @@ Give custom type to which referenced value is cast to.
 
 `.castTo('mytype') --> CAST(?? as mytype)`
 
+The type is written into the SQL, since a type can't be a binding, so `castTo()` takes only a type name and throws for anything else: words, optionally with a schema (`public.mytype`), numeric arguments (`varchar(255)`, `decimal(10, 2)`), more words (`double precision`, `timestamp(3) with time zone`) and array brackets (`integer[]`). Use [raw()](/api/objection/#raw) for any other cast. Still, don't let a request choose the type.
+
 #### castJson()
 
 In addition to other casts, wraps the reference in `to_jsonb()` on postgres and `CAST(... AS JSON)` on MySQL, so that the final value is JSON.
@@ -801,9 +803,11 @@ Cast to sql type `boolean`.
 
 #### castTo()
 
-Give custom type to which referenced value is cast to.
+Give custom type to which the value is cast to.
 
 `.castTo('mytype') --> CAST(?? as mytype)`
+
+The type is written into the SQL, since a type can't be a binding, so `castTo()` takes only a type name and throws for anything else: words, optionally with a schema (`public.mytype`), numeric arguments (`varchar(255)`, `decimal(10, 2)`), more words (`double precision`, `timestamp(3) with time zone`) and array brackets (`integer[]`). Use [raw()](/api/objection/#raw) for any other cast. Still, don't let a request choose the type.
 
 #### castJson()
 

@@ -2,6 +2,8 @@
 
 The examples in these docs use one schema: movies, the people who act in, direct and produce them, their studios, reviews and posters, and the agencies that represent the people. It has one relation of each type that objection has, JSON columns, a composite key and a relation from a table to itself.
 
+To run it, [`examples/movies`](https://github.com/abedmurrar/objection.js/tree/main/examples/movies) is a REST API on Express 5 and MySQL with this schema: migrations, seed data, one model per file, and tests. Start it with `npm run db:up && npm run setup && npm run dev`, see its README.
+
 The migration and the models below are the file [`doc/examples/movies.js`](https://github.com/abedmurrar/objection.js/blob/main/doc/examples/movies.js), and a test runs them on SQLite, MySQL and PostgreSQL, so they work as shown. The file imports `'@abedmurrar/objection'`, the package's name, because the test loads it from this repository; the other examples import `'objection'`, see [Installation](/guide/#installation).
 
 ## Tables

@@ -784,7 +784,9 @@ class Model {
   }
 
   static getRelationUnsafe(name: string | null): Relation | null {
-    const mapping = this.getRelationMappings()[name as string];
+    const mappings = this.getRelationMappings();
+    // Own properties only, so that a name like `constructor` isn't a relation.
+    const mapping = Object.hasOwn(mappings, name as string) ? mappings[name as string] : null;
 
     if (!mapping) {
       return null;
