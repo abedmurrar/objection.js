@@ -9,6 +9,9 @@ import { RelationDoesNotExistError } from '../../../model/RelationDoesNotExistEr
 import { RelationOwner } from '../../../relations/RelationOwner';
 import { hasStaticHook } from '../../StaticHookArguments';
 import { RunAfterOperation } from '../RunAfterOperation';
+import { RelationFindOperation } from '../../../relations/RelationFindOperation';
+import { cachedDatabaseRowWriter } from '../../../model/modelDatabaseRows';
+import { defineNonEnumerableProperty } from '../../../model/modelUtils';
 import type {
   KnexInstance,
   Model,
@@ -17,7 +20,6 @@ import type {
   QueryBuilder,
   Relation,
 } from '../types';
-import type { RelationFindOperation } from '../../../relations/RelationFindOperation';
 import type { RelationExpression } from '../../RelationExpression';
 
 interface RelationToFetch {
@@ -102,6 +104,16 @@ class WhereInEagerOperation extends EagerOperation {
 
     // Now that relations have been fetched for `models` we can omit the
     // columns that were implicitly selected by this class.
+    if (Array.isArray(result) && canCopyWithout(builder, modelClass, result)) {
+      const omit = new Set(this.omitProps);
+
+      for (let i = 0, l = result.length; i < l; ++i) {
+        result[i] = copyWithout(result[i], omit);
+      }
+
+      return result;
+    }
+
     for (let i = 0, l = result.length; i < l; ++i) {
       const model = result[i];
 
@@ -322,6 +334,83 @@ function findRelationPropsToSelect(
     selectionsToAdd,
     selectedProps,
   };
+}
+
+// The properties that a model has without listing them in `Object.keys()`,
+// which a copy keeps, see `copyWithout()`.
+const NON_ENUMERABLE_MODEL_PROPS = new Set([
+  '$$queryProps',
+  '$$omitFromJson',
+  '$$omitFromDatabaseJson',
+]);
+
+// Whether `onAfter2()` can omit the implicitly selected columns by copying the
+// models without them. Deleting them turned every model into a dictionary,
+// whose properties V8 reads several times slower, and a copy is faster than
+// the delete itself. The copies replace the models in the result, before the
+// `runAfter()` and `afterFind()` hooks see them, so only a query that holds
+// the only references to its models copies them:
+// - not a query of a relation, which may have assigned its models to their
+//   owners already, e.g. a nested relation of `withGraphFetched()`;
+// - not `fetchGraph()`, whose models are the caller's (`resolve()`);
+// - not a model class that reads its rows itself, or omits a column its own
+//   way with `omitImpl()`;
+// - not models with other properties hidden from `Object.keys()`, e.g. ones
+//   that the constructor defines, which a copy would lose.
+function canCopyWithout(builder: QueryBuilder, modelClass: ModelClass, models: unknown[]): boolean {
+  const first = models[0];
+
+  if (
+    modelClass.omitImpl !== modelClass.objectionModelClass.omitImpl ||
+    !builder.isExecutable() ||
+    cachedDatabaseRowWriter(modelClass) == null ||
+    !isObject(first) ||
+    builder.findOperation((op: unknown) => op instanceof RelationFindOperation) !== null
+  ) {
+    return false;
+  }
+
+  const names = Object.getOwnPropertyNames(first);
+
+  if (names.length !== Object.keys(first).length) {
+    for (const name of names) {
+      if (
+        !Object.prototype.propertyIsEnumerable.call(first, name) &&
+        !NON_ENUMERABLE_MODEL_PROPS.has(name)
+      ) {
+        return false;
+      }
+    }
+  }
+
+  for (const model of models) {
+    if (!isObject(model) || Object.getPrototypeOf(model) !== Object.getPrototypeOf(first)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+// A copy of `model` without the properties in `omit`, with the same
+// prototype and the other properties in the same order. Not made with the
+// constructor, whose class fields would add properties the model lost.
+function copyWithout(model: Model, omit: Set<string>): Model {
+  const copy = Object.create(Object.getPrototypeOf(model)) as Model;
+
+  for (const key in model) {
+    if (Object.hasOwn(model, key) && !omit.has(key)) {
+      copy[key] = model[key];
+    }
+  }
+
+  for (const prop of NON_ENUMERABLE_MODEL_PROPS) {
+    if (Object.hasOwn(model, prop)) {
+      defineNonEnumerableProperty(copy, prop, model[prop]);
+    }
+  }
+
+  return copy;
 }
 
 function getRelatedModels(models: Model[], expr: RelationExpression): Model[] {
