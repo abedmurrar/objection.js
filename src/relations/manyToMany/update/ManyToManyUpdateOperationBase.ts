@@ -2,20 +2,13 @@ import { withWhereScope } from '../../../queryBuilder/whereScopes';
 import { UpdateOperation } from '../../../queryBuilder/operations/UpdateOperation';
 import type * as WindowOrderModule from '../../../queryBuilder/operations/windowOrder';
 import { chunk } from '../../../utils/objectUtils';
-import { isMsSql } from '../../../utils/knexUtils';
+import { maxBoundValues } from '../../../utils/knexUtils';
 import type { RelationOperationOptions, RelationQueryBuilder } from '../../Relation';
 import type { RelationOwner } from '../../RelationOwner';
 import type { ManyToManyRelation } from '../ManyToManyRelation';
 
 const LimitSelector = /^(limit|offset)$/;
 const LimitAndOrderSelector = /^(orderBy\w*|limit|offset)$/;
-
-// The most values bound in one statement: SQL Server accepts 2100 parameters,
-// SQLite 32766 (since 3.32) and Postgres 65535. MySQL and MariaDB have no such
-// limit, as knex sends them the values in the SQL.
-function maxBoundValues(knex: unknown): number {
-  return isMsSql(knex) ? 2000 : 30000;
-}
 
 // The related rows are updated by their ids, so the order, the limit and the
 // offset pick the ids, on every database: knex leaves them out of updates on

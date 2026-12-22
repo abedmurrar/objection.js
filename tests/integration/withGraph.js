@@ -3084,12 +3084,18 @@ module.exports = (session) => {
               },
             })
             .then(() => {
+              // With `useSqlCache`, the IN lists of eager loading are padded
+              // to the next of a few lengths: 9 ids to 10, the last id repeated.
+              const ids = process.env.OBJECTION_TEST_SQL_CACHE
+                ? '1, 2, 3, 4, 5, 6, 7, 8, 9, 9'
+                : '1, 2, 3, 4, 5, 6, 7, 8, 9';
+
               expect(sql).to.eql([
                 'select "Model1".* from "Model1" order by "id" asc',
                 'select "Model1".* from "Model1" where "Model1"."id" in (2, 3, 4, 7, 9) order by "id" asc',
-                'select "Model1".* from "Model1" where "Model1"."model1Id" in (1, 2, 3, 4, 5, 6, 7, 8, 9) order by "id" asc',
-                'select "model2".* from "model2" where "model2"."model1_id" in (1, 2, 3, 4, 5, 6, 7, 8, 9) order by "id_col" asc',
-                'select "model2".*, "Model1Model2"."extra1" as "extra1", "Model1Model2"."extra2" as "extra2", "Model1Model2"."model1Id" as "objectiontmpjoin0" from "model2" inner join "Model1Model2" on "model2"."id_col" = "Model1Model2"."model2Id" where "Model1Model2"."model1Id" in (1, 2, 3, 4, 5, 6, 7, 8, 9) order by "id_col" asc',
+                `select "Model1".* from "Model1" where "Model1"."model1Id" in (${ids}) order by "id" asc`,
+                `select "model2".* from "model2" where "model2"."model1_id" in (${ids}) order by "id_col" asc`,
+                `select "model2".*, "Model1Model2"."extra1" as "extra1", "Model1Model2"."extra2" as "extra2", "Model1Model2"."model1Id" as "objectiontmpjoin0" from "model2" inner join "Model1Model2" on "model2"."id_col" = "Model1Model2"."model2Id" where "Model1Model2"."model1Id" in (${ids}) order by "id_col" asc`,
                 'select "Model1".*, "Model1Model2"."extra3" as "aliasedExtra", "Model1Model2"."model2Id" as "objectiontmpjoin0" from "Model1" inner join "Model1Model2" on "Model1"."id" = "Model1Model2"."model1Id" where "Model1Model2"."model2Id" in (1, 2, 3, 4) order by "id" asc',
                 'select "Model1".*, "Model1Model2One"."model2Id" as "objectiontmpjoin0" from "Model1" inner join "Model1Model2One" on "Model1"."id" = "Model1Model2One"."model1Id" where "Model1Model2One"."model2Id" in (1, 2, 3, 4) order by "id" asc',
               ]);

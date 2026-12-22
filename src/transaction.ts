@@ -1,5 +1,6 @@
 import { isFunction } from './utils/objectUtils';
 import { isModelClass } from './utils/resolveModel';
+import { afterCommit, afterRollback, installHooks, startWithHooks } from './transactionHooks';
 import type { Knex } from 'knex';
 import type { ModelClass } from './model/Model';
 
@@ -17,13 +18,10 @@ function transaction(...transactionArgs: unknown[]): Promise<unknown> {
     );
   }
 
-  let args = Array.from(transactionArgs);
+  const args = Array.from(transactionArgs);
 
   if (!isModelClass(args[0]) && isFunction((args[0] as Partial<Knex>).transaction)) {
-    const knex = args[0] as Knex;
-    args = args.slice(1);
-
-    return (knex.transaction as (...args: unknown[]) => Promise<unknown>).apply(knex, args);
+    return runInTransaction(args[0] as Knex, args.slice(1));
   } else {
     // The last argument should be the callback and all other Model subclasses.
     const callback = args[args.length - 1] as TransactionCallback;
@@ -51,18 +49,40 @@ function transaction(...transactionArgs: unknown[]): Promise<unknown> {
 
     // An async callback makes a throwing callback roll back the transaction
     // like a rejecting one: knex only commits or rolls back on a promise.
-    return knex.transaction(async (trx) => {
-      const args = new Array(modelClasses.length + 1);
+    return runInTransaction(knex, [
+      async (trx: Knex.Transaction) => {
+        const args = new Array(modelClasses.length + 1);
 
-      for (let i = 0; i < modelClasses.length; ++i) {
-        args[i] = modelClasses[i].bindTransaction(trx);
-      }
+        for (let i = 0; i < modelClasses.length; ++i) {
+          args[i] = modelClasses[i].bindTransaction(trx);
+        }
 
-      args[args.length - 1] = trx;
+        args[args.length - 1] = trx;
 
-      return callback.apply(trx, args);
-    });
+        return callback.apply(trx, args);
+      },
+    ]);
   }
+}
+
+// `knex.transaction(...args)` of `transaction(knex, ...)` and
+// `Model.transaction()`, with `afterCommit()` and `afterRollback()` on the
+// transaction.
+function runInTransaction(knex: Knex, args: unknown[]): Promise<unknown> {
+  const start = knex.transaction as (...args: unknown[]) => PromiseLike<unknown>;
+  const [callback, ...rest] = args;
+
+  if (typeof callback === 'function') {
+    return startWithHooks(
+      (container) => start.call(knex, container, ...rest),
+      callback as (trx: Knex.Transaction) => unknown,
+    );
+  }
+
+  // `knex.transaction(config)` resolves to the transaction.
+  return Promise.resolve(start.apply(knex, args)).then((trx) =>
+    installHooks(trx as Knex.Transaction),
+  );
 }
 
 transaction.start = function (modelClassOrKnex: ModelClass | Knex): Promise<Knex.Transaction> {
@@ -81,7 +101,10 @@ transaction.start = function (modelClassOrKnex: ModelClass | Knex): Promise<Knex
   }
 
   // Without a callback, knex resolves to the transaction once it has started.
-  return knex.transaction();
+  return knex.transaction().then(installHooks);
 };
 
-export { transaction };
+transaction.afterCommit = afterCommit;
+transaction.afterRollback = afterRollback;
+
+export { transaction, runInTransaction };

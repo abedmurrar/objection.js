@@ -648,12 +648,13 @@ If `true`, the SQL of plain queries of this class is compiled once per shape of 
 Only these are cached, after the `onBuild()` hooks have run:
 
 - `findById()` and `whereComposite()`, also of composite ids
+- `findByIds()` and `whereInComposite()` of one column, with up to 512 values of one type, which includes the queries of `withGraphFetched()` and `fetchGraph()` for relations other than many-to-many. Each length of the list is SQL of its own, so the list is padded by repeating its last value: up to 4 values keep their length, and longer lists are rounded up to 5, 6, 7, 8, 10, 12, 14, 16, 20 and so on up to 512, at most a quarter more values. `IN (1, 2, 2)` finds the same rows as `IN (1, 2)`
 - `where()` and `andWhere()` of a column with a string, number, bigint, boolean or `Date`, and an operator of `=`, `<`, `>`, `<=`, `>=`, `<>`, `!=`, `like` or `not like`
 - `select()` of columns, `orderBy()` of a column, `limit()`, `offset()` and `first()`
 - `delete()` and `deleteById()`, without an order, a limit or an offset
 - `patch()` and `update()`, also through `$query()`, without an order, a limit or an offset, when every value of the row is a string, number, bigint, boolean or `Date`. The row is read after the `$beforeUpdate()` hooks, so the columns that they set are part of the shape
 
-A query with anything else that builds SQL is built as usual, like `orWhere()`, `whereIn()`, joins, `raw()`, a subquery, a `null` value, which becomes `IS NULL`, and patches with a `null`, `raw()` or a field expression like `'json:attr'`. So are inserts. Values never become part of a key, and the first run of each shape checks that knex bound exactly the values the cache read, in the same order, or the shape isn't cached. Hooks, validation and the conversion of the rows into models run as usual, and knex runs the query: the connection or transaction, its `query` events and timeouts work as before.
+A query with anything else that builds SQL is built as usual, like `orWhere()`, `whereIn()`, a `whereInComposite()` of several columns or of more than 512 values, joins, `raw()`, a subquery, a `null` value, which becomes `IS NULL`, and patches with a `null`, `raw()` or a field expression like `'json:attr'`. So are inserts. Values never become part of a key, and the first run of each shape checks that knex bound exactly the values the cache read, in the same order, or the shape isn't cached. Hooks, validation and the conversion of the rows into models run as usual, and knex runs the query: the connection or transaction, its `query` events and timeouts work as before.
 
 Each model class and knex config keeps at most 10,000 shapes, whose keys and SQL add up to at most 1,000,000 characters. Once it's full, new shapes are built as usual and the cached ones stay. A `wrapIdentifier` in the knex config must not depend on the query, which objection doesn't pass to it anyway. See [the SQL cache](/fork/performance.md#the-sql-cache) for the numbers.
 

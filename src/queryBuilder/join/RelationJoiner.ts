@@ -7,7 +7,7 @@ import { ValidationErrorType } from '../../model/ValidationError';
 import { readDatabaseRows } from '../../model/modelJsonAttributes';
 import type { RelationExpression } from '../RelationExpression';
 import type { JoinOperationOfCall } from '../operations/eager/EagerOperation';
-import type { JoinCondition, Relation } from '../../relations/Relation';
+import type { JoinCondition, JoinTableExtra, Relation } from '../../relations/Relation';
 import type { GraphOptions, Model, ModelClass, Modifiers, QueryBuilder } from '../operations/types';
 
 import { TableTree } from './TableTree';
@@ -34,6 +34,10 @@ interface JoinOptions {
 
 // The query of each table node that has the selects of the user.
 type UserSelectQueries = Map<TableNode, QueryBuilder>;
+
+// The extra columns of a many-to-many join table that the modifiers of a joined
+// relation select, by the query with the user's selects.
+const selectedExtrasOf = new WeakMap<QueryBuilder, JoinTableExtra[]>();
 
 /**
  * Given a relation expression, builds a query using joins to fetch it.
@@ -197,6 +201,15 @@ class RelationJoiner {
     // for later use.
     userSelectQueries.set(tableNode, userSelectQuery);
 
+    // A modifier can select the extra columns of a many-to-many join table, as
+    // with `withGraphFetched()`. The join table is joined outside the subquery,
+    // so the main query selects them from it.
+    const selectedExtras = takeSelectedExtras(tableNode, [subqueryToJoin, userSelectQuery]);
+
+    if (selectedExtras.length > 0) {
+      selectedExtrasOf.set(userSelectQuery, selectedExtras);
+    }
+
     if (selectsOnlyAliasesKeepingSelectAll(findJoinSelections(userSelectQuery))) {
       // The main query selects all the columns of the joined subquery, so the
       // subquery needs to select them too.
@@ -352,7 +365,18 @@ function getSelectionsForNode({
     selections = mapUserSelectionsFromSubqueryToMainQuery({ userSelections, tableNode });
 
     if (userSelectedAllColumns && tableNode.relation!.isObjectionManyToManyRelation) {
-      const extraSelections = getJoinTableExtraSelectionsForNode({ builder, tableNode });
+      const extraSelections = getJoinTableExtraSelectionsForNode({
+        builder,
+        tableNode,
+        extras: tableNode.relation!.joinTableExtras,
+      });
+      selections = selections.concat(extraSelections);
+    } else if (selectedExtrasOf.has(userSelectQuery)) {
+      const extraSelections = getJoinTableExtraSelectionsForNode({
+        builder,
+        tableNode,
+        extras: selectedExtrasOf.get(userSelectQuery)!,
+      });
       selections = selections.concat(extraSelections);
     }
   }
@@ -405,11 +429,13 @@ function mapUserSelectionsFromSubqueryToMainQuery({
 function getJoinTableExtraSelectionsForNode({
   builder,
   tableNode,
+  extras,
 }: {
   builder: QueryBuilder;
   tableNode: TableNode;
+  extras: JoinTableExtra[];
 }): Selection[] {
-  return tableNode.relation!.joinTableExtras.map((extra) => {
+  return extras.map((extra) => {
     // A many to many relation, which has a join table.
     return new Selection(
       tableNode.getJoinTableAlias(builder)!,
@@ -417,6 +443,80 @@ function getJoinTableExtraSelectionsForNode({
       tableNode.getColumnAliasForColumn(extra.aliasCol),
     );
   });
+}
+
+// Removes the extra columns of a many-to-many join table from the `select()`s of
+// `queries`, and returns them. Selected as `col` or `joinTable.col`, by the name
+// of the column or of its property.
+function takeSelectedExtras(tableNode: TableNode, queries: QueryBuilder[]): JoinTableExtra[] {
+  const relation = tableNode.relation!;
+
+  if (!relation.isObjectionManyToManyRelation || relation.joinTableExtras.length === 0) {
+    return [];
+  }
+
+  const taken = new Set<JoinTableExtra>();
+
+  for (const query of queries) {
+    const keptArgs: unknown[][] = [];
+    let changed = false;
+
+    query.forEachOperation(isColumnSelectOperation, (op) => {
+      const args = (op as SelectOperation).args ?? [];
+      const kept = args.filter((arg) => {
+        const extra = extraOfSelection(relation, arg);
+
+        if (extra) {
+          taken.add(extra);
+        }
+
+        return !extra;
+      });
+
+      changed ||= kept.length !== args.length;
+      keptArgs.push(kept);
+    });
+
+    if (changed) {
+      query.clear(isColumnSelectOperation);
+
+      for (const args of keptArgs) {
+        if (args.length > 0) {
+          query.select(args);
+        }
+      }
+    }
+  }
+
+  return relation.joinTableExtras.filter((extra) => taken.has(extra));
+}
+
+function isColumnSelectOperation(op: unknown): boolean {
+  return isSelectOperation(op) && COLUMN_SELECTS.test((op as SelectOperation).name as string);
+}
+
+const COLUMN_SELECTS = /^(select|columns|column)$/;
+
+function extraOfSelection(relation: JoinRelation, arg: unknown): JoinTableExtra | null {
+  if (typeof arg !== 'string') {
+    return null;
+  }
+
+  const selection = Selection.create(arg);
+
+  if (!selection || !selection.column) {
+    return null;
+  }
+
+  if (selection.table !== null && selection.table !== relation.joinTable) {
+    return null;
+  }
+
+  return (
+    relation.joinTableExtras.find(
+      (extra) => extra.joinTableCol === selection.column || extra.aliasCol === selection.column,
+    ) ?? null
+  );
 }
 
 function getAllColumnSelectionsForNode({

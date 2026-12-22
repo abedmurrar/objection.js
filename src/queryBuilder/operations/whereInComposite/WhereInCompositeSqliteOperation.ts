@@ -1,6 +1,7 @@
 import { ObjectionToKnexConvertingOperation } from '../ObjectionToKnexConvertingOperation';
 import { isKnexQueryBuilder } from '../../../utils/knexUtils';
 import { asSingle } from '../../../utils/objectUtils';
+import { nonNullInValues, padInList } from '../../../utils/inListPadding';
 import { buildCompositeSubqueryArgs } from './WhereInCompositeOperation';
 import type { KnexBuilder, OperationOptions, QueryBuilder } from '../types';
 
@@ -28,7 +29,7 @@ class WhereInCompositeSqliteOperation extends ObjectionToKnexConvertingOperation
       return this.prefix === 'not' ? knexBuilder.whereNotIn(...args) : knexBuilder.whereIn(...args);
     }
 
-    const { method, args } = buildWhereArgs(columns, values);
+    const { method, args } = buildWhereArgs(columns, values, builder.modelClass().useSqlCache);
 
     if (method === 'where') {
       if (this.prefix === 'not') {
@@ -46,11 +47,12 @@ class WhereInCompositeSqliteOperation extends ObjectionToKnexConvertingOperation
   }
 }
 
-function buildWhereArgs(columns: unknown, values: unknown): WhereArgs {
+// With `pad`, the list of values of one column is padded for the SQL cache.
+function buildWhereArgs(columns: unknown, values: unknown, pad: boolean): WhereArgs {
   if (isCompositeKey(columns)) {
     return buildCompositeArgs(columns as unknown[], values as unknown[]);
   } else {
-    return buildNonCompositeArgs(columns, values);
+    return buildNonCompositeArgs(columns, values, pad);
   }
 }
 
@@ -86,9 +88,13 @@ function buildCompositeArgs(columns: unknown[], values: unknown[]): WhereArgs {
   };
 }
 
-function buildNonCompositeArgs(columns: unknown, values: unknown): WhereArgs {
+function buildNonCompositeArgs(columns: unknown, values: unknown, pad: boolean): WhereArgs {
   if (Array.isArray(values)) {
-    values = pickNonNull(values, []);
+    values = nonNullInValues(values);
+
+    if (pad) {
+      values = padInList(values as unknown[]);
+    }
   } else if (!isKnexQueryBuilder(values)) {
     values = [values];
   }
@@ -97,20 +103,6 @@ function buildNonCompositeArgs(columns: unknown, values: unknown): WhereArgs {
     method: 'whereIn',
     args: [asSingle(columns), values],
   };
-}
-
-function pickNonNull(values: unknown[], output: unknown[]): unknown[] {
-  for (let i = 0, l = values.length; i < l; ++i) {
-    const val = values[i];
-
-    if (Array.isArray(val)) {
-      pickNonNull(val, output);
-    } else if (val !== null && val !== undefined) {
-      output.push(val);
-    }
-  }
-
-  return output;
 }
 
 export { WhereInCompositeSqliteOperation };

@@ -760,6 +760,26 @@ In addition to other casts, wraps the reference in `to_jsonb()` on postgres and 
 
 Gives an alias for the reference `.select(ref('runtimeMinutes').as('length'))`
 
+#### model()
+
+Qualifies the column with the table that the query uses for a model class: `ref('name').model(Person)`. The table is looked up when the query is built, so it's the alias of the table if the query has one by then. Unlike [tableRef()](/api/query-builder/other-methods.html#tableref), which returns the name at once, it also gets the aliases that are given later, like the relation name of a [relatedQuery()](/api/model/static-methods.html#static-relatedquery) used as a subquery:
+
+```js
+class Person extends Model {
+  static tableName = 'people';
+
+  static modifiers = {
+    named: (query, name) => query.where(ref('name').model(Person), name)
+  };
+}
+
+// The subquery selects from `people as actors`, and the modifier's
+// condition is on `actors`.`name`.
+const movies = await Movie.query().whereExists(
+  Movie.relatedQuery('actors').modify('named', 'Ada Brook')
+);
+```
+
 #### from()
 
 Specifies that table of the reference.

@@ -8,6 +8,40 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - Named filters: a model declares conditions by name in [`static filters`](/api/model/static-properties.md#static-filters), and [`filters({ tenant: 7 })`](/api/query-builder/other-methods.md#filters) turns them on for a query and every query it starts: eager loading with `withGraphFetched()` and `withGraphJoined()`, `joinRelated()`, the reads and writes of `insertGraph()` and `upsertGraph()`, and its subqueries, like `relatedQuery()` in a `select()`. Each query applies the filters that its model class declares, in its own parentheses, to finds, patches, updates and deletes; inserts aren't filtered. Nothing is on by default, and a name that no reachable model declares throws. For tenants in shared tables, or only the published rows. A query without filters does no extra work. See [Named filters](/recipes/named-filters.md).
 
+## 5.4.0 (2026-12-22)
+
+### Features
+
+- [`trx.afterCommit(callback)` and `trx.afterRollback(callback)`](/guide/transactions.md#after-commit-and-after-rollback): run work like sending an email or queueing a job only once the transaction has committed, or clean up after it rolled back. The callbacks run one by one in registration order, and the promise of `Model.transaction()`, `transaction()`, `trx.commit()` and `trx.rollback()` settles after them. The callbacks of a nested transaction (a savepoint) run when the outermost transaction commits, and are dropped when the savepoint rolls back. A callback that throws doesn't reject a committed transaction: its error goes to knex's `log.error`. [`transaction.afterCommit(trxOrKnex, callback)` and `transaction.afterRollback(trxOrKnex, callback)`](/api/objection/#transaction-aftercommit) do the same for any knex transaction, and outside a transaction `afterCommit()` runs the callback right away. Typed as `TransactionWithHooks`. A transaction that registers no callback does no extra work after it ends, and queries don't change.
+
+## 5.3.0 (2026-12-22)
+
+### Features
+
+- [patchMany()](/api/query-builder/mutate-methods.md#patchmany) and [updateMany()](/api/query-builder/mutate-methods.md#updatemany) update a list of rows by their ids, each with its own values, in one statement: `Movie.query().patchMany([{ id: 1, runtimeMinutes: 131 }, { id: 2, title: 'Northern Lights' }])`. Each column gets a `case` of the ids, with every value bound, and a column that a row leaves out keeps its value. The rows are validated like those of `patch()` and `update()`, run `$beforeUpdate()` and `$afterUpdate()`, can have composite ids, raw values and JSON field expressions, and the query's other where clauses still apply. A long list is written in batches of 500 rows (the `batchSize` option), in the query's transaction. Patching 10,000 rows took 130 ms on MySQL 8.4, where 2,000 `patch()` calls in a transaction took 320 to 390 ms. It works on MySQL, MariaDB, postgres and SQLite.
+
+## 5.2.8 (2026-12-22)
+
+### Bug fixes
+
+- A modifier of a many-to-many relation in `withGraphJoined()` can select the `extra` columns of the join table, like `actors(m)` with `m` selecting `'people.name', 'characterName'` or `'movie_actors.characterName'`. The SQL failed, since the join table isn't in the subquery of the modifier; the columns are now selected from the join table. `withGraphFetched()` already selected them. A modifier that picks columns still gets no `extra` columns it doesn't select, as before. See [Picking the columns](/recipes/extra-properties.md#picking-the-columns).
+
+### Docs
+
+- [ref().model()](/api/types/#class-referencebuilder), which qualifies a column with the table or alias that the query uses for a model class when the query is built, is documented, and [tableRef()](/api/query-builder/other-methods.md#tableref) says why it returns the table name, not the relation name, in a modifier of a `relatedQuery()` used as a subquery.
+
+## 5.2.7 (2026-12-22)
+
+### Performance
+
+- [`useSqlCache`](/api/model/static-properties.md#static-usesqlcache) caches `findByIds()` and the queries of `withGraphFetched()` and `fetchGraph()` for relations other than many-to-many: a `whereInComposite()` of one column with up to 512 values of one type. Each length of the list was SQL of its own, so the list is padded by repeating its last value to one of 32 lengths, at most a quarter more values, which find the same rows. Loading `pets.toys` of 91 to 100 people on MySQL took 6 to 11% less CPU time in Node. A model without `useSqlCache` builds its lists as before.
+
+## 5.2.6 (2026-12-22)
+
+### Security
+
+- The where clauses that an [onBuild()](/api/query-builder/other-methods.md#onbuild) hook or a `context({ onBuild })` hook adds are grouped apart from the query's own. A filter added in a hook, like the `deletedAt is null` of a soft delete plugin or a tenant condition, was and-ed with the query's clauses without parentheses, so `Review.query().where('score', 9).orWhere('score', 7)` ran `where "deletedAt" is null and "score" = 9 or "score" = 7` and found the deleted reviews with a score of 7. [@abedmurrar/objection-soft-delete](https://www.npmjs.com/package/@abedmurrar/objection-soft-delete) and the [soft deletes](/recipes/soft-deletes.md) recipe add their filter this way. A hook that calls `orWhere()` now ors within its own group, and can no longer widen the query's conditions.
+
 ### Docs
 
 - The [upserts](/recipes/upserts-and-bulk-writes.md#many-rows-in-one-statement) recipe covers upserts of many rows in one statement: the SQL that knex writes for MySQL and MariaDB, postgres and SQLite, that every row is validated as an insert and runs `$beforeInsert()` but not `$beforeUpdate()`, that `merge()` lists the same columns for every row, and which databases return the ids of the rows: MySQL returns none. MySQL 8.4 warns that `values()` in `on duplicate key update` is deprecated, and still runs it.

@@ -334,9 +334,9 @@ const result = await Person.transaction(callback);
 const result = await Person.transaction(trxOrKnex, callback);
 ```
 
-Shortcut for `Person.knex().transaction(callback)`.
+Shortcut for `Person.knex().transaction(callback)`. The transaction also has `trx.afterCommit(callback)` and `trx.afterRollback(callback)`, and the returned promise settles after their callbacks have run.
 
-See the [transaction guide](/guide/transactions.html).
+See the [transaction guide](/guide/transactions.html) and [after commit and after rollback](/guide/transactions.html#after-commit-and-after-rollback).
 
 ##### Arguments
 
@@ -376,9 +376,9 @@ try {
 const trx = await Person.startTransaction(trxOrKnex);
 ```
 
-Shortcut for `objection.transaction.start(Person.knex())`.
+Shortcut for `objection.transaction.start(Person.knex())`. The transaction has `trx.afterCommit(callback)` and `trx.afterRollback(callback)`, and `trx.commit()` and `trx.rollback()` settle after their callbacks have run.
 
-See the [transaction guide](/guide/transactions.html).
+See the [transaction guide](/guide/transactions.html) and [after commit and after rollback](/guide/transactions.html#after-commit-and-after-rollback).
 
 ##### Arguments
 

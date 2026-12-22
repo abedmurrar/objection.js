@@ -12,7 +12,7 @@ import {
   RelationExpression,
   type ValidationError,
   knexIdentifierMapping,
-  type Transaction,
+  type TransactionWithHooks,
 } from '../../';
 import type { Knex } from 'knex';
 import { expectType } from './_utils/expect';
@@ -55,7 +55,7 @@ import { expectType } from './_utils/expect';
 
   const person = Person.fromJson({ firstName: 'Jennifer' });
   const result = await person.$transaction(async (trx) => {
-    expectType<Transaction>()(trx);
+    expectType<TransactionWithHooks>()(trx);
     return 1;
   });
   expectType<number>()(result);

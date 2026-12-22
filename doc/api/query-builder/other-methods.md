@@ -236,6 +236,8 @@ class MovieQueryBuilder extends QueryBuilder {
 }
 ```
 
+`tableRef()` returns the name at once. A static [relatedQuery()](/api/model/static-methods.html#static-relatedquery) used as a subquery, like `whereExists(Movie.relatedQuery('actors'))`, gets its alias, the relation name, when the query is built, after its modifiers ran: there, `tableRef()` in a modifier returns the table name, which the SQL doesn't have. Use [ref(column).model(ModelClass)](/api/types/#class-referencebuilder) there, which looks the table up when the query is built.
+
 ##### Return value
 
 | Type   | Description                                       |
@@ -618,6 +620,8 @@ Functions registered with this method are called each time the query is built in
 If you need to modify the SQL query at query build time, this is the place to do it. You shouldn't modify the query in any of the `run` methods.
 
 Unlike the `run` methods (`runAfter`, `runBefore` etc.) these must be synchronous. Also you should not register any `run` methods from these. You should _only_ call the query building methods of the builder provided as a parameter.
+
+The where clauses that a hook adds are grouped apart from the other where clauses of the query, also for the hooks of [context()](/api/query-builder/other-methods.html#context). So `query.where('score', 9).orWhere('score', 7)` with a hook that adds `whereNull('deletedAt')` runs `where ("score" = 9 or "score" = 7) and "deletedAt" is null`: an `orWhere()` of the query can't get around the hook's filter, and an `orWhere()` of the hook can't get around the query's conditions.
 
 ##### Arguments
 

@@ -34,6 +34,26 @@ module.exports = (session) => {
       }
     }
 
+    class Owner extends Model {
+      static get tableName() {
+        return 'sql_cache_items';
+      }
+
+      static get useSqlCache() {
+        return true;
+      }
+
+      static get relationMappings() {
+        return {
+          pairs: {
+            relation: Model.HasManyRelation,
+            modelClass: Pair,
+            join: { from: 'sql_cache_items.id', to: 'sql_cache_pairs.a' },
+          },
+        };
+      }
+    }
+
     class Uncached extends Model {
       static get tableName() {
         return 'sql_cache_items';
@@ -377,6 +397,111 @@ module.exports = (session) => {
       expect(plain(await Item.query(knex).alias('i').findById(1).select('i.id'))).to.eql({
         id: 1,
       });
+    });
+
+    // Lists of 9 to 10 values are padded to 10, and 11 to 12 to 12.
+    const ids = (n) => Array.from({ length: n }, (_, i) => i + 1);
+
+    it('findByIds() should pad the list and cache each padded length', async () => {
+      await expectRuns(
+        async (n) => plain(await Item.query(knex).findByIds(ids(n)).select('id').orderBy('id')),
+        [
+          [9, [{ id: 1 }, { id: 2 }, { id: 3 }]],
+          [10, [{ id: 1 }, { id: 2 }, { id: 3 }]],
+        ],
+        { cached: true },
+      );
+
+      // The last value is repeated up to the padded length.
+      expect(queries.at(-1).bindings).to.eql(ids(10));
+      await Item.query(knex).findByIds(ids(9));
+      expect(queries.at(-1).bindings).to.eql([...ids(9), 9]);
+
+      // 11 values are a shape of their own, padded to 12.
+      compiles = 0;
+      await Item.query(knex).findByIds(ids(11)).select('id').orderBy('id');
+      expect(compiles).to.be.greaterThan(0);
+      expect(queries.at(-1).bindings).to.eql([...ids(11), 11]);
+
+      compiles = 0;
+      await Item.query(knex).findByIds(ids(12)).select('id').orderBy('id');
+      expect(compiles).to.equal(0);
+    });
+
+    it('withGraphFetched() should run the cached SQL for every number of owners in a padded length', async () => {
+      const load = async (n) =>
+        plain(
+          (await Owner.query(knex).findByIds(ids(n)).withGraphFetched('pairs').orderBy('id')).map(
+            (owner) => ({ id: owner.id, pairs: owner.pairs.map((it) => it.name).sort() }),
+          ),
+        );
+      const expected = [
+        { id: 1, pairs: ['p11', 'p12'] },
+        { id: 2, pairs: [] },
+        { id: 3, pairs: [] },
+      ];
+
+      // 3 owners are found, so the eager query has 3 values either way.
+      await expectRuns(
+        load,
+        [
+          [9, expected],
+          [10, expected],
+        ],
+        { cached: true },
+      );
+
+      // Repeated values don't repeat the related rows.
+      await knex('sql_cache_items').insert([
+        { id: 4, name: 'd', num: 40 },
+        { id: 5, name: 'e', num: 50 },
+      ]);
+      const owners = await Owner.query(knex).findByIds(ids(5)).withGraphFetched('pairs');
+      expect(owners.flatMap((it) => it.pairs.map((pair) => pair.name)).sort()).to.eql([
+        'p11',
+        'p12',
+      ]);
+    });
+
+    it('a whereInComposite() that the padding does not apply to should not be cached', async () => {
+      // More than 512 values.
+      await expectRuns(
+        async (n) => plain(await Item.query(knex).findByIds(ids(n)).select('id').orderBy('id')),
+        [[513, [{ id: 1 }, { id: 2 }, { id: 3 }]]],
+        { cached: false },
+      );
+      expect(queries.at(-1).bindings).to.have.length(513);
+
+      // Values of more than one type.
+      await expectRuns(
+        async (values) =>
+          plain(await Item.query(knex).findByIds(values).select('id').orderBy('id')),
+        [
+          [
+            [1, '2'],
+            [{ id: 1 }, { id: 2 }],
+          ],
+        ],
+        { cached: false },
+      );
+
+      // Two columns. On SQLite they're OR groups, which knex compiles with
+      // compilers of their own, so only a compile at all is checked.
+      await Pair.query(knex).findByIds([[1, 1]]);
+      compiles = 0;
+      expect(
+        plain(
+          await Pair.query(knex)
+            .findByIds([[1, 2]])
+            .select('name'),
+        ),
+      ).to.eql([{ name: 'p12' }]);
+      expect(compiles).to.be.greaterThan(0);
+    });
+
+    it('a whereIn() of a model without useSqlCache should not be padded', async () => {
+      await Uncached.query(knex).findByIds(ids(9));
+      expect(queries.at(-1).bindings).to.eql(ids(9));
     });
 
     it('should emit the query events with the SQL and the new values', async () => {

@@ -50,6 +50,9 @@ features:
   - title: Graph upserts row by row
     details: "{ id: 2, '#delete': true } or '#unrelate': true in an upsertGraph() deletes or unrelates that row, whatever the options say for the rest of the graph, and only if the relation holds it."
     link: /guide/query-examples#deleting-or-unrelating-one-row
+  - title: Bulk updates
+    details: "patchMany([{ id: 1, runtimeMinutes: 131 }, { id: 2, title: 'Northern Lights' }]) updates each row by its id with its own values, in one statement with every value bound, and runs each row's validation and update hooks. 10,000 rows took 130 ms on MySQL 8.4."
+    link: /api/query-builder/mutate-methods#patchmany
   - title: Safer queries
     details: Escaped JSON field keys (an SQL injection in objection.js 3.1.5), orWhere() that can't match other owners' rows, a for() that is no longer ignored, strict graph writes that throw instead of skipping models, and patches with joins that only change the rows the joins match.
     link: /fork/breaking-changes
@@ -80,7 +83,7 @@ What you get:
 - **[Fetching, inserting, updating and deleting](/guide/query-examples.html) objects with the full power of SQL**
 - **[Streaming](/recipes/streaming.html) large results as models, one at a time, and [cursor pagination](/recipes/paging.html#cursor-pagination)**
 - **[Eager loading](/guide/query-examples.html#eager-loading), [inserting](/guide/query-examples.html#graph-inserts) and [upserting](/guide/query-examples.html#graph-upserts) object graphs**
-- **Easy [transactions](/guide/transactions.html)**
+- **Easy [transactions](/guide/transactions.html)**, with [callbacks that run after the commit or the rollback](/guide/transactions.html#after-commit-and-after-rollback)
 - **[Strict TypeScript types](/fork/typescript)**
 - **[Tracing](/recipes/tracing.html) of every query through Node's `diagnostics_channel`**
 - **[snake_case columns with camelCase properties](/recipes/snake-case-to-camel-case-conversion.html)**, with options for JSON keys and digits

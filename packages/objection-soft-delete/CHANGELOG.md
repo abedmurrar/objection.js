@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3 (2026-12-22)
+
+- Finds with `orWhere()` no longer bring back deleted rows: `Review.query().where('score', 9).orWhere('score', 7)` found the deleted reviews with a score of 7, since the plugin's `deletedAt is null` wasn't grouped apart from the query's conditions. The fix is in `@abedmurrar/objection` 5.2.6, which this version needs.
+
 ## 1.0.2 (2026-12-22)
 
 - The error for a bad `column` option names the package with its scope, `@abedmurrar/objection-soft-delete`.
