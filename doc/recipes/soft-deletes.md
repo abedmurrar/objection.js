@@ -24,6 +24,8 @@ class SoftDeleteQueryBuilder extends QueryBuilder {
     super(...args);
     this.includeDeleted = false;
 
+    // The where clauses of a build hook are grouped apart from the query's,
+    // so `where(a).orWhere(b)` can't find the deleted rows.
     this.onBuild((builder) => {
       if (builder.isFind() && !builder.includeDeleted) {
         // The table or its alias, which joins and subqueries change.

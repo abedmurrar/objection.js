@@ -619,6 +619,8 @@ If you need to modify the SQL query at query build time, this is the place to do
 
 Unlike the `run` methods (`runAfter`, `runBefore` etc.) these must be synchronous. Also you should not register any `run` methods from these. You should _only_ call the query building methods of the builder provided as a parameter.
 
+The where clauses that a hook adds are grouped apart from the other where clauses of the query, also for the hooks of [context()](/api/query-builder/other-methods.html#context). So `query.where('score', 9).orWhere('score', 7)` with a hook that adds `whereNull('deletedAt')` runs `where ("score" = 9 or "score" = 7) and "deletedAt" is null`: an `orWhere()` of the query can't get around the hook's filter, and an `orWhere()` of the hook can't get around the query's conditions.
+
 ##### Arguments
 
 | Argument | Type                                          | Description                                  |
