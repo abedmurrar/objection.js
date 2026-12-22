@@ -50,8 +50,8 @@ features:
   - title: Safer queries
     details: Escaped JSON field keys (an SQL injection in objection.js 3.1.5), orWhere() that can't match other owners' rows, a for() that is no longer ignored, strict graph writes that throw instead of skipping models, and patches with joins that only change the rows the joins match.
     link: /fork/breaking-changes
-  - title: Soft deletes as a plugin
-    details: "@abedmurrar/objection-soft-delete makes delete() set deletedAt, and leaves the deleted rows out of every find, also in relations and graphs, with withDeleted(), restore() and hardDelete(). The community plugins are checked against this package too."
+  - title: Plugins for soft deletes and DataTables
+    details: "@abedmurrar/objection-soft-delete makes delete() set deletedAt, and leaves the deleted rows out of every find, also in relations and graphs. objection-datatables answers the server-side requests of DataTables 3 with one call. The community plugins are checked against this package too."
     link: /guide/plugins
   - title: Modern
     details: Written in strict TypeScript. Node.js 22+, ES modules and CommonJS from one package, knex 3.3, no lodash and no bluebird.

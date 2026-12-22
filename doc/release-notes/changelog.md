@@ -7,6 +7,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Plugins
 
 - [@abedmurrar/objection-soft-delete](/guide/plugins.md#objection-soft-delete), a new package in `packages/objection-soft-delete`: `delete()` sets a column to the time of the delete, finds leave the deleted rows out, also in relations and graphs, and the query builder gets `withDeleted()`, `onlyDeleted()`, `restore()` and `hardDelete()`, typed for TypeScript.
+- [objection-datatables](/guide/plugins.md#objection-datatables) 3.0.0, in [its own repository](https://github.com/abedmurrar/objection-datatables): server-side processing for DataTables 3 on this package, with the columns a request may read listed, the search grouped inside the query's own filters, and typings.
 
 ## 5.2.1 (2026-12-21)
 

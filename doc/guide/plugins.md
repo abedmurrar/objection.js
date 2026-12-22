@@ -4,7 +4,7 @@ A curated list of plugins and modules for objection. Only plugins that follow [t
 
 ## Plugins of this package
 
-These are written for `@abedmurrar/objection`, and tested with it on every database it supports. Their code is in the [packages](https://github.com/abedmurrar/objection.js/tree/main/packages) folder of the repository.
+These are written for `@abedmurrar/objection`, and tested with it on MySQL, MariaDB, PostgreSQL and SQLite. Install this package under the name `objection` for them, as described in [Installation](/guide/installation.html).
 
 ### @abedmurrar/objection-soft-delete {#objection-soft-delete}
 
@@ -23,6 +23,27 @@ await Review.query().findById(1).restore();
 ```
 
 See [its README](https://github.com/abedmurrar/objection.js/tree/main/packages/objection-soft-delete#readme) for the rest, and the [soft deletes recipe](/recipes/soft-deletes.md) for how it works.
+
+### objection-datatables {#objection-datatables}
+
+[objection-datatables](https://github.com/abedmurrar/objection-datatables) 3: [server-side processing](https://datatables.net/manual/server-side) for DataTables 3 and 2. `dataTable(req.query)` reads the request that DataTables sends, selects, searches, orders and pages the rows, loads the requested relations, and resolves to the reply that DataTables reads. Only the columns and relation columns you list can be read, and the search stays inside the query's own filters.
+
+```js
+const dataTable = require('objection-datatables');
+
+class Movie extends dataTable({
+  columns: ['id', 'title', 'genre', 'year'],
+  relations: { director: ['name'] },
+})(Model) {
+  static tableName = 'movies';
+}
+
+app.get('/movies', async (req, res) => {
+  res.json(await Movie.query().where('year', '>=', 1990).dataTable(req.query));
+});
+```
+
+See [its README](https://github.com/abedmurrar/objection-datatables#readme) for the page's side and the options.
 
 ## Community plugins
 
