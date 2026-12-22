@@ -3,6 +3,7 @@ import { asArray, isObject } from '../utils/objectUtils';
 import { buildArg } from '../utils/buildUtils';
 import { isMySql } from '../utils/knexUtils';
 import { toMySqlCastType, isBooleanType, toJsonSql } from '../utils/mysqlJsonPath';
+import { checkCastType } from '../utils/castType';
 import {
   addExpressionMethods,
   type ExpressionMethods,
@@ -68,7 +69,7 @@ class ValueBuilder {
   }
 
   castTo(sqlType: string): this {
-    this._cast = sqlType;
+    this._cast = checkCastType(sqlType);
     return this;
   }
 

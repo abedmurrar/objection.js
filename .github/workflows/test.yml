@@ -52,3 +52,39 @@ jobs:
         # of `npm run stress:graph`, on one Node.js version.
         if: matrix.node-version == '24.x'
         run: node bench/stress-graph-writes.js --rounds 5
+
+  example-movies:
+    # examples/movies against this checkout: packed and installed the way an
+    # app installs the package from npm, on the example's own MySQL.
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: examples/movies
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      - name: Build and pack this checkout
+        working-directory: .
+        run: |
+          npm ci
+          npm pack --pack-destination "$RUNNER_TEMP"
+
+      - name: Install the example with the packed package
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund "$RUNNER_TEMP"/abedmurrar-objection-*.tgz
+
+      - name: Start MySQL
+        run: npm run db:up
+
+      - name: Migrate, seed and test
+        run: |
+          cp .env.example .env
+          npm run setup
+          npm test

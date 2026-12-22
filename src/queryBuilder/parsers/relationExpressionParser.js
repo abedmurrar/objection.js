@@ -1020,7 +1020,8 @@ function peg$parse(input, options) {
 
   function assertDuplicateRelation(node, expr) {
     // `[a, a.b]` or `[a.b, a.c]`, where `a.[b, c]` was meant. Warned in 4.x.
-    if (expr.$name in node) {
+    // Own properties only: `constructor` is in every object.
+    if (Object.hasOwn(node, expr.$name)) {
       const err = new Error();
       err.duplicateRelationName = expr.$name;
       throw err;

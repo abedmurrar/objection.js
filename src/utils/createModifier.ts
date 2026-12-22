@@ -36,7 +36,7 @@ function createModifier({
     let modify: unknown = null;
 
     if (isString(modifier)) {
-      modify = (modifiers && modifiers[modifier]) || modelModifiers[modifier];
+      modify = ownValue(modifiers, modifier) || ownValue(modelModifiers, modifier);
 
       // Modifiers can be pointers to other modifiers. Call this function recursively.
       if (modify && !isFunction(modify)) {
@@ -64,6 +64,12 @@ function createModifier({
       modifier.call(builder, builder, ...args);
     }
   };
+}
+
+// Own properties only: a modifier name from a request, like `constructor`, must
+// not find a function of `Object.prototype` and be skipped without an error.
+function ownValue(object: Record<string, unknown> | null | undefined, key: string): unknown {
+  return object && Object.hasOwn(object, key) ? object[key] : undefined;
 }
 
 export { createModifier };

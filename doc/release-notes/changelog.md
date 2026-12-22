@@ -8,6 +8,25 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [patchMany()](/api/query-builder/mutate-methods.md#patchmany) and [updateMany()](/api/query-builder/mutate-methods.md#updatemany) update a list of rows by their ids, each with its own values, in one statement: `Movie.query().patchMany([{ id: 1, runtimeMinutes: 131 }, { id: 2, title: 'Northern Lights' }])`. Each column gets a `case` of the ids, with every value bound, and a column that a row leaves out keeps its value. The rows are validated like those of `patch()` and `update()`, run `$beforeUpdate()` and `$afterUpdate()`, can have composite ids, raw values and JSON field expressions, and the query's other where clauses still apply. A long list is written in batches of 500 rows (the `batchSize` option), in the query's transaction. Patching 10,000 rows took 130 ms on MySQL 8.4, where 2,000 `patch()` calls in a transaction took 320 to 390 ms. It works on MySQL, MariaDB, postgres and SQLite.
 
+### Docs
+
+- The [upserts](/recipes/upserts-and-bulk-writes.md#many-rows-in-one-statement) recipe covers upserts of many rows in one statement: the SQL that knex writes for MySQL and MariaDB, postgres and SQLite, that every row is validated as an insert and runs `$beforeInsert()` but not `$beforeUpdate()`, that `merge()` lists the same columns for every row, and which databases return the ids of the rows: MySQL returns none. MySQL 8.4 warns that `values()` in `on duplicate key update` is deprecated, and still runs it.
+
+## 5.2.5 (2026-12-22)
+
+### Security
+
+- `castTo()` of [`ref()`](/api/types/#class-referencebuilder) and [`val()`](/api/types/#class-valuebuilder) throws for a type that isn't a type name. The type is written into the SQL, so `ref('id').castTo('int) or 1=1 --')` added a condition to the query when an app passed a type from a request. Type names like `integer`, `varchar(255)`, `decimal(10, 2)`, `double precision`, `timestamp(3) with time zone`, `public.mytype` and `integer[]` work as before; use `raw()` for any other cast. `fn.cast()` already checked its type. Found in the issues of other ORMs: peewee had the same hole in `cast()` ([peewee#3095](https://github.com/coleifer/peewee/issues/3095)).
+
+### Bug fixes
+
+- A modifier name that every object has, like `constructor`, `toString` or `__proto__`, throws `ModifierNotFoundError` in `modify()` and in relation expressions like `pets(constructor)`, like any other unknown modifier. It found the function of `Object.prototype` and changed nothing, so a filter name from a request could be skipped without an error.
+- A relation name like `constructor` throws "unknown relation" in `withGraphFetched()`, `withGraphJoined()`, `joinRelated()` and `relatedQuery()`. It threw "Duplicate relation name" or "mapping.relation is not a constructor".
+
+### Examples
+
+- [`examples/movies`](https://github.com/abedmurrar/objection.js/tree/main/examples/movies): a REST API on Express 5 and MySQL 8.4 with the schema of the docs, laid out like a real project: migrations, seeds, one model per file, services and routes, configuration from the environment, a `docker-compose.yml`, and tests against a real database. CI runs its tests against the packed package on every pull request.
+
 ## 5.2.4 (2026-12-22)
 
 ### Bug fixes
