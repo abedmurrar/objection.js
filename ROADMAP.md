@@ -21,7 +21,14 @@ How to read the marks:
 
 ## In review
 
-None.
+| PR | What | Release |
+| --- | --- | --- |
+| #268 | The where clauses of `onBuild()` hooks are grouped apart from the query's, so `orWhere()` can't bring back soft-deleted rows | patch (5.2.6), then `@abedmurrar/objection-soft-delete` 1.0.3 |
+| #259 | The IN lists of eager loading are cached by `useSqlCache`, padded to a few lengths | patch |
+| #264 | A `withGraphJoined()` modifier can select the extra columns of a many-to-many join table | patch |
+| #265 | `trx.afterCommit()` and `trx.afterRollback()` | minor |
+| #266 | Named filters: `static filters` and `query.filters({ tenant: 7 })`, applied to every query a query makes | minor |
+| #267 | `patchMany()` and `updateMany()`: many rows, each with its own values, in one statement | minor |
 
 ## Optimizations
 
@@ -48,7 +55,21 @@ Tried and dropped, so they aren't tried again:
 
 Bugs that a script reproduced on the fork in the review of the upstream and dito issues (2026-11-18), or later, and that haven't shipped. The numbers stay as they were.
 
-None open. Fix 8, the values of an update with joins that read the joined tables on Postgres and SQLite, shipped in 5.0.1 (#227).
+Fix 8, the values of an update with joins that read the joined tables on Postgres and SQLite, shipped in 5.0.1 (#227).
+
+Found on 2026-12-22 by comparing knex 3.3 with the fork (the report "Knex features missing in the fork" in the research folder). Each was checked at run time on the built package, by comparing the SQL that knex would send (no database), or by reading the code where the column says so:
+
+| # | Item | Size | Checked |
+| --- | --- | --- | --- |
+| 9 | `[ ]` **`insert()` of a query builder**: `insert(Movie.query().select('id'))` writes the builder's private fields as columns, and a function or a knex builder throws an unclear `$setJson` error. Throw a clear error, then maybe support `INSERT ... SELECT`. | small, then medium | reproduced |
+| 10 | `[ ]` **`increment()` and `decrement()`**: `increment('a')` type-checks but fails with "Undefined binding(s)"; knex defaults the amount to 1 and takes `increment({ a: 1, b: 2 })`. | small | reproduced |
+| 11 | `[ ]` **`timeout()` and `options()` reach only the first query**: not the queries of `insertGraph()`, `upsertGraph()`, the relations of `withGraphFetched()`, the fetch of `insertAndFetch()` or the count of `page()`. So `timeout(ms, { cancel: true })` doesn't bound a graph. | medium | reproduced |
+| 12 | `[ ]` **`clear()` takes knex's names**: `clear('order')` and `clear('columns')` do nothing, `clear('join')` leaves `leftJoin()`, `clear('with')` leaves `withRecursive()`. | small | reproduced |
+| 13 | `[ ]` **Arguments dropped without an error**: `first('id')` drops the columns, `insert(data, returning)` the second argument, and `stream()` takes no options for the driver (`highWaterMark`, `batchSize`). | small | reproduced |
+| 14 | `[ ]` **Typings that differ from knex**: `forUpdate()`, `forShare()`, `forNoKeyUpdate()` and `forKeyShare()` take table names; `connection()` takes a driver connection; `debug()` takes `enabled`; `transaction(knex, callback, config)` takes the config. | small | read in the typings |
+| 15 | `[ ]` **Docs**: `queryContext()` says to use `context()`, which never reaches knex's `wrapIdentifier` or `postProcessResponse`; on MySQL, `forNoKeyUpdate()` and `forKeyShare()` crash in knex, `hintComment()` is dropped on writes, and `updateFrom()` fails (use `patch().join()`). | small | reproduced |
+
+Bugs of knex 3.3 found the same way, for an issue or pull request to knex: `whereJsonHasNone()` is broken on every dialect, `forNoKeyUpdate()` and `forKeyShare()` crash on MySQL, hints are dropped on writes, and `FOR UPDATE OF` is dropped on MySQL.
 
 Shipped on 2026-12-20: fix 1, graph writes in the wrong order. It shipped one reproduced case at a time from 4.12.4 (#129) to 4.14.6, and its last two known cases, the rows that a `HasManyRelation` keeps below a row that moves to a new owner, in 4.16.2 (#195). A new case gets a row of its own.
 
@@ -56,7 +77,7 @@ Shipped on 2026-12-19: fix 2, the extra `$beforeUpdate()` (4.12.1); fix 4, field
 
 Known and left as they are, the same as upstream:
 
-- A custom query builder method that reads `tableRefFor()` right after the static `relatedQuery()` gets the table name, not the alias, because the alias depends on the later `for()`.
+- A custom query builder method or a modifier that reads `tableRefFor()` right after the static `relatedQuery()` gets the table name, not the alias, because the alias depends on the later `for()` or on its use as a subquery. `ref(column).model(ModelClass)` resolves the alias when the query is built (documented in #264).
 - `upsertGraph()` counts as a find query, so `$afterFind` runs on its results.
 - Deleting related rows of a many-to-many relation leaves the join rows to the cascades of the database.
 
@@ -65,6 +86,9 @@ Known and left as they are, the same as upstream:
 | # | Item | Size | Checked |
 | --- | --- | --- | --- |
 | 1 | `[ ]` **Isolation levels without `raw()`**: start a transaction at a level, like `Person.transaction.serializable(async (trx) => ...)`, `.repeatableRead()`, `.readCommitted()`, `.readUncommitted()` and `.snapshot()` (SQL Server), with a `readOnly` option, and the same for `startTransaction()` and `transaction(knex, ...)`. The level must be set when the transaction starts, so these are ways to start one, not methods of an open `trx`. knex 3.3 already takes `{ isolationLevel, readOnly }` and sends `SET TRANSACTION ISOLATION LEVEL ...` before `BEGIN` on MySQL, MariaDB and Postgres; objection's `transaction()` and `startTransaction()` don't pass it on today. To decide: a nested transaction is a savepoint and can't change the level, so throw there; SQLite only has serializable (knex ignores the level with a warning), so throw or document; Postgres runs `read uncommitted` as `read committed`; and a helper that retries on serialization errors and deadlocks (Postgres `40001`, MySQL `1213`), which serializable needs. Typings and a transactions guide section with what each level means on MySQL, MariaDB, Postgres, SQLite and SQL Server. | small | idea; knex's support read in its source |
+| 2 | `[~]` **`trx.afterCommit()` and `trx.afterRollback()`** (#265): run code only once the data is committed, like sending an email; savepoints keep their callbacks until the outermost commit. | medium | built, in review |
+| 3 | `[~]` **Named filters** (#266): `static filters` and `query.filters({ tenant: 7 })`, applied to every query that the query makes: eager loads, joins, relation queries, subqueries and graph writes. Explicit, never a default scope. | large | built, in review |
+| 4 | `[~]` **`patchMany()` and `updateMany()`** (#267): many rows, each with its own values, in one `UPDATE ... CASE` statement, with validation and hooks. | medium | built, in review |
 
 Feature 2, the `#delete` and `#unrelate` markers of an upsert graph, shipped in 4.17.0 (#198).
 
@@ -78,13 +102,13 @@ The type of `toJSON()` became recursive in 5.0.0.
 
 The projects in [`examples/`](examples) are small and old: two Koa APIs from 2015, a one-file script and two plugin samples. They should look like real projects that someone could copy as a start, and stay working.
 
+Shipped in 5.2.5 (#260): item 1, [`examples/movies`](examples/movies), a REST API on Express 5 and MySQL 8.4 with the schema of the docs, and item 5, the `example-movies` CI job that packs this checkout, installs it into the example and runs its tests.
+
 | # | Item | Size | Notes |
 | --- | --- | --- | --- |
-| 1 | `[~]` **The movie database**: one project with the whole schema of the docs ([Example schema](doc/guide/example-schema.md), `doc/examples/movies.js`): people, agencies, representations, studios, movies, actors and producers, reviews and posters. Migrations, seeds, one model per file with its relations, modifiers and JSON columns, and code for the queries the docs show: eager loading, graph inserts and upserts, relation queries, paging. An HTTP API on top, configuration from the environment, tests against a real database. | large | The docs' examples and this project share the schema, so a reader can run what the docs show. |
-| 2 | `[ ]` **The layout of a real project** for every example: `src/` with `db/` (the knex connection and its configuration), `models/`, `services/` or `routes/`; `migrations/` and `seeds/`; `.env.example`; a `docker-compose.yml` for its database; tests; a README that starts it in a few commands. | medium | Applies to item 1 and the new examples. |
+| 2 | `[ ]` **The layout of a real project** for every new example, as in `examples/movies`: `src/` with `db/` (the knex connection and its configuration), `models/`, `services/` or `routes/`; `migrations/` and `seeds/`; `.env.example`; a `docker-compose.yml` for its database; tests; a README that starts it in a few commands. | medium | Applies to the examples of item 3, each with a CI job like `example-movies`. |
 | 3 | `[ ]` **More examples**, each small but complete: a REST API on Express 5 with MySQL; a typed API on Fastify with TypeScript and PostgreSQL; a multi-tenant app with a schema or database per tenant (`bindKnex()`); a job that streams a large table (`stream()`, `cursorPage()`); an admin list with the soft delete and DataTables plugins; the two plugin samples, brought up to date. | large | One pull request per example. MySQL and MariaDB first, as everywhere. |
-| 4 | `[ ]` **Replace the old examples**: `koa`, `koa-ts` and `minimal` give way to the projects above. | small | After items 1 and 3. |
-| 5 | `[~]` **Examples in CI**: each example installs this checkout and runs its tests, so that an example can't break unseen. | medium | With item 1. |
+| 4 | `[ ]` **Replace the old examples**: `koa`, `koa-ts` and `minimal` give way to the projects above. | small | After item 3. |
 
 ## Tests and tooling
 
