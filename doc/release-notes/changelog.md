@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Bug fixes
+
+- The SQL cache of [`useSqlCache`](/api/model/static-properties.md#static-usesqlcache) counts the length of the SQL it keeps toward its bound of 1,000,000 characters per model class and knex config, along with the keys. It counted only the keys, which are short for long SQL, so up to 10,000 shapes of SQL could stay in memory per model class whatever their length.
+
 ## 5.2.3 (2026-12-22)
 
 ### Performance

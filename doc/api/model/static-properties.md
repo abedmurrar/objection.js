@@ -634,7 +634,7 @@ Only these are cached, after the `onBuild()` hooks have run:
 
 A query with anything else that builds SQL is built as usual, like `orWhere()`, `whereIn()`, joins, `raw()`, a subquery, a `null` value, which becomes `IS NULL`, and patches with a `null`, `raw()` or a field expression like `'json:attr'`. So are inserts. Values never become part of a key, and the first run of each shape checks that knex bound exactly the values the cache read, in the same order, or the shape isn't cached. Hooks, validation and the conversion of the rows into models run as usual, and knex runs the query: the connection or transaction, its `query` events and timeouts work as before.
 
-Each model class and knex config keeps at most 10,000 shapes. A `wrapIdentifier` in the knex config must not depend on the query, which objection doesn't pass to it anyway. See [the SQL cache](/fork/performance.md#the-sql-cache) for the numbers.
+Each model class and knex config keeps at most 10,000 shapes, whose keys and SQL add up to at most 1,000,000 characters. Once it's full, new shapes are built as usual and the cached ones stay. A `wrapIdentifier` in the knex config must not depend on the query, which objection doesn't pass to it anyway. See [the SQL cache](/fork/performance.md#the-sql-cache) for the numbers.
 
 ## `static` relatedFindQueryMutates
 

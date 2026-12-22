@@ -51,6 +51,18 @@ describe('BoundedCache', () => {
     expect(cache.get('bbbb')).to.equal(2);
   });
 
+  it('should count the length of a value given to set() toward maxChars', () => {
+    // 'a' takes 1 + 10 characters and 'b' 1 + 9, which fills 21. 'c' doesn't fit.
+    const cache = new BoundedCache(100, 21);
+    cache.set('a', 1, 10);
+    cache.set('b', 2, 9);
+    cache.set('c', 3, 1);
+
+    expect(cache.get('a')).to.equal(1);
+    expect(cache.get('b')).to.equal(2);
+    expect(cache.get('c')).to.equal(undefined);
+  });
+
   it('should keep the default bounds', () => {
     const cache = new BoundedCache();
 
