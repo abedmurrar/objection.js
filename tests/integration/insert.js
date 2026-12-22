@@ -2,7 +2,7 @@ const { setTimeout: sleep } = require('node:timers/promises');
 const chai = require('chai');
 const expect = require('expect.js');
 const { inheritModel } = require('../../lib/model/inheritModel');
-const { ValidationError, UniqueViolationError } = require('../../');
+const { ValidationError, UniqueViolationError, raw, ref, val, fn } = require('../../');
 
 module.exports = (session) => {
   const Model1 = session.models.Model1;
@@ -440,6 +440,129 @@ module.exports = (session) => {
           .then((inserted) => {
             expect(inserted.model1Prop1).to.equal(666);
           });
+      });
+
+      // A query builder or `raw()` given as the whole object had its private
+      // fields written as columns, and a function or a knex builder threw an
+      // unclear `$setJson` error.
+      describe('a query, raw() or a function instead of an object', () => {
+        const rows = async () => {
+          const rows = await session.knex('Model1').orderBy('id');
+          return rows.map((row) => [row.id, row.model1Prop1]);
+        };
+
+        const expectThrows = async (query, what) => {
+          const before = await rows();
+
+          try {
+            await query;
+            throw new Error('should not get here');
+          } catch (err) {
+            expect(err.message).to.equal(
+              'Model1: `insert()`, `patch()`, `update()`, the graph methods and `fromJson()` take objects of properties, ' +
+                what,
+            );
+          }
+
+          expect(await rows()).to.eql(before);
+        };
+
+        const hint =
+          'To insert the rows of a query (INSERT ... SELECT), see the docs of `insert()`.';
+
+        for (const method of ['insert', 'insertGraph', 'patch', 'update', 'upsertGraph']) {
+          it(`${method}() of a query builder throws and writes nothing`, async () => {
+            await expectThrows(
+              Model1.query()[method](Model1.query().select('model1Prop1')),
+              `not a query builder. ${hint}`,
+            );
+          });
+        }
+
+        it('insert() of a list with a query builder throws and writes nothing', async () => {
+          await expectThrows(
+            Model1.query().insert([{ model1Prop1: 'ok' }, Model1.query().select('model1Prop1')]),
+            `not a query builder. ${hint}`,
+          );
+        });
+
+        it('patchMany() of a query builder throws and writes nothing', async () => {
+          await expectThrows(
+            Model1.query().patchMany([Model1.query().select('model1Prop1')]),
+            `not a query builder. ${hint}`,
+          );
+        });
+
+        it('insert() of a knex query builder throws and writes nothing', async () => {
+          await expectThrows(
+            Model1.query().insert(session.knex('Model1').select('model1Prop1')),
+            `not a knex query builder. ${hint}`,
+          );
+        });
+
+        it('insert() of a function throws and writes nothing', async () => {
+          await expectThrows(
+            Model1.query().insert((builder) => builder.select('model1Prop1')),
+            `not a function. ${hint}`,
+          );
+        });
+
+        for (const [name, value] of [
+          ['raw()', () => raw('select ?', ['x'])],
+          ['knex raw()', () => session.knex.raw('select ?', ['x'])],
+          ['ref()', () => ref('model1Prop1')],
+          ['val()', () => val('x')],
+          ['fn()', () => fn('upper', 'x')],
+        ]) {
+          it(`insert() and patch() of ${name} throw and write nothing`, async () => {
+            const what =
+              'not a `raw()`, `ref()`, `val()` or `fn()`, which can only be the value of a property. ' +
+              hint;
+
+            await expectThrows(Model1.query().insert(value()), what);
+            await expectThrows(Model1.query().patch(value()), what);
+          });
+        }
+
+        it('insert() of a string or a number throws and writes nothing', async () => {
+          await expectThrows(Model1.query().insert('hello'), 'but got a string.');
+          await expectThrows(Model1.query().insert(5), 'but got a number.');
+        });
+
+        it('insert() of an instance of another class still works', async () => {
+          class Row {
+            constructor() {
+              this.model1Prop1 = 'from a class';
+            }
+          }
+
+          const inserted = await Model1.query().insert(new Row());
+          expect(inserted.model1Prop1).to.equal('from a class');
+          expect((await rows()).pop()).to.eql([inserted.id, 'from a class']);
+        });
+
+        // The code of the docs of `insert()`.
+        it('the INSERT ... SELECT of the docs inserts the rows of the query', async () => {
+          await session.knex('Model1').where('id', 1).update({ model1Prop2: 5 });
+
+          const query = Model1.query()
+            .select('model1Prop1', raw('?? + 30', ['model1Prop2']))
+            .where('id', '<', 2)
+            .toKnexQuery();
+          const { sql, bindings } = query.toSQL();
+
+          await Model1.knex().raw(`insert into ?? (??) ${sql}`, [
+            Model1.getTableName(),
+            ['model1Prop1', 'model1Prop2'],
+            ...bindings,
+          ]);
+
+          const copied = await session
+            .knex('Model1')
+            .where('id', '>', 2)
+            .select('model1Prop1', 'model1Prop2');
+          expect(copied).to.eql([{ model1Prop1: 'hello 1', model1Prop2: 35 }]);
+        });
       });
     });
 

@@ -77,6 +77,28 @@ await Movie.query().insert({
 });
 ```
 
+A query, `raw()` or a function can only be the value of a property. Given as
+the whole object to insert, they throw, like in `patch()`, `update()` and the
+graph methods. To insert the rows of a query (`INSERT ... SELECT`), write the
+insert with knex. It runs no hooks and no validation, and returns no models:
+
+```js
+const { raw } = require('objection');
+
+// A copy of every movie from before 1990, released 30 years later.
+const rereleases = Movie.query()
+  .select('title', raw('?? + 30', ['releaseYear']))
+  .where('releaseYear', '<', 1990)
+  .toKnexQuery();
+const { sql, bindings } = rereleases.toSQL();
+
+await Movie.knex().raw(`insert into ?? (??) ${sql}`, [
+  Movie.tableName,
+  ['title', 'releaseYear'],
+  ...bindings
+]);
+```
+
 Fields marked as `extras` for many-to-many relations in [relationMappings](/api/model/static-properties.html#static-relationmappings) are automatically
 written to the join table instead of the target table. The `characterName` field in the following example is written
 to the join table if the `extra` array of the relation mapping contains the string `'characterName'`. See [this recipe](/recipes/extra-properties.html) for more info.
