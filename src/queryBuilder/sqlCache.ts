@@ -92,7 +92,10 @@ function buildCachedKnexQuery(
 
   if (compiled === undefined) {
     const knexQuery = build(builder);
-    cache.set(key, compile(knexQuery, values));
+    const compiled = compile(knexQuery, values);
+    // The SQL counts toward the cache's bound along with the key: a short key
+    // can stand for long SQL.
+    cache.set(key, compiled, compiled === null ? 0 : compiled.sql.length);
     return knexQuery;
   }
 

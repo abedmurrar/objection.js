@@ -6,7 +6,8 @@
 // to `maxChars` characters, and keeps the ones it has: dropping old entries for
 // new ones would thrash when an app uses more strings than fit. Counting the
 // characters instead of refusing long keys keeps the long expressions that apps
-// really use cached.
+// really use cached. A value much longer than its key, like the SQL of the SQL
+// cache, is counted too: `set()` takes its length.
 //
 // ditojs/objection bounds the same caches: 138b9527 by Swaraj Nandedkar, and
 // 0fee5ea5 by Jürg Lehni, which stops caching once full.
@@ -32,14 +33,18 @@ class BoundedCache<V> {
     return this.map.get(key);
   }
 
-  set(key: string, value: V): void {
+  // `valueChars` is the length of the value, for values that are much longer
+  // than their keys.
+  set(key: string, value: V, valueChars = 0): void {
+    const chars = key.length + valueChars;
+
     if (
       this.map.size < this.maxEntries &&
-      this.chars + key.length <= this.maxChars &&
+      this.chars + chars <= this.maxChars &&
       !this.map.has(key)
     ) {
       this.map.set(key, value);
-      this.chars += key.length;
+      this.chars += chars;
     }
   }
 }
