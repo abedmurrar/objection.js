@@ -1,6 +1,7 @@
 import { ObjectionToKnexConvertingOperation } from '../ObjectionToKnexConvertingOperation';
 import { isObject, asSingle } from '../../../utils/objectUtils';
 import { isKnexQueryBuilder } from '../../../utils/knexUtils';
+import { nonNullInValues, padInList } from '../../../utils/inListPadding';
 import type {
   KnexBuilder,
   KnexInstance,
@@ -18,9 +19,12 @@ class WhereInCompositeOperation extends ObjectionToKnexConvertingOperation {
   }
 
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
+    const [columns, values] = this.getKnexArgs(builder) as [unknown, unknown];
     const whereInArgs = buildWhereInArgs(
       builder.knex(),
-      ...(this.getKnexArgs(builder) as [unknown, unknown]),
+      columns,
+      values,
+      builder.modelClass().useSqlCache,
     );
 
     if (this.prefix === 'not') {
@@ -31,11 +35,17 @@ class WhereInCompositeOperation extends ObjectionToKnexConvertingOperation {
   }
 }
 
-function buildWhereInArgs(knex: KnexInstance, columns: unknown, values: unknown): unknown[] {
+// With `pad`, the list of values of one column is padded for the SQL cache.
+function buildWhereInArgs(
+  knex: KnexInstance,
+  columns: unknown,
+  values: unknown,
+  pad: boolean,
+): unknown[] {
   if (isCompositeKey(columns)) {
     return buildCompositeArgs(knex, columns as unknown[], values);
   } else {
-    return buildNonCompositeArgs(columns, values);
+    return buildNonCompositeArgs(columns, values, pad);
   }
 }
 
@@ -84,28 +94,18 @@ function buildCompositeSubqueryArgs(
   return [knex.raw(sql, columns as RawBinding[]), subquery];
 }
 
-function buildNonCompositeArgs(columns: unknown, values: unknown): unknown[] {
+function buildNonCompositeArgs(columns: unknown, values: unknown, pad: boolean): unknown[] {
   if (Array.isArray(values)) {
-    values = pickNonNull(values, []);
+    values = nonNullInValues(values);
+
+    if (pad) {
+      values = padInList(values as unknown[]);
+    }
   } else if (!isKnexQueryBuilder(values)) {
     values = [values];
   }
 
   return [asSingle(columns), values];
-}
-
-function pickNonNull(values: unknown[], output: unknown[]): unknown[] {
-  for (let i = 0, l = values.length; i < l; ++i) {
-    const val = values[i];
-
-    if (Array.isArray(val)) {
-      pickNonNull(val, output);
-    } else if (val !== null && val !== undefined) {
-      output.push(val);
-    }
-  }
-
-  return output;
 }
 
 export { WhereInCompositeOperation, buildCompositeSubqueryArgs };

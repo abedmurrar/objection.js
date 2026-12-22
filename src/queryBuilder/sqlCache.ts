@@ -8,8 +8,11 @@
 // so it's what knex is given. Only operations whose SQL is known not to depend
 // on their values are cached: `where()` and `andWhere()` of a column with a
 // plain value, `whereComposite()` (`findById()`), `select()` of columns,
-// `orderBy()` of a column, `limit()`, `offset()`, `first()`, `delete()`, and
-// `patch()` and `update()` of plain values, also through `$query()`. A
+// `orderBy()` of a column, `limit()`, `offset()`, `first()`, `delete()`,
+// `patch()` and `update()` of plain values, also through `$query()`, and
+// `whereInComposite()` of one column with a list of plain values, which eager
+// loading builds: the list is padded to one of a few lengths (see
+// `inListPadding.ts`), each a shape of its own. A
 // query with any other operation that builds SQL, or with a value that changes
 // the SQL (`null`, an array, `raw()`, a subquery, an object), is built as usual.
 //
@@ -26,6 +29,9 @@ import { BoundedCache } from '../utils/boundedCache';
 import { HookBits } from './operations/QueryBuilderOperation';
 import { KnexOperation } from './operations/KnexOperation';
 import { WhereCompositeOperation } from './operations/WhereCompositeOperation';
+import { WhereInCompositeOperation } from './operations/whereInComposite/WhereInCompositeOperation';
+import { WhereInCompositeSqliteOperation } from './operations/whereInComposite/WhereInCompositeSqliteOperation';
+import { nonNullInValues, padInList, paddedLength } from '../utils/inListPadding';
 import { SelectOperation } from './operations/select/SelectOperation';
 import { FirstOperation } from './operations/FirstOperation';
 import { DeleteOperation } from './operations/DeleteOperation';
@@ -33,6 +39,7 @@ import { UpdateOperation } from './operations/UpdateOperation';
 import { InstanceUpdateOperation } from './operations/InstanceUpdateOperation';
 import { flatten } from '../utils/objectUtils';
 import type { QueryBuilderOperation } from './operations/QueryBuilderOperation';
+import type { ReferenceBuilder } from './ReferenceBuilder';
 import type { QueryBuilder } from './operations/types';
 import type { KnexLike, ModelClass } from './QueryBuilderOperationSupport';
 
@@ -236,6 +243,8 @@ function readOperation(builder: QueryBuilder, op: QueryBuilderOperation, shape: 
     return readKnexOperation(op as KnexOperation, shape);
   } else if (ctor === WhereCompositeOperation) {
     return readWhereComposite(op as WhereCompositeOperation, shape);
+  } else if (ctor === WhereInCompositeOperation || ctor === WhereInCompositeSqliteOperation) {
+    return readWhereInComposite(builder, op as WhereInCompositeOperation, shape);
   } else if (ctor === SelectOperation) {
     return readSelect(op as SelectOperation, shape);
   } else if (ctor === FirstOperation) {
@@ -371,6 +380,77 @@ function readWhereComposite(op: WhereCompositeOperation, shape: Shape): boolean 
   }
 
   return true;
+}
+
+// `whereInComposite()` of one column, a name or a plain reference, with a list
+// of values of one type. The operation pads the list the same way when it
+// builds, so the first run of the shape binds the values read here.
+function readWhereInComposite(
+  builder: QueryBuilder,
+  op: WhereInCompositeOperation,
+  shape: Shape,
+): boolean {
+  const args = op.args;
+
+  if (args === null || args.length !== 2 || !Array.isArray(args[1])) {
+    return false;
+  }
+
+  const column = inColumn(builder, args[0]);
+
+  if (column === null) {
+    return false;
+  }
+
+  const values = nonNullInValues(args[1]);
+
+  // An empty list is `1 = 0` and binds nothing, and a long one isn't padded.
+  if (paddedLength(values.length) === -1) {
+    return false;
+  }
+
+  const type = typeof values[0];
+
+  for (const value of values) {
+    if (typeof value !== type || !isPlainValue(value)) {
+      return false;
+    }
+  }
+
+  padInList(values);
+  shape.parts.push(`whereIn:${column}:${op.prefix || ''}:${type}:${values.length}`);
+
+  for (const value of values) {
+    shape.whereValues.push(value);
+  }
+
+  return true;
+}
+
+// The column of `whereInComposite()`, or `null` if it isn't one plain column.
+function inColumn(builder: QueryBuilder, columns: unknown): string | null {
+  let column = columns;
+
+  if (Array.isArray(column)) {
+    if (column.length !== 1) {
+      return null;
+    }
+
+    column = column[0];
+  }
+
+  if ((column as ReferenceBuilder | null)?.isObjectionReferenceBuilder === true) {
+    const ref = column as ReferenceBuilder;
+
+    if (!ref.isPlainColumnRef || ref.alias !== null) {
+      return null;
+    }
+
+    const fullColumn = ref.fullColumn(builder);
+    return isColumn(fullColumn) ? `ref:${fullColumn}` : null;
+  }
+
+  return isColumn(column) ? (column as string) : null;
 }
 
 // The row of a `patch()` or `update()`, after its hooks: its columns are the
