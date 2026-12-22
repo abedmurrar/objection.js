@@ -2554,7 +2554,16 @@ declare namespace Objection {
   interface JoinRawMethod<QB extends AnyQueryBuilder> extends RawInterface<QB> {}
 
   interface IncrementDecrementMethod<QB extends AnyQueryBuilder> {
+    /**
+     * A patch that adds `amount` to a property (or subtracts it, for
+     * `decrement()`). `amount` defaults to 1.
+     */
     (column: string, amount?: number): QB;
+    /**
+     * A patch that changes each property by its own amount, in one query:
+     * `increment({ runtimeMinutes: 5, reviewCount: 1 })`.
+     */
+    (columns: { [column: string]: number }): QB;
   }
 
   interface AggregateMethod<QB extends AnyQueryBuilder> {

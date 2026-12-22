@@ -1037,14 +1037,27 @@ console.log(
 
 ```js
 queryBuilder = queryBuilder.increment(propertyName, amount);
+queryBuilder = queryBuilder.increment({ propertyName: amount, ... });
 ```
 
-Adds `amount` to a column. This is a [patch](/api/query-builder/mutate-methods.html#patch) query that sets the column to `column + amount`, so the result is the number of affected rows. Both arguments are required. Unlike knex's `increment()`, it doesn't take an object of columns.
+Adds `amount` to a column. This is a [patch](/api/query-builder/mutate-methods.html#patch) query that sets the column to `column + amount`, so the result is the number of affected rows. Like knex's `increment()`, `amount` defaults to 1, and an object changes each of its properties by its own amount in one query.
+
+`amount` is bound, and must be a number, a string of a decimal number (like the `DECIMAL` columns that MySQL drivers return as strings) or a BigInt. Anything else, like `null`, `NaN` or `'ten'`, rejects the query before it runs: `null` used to set the column to `NULL`. SQLite's `sqlite3` driver binds a BigInt as `NULL`, in every query, so use numbers there.
 
 ```js
-await Movie.query().increment('runtimeMinutes', 1).where('id', 1);
+await Movie.query().increment('runtimeMinutes').where('id', 1);
 // update "movies" set "runtimeMinutes" = "runtimeMinutes" + 1 where "id" = 1
+
+await Movie.query().increment({ runtimeMinutes: 5, releaseYear: 1 }).where('id', 1);
+// update "movies" set "runtimeMinutes" = "runtimeMinutes" + 5, "releaseYear" = "releaseYear" + 1 where "id" = 1
 ```
+
+##### Arguments
+
+| Argument     | Type                           | Description                                      |
+| ------------ | ------------------------------ | ------------------------------------------------ |
+| propertyName | string&nbsp;&#124;&nbsp;Object | A property, or an object of amounts by property. |
+| amount       | number                         | How much to add. Defaults to 1.                  |
 
 ##### Return value
 
@@ -1056,9 +1069,15 @@ await Movie.query().increment('runtimeMinutes', 1).where('id', 1);
 
 ```js
 queryBuilder = queryBuilder.decrement(propertyName, amount);
+queryBuilder = queryBuilder.decrement({ propertyName: amount, ... });
 ```
 
-Subtracts `amount` from a column. Like [increment](/api/query-builder/mutate-methods.html#increment), this is a patch query.
+Subtracts `amount` from a column, 1 by default. Like [increment](/api/query-builder/mutate-methods.html#increment), this is a patch query, and takes an object of amounts.
+
+```js
+await Movie.query().decrement('runtimeMinutes', 3).where('id', 1);
+// update "movies" set "runtimeMinutes" = "runtimeMinutes" - 3 where "id" = 1
+```
 
 ##### Return value
 

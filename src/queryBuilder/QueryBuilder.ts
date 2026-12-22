@@ -6,7 +6,7 @@ import { raw } from './RawBuilder';
 import { createModifier } from '../utils/createModifier';
 import { addFilters, getFilters, inheritFilters } from './filters';
 import { ValidationErrorType } from '../model/ValidationError';
-import { isObject, isFunction, asArray } from '../utils/objectUtils';
+import { isObject, isFunction, isPlainObject, asArray } from '../utils/objectUtils';
 import { isPromise } from '../utils/promiseUtils/isPromise';
 import { isMySqlServerUnknown, learnMySqlServer } from '../utils/knexUtils';
 import { RelationExpression, DuplicateRelationError } from './RelationExpression';
@@ -1233,20 +1233,14 @@ class QueryBuilder extends QueryBuilderBase {
     });
   }
 
-  increment(propertyName: string, howMuch: number): this {
-    const columnName = this.modelClass().propertyNameToColumnName(propertyName);
-
-    return this.patch({
-      [columnName]: raw('?? + ?', [columnName, howMuch]),
-    });
+  // Like knex's: the amount defaults to 1, and an object gives each property
+  // its own amount, in one patch. See `patchCounters()`.
+  increment(properties: string | Record<string, unknown>, amount?: unknown): this {
+    return patchCounters(this, 'increment', '+', properties, amount);
   }
 
-  decrement(propertyName: string, howMuch: number): this {
-    const columnName = this.modelClass().propertyNameToColumnName(propertyName);
-
-    return this.patch({
-      [columnName]: raw('?? - ?', [columnName, howMuch]),
-    });
+  decrement(properties: string | Record<string, unknown>, amount?: unknown): this {
+    return patchCounters(this, 'decrement', '-', properties, amount);
   }
 
   findOne(...args: unknown[]): this {
@@ -2394,6 +2388,73 @@ function createModelsOfRows(result: unknown, builder: QueryBuilder): unknown {
 
 function shouldBeConvertedToModel(obj: unknown, modelClass: ModelClass): boolean {
   return isObject(obj) && !(obj instanceof modelClass);
+}
+
+// A patch that sets each column to `column + amount` (or `-`), for
+// `increment()` and `decrement()`. The amount is bound. A missing amount was
+// bound as `undefined`, which knex rejects, and `null` set the column to NULL,
+// so an amount must be a finite number, a BigInt, or a string of a decimal
+// number, like the DECIMAL columns that MySQL drivers return as strings.
+function patchCounters<T extends QueryBuilder>(
+  builder: T,
+  method: string,
+  operator: '+' | '-',
+  properties: string | Record<string, unknown>,
+  amount: unknown,
+): T {
+  let amounts: Record<string, unknown>;
+
+  if (typeof properties === 'string') {
+    amounts = { [properties]: amount === undefined ? 1 : amount };
+  } else if (isPlainObject(properties) && Object.keys(properties).length !== 0) {
+    amounts = properties;
+  } else {
+    return builder.reject(
+      new Error(
+        `${method}() takes a property name and an amount, or an object of amounts, like ${method}({ a: 1, b: 2 })`,
+      ),
+    );
+  }
+
+  const modelClass = builder.modelClass();
+  const patch: Record<string, unknown> = {};
+
+  for (const property of Object.keys(amounts)) {
+    const value = amounts[property];
+
+    if (!isCounterAmount(value)) {
+      return builder.reject(
+        new Error(
+          `${method}(): the amount of ${JSON.stringify(property)} must be a number, got ${describeAmount(value)}`,
+        ),
+      );
+    }
+
+    const columnName = modelClass.propertyNameToColumnName(property);
+    patch[columnName] = raw(`?? ${operator} ?`, [columnName, value]);
+  }
+
+  return builder.patch(patch);
+}
+
+function isCounterAmount(value: unknown): boolean {
+  return (
+    (typeof value === 'number' && Number.isFinite(value)) ||
+    typeof value === 'bigint' ||
+    (typeof value === 'string' && /^[+-]?(\d+\.?\d*|\.\d+)$/.test(value))
+  );
+}
+
+function describeAmount(value: unknown): string {
+  if (value === null) {
+    return 'null';
+  } else if (typeof value === 'number') {
+    return String(value);
+  } else if (typeof value === 'string') {
+    return 'a string that is no decimal number';
+  } else {
+    return `a value of type ${typeof value}`;
+  }
 }
 
 function writeOperation<T extends QueryBuilder>(builder: T, cb: () => unknown): T {

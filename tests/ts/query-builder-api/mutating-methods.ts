@@ -184,6 +184,12 @@ import { expectType } from '../_utils/expect';
 
   await Person.query().increment('age', 1);
   await Person.query().decrement('age', 1);
+  await Person.query().increment('age');
+  await Person.query().decrement('age');
+  await Person.query().increment({ age: 1, numPets: 2 });
+  await Person.query().decrement({ age: 1 });
+  // @ts-expect-error the amounts of the object are numbers
+  await Person.query().increment({ age: 'one' });
 
   await Person.query().truncate();
 })();
