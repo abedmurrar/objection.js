@@ -63,7 +63,7 @@ The names are `sqlite3`, `mysql`, `mariadb10`, `mariadb11`, `mariadb13` and `pos
 
 `OBJECTION_TEST_SQL_CACHE=1` runs the integration tests with [`useSqlCache`](/api/model/static-properties.md#static-usesqlcache) on for every model, so their plain queries go through the SQL cache. CI runs them this way on Node.js 24 too.
 
-`tests/integration/misc/graphFuzz.js` writes random graphs with `insertGraph()` and `upsertGraph()` and checks the database after each one, also through models whose `$beforeInsert()`, `$beforeUpdate()` and static `beforeInsert()` and `beforeUpdate()` hooks set columns, and through a custom query builder that hides rows from every find query and overrides `findById()`. It runs 50 graphs per property (20 on SQLite). `GRAPH_FUZZ_RUNS=1000` runs more, and `GRAPH_FUZZ_SEED` changes the seed. A failure prints the seed and the smallest graph that fails.
+`tests/integration/misc/graphFuzz.js` writes random graphs with `insertGraph()` and `upsertGraph()` and checks the database after each one, also through models whose `$beforeInsert()`, `$beforeUpdate()` and static `beforeInsert()` and `beforeUpdate()` hooks set columns, through a custom query builder that hides rows from every find query and overrides `findById()`, and with `#delete` and `#unrelate` markers on single rows under random `noDelete` and `unrelate` options, with rows moved between owners. It runs 50 graphs per property (20 on SQLite). `GRAPH_FUZZ_RUNS=1000` runs more, and `GRAPH_FUZZ_SEED` changes the seed. A failure prints the seed and the smallest graph that fails.
 
 The code runs on Node.js 22 and newer, so it can only use what Node.js 22 supports. `@types/node` is kept at 22, so `tsc` rejects newer APIs, and CI runs the tests on 22, 24 and 26.
 

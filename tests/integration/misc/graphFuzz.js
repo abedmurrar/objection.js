@@ -24,6 +24,10 @@ const { Model, ValidationError } = require('../../../');
 // - A custom query builder that leaves the hidden rows out of every find query
 //   and overrides `findById()`. The rows it hides are left as they are.
 //
+// - `#delete` and `#unrelate` markers on single pets and tags, under random
+//   options for the rows that the graph leaves out (deleted, kept with
+//   `noDelete`, or unrelated), and pets moved between owners by id.
+//
 // GRAPH_FUZZ_RUNS sets the number of graphs per property (50 by default, 20 on
 // SQLite, whose writes are slower), and GRAPH_FUZZ_SEED the seed. A failure prints the seed and the smallest graph
 // that fails, which reruns with the same seed reproduce.
@@ -138,6 +142,91 @@ module.exports = (session) => {
             const roots = await knex(t.owner).whereIn('id', [1, 2]).orderBy('id').pluck('mentorId');
             chai.expect(roots).to.eql(referFromFirst ? [4, 3] : [3, 4]);
             await checkIntegrity(knex, t);
+          },
+        ),
+        { numRuns: RUNS, seed: SEED },
+      ));
+  });
+
+  describe('random graphs with #delete and #unrelate markers and per-relation options', function () {
+    this.timeout(Math.max(60000, RUNS * 500));
+    const t = tableNames('gm');
+    let Owner;
+
+    before(async () => {
+      await dropTables(knex, t);
+      await createTables(knex, t);
+      ({ Owner } = defineModels(t));
+    });
+
+    after(() => dropTables(knex, t));
+
+    it('upsertGraph() deletes, unrelates, keeps and moves each row as its marker and the options say', () =>
+      fc.assert(
+        fc.asyncProperty(
+          ownersArbitrary().chain((owners) =>
+            fc.tuple(fc.constant(owners), markerEditsArbitrary(owners)),
+          ),
+          async ([owners, plan]) => {
+            await reset(knex, t);
+            await Owner.query(knex).insertGraph(toGraph(owners), {
+              allowRefs: true,
+              relate: ['tags'],
+            });
+
+            const pets = await knex(t.pet).select('id', 'name', 'ownerTenant', 'ownerId');
+            const joins = await knex(t.ownerTag).select('ownerTenant', 'ownerId', 'tagId', 'note');
+            const graph = toMarkerUpsert(plan, owners, pets, joins);
+
+            await Owner.query(knex).upsertGraph(graph, markerOptions(plan));
+
+            const expected = expectedMarkerState(plan, owners, pets, joins);
+            chai.expect(await fetchRows(knex, t)).to.eql(expected);
+            chai.expect(await knex(t.tag).orderBy('id').pluck('id')).to.eql(TAG_IDS);
+          },
+        ),
+        { numRuns: RUNS, seed: SEED },
+      ));
+
+    it('upsertGraph() writes nothing for a row marked #delete that another owner keeps', () =>
+      fc.assert(
+        fc.asyncProperty(
+          ownersArbitrary().chain((owners) =>
+            fc.tuple(fc.constant(owners), markerEditsArbitrary(owners)),
+          ),
+          async ([owners, plan]) => {
+            await reset(knex, t);
+            await Owner.query(knex).insertGraph(toGraph(owners), {
+              allowRefs: true,
+              relate: ['tags'],
+            });
+
+            const pets = await knex(t.pet).select('id', 'name', 'ownerTenant', 'ownerId');
+            const joins = await knex(t.ownerTag).select('ownerTenant', 'ownerId', 'tagId', 'note');
+            const moved = petPlans(plan, owners, pets).find(
+              (it) => it.fate === 'move' && plan.edited.includes(it.owner),
+            );
+            fc.pre(moved !== undefined);
+
+            // The old owner marks the moved pet `#delete`, the new owner keeps it.
+            const graph = toMarkerUpsert(plan, owners, pets, joins);
+            const source = graph[plan.edited.indexOf(moved.owner)];
+            source.pets = [
+              ...source.pets.filter((pet) => pet.id !== moved.pet.id),
+              { id: moved.pet.id, '#delete': true },
+            ];
+
+            const before = await fetchRows(knex, t);
+            const error = await Owner.query(knex)
+              .upsertGraph(graph, markerOptions(plan))
+              .then(
+                () => null,
+                (err) => err,
+              );
+
+            chai.expect(error).to.be.instanceOf(ValidationError);
+            chai.expect(error.type).to.equal('InvalidGraph');
+            chai.expect(await fetchRows(knex, t)).to.eql(before);
           },
         ),
         { numRuns: RUNS, seed: SEED },
@@ -930,6 +1019,312 @@ function applyEdit(owner, edit) {
     pets: [...edit.keepPets.map((name) => petName(edit, name)), ...newPetNames(edit)].sort(),
     tags: [...edit.tags].sort((a, b) => a.id - b.id),
   };
+}
+
+// The markers variant.
+
+// What an upsert does to each pet and tag of the edited owners, and the
+// options that say what happens to the rows the graph leaves out:
+//
+// - a pet of an edited owner is kept, renamed, left out, marked `#delete` or
+//   `#unrelate`, or moved to another edited owner, which relates it by id. A
+//   moved pet is left out at its old owner, or listed there with `#unrelate`.
+// - a pet of an owner that isn't edited stays, moves to an edited owner, or is
+//   marked `#delete` or `#unrelate` by an edited owner that doesn't hold it,
+//   which does nothing.
+// - a tag of an edited owner is kept with a new note, left out or marked
+//   `#unrelate`, and an edited owner relates some of the tags it doesn't have.
+// - the pets left out are deleted (the default), kept (`noDelete`) or
+//   unrelated (`unrelate`), and the tags left out are unrelated (`unrelate`)
+//   or kept (`noDelete`).
+function markerEditsArbitrary(owners) {
+  const petCount = owners.reduce((count, owner) => count + owner.pets.length, 0);
+
+  return fc
+    .uniqueArray(fc.nat({ max: owners.length - 1 }), { minLength: 1, maxLength: owners.length })
+    .chain((edited) =>
+      fc.record({
+        edited: fc.constant(edited),
+        names: fc.array(fc.stringMatching(/^[a-z]{1,6}$/), {
+          minLength: edited.length,
+          maxLength: edited.length,
+        }),
+        petFates: fc.array(
+          fc.record({
+            fate: fc.constantFrom('keep', 'rename', 'omit', 'delete', 'unrelate', 'move'),
+            target: fc.nat(),
+            markAtSource: fc.boolean(),
+          }),
+          { minLength: petCount, maxLength: petCount },
+        ),
+        newPets: fc.array(fc.array(fc.stringMatching(/^[a-z]{1,6}$/), { maxLength: 2 }), {
+          minLength: edited.length,
+          maxLength: edited.length,
+        }),
+        tagFates: fc.array(
+          fc.array(
+            fc.record({
+              fate: fc.constantFrom('keep', 'omit', 'unrelate', 'add'),
+              note: fc.option(fc.integer({ min: 0, max: 99 }), { nil: null }),
+            }),
+            { minLength: TAG_IDS.length, maxLength: TAG_IDS.length },
+          ),
+          { minLength: edited.length, maxLength: edited.length },
+        ),
+        petsLeftOut: fc.constantFrom('delete', 'noDelete', 'unrelate'),
+        tagsLeftOut: fc.constantFrom('unrelate', 'noDelete'),
+      }),
+    );
+}
+
+function markerOptions(plan) {
+  const options = { relate: ['pets', 'tags'] };
+  const unrelate = [];
+  const noDelete = [];
+
+  (plan.petsLeftOut === 'unrelate'
+    ? unrelate
+    : plan.petsLeftOut === 'noDelete'
+      ? noDelete
+      : []
+  ).push('pets');
+  (plan.tagsLeftOut === 'unrelate' ? unrelate : noDelete).push('tags');
+
+  if (unrelate.length > 0) options.unrelate = unrelate;
+  if (noDelete.length > 0) options.noDelete = noDelete;
+  return options;
+}
+
+// The fate of each pet, by id. A move to an owner that isn't edited, or to the
+// pet's own owner, becomes `keep` (or `stay` for an owner that isn't edited).
+function petPlans(plan, owners, pets) {
+  const byName = new Map(pets.map((pet) => [pet.name, pet]));
+  const plans = [];
+  let i = 0;
+
+  owners.forEach((owner, index) => {
+    const edited = plan.edited.includes(index);
+
+    for (const name of owner.pets) {
+      const { fate, target, markAtSource } = plan.petFates[i++];
+      const pet = byName.get(name);
+      const targets = plan.edited.filter((it) => it !== index);
+      let planned = edited ? fate : fate === 'move' ? 'move' : 'stay';
+      let marker = null;
+
+      // An edited owner marks a pet of another owner: the marker does nothing.
+      if (!edited && (fate === 'delete' || fate === 'unrelate') && plan.edited.length > 0) {
+        planned = 'foreign';
+        marker = `#${fate}`;
+      }
+
+      if (planned === 'move' && targets.length === 0) {
+        planned = edited ? 'keep' : 'stay';
+      }
+
+      plans.push({
+        pet,
+        owner: index,
+        fate: planned,
+        target:
+          planned === 'move'
+            ? targets[target % targets.length]
+            : planned === 'foreign'
+              ? plan.edited[target % plan.edited.length]
+              : null,
+        marker,
+        markAtSource: planned === 'move' && edited && markAtSource,
+      });
+    }
+  });
+
+  return plans;
+}
+
+// The tags of an edited owner, by tag id: `keep`, `omit` and `unrelate` for
+// the tags it has, `add` or nothing for the others.
+function tagPlans(plan, slot, owner, joins) {
+  const has = new Set(
+    joins
+      .filter((join) => join.ownerTenant === owner.tenant && join.ownerId === owner.id)
+      .map((join) => join.tagId),
+  );
+
+  return TAG_IDS.map((id, i) => {
+    const { fate, note } = plan.tagFates[slot][i];
+
+    if (has.has(id)) {
+      return { id, fate: fate === 'add' ? 'keep' : fate, note };
+    }
+
+    return { id, fate: fate === 'add' ? 'add' : 'none', note };
+  });
+}
+
+function toMarkerUpsert(plan, owners, pets, joins) {
+  const plans = petPlans(plan, owners, pets);
+
+  return plan.edited.map((index, slot) => {
+    const owner = owners[index];
+    const ownPets = [];
+
+    for (const it of plans) {
+      if (it.owner === index) {
+        if (it.fate === 'keep') ownPets.push({ id: it.pet.id, name: it.pet.name });
+        if (it.fate === 'rename') ownPets.push({ id: it.pet.id, name: `${it.pet.name}+` });
+        if (it.fate === 'delete') ownPets.push({ id: it.pet.id, '#delete': true });
+        if (it.fate === 'unrelate') ownPets.push({ id: it.pet.id, '#unrelate': true });
+        if (it.fate === 'move' && it.markAtSource)
+          ownPets.push({ id: it.pet.id, '#unrelate': true });
+      }
+
+      if (it.fate === 'move' && it.target === index) {
+        ownPets.push({ id: it.pet.id });
+      }
+
+      if (it.fate === 'foreign' && it.target === index) {
+        ownPets.push({ id: it.pet.id, [it.marker]: true });
+      }
+    }
+
+    for (const name of markerNewPets(plan, slot)) {
+      ownPets.push({ name });
+    }
+
+    const tags = [];
+
+    for (const tag of tagPlans(plan, slot, owner, joins)) {
+      if (tag.fate === 'keep' || tag.fate === 'add') tags.push({ id: tag.id, note: tag.note });
+      if (tag.fate === 'unrelate') tags.push({ id: tag.id, '#unrelate': true });
+    }
+
+    return {
+      tenant: owner.tenant,
+      id: owner.id,
+      name: plan.names[slot],
+      pets: ownPets,
+      tags,
+    };
+  });
+}
+
+function markerNewPets(plan, slot) {
+  return plan.newPets[slot].map((name, i) => `${name}-new-${plan.edited[slot]}-${i}`);
+}
+
+function expectedMarkerState(plan, owners, pets, joins) {
+  const key = (owner) => [owner.tenant, owner.id];
+  const expectedPets = [];
+
+  for (const it of petPlans(plan, owners, pets)) {
+    const owner = key(owners[it.owner]);
+
+    switch (it.fate) {
+      case 'stay':
+      case 'foreign':
+      case 'keep':
+        expectedPets.push({ name: it.pet.name, owner });
+        break;
+      case 'rename':
+        expectedPets.push({ name: `${it.pet.name}+`, owner });
+        break;
+      case 'omit':
+        if (plan.petsLeftOut === 'noDelete') expectedPets.push({ name: it.pet.name, owner });
+        if (plan.petsLeftOut === 'unrelate') expectedPets.push({ name: it.pet.name, owner: null });
+        break;
+      case 'unrelate':
+        expectedPets.push({ name: it.pet.name, owner: null });
+        break;
+      case 'move':
+        expectedPets.push({ name: it.pet.name, owner: key(owners[it.target]) });
+        break;
+    }
+  }
+
+  plan.edited.forEach((index, slot) => {
+    for (const name of markerNewPets(plan, slot)) {
+      expectedPets.push({ name, owner: key(owners[index]) });
+    }
+  });
+
+  const expectedJoins = [];
+
+  owners.forEach((owner, index) => {
+    const slot = plan.edited.indexOf(index);
+    const own = joins.filter(
+      (join) => join.ownerTenant === owner.tenant && join.ownerId === owner.id,
+    );
+
+    if (slot === -1) {
+      for (const join of own)
+        expectedJoins.push({ owner: key(owner), tagId: join.tagId, note: join.note });
+      return;
+    }
+
+    for (const tag of tagPlans(plan, slot, owner, joins)) {
+      const old = own.find((join) => join.tagId === tag.id);
+
+      if (tag.fate === 'keep' || tag.fate === 'add') {
+        expectedJoins.push({ owner: key(owner), tagId: tag.id, note: tag.note });
+      } else if (tag.fate === 'omit' && plan.tagsLeftOut === 'noDelete') {
+        expectedJoins.push({ owner: key(owner), tagId: tag.id, note: old.note });
+      }
+    }
+  });
+
+  return {
+    owners: owners
+      .map((owner, index) => {
+        const slot = plan.edited.indexOf(index);
+        return {
+          owner: key(owner),
+          name: slot === -1 ? owner.name : plan.names[slot],
+          mentor: owner.mentor === null ? null : key(owners[owner.mentor]),
+        };
+      })
+      .sort(byOwner),
+    pets: expectedPets.sort(byName),
+    joins: expectedJoins.sort(byJoin),
+  };
+}
+
+// Every row of the owners, pets and join rows, in the form of
+// `expectedMarkerState()`.
+async function fetchRows(knex, t) {
+  const owners = await knex(t.owner).select('tenant', 'id', 'name', 'mentorTenant', 'mentorId');
+  const pets = await knex(t.pet).select('name', 'ownerTenant', 'ownerId');
+  const joins = await knex(t.ownerTag).select('ownerTenant', 'ownerId', 'tagId', 'note');
+
+  return {
+    owners: owners
+      .map((owner) => ({
+        owner: [owner.tenant, owner.id],
+        name: owner.name,
+        mentor: owner.mentorId === null ? null : [owner.mentorTenant, owner.mentorId],
+      }))
+      .sort(byOwner),
+    pets: pets
+      .map((pet) => ({
+        name: pet.name,
+        owner: pet.ownerId === null ? null : [pet.ownerTenant, pet.ownerId],
+      }))
+      .sort(byName),
+    joins: joins
+      .map((join) => ({
+        owner: [join.ownerTenant, join.ownerId],
+        tagId: join.tagId,
+        note: join.note,
+      }))
+      .sort(byJoin),
+  };
+}
+
+function byOwner(a, b) {
+  return a.owner[0] - b.owner[0] || a.owner[1] - b.owner[1];
+}
+
+function byJoin(a, b) {
+  return byOwner(a, b) || a.tagId - b.tagId;
 }
 
 // The hooks variant.
