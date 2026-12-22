@@ -8,6 +8,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - Named filters: a model declares conditions by name in [`static filters`](/api/model/static-properties.md#static-filters), and [`filters({ tenant: 7 })`](/api/query-builder/other-methods.md#filters) turns them on for a query and every query it starts: eager loading with `withGraphFetched()` and `withGraphJoined()`, `joinRelated()`, the reads and writes of `insertGraph()` and `upsertGraph()`, and its subqueries, like `relatedQuery()` in a `select()`. Each query applies the filters that its model class declares, in its own parentheses, to finds, patches, updates and deletes; inserts aren't filtered. Nothing is on by default, and a name that no reachable model declares throws. For tenants in shared tables, or only the published rows. A query without filters does no extra work. See [Named filters](/recipes/named-filters.md).
 
+### Docs
+
+- [Compared with other ORMs](/fork/performance.md#compared-with-other-orms) has the results of 5.2.5 against the latest versions of knex, kysely, drizzle-orm, sequelize, typeorm and mikro-orm, from 5 rounds on MySQL 8.4. The fork is still the fastest of the ORMs at finding rows and at eager loading.
+
+
 ## 5.4.0 (2026-12-22)
 
 ### Features
