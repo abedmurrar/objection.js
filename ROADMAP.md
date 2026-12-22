@@ -62,7 +62,11 @@ Known and left as they are, the same as upstream:
 
 ## Features
 
-None planned. Feature 2, the `#delete` and `#unrelate` markers of an upsert graph, shipped in 4.17.0 (#198).
+| # | Item | Size | Checked |
+| --- | --- | --- | --- |
+| 1 | `[ ]` **Isolation levels without `raw()`**: start a transaction at a level, like `Person.transaction.serializable(async (trx) => ...)`, `.repeatableRead()`, `.readCommitted()`, `.readUncommitted()` and `.snapshot()` (SQL Server), with a `readOnly` option, and the same for `startTransaction()` and `transaction(knex, ...)`. The level must be set when the transaction starts, so these are ways to start one, not methods of an open `trx`. knex 3.3 already takes `{ isolationLevel, readOnly }` and sends `SET TRANSACTION ISOLATION LEVEL ...` before `BEGIN` on MySQL, MariaDB and Postgres; objection's `transaction()` and `startTransaction()` don't pass it on today. To decide: a nested transaction is a savepoint and can't change the level, so throw there; SQLite only has serializable (knex ignores the level with a warning), so throw or document; Postgres runs `read uncommitted` as `read committed`; and a helper that retries on serialization errors and deadlocks (Postgres `40001`, MySQL `1213`), which serializable needs. Typings and a transactions guide section with what each level means on MySQL, MariaDB, Postgres, SQLite and SQL Server. | small | idea; knex's support read in its source |
+
+Feature 2, the `#delete` and `#unrelate` markers of an upsert graph, shipped in 4.17.0 (#198).
 
 ## Typings
 
