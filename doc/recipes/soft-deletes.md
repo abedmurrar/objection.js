@@ -1,5 +1,9 @@
 # Soft deletes
 
+::: tip As a plugin
+[@abedmurrar/objection-soft-delete](/guide/plugins.md#objection-soft-delete) is this recipe as a tested plugin, with `withDeleted()`, `onlyDeleted()`, `restore()` and `hardDelete()`, typed for TypeScript. This page shows how it works, for when you'd rather keep the code in your project.
+:::
+
 A soft delete hides a row instead of removing it, so it can be restored. This page makes `delete()` do that for the models you choose, and hides the deleted rows from every query and relation. The examples use the reviews of the [example schema](/guide/example-schema.md), with one more column:
 
 ```js

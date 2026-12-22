@@ -47,3 +47,25 @@ The `release` workflow then publishes with a short-lived token that npm issues f
 4. The `release` workflow runs all tests (SQLite, Postgres, MySQL 8.4 and MariaDB 10.6, 11.4 and 13.1, on Node.js 24 and 26), checks that the tag matches `package.json`, publishes to npm with provenance under the dist-tag from the table above, and creates the GitHub release. Release runs can finish out of order when several tags are pushed close together. A release older than npm's `latest` is published under the `previous` dist-tag, so that `latest` never goes back. The trusted publisher can't change dist-tags afterwards.
 
 If the workflow fails before publishing, fix the problem on `main`, delete the tag (`git push origin :refs/tags/v<version>` and `git tag -d v<version>`), and release the next version. A published version can't be republished.
+
+## Releasing `@abedmurrar/objection-soft-delete`
+
+The plugin in `packages/objection-soft-delete` has its own version and changelog (`packages/objection-soft-delete/CHANGELOG.md`). Its tests run with the tests of this package.
+
+The first version is published by hand, because npm configures a trusted publisher on a package that exists:
+
+```bash
+cd packages/objection-soft-delete
+npm publish --access public
+```
+
+Then, on npmjs.com, add a trusted publisher to the package: GitHub Actions, repository `abedmurrar/objection.js`, workflow `release-soft-delete.yml`.
+
+After that, a release is: set the version in `packages/objection-soft-delete/package.json`, move the changelog's "Unreleased" entries under it, commit, then tag and push:
+
+```bash
+git tag objection-soft-delete-v1.0.1
+git push origin main objection-soft-delete-v1.0.1
+```
+
+The `release-soft-delete` workflow runs the tests and publishes it with provenance.

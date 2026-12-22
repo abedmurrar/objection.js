@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Plugins
+
+- [@abedmurrar/objection-soft-delete](/guide/plugins.md#objection-soft-delete), a new package in `packages/objection-soft-delete`: `delete()` sets a column to the time of the delete, finds leave the deleted rows out, also in relations and graphs, and the query builder gets `withDeleted()`, `onlyDeleted()`, `restore()` and `hardDelete()`, typed for TypeScript. It replaces objection-soft-delete, which doesn't work with objection.js 3 or later.
+
 ## 5.2.1 (2026-12-21)
 
 ### Bug fixes
