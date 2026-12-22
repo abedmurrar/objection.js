@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Bug fixes
+
+- `insert()`, `patch()`, `update()`, `patchMany()`, `updateMany()`, `insertGraph()`, `upsertGraph()` and `fromJson()` throw a clear error when given a query builder, a knex query builder, a function, or a `raw()`, `ref()`, `val()` or `fn()` as the whole object, and write nothing. An objection query builder or a `raw()` had its private fields written as columns, like `insert into movies (_operations, _context, ...)`, and the others threw an unclear `$setJson` error. They can still be the values of properties. For `INSERT ... SELECT`, [insert()](/api/query-builder/mutate-methods.md#insert) shows how to write it with knex.
+
 ## 5.5.0 (2026-12-22)
 
 ### Features
