@@ -136,4 +136,22 @@ await sam
 
 `extra` properties also work with [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph).
 
+### Picking the columns
+
+A query that picks its columns with `select()`, like a modifier of `withGraphFetched()` or `withGraphJoined()`, gets only those columns, and no `extra` properties unless it selects them. Select them by their column names, with or without the join table:
+
+```js
+const movie = await Movie.query()
+  .findById(1)
+  .withGraphJoined('actors(namesAndCharacters)')
+  .modifiers({
+    namesAndCharacters: (query) =>
+      query.select('people.id', 'people.name', 'movie_actors.characterName')
+  });
+
+console.log(movie.actors[0].characterName);
+```
+
+`withGraphJoined()` selects such columns from the join table, which it joins outside the subquery of the modifier. An `extra` property with another name than its column is selected as `'movie_actors.characterName as character'`.
+
 In TypeScript, the `extra` columns are added to the type of the related models when the relation mappings are wrapped in `defineRelations()`. See [TypeScript](/fork/typescript.md#relations-inferred-from-relationmappings).

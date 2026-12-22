@@ -236,6 +236,8 @@ class MovieQueryBuilder extends QueryBuilder {
 }
 ```
 
+`tableRef()` returns the name at once. A static [relatedQuery()](/api/model/static-methods.html#static-relatedquery) used as a subquery, like `whereExists(Movie.relatedQuery('actors'))`, gets its alias, the relation name, when the query is built, after its modifiers ran: there, `tableRef()` in a modifier returns the table name, which the SQL doesn't have. Use [ref(column).model(ModelClass)](/api/types/#class-referencebuilder) there, which looks the table up when the query is built.
+
 ##### Return value
 
 | Type   | Description                                       |
