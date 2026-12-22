@@ -74,7 +74,7 @@ What you get:
 - **[Fetching, inserting, updating and deleting](/guide/query-examples.html) objects with the full power of SQL**
 - **[Streaming](/recipes/streaming.html) large results as models, one at a time, and [cursor pagination](/recipes/paging.html#cursor-pagination)**
 - **[Eager loading](/guide/query-examples.html#eager-loading), [inserting](/guide/query-examples.html#graph-inserts) and [upserting](/guide/query-examples.html#graph-upserts) object graphs**
-- **Easy [transactions](/guide/transactions.html)**
+- **Easy [transactions](/guide/transactions.html)**, with [callbacks that run after the commit or the rollback](/guide/transactions.html#after-commit-and-after-rollback)
 - **[Strict TypeScript types](/fork/typescript)**
 - **[Tracing](/recipes/tracing.html) of every query through Node's `diagnostics_channel`**
 - **[snake_case columns with camelCase properties](/recipes/snake-case-to-camel-case-conversion.html)**, with options for JSON keys and digits
