@@ -21,14 +21,7 @@ How to read the marks:
 
 ## In review
 
-| PR | What | Release |
-| --- | --- | --- |
-| #268 | The where clauses of `onBuild()` hooks are grouped apart from the query's, so `orWhere()` can't bring back soft-deleted rows | patch (5.2.6), then `@abedmurrar/objection-soft-delete` 1.0.3 |
-| #259 | The IN lists of eager loading are cached by `useSqlCache`, padded to a few lengths | patch |
-| #264 | A `withGraphJoined()` modifier can select the extra columns of a many-to-many join table | patch |
-| #265 | `trx.afterCommit()` and `trx.afterRollback()` | minor |
-| #266 | Named filters: `static filters` and `query.filters({ tenant: 7 })`, applied to every query a query makes | minor |
-| #267 | `patchMany()` and `updateMany()`: many rows, each with its own values, in one statement | minor |
+None.
 
 ## Optimizations
 
@@ -86,11 +79,10 @@ Known and left as they are, the same as upstream:
 | # | Item | Size | Checked |
 | --- | --- | --- | --- |
 | 1 | `[ ]` **Isolation levels without `raw()`**: start a transaction at a level, like `Person.transaction.serializable(async (trx) => ...)`, `.repeatableRead()`, `.readCommitted()`, `.readUncommitted()` and `.snapshot()` (SQL Server), with a `readOnly` option, and the same for `startTransaction()` and `transaction(knex, ...)`. The level must be set when the transaction starts, so these are ways to start one, not methods of an open `trx`. knex 3.3 already takes `{ isolationLevel, readOnly }` and sends `SET TRANSACTION ISOLATION LEVEL ...` before `BEGIN` on MySQL, MariaDB and Postgres; objection's `transaction()` and `startTransaction()` don't pass it on today. To decide: a nested transaction is a savepoint and can't change the level, so throw there; SQLite only has serializable (knex ignores the level with a warning), so throw or document; Postgres runs `read uncommitted` as `read committed`; and a helper that retries on serialization errors and deadlocks (Postgres `40001`, MySQL `1213`), which serializable needs. Typings and a transactions guide section with what each level means on MySQL, MariaDB, Postgres, SQLite and SQL Server. | small | idea; knex's support read in its source |
-| 2 | `[~]` **`trx.afterCommit()` and `trx.afterRollback()`** (#265): run code only once the data is committed, like sending an email; savepoints keep their callbacks until the outermost commit. | medium | built, in review |
-| 3 | `[~]` **Named filters** (#266): `static filters` and `query.filters({ tenant: 7 })`, applied to every query that the query makes: eager loads, joins, relation queries, subqueries and graph writes. Explicit, never a default scope. | large | built, in review |
-| 4 | `[~]` **`patchMany()` and `updateMany()`** (#267): many rows, each with its own values, in one `UPDATE ... CASE` statement, with validation and hooks. | medium | built, in review |
 
 Feature 2, the `#delete` and `#unrelate` markers of an upsert graph, shipped in 4.17.0 (#198).
+
+Shipped on 2026-12-22: `trx.afterCommit()` and `trx.afterRollback()` in 5.4.0 (#265), `patchMany()` and `updateMany()` in 5.3.0 (#267), named filters in 5.5.0 (#266).
 
 ## Typings
 
