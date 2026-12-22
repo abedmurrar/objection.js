@@ -10,6 +10,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - [objection-datatables](/guide/plugins.md#objection-datatables) 3.0.0, in [its own repository](https://github.com/abedmurrar/objection-datatables): server-side processing for DataTables 3 on this package, with the columns a request may read listed, the search grouped inside the query's own filters, and typings.
 - objection-datatables 3.1.0: paths of relations like `director.agency.name`, search and order by the columns of relations, and the query's `allowGraph()` narrows the relations a request can load.
 
+### Performance
+
+- The related models that `withGraphFetched()` and `fetchGraph()` load through a modifier whose `select()` leaves out the join column, like `pets(onlyName)` with `select('name')`, keep V8's fast properties, for every kind of relation. The query selects the column to find each row's owner, and it was deleted from the models afterwards, which turns an object into a slow dictionary for good. The models are now created without it, and the owner keys are read from the rows, as for many-to-many relations since 4.15.2. Loading 100 people with 1,000 such pets and reading them took 1.70 ms instead of 2.29 ms on MySQL, and 3.12 ms instead of 3.56 ms on SQLite. No hook sees a difference: `$afterFind()` already ran after the delete. When something reads the column in between (a relation loaded by it, a `runAfter` of the context, `withGraphJoined()`, or a model with its own `$parseDatabaseJson()`), it is deleted later, as before.
+
 ### Internal
 
 - New random graph tests for the `#delete` and `#unrelate` markers of `upsertGraph()`: each pet and tag of the edited owners is kept, renamed, left out, marked or moved to another owner, under random options for the rows that the graph leaves out (deleted, `noDelete` or `unrelate`). A marker on another owner's row does nothing, and a row marked `#delete` that another owner keeps throws before anything is written.

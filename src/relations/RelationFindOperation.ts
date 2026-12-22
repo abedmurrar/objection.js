@@ -2,6 +2,11 @@ import { FindOperation } from '../queryBuilder/operations/FindOperation';
 import { RangeOperation } from '../queryBuilder/operations/RangeOperation';
 import { asArray } from '../utils/objectUtils';
 import { deprecate } from '../utils/deprecate';
+import { propKey, valueKey } from '../model/modelValues';
+import { createModelsFromDatabaseRowsWithout } from '../model/modelDatabaseRows';
+import { HookBits } from '../queryBuilder/operations/QueryBuilderOperation';
+import { EagerOperation } from '../queryBuilder/operations/eager/EagerOperation';
+import type { QueryBuilderOperation } from '../queryBuilder/operations/QueryBuilderOperation';
 import type {
   Relation,
   RelationModel,
@@ -17,6 +22,9 @@ class RelationFindOperation extends FindOperation {
   declare assignResultToOwner: boolean;
   declare relationProperty: string;
   declare omitProps: string[];
+  // The indexes of `relation.relatedProp` whose columns `selectMissingJoinColumns()`
+  // selected only to find the owners of the rows, see `onRawResult()`.
+  declare omitJoinIndexes: number[];
   declare alias: string | null;
   // Set by `withGraphFetched()` for related model classes with
   // `useAfterFindInGraphs`: the related models are assigned to the owners by
@@ -39,6 +47,7 @@ class RelationFindOperation extends FindOperation {
     this.assignResultToOwner = true;
     this.relationProperty = this.relation.name;
     this.omitProps = [];
+    this.omitJoinIndexes = [];
     this.alias = null;
     this.assignAfterHooks = false;
     this.eager = false;
@@ -209,6 +218,110 @@ class RelationFindOperation extends FindOperation {
     return super.onAfter3(builder, related);
   }
 
+  // Creates the found models from their rows here, without the join columns
+  // that `selectMissingJoinColumns()` selected only to find their owners, and
+  // keeps the owner keys that the rows give. Deleting the columns from the
+  // models in `onAfter3()` turned every model into a dictionary, whose
+  // properties are read several times slower. No hook sees the difference:
+  // `afterFind()` runs after the delete. The columns are deleted later, as
+  // before, when something reads them in between:
+  // - a relation that the query loads with `withGraphFetched()` by them;
+  // - a `runAfter` of the context, which runs before the delete (the
+  //   `runAfter()` method runs after it);
+  // - another operation that reads the rows, like `withGraphJoined()`;
+  // - a model class without a row writer, e.g. with its own
+  //   `$parseDatabaseJson()`;
+  // - a query that keeps them, with the internal option `keepImplicitJoinProps`.
+  // `ManyToManyFindOperation` does this for the columns of its join table.
+  onRawResult(builder: RelationQueryBuilder, rows: unknown): unknown {
+    if (
+      this.omitJoinIndexes.length === 0 ||
+      !this.assignResultToOwner ||
+      !this.owner.isModels ||
+      !Array.isArray(rows) ||
+      rows.length === 0 ||
+      !this.readsOwnerKeysFromRows(builder, rows[0])
+    ) {
+      return rows;
+    }
+
+    const relatedProp = this.relation.relatedProp;
+    const cols = relatedProp.cols;
+    const keys = new Array<string | number | undefined>(rows.length);
+
+    for (let i = 0, l = rows.length; i < l; ++i) {
+      const row = rows[i];
+      keys[i] = isRowObject(row) ? rowKey(row as Record<string, unknown>, cols) : undefined;
+    }
+
+    const skip = new Set<string>();
+
+    for (const index of this.omitJoinIndexes) {
+      skip.add(cols[index]);
+    }
+
+    if (!createModelsFromDatabaseRowsWithout(builder.resultModelClass(), rows, skip, builder)) {
+      return rows;
+    }
+
+    for (let i = 0, l = rows.length; i < l; ++i) {
+      const key = keys[i];
+
+      if (key !== undefined) {
+        this.ownerKeyByRelated.set(rows[i], key);
+      }
+    }
+
+    // The models never had these properties, so `onAfter3()` doesn't delete them.
+    const omitted = new Set(this.omitJoinIndexes.map((index) => relatedProp.props[index]));
+    this.omitProps = this.omitProps.filter((prop) => !omitted.has(prop));
+    this.ownerKeysOfRows = true;
+
+    return rows;
+  }
+
+  // Whether `onRawResult()` can read the owner keys from the rows, of which
+  // `row` is the first, and create the models without the join columns.
+  readsOwnerKeysFromRows(builder: RelationQueryBuilder, row: unknown): boolean {
+    const { relatedProp, relatedModelClass } = this.relation;
+
+    if (!isRowObject(row) || builder.internalOptions().keepImplicitJoinProps) {
+      return false;
+    }
+
+    const jsonAttributes = relatedModelClass.getJsonAttributes();
+
+    for (let c = 0, lc = relatedProp.size; c < lc; ++c) {
+      // A property in a JSON column, or a JSON column, which the models parse,
+      // has another key in the row.
+      if (
+        !relatedProp.isColumn(c) ||
+        jsonAttributes.includes(relatedProp.props[c]) ||
+        !Object.hasOwn(row, relatedProp.cols[c])
+      ) {
+        return false;
+      }
+    }
+
+    // A `runAfter` of the context: a function or an array of them, as
+    // `runHooks()` of the query reads it.
+    const runAfter: unknown = builder.context().runAfter;
+
+    if (typeof runAfter === 'function' || (Array.isArray(runAfter) && runAfter.length !== 0)) {
+      return false;
+    }
+
+    const omitted = this.omitJoinIndexes.map((index) => relatedProp.props[index]);
+
+    return (
+      builder.findOperation(
+        (op: QueryBuilderOperation) =>
+          op !== this &&
+          ((op.hookMask() & HookBits.onRawResult) !== 0 || readsOwnerPropsOfRelations(op, omitted)),
+      ) === null
+    );
+  }
+
   selectMissingJoinColumns(builder: RelationQueryBuilder): void {
     const relatedProp = this.relation.relatedProp;
     const addedSelects: string[] = [];
@@ -220,6 +333,7 @@ class RelationFindOperation extends FindOperation {
 
       if (!builder.hasSelectionAs(fullCol, col) && addedSelects.indexOf(fullCol) === -1) {
         this.omitProps.push(prop);
+        this.omitJoinIndexes.push(c);
         addedSelects.push(fullCol);
       }
     }
@@ -259,6 +373,7 @@ class RelationFindOperation extends FindOperation {
     clone.assignResultToOwner = this.assignResultToOwner;
     clone.relationProperty = this.relationProperty;
     clone.omitProps = this.omitProps.slice();
+    clone.omitJoinIndexes = this.omitJoinIndexes.slice();
     clone.alias = this.alias;
     clone.assignAfterHooks = this.assignAfterHooks;
     clone.eager = this.eager;
@@ -266,6 +381,36 @@ class RelationFindOperation extends FindOperation {
 
     return clone;
   }
+}
+
+// The key of the owner of a row by its join columns `cols`, like
+// `RelationProperty.propKey()` of a model.
+function rowKey(row: Record<string, unknown>, cols: string[]): string | number {
+  return cols.length === 1 ? valueKey(row[cols[0]]) : propKey(row as RelationModel, cols);
+}
+
+function isRowObject(value: unknown): value is object {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// Whether `op` loads relations of the found models by one of `props`, like
+// the `withGraphFetched()` of a modifier, which reads them after the rows.
+// Another eager operation, which doesn't list its relations, counts as one.
+function readsOwnerPropsOfRelations(op: QueryBuilderOperation, props: string[]): boolean {
+  if (!(op instanceof EagerOperation)) {
+    return false;
+  }
+
+  // `WhereInEagerOperation` lists them in `onBuild()`.
+  const relationsToFetch = (op as { relationsToFetch?: { relation: Relation }[] }).relationsToFetch;
+
+  if (relationsToFetch === undefined) {
+    return true;
+  }
+
+  return relationsToFetch.some(({ relation }) =>
+    relation.ownerProp.props.some((prop) => props.includes(prop)),
+  );
 }
 
 export { RelationFindOperation };
