@@ -9,6 +9,10 @@ By default, the examples guide you to setup the database connection by calling [
 
 _NOTE:_ The following patterns don't work if you have a large amount of tenants since we need to create a knex instance for each of them. In those cases you probably shouldn't be creating a separate database for each tenant anyway.
 
+::: tip Tenants in shared tables
+When the tenants share the tables, with a `tenantId` column in each, a [named filter](/recipes/named-filters.md) like `Person.query().filters({ tenant: req.user.tenantId })` keeps their rows apart in that query and every query it starts: eager loading, joins, graph operations and subqueries.
+:::
+
 ## Model binding pattern
 
 If you have a different database for each tenant, a useful pattern is to add a middleware that adds the models to `req.models` hash and then _always_ use the models through `req.models` instead of requiring them directly. What [bindKnex](/api/model/static-methods.html#static-bindknex) method actually does is that it creates an anonymous subclass of the model class and sets its knex connection. That way the database connection doesn't change for the other requests that are currently being executed.

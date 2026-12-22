@@ -1,0 +1,472 @@
+const expect = require('expect.js');
+const { Model } = require('../../');
+
+// Named filters: `static filters` and `filters()`.
+module.exports = (session) => {
+  describe('named filters', () => {
+    const knex = session.knex;
+
+    const tenant = (query, tenantId) => query.where(`${query.tableRef()}.tenantId`, tenantId);
+
+    class Person extends Model {
+      static tableName = 'nf_people';
+      static filters = { tenant };
+
+      static relationMappings = () => ({
+        pets: {
+          relation: Model.HasManyRelation,
+          modelClass: Pet,
+          join: { from: 'nf_people.id', to: 'nf_pets.ownerId' },
+        },
+        parent: {
+          relation: Model.BelongsToOneRelation,
+          modelClass: Person,
+          join: { from: 'nf_people.parentId', to: 'nf_people.id' },
+        },
+        children: {
+          relation: Model.HasManyRelation,
+          modelClass: Person,
+          join: { from: 'nf_people.id', to: 'nf_people.parentId' },
+        },
+        movies: {
+          relation: Model.ManyToManyRelation,
+          modelClass: Movie,
+          join: {
+            from: 'nf_people.id',
+            through: { from: 'nf_people_movies.personId', to: 'nf_people_movies.movieId' },
+            to: 'nf_movies.id',
+          },
+        },
+      });
+    }
+
+    class Pet extends Model {
+      static tableName = 'nf_pets';
+      static filters = {
+        tenant,
+        species: (query, species) => query.where(`${query.tableRef()}.species`, species),
+      };
+    }
+
+    // No filters: unaffected by them.
+    class Movie extends Model {
+      static tableName = 'nf_movies';
+    }
+
+    const tables = ['nf_people_movies', 'nf_pets', 'nf_movies', 'nf_people'];
+
+    before(async () => {
+      for (const table of tables) {
+        await knex.schema.dropTableIfExists(table);
+      }
+
+      await knex.schema.createTable('nf_people', (table) => {
+        table.integer('id').primary();
+        table.string('tenantId');
+        table.string('name');
+        table.integer('parentId');
+      });
+      await knex.schema.createTable('nf_pets', (table) => {
+        table.integer('id').primary();
+        table.string('tenantId');
+        table.integer('ownerId');
+        table.string('name');
+        table.string('species');
+      });
+      await knex.schema.createTable('nf_movies', (table) => {
+        table.integer('id').primary();
+        table.string('title');
+      });
+      await knex.schema.createTable('nf_people_movies', (table) => {
+        table.integer('personId');
+        table.integer('movieId');
+      });
+
+      Person.knex(knex);
+      Pet.knex(knex);
+      Movie.knex(knex);
+    });
+
+    beforeEach(async () => {
+      for (const table of tables) {
+        await knex(table).delete();
+      }
+
+      // Carol and the pet Spy belong to globex but are related to acme's
+      // Alice, so that a filter that doesn't reach a query shows.
+      await knex('nf_people').insert([
+        { id: 1, tenantId: 'acme', name: 'Alice', parentId: null },
+        { id: 2, tenantId: 'acme', name: 'Bob', parentId: 1 },
+        { id: 3, tenantId: 'globex', name: 'Carol', parentId: 1 },
+        { id: 4, tenantId: 'globex', name: 'Dave', parentId: null },
+      ]);
+      await knex('nf_pets').insert([
+        { id: 11, tenantId: 'acme', ownerId: 1, name: 'Rex', species: 'dog' },
+        { id: 12, tenantId: 'acme', ownerId: 1, name: 'Tom', species: 'cat' },
+        { id: 13, tenantId: 'globex', ownerId: 1, name: 'Spy', species: 'dog' },
+        { id: 14, tenantId: 'globex', ownerId: 4, name: 'Max', species: 'dog' },
+      ]);
+      await knex('nf_movies').insert([
+        { id: 21, title: 'Heat' },
+        { id: 22, title: 'Ronin' },
+      ]);
+      await knex('nf_people_movies').insert([
+        { personId: 1, movieId: 21 },
+        { personId: 1, movieId: 22 },
+        { personId: 4, movieId: 21 },
+      ]);
+    });
+
+    after(async () => {
+      for (const table of tables) {
+        await knex.schema.dropTableIfExists(table);
+      }
+    });
+
+    const ids = (rows) => rows.map((row) => row.id).sort((a, b) => a - b);
+    const acme = { tenant: 'acme' };
+    const petRow = (id) => knex('nf_pets').where('id', id).first();
+    const personRow = (id) => knex('nf_people').where('id', id).first();
+
+    describe('the query', () => {
+      it('finds the rows of its filters only', async () => {
+        expect(ids(await Person.query().filters(acme))).to.eql([1, 2]);
+        expect(ids(await Person.query().filters({ tenant: 'globex' }))).to.eql([3, 4]);
+        expect(ids(await Person.query())).to.eql([1, 2, 3, 4]);
+        expect(await Person.query().filters(acme).findById(3)).to.equal(undefined);
+      });
+
+      it("an orWhere() of the query can't escape the filter", async () => {
+        const people = await Person.query()
+          .filters(acme)
+          .where('name', 'Alice')
+          .orWhere('name', 'Dave');
+
+        expect(ids(people)).to.eql([1]);
+      });
+
+      it('binds the arguments', async () => {
+        for (const tenantId of ["acme' or '1'='1", "acme'; drop table nf_people; --"]) {
+          const query = Person.query().filters({ tenant: tenantId });
+          const { sql, bindings } = query.toKnexQuery().toSQL();
+
+          expect(sql).to.not.contain(tenantId);
+          expect(bindings).to.contain(tenantId);
+          expect(await query).to.eql([]);
+        }
+
+        expect(ids(await Person.query())).to.eql([1, 2, 3, 4]);
+      });
+
+      it('patch(), update() and delete() only change the rows of the filters', async () => {
+        expect(await Person.query().filters(acme).patch({ name: 'x' })).to.equal(2);
+        expect((await personRow(3)).name).to.equal('Carol');
+
+        const dave = await Person.query().findById(4);
+        dave.name = 'y';
+        expect(await Person.query().filters(acme).findById(4).update(dave)).to.equal(0);
+        expect(await Person.query().filters(acme).deleteById(4)).to.equal(0);
+        expect(await dave.$query().filters(acme).patch({ name: 'z' })).to.equal(0);
+        expect(await dave.$query().filters(acme).delete()).to.equal(0);
+        expect((await personRow(4)).name).to.equal('Dave');
+
+        expect(await Pet.query().filters(acme).delete()).to.equal(2);
+        expect(ids(await Pet.query())).to.eql([13, 14]);
+      });
+
+      it('patchMany() and updateMany() only change the rows of the filters, in every batch', async () => {
+        const rows = [
+          { id: 1, name: 'a' },
+          { id: 3, name: 'b' },
+          { id: 2, name: 'c' },
+          { id: 4, name: 'd' },
+        ];
+
+        expect(await Person.query().filters(acme).patchMany(rows, { batchSize: 1 })).to.equal(2);
+        expect((await personRow(1)).name).to.equal('a');
+        expect((await personRow(2)).name).to.equal('c');
+        expect((await personRow(3)).name).to.equal('Carol');
+        expect((await personRow(4)).name).to.equal('Dave');
+
+        const full = (id, name) => ({ id, tenantId: 'globex', name, parentId: null });
+        expect(
+          await Person.query()
+            .filters(acme)
+            .updateMany([full(3, 'e'), full(4, 'f')]),
+        ).to.equal(0);
+        expect((await personRow(3)).name).to.equal('Carol');
+        expect((await personRow(4)).name).to.equal('Dave');
+      });
+
+      it("inserts aren't filtered", async () => {
+        await Person.query().filters(acme).insert({ id: 5, tenantId: 'globex', name: 'Eve' });
+
+        expect((await personRow(5)).tenantId).to.equal('globex');
+      });
+
+      it('is built once, also by resultSize(), page() and a second build', async () => {
+        const query = Person.query().filters(acme).orderBy('id');
+        const count = (sql) => sql.split('tenantId').length - 1;
+
+        expect(count(query.toKnexQuery().toQuery())).to.equal(1);
+        expect(count(query.toKnexQuery().toQuery())).to.equal(1);
+        expect(await query.resultSize()).to.equal(2);
+
+        const page = await query.page(0, 1);
+        expect(page.total).to.equal(2);
+        expect(ids(page.results)).to.eql([1]);
+      });
+
+      it('the cached SQL of useSqlCache gets the arguments of each query', async () => {
+        class CachedPet extends Pet {
+          static useSqlCache = true;
+        }
+
+        for (let i = 0; i < 2; ++i) {
+          expect(await CachedPet.query().filters(acme).findById(13)).to.equal(undefined);
+          expect((await CachedPet.query().filters({ tenant: 'globex' }).findById(13)).id).to.equal(
+            13,
+          );
+        }
+      });
+    });
+
+    describe('reaches', () => {
+      it('withGraphFetched()', async () => {
+        const alice = await Person.query()
+          .filters(acme)
+          .findById(1)
+          .withGraphFetched('[pets, children.pets, movies]');
+
+        expect(ids(alice.pets)).to.eql([11, 12]);
+        expect(ids(alice.children)).to.eql([2]);
+        // Movie has no filters.
+        expect(ids(alice.movies)).to.eql([21, 22]);
+
+        const carol = await Person.query().filters(acme).findById(3).withGraphFetched('parent');
+        expect(carol).to.equal(undefined);
+      });
+
+      it('withGraphJoined()', async () => {
+        const [alice] = await Person.query()
+          .filters(acme)
+          .where('nf_people.id', 1)
+          .withGraphJoined('[pets, children, movies]');
+
+        expect(ids(alice.pets)).to.eql([11, 12]);
+        expect(ids(alice.children)).to.eql([2]);
+        expect(ids(alice.movies)).to.eql([21, 22]);
+
+        const [aliased] = await Person.query()
+          .alias('p')
+          .filters(acme)
+          .where('p.id', 1)
+          .withGraphJoined('children');
+
+        expect(ids(aliased.children)).to.eql([2]);
+      });
+
+      it('joinRelated()', async () => {
+        const pets = await Person.query()
+          .filters(acme)
+          .joinRelated('pets')
+          .select('pets.id as petId');
+
+        expect(pets.map((row) => row.petId).sort()).to.eql([11, 12]);
+
+        const children = await Person.query()
+          .filters(acme)
+          .joinRelated('children')
+          .select('children.id as childId');
+
+        expect(children.map((row) => row.childId)).to.eql([2]);
+      });
+
+      it('relatedQuery() and $relatedQuery()', async () => {
+        expect(ids(await Person.relatedQuery('pets').for(1).filters(acme))).to.eql([11, 12]);
+
+        const alice = await Person.query().findById(1);
+        expect(ids(await alice.$relatedQuery('pets').filters(acme))).to.eql([11, 12]);
+        expect(ids(await alice.$relatedQuery('children').filters(acme))).to.eql([2]);
+
+        expect(await alice.$relatedQuery('pets').filters(acme).delete()).to.equal(2);
+        expect(ids(await Pet.query())).to.eql([13, 14]);
+      });
+
+      it('subqueries, like relatedQuery() in a select', async () => {
+        const alice = await Person.query()
+          .filters(acme)
+          .findById(1)
+          .select(
+            'nf_people.id',
+            Person.relatedQuery('pets').count().as('petCount'),
+            Person.relatedQuery('children').count().as('childCount'),
+          );
+
+        expect(Number(alice.petCount)).to.equal(2);
+        expect(Number(alice.childCount)).to.equal(1);
+
+        const owners = await Person.query()
+          .filters(acme)
+          .whereIn('id', Pet.query().select('ownerId').where('name', 'Spy'));
+        expect(owners).to.eql([]);
+
+        const withPets = await Person.query()
+          .filters(acme)
+          .whereExists(Person.relatedQuery('pets'));
+        expect(ids(withPets)).to.eql([1]);
+      });
+
+      it('upsertGraph(), its reads and its writes', async () => {
+        await Person.query()
+          .filters(acme)
+          .upsertGraph({ id: 1, name: 'Alice', pets: [{ id: 11, name: 'Rex 2' }] });
+
+        // Deleted Tom, but not globex's Spy, which it didn't see.
+        expect(ids(await Pet.query())).to.eql([11, 13, 14]);
+        expect((await petRow(11)).name).to.equal('Rex 2');
+        expect((await petRow(13)).ownerId).to.equal(1);
+
+        // Max of globex isn't related to Alice or changed.
+        await Person.query()
+          .filters(acme)
+          .upsertGraph(
+            { id: 1, pets: [{ id: 11 }, { id: 14, name: 'Mine' }] },
+            { relate: true, noDelete: true },
+          );
+
+        expect(await petRow(14)).to.eql({
+          id: 14,
+          tenantId: 'globex',
+          ownerId: 4,
+          name: 'Max',
+          species: 'dog',
+        });
+      });
+
+      it("upsertGraph() can't update a root of another tenant", async () => {
+        let error = null;
+
+        try {
+          await Person.query().filters(acme).upsertGraph({ id: 4, name: 'Mine' });
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.be.an(Error);
+        expect((await personRow(4)).name).to.equal('Dave');
+      });
+
+      it('insertGraphAndFetch(), its fetch', async () => {
+        const eve = await Person.query()
+          .filters(acme)
+          .insertGraphAndFetch({
+            id: 5,
+            tenantId: 'acme',
+            name: 'Eve',
+            pets: [
+              { id: 15, tenantId: 'acme', name: 'Ace', species: 'dog' },
+              { id: 16, tenantId: 'globex', name: 'Bo', species: 'cat' },
+            ],
+          });
+
+        // Inserts aren't filtered, the fetch is.
+        expect(ids(eve.pets)).to.eql([15]);
+        expect((await petRow(16)).ownerId).to.equal(5);
+      });
+
+      it('relate() and unrelate() change the related rows of the filters only', async () => {
+        await Person.relatedQuery('pets').for(1).filters(acme).relate(14);
+        expect((await petRow(14)).ownerId).to.equal(4);
+
+        await Person.relatedQuery('pets').for(1).filters(acme).unrelate();
+        expect((await petRow(11)).ownerId).to.equal(null);
+        expect((await petRow(12)).ownerId).to.equal(null);
+        expect((await petRow(13)).ownerId).to.equal(1);
+      });
+    });
+
+    describe('a filter that only a related model declares', () => {
+      const dogs = { species: 'dog' };
+
+      it('applies to the related queries only', async () => {
+        expect(ids(await Person.query().filters(dogs))).to.eql([1, 2, 3, 4]);
+
+        const fetched = await Person.query().filters(dogs).findById(1).withGraphFetched('pets');
+        expect(ids(fetched.pets)).to.eql([11, 13]);
+
+        const [joined] = await Person.query()
+          .filters(dogs)
+          .where('nf_people.id', 1)
+          .withGraphJoined('pets');
+        expect(ids(joined.pets)).to.eql([11, 13]);
+
+        const rows = await Person.query()
+          .filters(dogs)
+          .joinRelated('pets')
+          .select('pets.id as petId');
+        expect(rows.map((row) => row.petId).sort()).to.eql([11, 13, 14]);
+      });
+
+      it('applies to the reads and writes of upsertGraph()', async () => {
+        await Person.query().filters({ species: 'cat' }).upsertGraph({ id: 1, pets: [] });
+
+        // Only the cat was in the graph, so only it was deleted.
+        expect(ids(await Pet.query())).to.eql([11, 13, 14]);
+      });
+
+      it('combines with the filters of the query', async () => {
+        const alice = await Person.query()
+          .filters({ tenant: 'acme', species: 'dog' })
+          .findById(1)
+          .withGraphFetched('pets');
+
+        expect(ids(alice.pets)).to.eql([11]);
+      });
+    });
+
+    describe('filters()', () => {
+      it('in a modifier applies to that relation and below', async () => {
+        const alice = await Person.query()
+          .findById(1)
+          .withGraphFetched('[pets(dogs), children]')
+          .modifiers({ dogs: (query) => query.filters({ species: 'dog' }) });
+
+        expect(ids(alice.pets)).to.eql([11, 13]);
+        expect(ids(alice.children)).to.eql([2, 3]);
+      });
+
+      it('merges, and returns the filters without arguments', () => {
+        const query = Person.query().filters(acme).filters({ species: 'dog' });
+
+        expect(query.filters()).to.eql({ tenant: 'acme', species: 'dog' });
+        expect(Person.query().filters()).to.eql({});
+        expect(query.clone().filters()).to.eql({ tenant: 'acme', species: 'dog' });
+      });
+
+      it('throws for a filter that no model of the query declares', () => {
+        expect(() => Person.query().filters({ tenat: 'acme' })).to.throwException((err) => {
+          expect(err.message).to.equal(
+            'no model class that Person reaches through its relations declares the filter "tenat" in its static filters',
+          );
+        });
+
+        // Movie reaches no model with the filter.
+        expect(() => Movie.query().filters(acme)).to.throwException(/"tenant"/);
+        // A name of the Object prototype isn't a filter either.
+        expect(() => Person.query().filters({ hasOwnProperty: 1 })).to.throwException(
+          /"hasOwnProperty"/,
+        );
+      });
+
+      it('throws for an undefined argument and for a value that is not an object', () => {
+        expect(() => Person.query().filters({ tenant: undefined })).to.throwException(
+          'undefined passed as the argument of the filter "tenant"',
+        );
+        expect(() => Person.query().filters('tenant')).to.throwException(
+          'filters() takes an object of filter names and their arguments',
+        );
+      });
+    });
+  });
+};

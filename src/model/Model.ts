@@ -172,6 +172,9 @@ class Model {
   declare static defaultGraphOptions: Record<string, unknown> | null;
   declare static defaultFindOptions: Readonly<Record<string, unknown>>;
   declare static modifiers: Record<string, unknown> | null;
+  // Named conditions that `filters()` turns on for a query and every query it
+  // starts, see src/queryBuilder/filters.ts.
+  declare static filters: Record<string, unknown> | null;
   declare static useLimitInFirst: boolean;
   // Calls the static `afterFind()` hook of the class for the models that
   // `withGraphJoined()` fetches, and assigns what the hook returns in
@@ -941,6 +944,7 @@ Model.pickJsonSchemaProperties = false;
 Model.defaultGraphOptions = null;
 Model.defaultFindOptions = Object.freeze({});
 Model.modifiers = null;
+Model.filters = null;
 Model.useLimitInFirst = false;
 Model.useAfterFindInGraphs = true;
 Model.useSqlCache = false;

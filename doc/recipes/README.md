@@ -68,6 +68,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | I want to | Recipe |
 | --- | --- |
 | let a client filter and sort a list, safely | [Filtering and sorting from a request](/recipes/filtering-and-sorting.md) |
+| keep each customer's rows apart in shared tables, in every query and relation | [Named filters](/recipes/named-filters.md) |
 | page a list, or scroll it without end | [Paging](/recipes/paging.md) |
 | turn database errors into responses | [Error handling](/recipes/error-handling.md) |
 | give each customer a database | [Multitenancy using multiple databases](/recipes/multitenancy-using-multiple-databases.md) |

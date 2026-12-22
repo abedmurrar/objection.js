@@ -1,4 +1,5 @@
 import { withWhereScope } from '../../queryBuilder/whereScopes';
+import { hasFiltersToApply } from '../../queryBuilder/filters';
 import { getModel } from '../../model/getModel';
 import {
   Relation,
@@ -116,7 +117,7 @@ class ManyToManyRelation extends Relation {
       .childQueryOf(builder)
       .modify(this.joinTableModify)
       .as(joinTableAlias);
-    if (joinTableSelect.isSelectAll()) {
+    if (joinTableSelect.isSelectAll() && !hasFiltersToApply(joinTableSelect)) {
       joinTableSelect = aliasedTableName(joinTable, joinTableAlias);
     }
 
@@ -150,7 +151,7 @@ class ManyToManyRelation extends Relation {
   ): RelationQueryBuilder {
     let relatedJoinSelect = this.applyModify(relatedJoinSelectQuery).as(relatedTableAlias);
 
-    if (relatedJoinSelect.isSelectAll()) {
+    if (relatedJoinSelect.isSelectAll() && !hasFiltersToApply(relatedJoinSelect)) {
       // No need to join a subquery if the query is `select * from "RelatedTable"`.
       relatedJoinSelect = aliasedTableName(relatedTable, relatedTableAlias);
     }
@@ -160,7 +161,7 @@ class ManyToManyRelation extends Relation {
       .childQueryOf(builder)
       .modify(this.joinTableModify)
       .as(joinTableAlias);
-    if (joinTableSelect.isSelectAll()) {
+    if (joinTableSelect.isSelectAll() && !hasFiltersToApply(joinTableSelect)) {
       joinTableSelect = aliasedTableName(this.joinTable!, joinTableAlias);
     }
 
