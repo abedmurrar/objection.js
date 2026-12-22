@@ -1,6 +1,6 @@
 {
   "name": "@abedmurrar/objection-soft-delete",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Soft deletes for @abedmurrar/objection: delete() sets a column, and finds leave the deleted rows out, also in relations",
   "main": "index.js",
   "types": "index.d.ts",
