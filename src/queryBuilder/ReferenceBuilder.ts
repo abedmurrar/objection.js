@@ -4,6 +4,7 @@ import { isObject } from '../utils/objectUtils';
 import { isMySql, isMariaDb } from '../utils/knexUtils';
 import { toPgJsonPathLiteral, getJsonDialect } from '../utils/postgresJsonPath';
 import { toMySqlJsonPath, toMySqlCastType, isBooleanType, toJsonSql } from '../utils/mysqlJsonPath';
+import { checkCastType } from '../utils/castType';
 import {
   addExpressionMethods,
   type ExpressionMethods,
@@ -144,7 +145,7 @@ class ReferenceBuilder {
   }
 
   castTo(sqlType: string): this {
-    this._cast = sqlType;
+    this._cast = checkCastType(sqlType);
     return this;
   }
 

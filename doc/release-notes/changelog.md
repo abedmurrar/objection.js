@@ -8,6 +8,25 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [`trx.afterCommit(callback)` and `trx.afterRollback(callback)`](/guide/transactions.md#after-commit-and-after-rollback): run work like sending an email or queueing a job only once the transaction has committed, or clean up after it rolled back. The callbacks run one by one in registration order, and the promise of `Model.transaction()`, `transaction()`, `trx.commit()` and `trx.rollback()` settles after them. The callbacks of a nested transaction (a savepoint) run when the outermost transaction commits, and are dropped when the savepoint rolls back. A callback that throws doesn't reject a committed transaction: its error goes to knex's `log.error`. [`transaction.afterCommit(trxOrKnex, callback)` and `transaction.afterRollback(trxOrKnex, callback)`](/api/objection/#transaction-aftercommit) do the same for any knex transaction, and outside a transaction `afterCommit()` runs the callback right away. Typed as `TransactionWithHooks`. A transaction that registers no callback does no extra work after it ends, and queries don't change.
 
+### Docs
+
+- The [upserts](/recipes/upserts-and-bulk-writes.md#many-rows-in-one-statement) recipe covers upserts of many rows in one statement: the SQL that knex writes for MySQL and MariaDB, postgres and SQLite, that every row is validated as an insert and runs `$beforeInsert()` but not `$beforeUpdate()`, that `merge()` lists the same columns for every row, and which databases return the ids of the rows: MySQL returns none. MySQL 8.4 warns that `values()` in `on duplicate key update` is deprecated, and still runs it.
+
+## 5.2.5 (2026-12-22)
+
+### Security
+
+- `castTo()` of [`ref()`](/api/types/#class-referencebuilder) and [`val()`](/api/types/#class-valuebuilder) throws for a type that isn't a type name. The type is written into the SQL, so `ref('id').castTo('int) or 1=1 --')` added a condition to the query when an app passed a type from a request. Type names like `integer`, `varchar(255)`, `decimal(10, 2)`, `double precision`, `timestamp(3) with time zone`, `public.mytype` and `integer[]` work as before; use `raw()` for any other cast. `fn.cast()` already checked its type. Found in the issues of other ORMs: peewee had the same hole in `cast()` ([peewee#3095](https://github.com/coleifer/peewee/issues/3095)).
+
+### Bug fixes
+
+- A modifier name that every object has, like `constructor`, `toString` or `__proto__`, throws `ModifierNotFoundError` in `modify()` and in relation expressions like `pets(constructor)`, like any other unknown modifier. It found the function of `Object.prototype` and changed nothing, so a filter name from a request could be skipped without an error.
+- A relation name like `constructor` throws "unknown relation" in `withGraphFetched()`, `withGraphJoined()`, `joinRelated()` and `relatedQuery()`. It threw "Duplicate relation name" or "mapping.relation is not a constructor".
+
+### Examples
+
+- [`examples/movies`](https://github.com/abedmurrar/objection.js/tree/main/examples/movies): a REST API on Express 5 and MySQL 8.4 with the schema of the docs, laid out like a real project: migrations, seeds, one model per file, services and routes, configuration from the environment, a `docker-compose.yml`, and tests against a real database. CI runs its tests against the packed package on every pull request.
+
 ## 5.2.4 (2026-12-22)
 
 ### Bug fixes
