@@ -242,32 +242,37 @@ Originally we advertised this way of doing transactions as a remedy to the trans
 
 ## Setting the isolation level
 
-You can use `raw` to set the isolation level (among other things):
+Give knex's config of the transaction after the callback:
 
 ```js
-try {
-  const theLongNight = await Person.transaction(async trx => {
-    await trx.raw('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
-
-    const ada = await Person.query(trx).insert({
-      name: 'Ada Brook',
-      birthDate: '1970-03-02'
-    });
-
-    const theLongNight = await ada
-      .$relatedQuery('directedMovies', trx)
-      .insert({ title: 'The Long Night' });
-
-    return theLongNight;
-  });
-
-  console.log('Great success! Both Ada and The Long Night were inserted');
-} catch (err) {
-  console.log(
-    'Something went wrong. Neither Ada nor The Long Night were inserted'
-  );
-}
+const theLongNight = await Person.transaction(
+  async (trx) => {
+    const ada = await Person.query(trx).insert({ name: 'Ada Brook', birthDate: '1970-03-02' });
+    return ada.$relatedQuery('directedMovies', trx).insert({ title: 'The Long Night' });
+  },
+  { isolationLevel: 'serializable' }
+);
 ```
+
+Every way to start a transaction takes it: `Person.transaction(knex, callback, config)`, `transaction(Person, Movie, callback, config)`, `transaction(knex, callback, config)`, `Person.startTransaction(config)`, `Person.startTransaction(knex, config)` and `transaction.start(Person, config)`.
+
+| Option           | Values                                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| `isolationLevel` | `'read uncommitted'`, `'read committed'`, `'repeatable read'`, `'serializable'`, and `'snapshot'` on SQL Server |
+| `readOnly`       | `true`: the transaction can read, and its writes fail with an error like "cannot execute INSERT in a read-only transaction" |
+
+The level is set when the transaction starts: knex sends `SET TRANSACTION ISOLATION LEVEL serializable` before `BEGIN` on MySQL and MariaDB, and `BEGIN TRANSACTION ISOLATION LEVEL serializable` on Postgres. So a transaction started in a transaction, which is a savepoint of the outer one and runs at its level, throws when it's given a level or `readOnly`. A `SET TRANSACTION` with `trx.raw()` in the callback fails on MySQL and MariaDB with "Transaction characteristics can't be changed while a transaction is in progress".
+
+What the databases do:
+
+| Database       | Default level     | Notes |
+| -------------- | ----------------- | ----- |
+| MySQL, MariaDB | `repeatable read` | A transaction can't take both `isolationLevel` and `readOnly`, and throws: knex 3.3 sends them without the comma that MySQL needs. At `serializable`, InnoDB reads the rows of plain selects with shared locks ([InnoDB's levels](https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html)), so transactions wait for each other more, and deadlocks fail one of them with `ER_LOCK_DEADLOCK`. |
+| Postgres       | `read committed`  | `read uncommitted` runs as `read committed`. At `serializable`, a transaction that conflicts with another fails with a serialization failure, code `40001` ([Postgres's levels](https://www.postgresql.org/docs/current/transaction-iso.html)). |
+| SQLite         | `serializable`    | SQLite has no other level: knex ignores `isolationLevel` and `readOnly`, with a warning, so the same code runs on every database. |
+| SQL Server     | `read committed`  | The only database with `'snapshot'`, which throws on the others. Not tested in this fork's CI. |
+
+A transaction that failed with a deadlock or a serialization failure can run again from the start. See [retrying after a deadlock](/recipes/locking-and-concurrent-updates.md#retrying-after-a-deadlock).
 
 ## After commit and after rollback
 

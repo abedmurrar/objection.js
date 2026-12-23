@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- Isolation levels without `raw()`: every way to start a transaction takes knex's config, like `Person.transaction(callback, { isolationLevel: 'serializable' })`, `Person.startTransaction({ readOnly: true })`, `transaction(Person, Movie, callback, config)` and `transaction.start(knex, config)`. Only `transaction(knex, callback, config)` passed it on before. A level or `readOnly` on a nested transaction, which is a savepoint, throws, as knex ignored it; so does `'snapshot'` outside SQL Server, and both options at once on MySQL and MariaDB, where knex 3.3 sends them without a comma. An unknown level rejects the promise, where `Model.transaction()` threw. The typings take the config, and the [transactions guide](/guide/transactions.md#setting-the-isolation-level) says what each level does on each database: its `SET TRANSACTION` in `raw()` failed on MySQL and MariaDB.
+
 ### Examples
 
 - [`examples/tenants`](https://github.com/abedmurrar/objection.js/tree/main/examples/tenants): a movie catalog for many tenants on Express 5 and MySQL 8.4, with a database for each tenant. The models are bound to the tenant of the request's API key with `bindKnex()`, the tenants and the hashes of their keys are in a control database, and a new tenant gets its database created and migrated, with what was made removed again if a step fails. The tests run in CI against the packed package, like `examples/movies`.
