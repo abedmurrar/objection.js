@@ -207,6 +207,14 @@ try {
 }
 ```
 
+With a knex instance, the config of knex's `transaction()` comes third, like the isolation level:
+
+```js
+await transaction(Person.knex(), async (trx) => {
+  // ...
+}, { isolationLevel: 'serializable' });
+```
+
 The transaction has `trx.afterCommit(callback)` and `trx.afterRollback(callback)`, which run the callback after the transaction commits or rolls back. See [after commit and after rollback](/guide/transactions.html#after-commit-and-after-rollback).
 
 `transaction.start()` starts a transaction without a callback. It takes a model class or a knex instance. You then commit or roll back yourself:

@@ -492,6 +492,13 @@ qb = qb.select('column1');
 qb = qb.select('column1', 'column2', 'column3');
 qb = qb.select(['column1', 'column2']);
 qb = qb.forUpdate();
+qb = qb.forUpdate('persons');
+qb = qb.forShare('persons', 'animals');
+qb = qb.forNoKeyUpdate(['persons']);
+qb = qb.forKeyShare(Person);
+// @ts-expect-error the tables are names or model classes
+qb = qb.forUpdate(1);
+qb = qb.debug(false);
 qb = qb.as('column_name');
 qb = qb.column('column_name');
 qb = qb.columns('column_name', 'column_name_2');

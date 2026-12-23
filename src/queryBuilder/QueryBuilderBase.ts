@@ -21,6 +21,13 @@ import { WhereJsonHasOperation } from './operations/jsonApi/WhereJsonHasOperatio
 import { WhereJsonNotObjectOperation } from './operations/jsonApi/WhereJsonNotObjectOperation';
 import type { KnexInstance } from './operations/types';
 
+// The tables of a lock as separate arguments. knex 3.3 takes an array only in
+// `forUpdate()`: the others compiled `forShare(['movies'])` to
+// `for share of "movies" as "0"` on PostgreSQL.
+function lockTables(args: unknown[]): unknown[] {
+  return args.length === 1 && Array.isArray(args[0]) ? args[0] : args;
+}
+
 class QueryBuilderBase extends QueryBuilderOperationSupport {
   // Defined on the prototype below.
   declare readonly isObjectionQueryBuilderBase: true;
@@ -34,20 +41,22 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
     return this.addOperation(new SelectOperation('select'), args);
   }
 
+  // The locks take the tables to lock, like `forUpdate('movies', 'studios')`,
+  // or `forUpdate(['movies', 'studios'])`.
   forUpdate(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('forUpdate'), args);
+    return this.addOperation(new KnexOperation('forUpdate'), lockTables(args));
   }
 
   forShare(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('forShare'), args);
+    return this.addOperation(new KnexOperation('forShare'), lockTables(args));
   }
 
   forNoKeyUpdate(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('forNoKeyUpdate'), args);
+    return this.addOperation(new KnexOperation('forNoKeyUpdate'), lockTables(args));
   }
 
   forKeyShare(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('forKeyShare'), args);
+    return this.addOperation(new KnexOperation('forKeyShare'), lockTables(args));
   }
 
   skipLocked(...args: unknown[]): this {
