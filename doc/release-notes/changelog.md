@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.5.3 (2026-12-23)
+
 ### Bug fixes
 
 - [clear()](/api/query-builder/other-methods.md#clear) takes knex's names of the parts of a query: `clear('order')` removes `orderBy()` and `orderByRaw()`, `clear('join')` every join, `leftJoin()` and `joinRelated()` too, `clear('with')` also `withRecursive()`, and `'group'`, `'having'`, `'union'`, `'columns'` and `'hintComments'` work. They did nothing, or removed only the calls of that exact name. `clear('select')` and `clear('where')` now remove what `clearSelect()` and `clearWhere()` remove, like `count()` and `whereIn()`; `clear(/^where$/)` removes only `where()`. Other names still select the operations of that name, like `clear('orderBy')`.
