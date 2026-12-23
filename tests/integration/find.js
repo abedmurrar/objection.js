@@ -1151,6 +1151,15 @@ module.exports = (session) => {
         }
 
         if (session.isPostgres()) {
+          it('the locks should take the tables to lock as an array', () => {
+            return session.knex.transaction(async (trx) => {
+              for (const lock of ['forUpdate', 'forShare', 'forNoKeyUpdate', 'forKeyShare']) {
+                const models = await Model1.query(trx)[lock](['Model1']).orderBy('id');
+                expect(models.map((it) => it.id)).to.eql([1, 2]);
+              }
+            });
+          });
+
           it('timeout should throw a KnexTimeoutError', (done) => {
             const knexQuery = Model1.query().timeout(50).toKnexQuery();
 

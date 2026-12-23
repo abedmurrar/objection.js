@@ -225,7 +225,13 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#select)
 
 ## forUpdate()
 
+```js
+queryBuilder = queryBuilder.forUpdate(...tableNames);
+```
+
 See [knex documentation](https://knexjs.org/guide/query-builder.html#forupdate)
+
+The tables to lock can be given as names, model classes or an array of them: `forUpdate('movies')` is `for update of "movies"` on PostgreSQL. The same goes for [forShare()](#forshare), [forNoKeyUpdate()](#fornokeyupdate) and [forKeyShare()](#forkeyshare). knex 3.3 leaves the tables out on MySQL.
 
 Use it in a transaction, to read a row and then decide what to write. See [locking the row](/recipes/locking-and-concurrent-updates.md#locking-the-row).
 

@@ -2677,6 +2677,11 @@ declare namespace Objection {
     (selector: string | RegExp): boolean;
   }
 
+  interface LockMethod<QB extends AnyQueryBuilder> {
+    (...tableNames: (string | AnyModelConstructor)[]): QB;
+    (tableNames: readonly (string | AnyModelConstructor)[]): QB;
+  }
+
   interface ClearMethod<QB extends AnyQueryBuilder> {
     (selector: string | RegExp | typeof QueryBuilderOperation): QB;
   }
@@ -3642,12 +3647,17 @@ declare namespace Objection {
      * Locks the rows until the transaction ends, to read a row and then decide what
      * to write. It needs a transaction.
      *
+     * The tables to lock can be given, like `forUpdate('movies')`, for
+     * `for update of "movies"` on PostgreSQL.
+     *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/locking-and-concurrent-updates#locking-the-row | Locking the row}
      */
-    forUpdate: IdentityMethod<this>;
-    forShare: IdentityMethod<this>;
-    forNoKeyUpdate: IdentityMethod<this>;
-    forKeyShare: IdentityMethod<this>;
+    forUpdate: LockMethod<this>;
+    forShare: LockMethod<this>;
+    /** PostgreSQL only: knex throws on MySQL and MariaDB. */
+    forNoKeyUpdate: LockMethod<this>;
+    /** PostgreSQL only: knex throws on MySQL and MariaDB. */
+    forKeyShare: LockMethod<this>;
     /**
      * Passes over the rows that others have locked, for workers that share a table of
      * jobs. Use it after `forUpdate()` or `forShare()`.
@@ -3662,7 +3672,11 @@ declare namespace Objection {
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/locking-and-concurrent-updates#locking-the-row | Locking the row}
      */
     noWait: IdentityMethod<this>;
-    debug: IdentityMethod<this>;
+    /**
+     * Prints the queries that the query runs, also those it starts. `debug(false)`
+     * turns it off.
+     */
+    debug(enabled?: boolean): this;
     alias: OneArgMethod<string, this>;
     aliasFor: AliasForMethod<this>;
     withSchema: OneArgMethod<string, this>;
@@ -3685,7 +3699,11 @@ declare namespace Objection {
     reject: OneArgMethod<any, this>;
     resolve: OneArgMethod<any, this>;
     transacting: OneArgMethod<TransactionOrKnex, this>;
-    connection: OneArgMethod<TransactionOrKnex, this>;
+    /**
+     * Runs the query on a connection of the driver, like a client of a `pg` pool, as
+     * knex's `connection()` does.
+     */
+    connection(connection: unknown): this;
     timeout: TimeoutMethod<this>;
     columnInfo: ColumnInfoMethod<this>;
 
@@ -5026,6 +5044,7 @@ declare namespace Objection {
     <ReturnValue>(
       knex: Knex,
       callback: (trx: TransactionWithHooks) => Promise<ReturnValue>,
+      config?: Knex.TransactionConfig,
     ): Promise<ReturnValue>;
   }
 

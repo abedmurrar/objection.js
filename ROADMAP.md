@@ -58,9 +58,8 @@ Found on 2026-12-22 by comparing knex 3.3 with the fork (the report "Knex featur
 | 11 | `[ ]` **`timeout()` and `options()` reach only the first query**: not the queries of `insertGraph()`, `upsertGraph()`, the relations of `withGraphFetched()`, the fetch of `insertAndFetch()` or the count of `page()`. So `timeout(ms, { cancel: true })` doesn't bound a graph. | medium | reproduced |
 | 12 | `[ ]` **`clear()` takes knex's names**: `clear('order')` and `clear('columns')` do nothing, `clear('join')` leaves `leftJoin()`, `clear('with')` leaves `withRecursive()`. | small | reproduced |
 | 13 | `[ ]` **Arguments dropped without an error**: `first('id')` drops the columns, `insert(data, returning)` the second argument, and `stream()` takes no options for the driver (`highWaterMark`, `batchSize`). | small | reproduced |
-| 14 | `[ ]` **Typings that differ from knex**: `forUpdate()`, `forShare()`, `forNoKeyUpdate()` and `forKeyShare()` take table names; `connection()` takes a driver connection; `debug()` takes `enabled`; `transaction(knex, callback, config)` takes the config. | small | read in the typings |
 
-Bugs of knex 3.3 found the same way, for an issue or pull request to knex: `whereJsonHasNone()` is broken on every dialect, `forNoKeyUpdate()` and `forKeyShare()` crash on MySQL, hints are dropped on writes, and `FOR UPDATE OF` is dropped on MySQL.
+Bugs of knex 3.3 found the same way, for an issue or pull request to knex: `whereJsonHasNone()` is broken on every dialect, `forNoKeyUpdate()` and `forKeyShare()` crash on MySQL, hints are dropped on writes, `FOR UPDATE OF` is dropped on MySQL, and `forShare()`, `forNoKeyUpdate()` and `forKeyShare()` compile an array of tables to `of "movies" as "0"` on PostgreSQL (the fork passes the tables one by one).
 
 Shipped on 2026-12-20: fix 1, graph writes in the wrong order. It shipped one reproduced case at a time from 4.12.4 (#129) to 4.14.6, and its last two known cases, the rows that a `HasManyRelation` keeps below a row that moves to a new owner, in 4.16.2 (#195). A new case gets a row of its own.
 

@@ -934,11 +934,20 @@ class QueryBuilder extends QueryBuilderBase {
     return this;
   }
 
-  debug /* istanbul ignore next */(): this {
-    this.internalOptions().debug = true;
-    this.internalContext().onBuild.push((builder) => {
-      builder.addOperation(new KnexOperation('debug'), []);
-    });
+  // Like knex's `debug(enabled)`: `debug(false)` turns it off again. It reaches
+  // the queries that the query starts, which share its internal options.
+  debug /* istanbul ignore next */(enabled: unknown = true): this {
+    const options = this.internalOptions();
+    const wasEnabled = options.debug;
+    options.debug = !!enabled;
+
+    if (options.debug && !wasEnabled) {
+      this.internalContext().onBuild.push((builder) => {
+        if (builder.internalOptions().debug) {
+          builder.addOperation(new KnexOperation('debug'), []);
+        }
+      });
+    }
 
     return this;
   }

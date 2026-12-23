@@ -264,6 +264,7 @@ export import OneArgMethod = objection.OneArgMethod;
 export import StringReturningMethod = objection.StringReturningMethod;
 export import BooleanReturningMethod = objection.BooleanReturningMethod;
 export import HasMethod = objection.HasMethod;
+export import LockMethod = objection.LockMethod;
 export import ClearMethod = objection.ClearMethod;
 export import QueryBuilderOperation = objection.QueryBuilderOperation;
 export import QueryBuilderBase = objection.QueryBuilderBase;

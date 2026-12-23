@@ -4,6 +4,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Bug fixes
+
+- The typings take what knex takes: [forUpdate()](/api/query-builder/find-methods.md#forupdate), `forShare()`, `forNoKeyUpdate()` and `forKeyShare()` take the tables to lock, as names, model classes or an array; `connection()` takes a connection of the driver, not a knex instance; `debug()` takes `enabled`; and [transaction(knex, callback, config)](/api/objection/#transaction) takes knex's config, like `{ isolationLevel: 'serializable' }`, which it already passed on.
+- `debug(false)` turns debugging off, as in knex. It turned it on.
+- `forShare(['movies'])`, `forNoKeyUpdate()` and `forKeyShare()` with an array of tables compiled to `for share of "movies" as "0"` on PostgreSQL, a syntax error, as knex 3.3 takes an array only in `forUpdate()`. The tables are passed to knex one by one.
+
 ### Docs
 
 - Notes about knex 3.3: [forNoKeyUpdate()](/api/query-builder/find-methods.md#fornokeyupdate) and `forKeyShare()` only work on PostgreSQL and throw on MySQL; [updateFrom()](/api/query-builder/find-methods.md#updatefrom) throws on MySQL and SQLite, where `patch().join()` works; and knex leaves the hints of [hintComment()](/api/query-builder/find-methods.md#hintcomment) out of updates and deletes. [knex methods](/fork/knex.md#left-out-on-purpose) says to set knex's `queryContext()` in `onBuildKnex()`, since `context()` doesn't reach `wrapIdentifier` or `postProcessResponse`, and points `pipe()` to `stream()`.
