@@ -264,6 +264,7 @@ export import OneArgMethod = objection.OneArgMethod;
 export import StringReturningMethod = objection.StringReturningMethod;
 export import BooleanReturningMethod = objection.BooleanReturningMethod;
 export import HasMethod = objection.HasMethod;
+export import LockMethod = objection.LockMethod;
 export import KnexClearStatement = objection.KnexClearStatement;
 export import ClearMethod = objection.ClearMethod;
 export import ReturningColumns = objection.ReturningColumns;

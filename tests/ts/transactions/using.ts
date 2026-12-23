@@ -6,6 +6,11 @@ import type { Knex } from 'knex';
 (async () => {
   const knex = Person.knex();
 
+  // The config of knex's `transaction()` comes third.
+  const isolated: number = await transaction(knex, async () => 1, {
+    isolationLevel: 'serializable',
+  });
+
   try {
     const scrappy = await transaction(knex, async (trx) => {
       const jennifer = await Person.query(trx).insert({

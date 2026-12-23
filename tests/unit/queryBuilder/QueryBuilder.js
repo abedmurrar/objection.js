@@ -1418,6 +1418,52 @@ describe('QueryBuilder', () => {
     });
   });
 
+  describe('the locks take the tables to lock, like knex', () => {
+    const sql = (query) => query.toKnexQuery().toString();
+    const locks = [
+      ['forUpdate', 'for update'],
+      ['forShare', 'for share'],
+      ['forNoKeyUpdate', 'for no key update'],
+      ['forKeyShare', 'for key share'],
+    ];
+
+    for (const [method, clause] of locks) {
+      it(`${method}() with tables`, () => {
+        const expected = `select "Model".* from "Model" ${clause} of "Model", "pets"`;
+
+        expect(sql(TestModel.query()[method]('Model', 'pets'))).to.equal(expected);
+        // knex 3.3 named the tables of an array `as "0"`, except in `forUpdate()`.
+        expect(sql(TestModel.query()[method](['Model', 'pets']))).to.equal(expected);
+        expect(sql(TestModel.query()[method](TestModel, 'pets'))).to.equal(expected);
+        expect(sql(TestModel.query()[method]())).to.equal(
+          `select "Model".* from "Model" ${clause}`,
+        );
+      });
+    }
+  });
+
+  describe('debug(enabled), like knex', () => {
+    const debugged = (query) => !!query.toKnexQuery()._debug;
+
+    it('debug() and debug(true) turn it on', () => {
+      expect(debugged(TestModel.query().debug())).to.equal(true);
+      expect(debugged(TestModel.query().debug(true))).to.equal(true);
+      expect(debugged(TestModel.query())).to.equal(false);
+    });
+
+    it('debug(false) turns it off', () => {
+      expect(debugged(TestModel.query().debug(false))).to.equal(false);
+      expect(debugged(TestModel.query().debug().debug(false))).to.equal(false);
+      expect(TestModel.query().debug().debug(false).internalOptions().debug).to.equal(false);
+      expect(debugged(TestModel.query().debug(false).debug())).to.equal(true);
+    });
+
+    it('debug() twice adds one onBuild hook', () => {
+      const hooks = (query) => query.internalContext().onBuild.length;
+      expect(hooks(TestModel.query().debug().debug())).to.equal(hooks(TestModel.query()) + 1);
+    });
+  });
+
   describe('clear() with the names of knex', () => {
     const sql = (query) => query.toKnexQuery().toString();
     const base = 'select "Model".* from "Model"';
