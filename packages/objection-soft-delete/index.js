@@ -22,14 +22,21 @@ function softDelete(options = {}) {
         // 'hide' leaves the deleted rows out of finds, 'include' keeps them,
         // and 'only' only finds them.
         this.softDeleteMode = 'hide';
+        // Set by `restore()`, which only changes the deleted rows.
+        this.softDeleteRestore = false;
 
         this.onBuild((builder) => {
-          if (!builder.isFind() || builder.softDeleteMode === 'include') {
+          // The table or its alias, which joins and subqueries change.
+          const ref = `${builder.tableRefFor(builder.modelClass())}.${column}`;
+
+          if (builder.softDeleteRestore) {
+            builder.whereNotNull(ref);
             return;
           }
 
-          // The table or its alias, which joins and subqueries change.
-          const ref = `${builder.tableRefFor(builder.modelClass())}.${column}`;
+          if (!builder.isFind() || builder.softDeleteMode === 'include') {
+            return;
+          }
 
           if (builder.softDeleteMode === 'only') {
             builder.whereNotNull(ref);
@@ -49,7 +56,11 @@ function softDelete(options = {}) {
         return this;
       }
 
+      // Clears the column of the deleted rows among those of the query, and
+      // resolves to how many it restored: a row that isn't deleted isn't
+      // counted, so a restore of a row that was never deleted finds nothing.
       restore() {
+        this.softDeleteRestore = true;
         return this.patch({ [column]: null });
       }
 
