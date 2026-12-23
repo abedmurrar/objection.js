@@ -4,6 +4,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Bug fixes
+
+- [clear()](/api/query-builder/other-methods.md#clear) takes knex's names of the parts of a query: `clear('order')` removes `orderBy()` and `orderByRaw()`, `clear('join')` every join, `leftJoin()` and `joinRelated()` too, `clear('with')` also `withRecursive()`, and `'group'`, `'having'`, `'union'`, `'columns'` and `'hintComments'` work. They did nothing, or removed only the calls of that exact name. `clear('select')` and `clear('where')` now remove what `clearSelect()` and `clearWhere()` remove, like `count()` and `whereIn()`; `clear(/^where$/)` removes only `where()`. Other names still select the operations of that name, like `clear('orderBy')`.
+- Arguments of knex that were dropped work: [first('id', 'title')](/api/query-builder/other-methods.md#first) selects its columns, [insert(data, returning)](/api/query-builder/mutate-methods.md#insert), `update()` and `patch()` take the columns to return second, and the options of `returning()` third, and [stream(options)](/api/query-builder/other-methods.md#stream) passes `highWaterMark` or `pg-query-stream`'s `batchSize` to the driver, without changing the object. Options that aren't an object throw. The typings take them.
+
 ### Docs
 
 - Notes about knex 3.3: [forNoKeyUpdate()](/api/query-builder/find-methods.md#fornokeyupdate) and `forKeyShare()` only work on PostgreSQL and throw on MySQL; [updateFrom()](/api/query-builder/find-methods.md#updatefrom) throws on MySQL and SQLite, where `patch().join()` works; and knex leaves the hints of [hintComment()](/api/query-builder/find-methods.md#hintcomment) out of updates and deletes. [knex methods](/fork/knex.md#left-out-on-purpose) says to set knex's `queryContext()` in `onBuildKnex()`, since `context()` doesn't reach `wrapIdentifier` or `postProcessResponse`, and points `pipe()` to `stream()`.

@@ -24,6 +24,13 @@ class Plain extends Model {
 }
 
 async () => {
+  for await (const person of Person.query().stream({ highWaterMark: 100, batchSize: 50 })) {
+    expectType<ModelRow<Person>>()(person);
+  }
+
+  // @ts-expect-error the options are an object
+  Person.query().stream(100);
+
   for await (const person of Person.query().where('id', '>', 1).orderBy('id').stream()) {
     expectType<ModelRow<Person>>()(person);
     expectType<number>()(person.id);
