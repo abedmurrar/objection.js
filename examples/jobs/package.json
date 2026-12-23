@@ -1,0 +1,23 @@
+{
+  "name": "objection-example-jobs",
+  "private": true,
+  "description": "Jobs over a large MySQL table with @abedmurrar/objection: an export with stream(), and a resumable batch update with cursorPage() and patchMany().",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "migrate": "knex migrate:latest",
+    "seed": "node bin/seed.js",
+    "export": "node bin/export.js",
+    "recompute": "node bin/recompute.js",
+    "test": "DB_NAME=${TEST_DB_NAME:-jobs_test} node --test --test-concurrency=1 'test/**/*.test.js'"
+  },
+  "dependencies": {
+    "@abedmurrar/objection": "^5.5.3",
+    "knex": "^3.3.0",
+    "mysql2": "^3.27.0"
+  }
+}

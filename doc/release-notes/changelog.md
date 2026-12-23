@@ -6,6 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Examples
 
+- [`examples/jobs`](https://github.com/abedmurrar/objection.js/tree/main/examples/jobs): two jobs over a table of 200,000 movies on MySQL 8.4. An export with `stream()` and `fetchGraph()` for each batch used 146 MB, where one query with `withGraphFetched()` used 600 MB. A batch update with `cursorPage()` and `patchMany()` saves its cursor in the transaction of each page, so it carries on after a crash. Its README also shows why to run `ANALYZE TABLE` after a bulk load into new tables: without it, the first export took 46 s instead of 3.4 s. CI runs its tests like the other examples.
 - [`examples/tenants`](https://github.com/abedmurrar/objection.js/tree/main/examples/tenants): a movie catalog for many tenants on Express 5 and MySQL 8.4, with a database for each tenant. The models are bound to the tenant of the request's API key with `bindKnex()`, the tenants and the hashes of their keys are in a control database, and a new tenant gets its database created and migrated, with what was made removed again if a step fails. The tests run in CI against the packed package, like `examples/movies`.
 
 ## 5.5.3 (2026-12-23)

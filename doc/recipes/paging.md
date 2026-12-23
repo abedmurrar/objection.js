@@ -129,5 +129,7 @@ The client passes `next` back as `after` until it is `null`. An invalid `after` 
 
 Rows that are inserted or deleted between two requests don't shift the pages, as they do with an offset: no row is shown twice or skipped because another row was added before it.
 
+[`examples/jobs`](https://github.com/abedmurrar/objection.js/tree/main/examples/jobs) walks a table of 200,000 movies with `cursorPage()` in a batch job that saves its cursor after each page, so it carries on after a crash.
+
 `cursorPage()` has no total and can't jump to a page. Use `page()` when you need either, or count the rows once with [resultSize](/api/query-builder/other-methods.html#resultsize).
 
