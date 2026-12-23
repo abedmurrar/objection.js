@@ -1,0 +1,24 @@
+# MySQL for the example and its tests. Port 3317 so that it doesn't clash with
+# a MySQL you already run on 3306, or with examples/movies on 3316.
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: tenants
+      MYSQL_USER: tenants
+      MYSQL_PASSWORD: tenants
+    ports:
+      - '3317:3306'
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '-uroot', '-proot']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - tenants-mysql:/var/lib/mysql
+      # The test database, and the right to create the tenants' databases.
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+volumes:
+  tenants-mysql:

@@ -1,0 +1,23 @@
+{
+  "name": "objection-example-tenants",
+  "private": true,
+  "description": "A multi-tenant movie catalog on Express 5 and MySQL with @abedmurrar/objection: a database per tenant, bound with bindKnex().",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "migrate": "node scripts/migrate.js",
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "DB_NAME=${TEST_DB_NAME:-tenants_test} TENANT_DB_PREFIX=test_tenant_ node --test --test-concurrency=1 'test/**/*.test.js'"
+  },
+  "dependencies": {
+    "@abedmurrar/objection": "^5.5.2",
+    "express": "^5.3.0",
+    "knex": "^3.3.0",
+    "mysql2": "^3.27.0"
+  }
+}

@@ -2,7 +2,11 @@
 
 ## debug()
 
-Chaining this method to any query will print all the executed SQL to console.
+```js
+queryBuilder = queryBuilder.debug(enabled);
+```
+
+Chaining this method to any query will print all the executed SQL to console, also of the queries it starts, like those of `withGraphFetched()`. `debug(false)` turns it off again, as in knex; it used to turn it on.
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#debug)
 
@@ -1272,7 +1276,7 @@ const people = await Person.query()
 
 ## connection()
 
-See [knex documentation](https://knexjs.org/guide/query-builder.html#connection)
+Runs the query on a connection of the driver, like a client that you took from a `pg` pool. See [knex documentation](https://knexjs.org/guide/query-builder.html#connection). To run a query in a transaction, pass the transaction to `query(trx)` or use [transacting()](#transacting).
 
 ##### Return value
 
