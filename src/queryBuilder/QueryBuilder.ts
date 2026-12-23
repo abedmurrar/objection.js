@@ -779,8 +779,13 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   // Yields the found models one at a time, as the database sends the rows.
-  stream(): AsyncIterableIterator<any> {
-    return new ModelStream(this.clone());
+  // The options go to the stream of the driver, like `{ highWaterMark: 100 }`.
+  stream(options?: object): AsyncIterableIterator<any> {
+    if (options !== undefined && !isPlainObject(options)) {
+      throw streamError('the options must be an object, like { highWaterMark: 100 }');
+    }
+
+    return new ModelStream(this.clone(), options);
   }
 
   throwIfNotFound(data: object = {}): this {
@@ -952,7 +957,8 @@ class QueryBuilder extends QueryBuilderBase {
     return this;
   }
 
-  insert(modelsOrObjects: unknown): this {
+  // The columns to return can come second, as in knex: `insert(data, 'id')`.
+  insert(modelsOrObjects: unknown, returning?: unknown, returningOptions?: object): this {
     return writeOperation(this, () => {
       const insertOperation = this._insertOperationFactory(this);
       markCustomFactoryOperation(
@@ -963,6 +969,7 @@ class QueryBuilder extends QueryBuilderBase {
       );
 
       this.addOperation(insertOperation, [modelsOrObjects]);
+      addReturning(this, returning, returningOptions);
     });
   }
 
@@ -1026,7 +1033,8 @@ class QueryBuilder extends QueryBuilderBase {
     });
   }
 
-  update(modelOrObject: unknown): this {
+  // The columns to return can come second, as in knex: `update(data, 'id')`.
+  update(modelOrObject: unknown, returning?: unknown, returningOptions?: object): this {
     return writeOperation(this, () => {
       const updateOperation = this._updateOperationFactory(this);
       markCustomFactoryOperation(
@@ -1037,6 +1045,7 @@ class QueryBuilder extends QueryBuilderBase {
       );
 
       this.addOperation(updateOperation, [modelOrObject]);
+      addReturning(this, returning, returningOptions);
     });
   }
 
@@ -1112,7 +1121,8 @@ class QueryBuilder extends QueryBuilderBase {
     });
   }
 
-  patch(modelOrObject: unknown): this {
+  // The columns to return can come second, as in knex: `patch(data, 'id')`.
+  patch(modelOrObject: unknown, returning?: unknown, returningOptions?: object): this {
     return writeOperation(this, () => {
       const patchOperation = this._patchOperationFactory(this);
       markCustomFactoryOperation(
@@ -1123,6 +1133,7 @@ class QueryBuilder extends QueryBuilderBase {
       );
 
       this.addOperation(patchOperation, [modelOrObject]);
+      addReturning(this, returning, returningOptions);
     });
   }
 
@@ -1260,8 +1271,13 @@ class QueryBuilder extends QueryBuilderBase {
     return this.clear(RangeOperation).addOperation(new RangeOperation('range'), args);
   }
 
-  first(...args: unknown[]): this {
-    return this.addOperation(new FirstOperation('first'), args);
+  // Selects the columns it is given, as in knex: `first('id', 'name')`.
+  first(...columns: unknown[]): this {
+    if (columns.length !== 0) {
+      this.select(...columns);
+    }
+
+    return this.addOperation(new FirstOperation('first'), []);
   }
 
   joinRelated(expression: unknown, options?: object): this {
@@ -1612,9 +1628,13 @@ class StreamRowsOperation extends QueryBuilderOperation {
   // `$afterFind()` hooks of the models itself, so the query doesn't.
   declare callAfterFind: boolean;
 
-  constructor(callAfterFind: boolean) {
+  // The options of `stream()`, for the stream of the driver.
+  declare options: object | undefined;
+
+  constructor(callAfterFind: boolean, options: object | undefined) {
     super('stream');
     this.callAfterFind = callAfterFind;
+    this.options = options;
   }
 
   // Fails before the other hooks run.
@@ -1629,7 +1649,14 @@ class StreamRowsOperation extends QueryBuilderOperation {
 
     const knexQuery = buildKnexQuery(builder);
     const trace = isTracing() ? startStreamTrace(builder, knexQuery) : null;
-    return new StreamedRows(builder, knexQuery.stream(), trace);
+    return new StreamedRows(
+      builder,
+      knexQuery.stream(
+        // A copy: the mysql drivers add `objectMode` to the options.
+        this.options === undefined ? undefined : { ...this.options },
+      ),
+      trace,
+    );
   }
 
   // A `beforeFind()` hook that calls `cancelQuery(value)` resolves the query
@@ -1642,6 +1669,7 @@ class StreamRowsOperation extends QueryBuilderOperation {
   clone(): this {
     const clone = super.clone();
     clone.callAfterFind = this.callAfterFind;
+    clone.options = this.options;
     return clone;
   }
 }
@@ -1744,9 +1772,11 @@ class ModelStream implements AsyncIterableIterator<unknown> {
   declare waiting: (() => void)[];
   declare callAfterFind: boolean;
   declare callAfterFindDeeply: boolean | undefined;
+  declare options: object | undefined;
 
-  constructor(builder: QueryBuilder) {
+  constructor(builder: QueryBuilder, options: object | undefined) {
     this.builder = builder;
+    this.options = options;
     this.rows = null;
     this.started = null;
     this.models = [];
@@ -1826,7 +1856,7 @@ class ModelStream implements AsyncIterableIterator<unknown> {
     this.callAfterFind = !dontCallFindHooks;
     this.callAfterFindDeeply = callAfterFindDeeply;
     query.findOptions({ dontCallFindHooks: true });
-    query.addOperation(new StreamRowsOperation(this.callAfterFind), []);
+    query.addOperation(new StreamRowsOperation(this.callAfterFind, this.options), []);
 
     const result: unknown = await query.execute();
 
@@ -2463,6 +2493,23 @@ function describeAmount(value: unknown): string {
     return 'a string that is no decimal number';
   } else {
     return `a value of type ${typeof value}`;
+  }
+}
+
+// The second and third arguments of `insert()`, `update()` and `patch()`.
+function addReturning(
+  builder: QueryBuilder,
+  returning: unknown,
+  options: object | undefined,
+): void {
+  if (returning === undefined || returning === null) {
+    return;
+  }
+
+  if (options === undefined) {
+    builder.returning(returning);
+  } else {
+    builder.returning(returning, options);
   }
 }
 

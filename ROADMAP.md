@@ -56,8 +56,6 @@ Found on 2026-12-22 by comparing knex 3.3 with the fork (the report "Knex featur
 | --- | --- | --- | --- |
 | 9 | `[ ]` **`INSERT ... SELECT`**: `insert()` of a query, `raw()` or a function throws a clear error since 5.5.1, and the docs of `insert()` write it with `knex.raw()`. Maybe support it, like `insert(query, columns)`, which returns no models and runs no hooks. | medium | idea |
 | 11 | `[ ]` **`timeout()` and `options()` reach only the first query**: not the queries of `insertGraph()`, `upsertGraph()`, the relations of `withGraphFetched()`, the fetch of `insertAndFetch()` or the count of `page()`. So `timeout(ms, { cancel: true })` doesn't bound a graph. | medium | reproduced |
-| 12 | `[ ]` **`clear()` takes knex's names**: `clear('order')` and `clear('columns')` do nothing, `clear('join')` leaves `leftJoin()`, `clear('with')` leaves `withRecursive()`. | small | reproduced |
-| 13 | `[ ]` **Arguments dropped without an error**: `first('id')` drops the columns, `insert(data, returning)` the second argument, and `stream()` takes no options for the driver (`highWaterMark`, `batchSize`). | small | reproduced |
 
 Bugs of knex 3.3 found the same way, for an issue or pull request to knex: `whereJsonHasNone()` is broken on every dialect, `forNoKeyUpdate()` and `forKeyShare()` crash on MySQL, hints are dropped on writes, `FOR UPDATE OF` is dropped on MySQL, and `forShare()`, `forNoKeyUpdate()` and `forKeyShare()` compile an array of tables to `of "movies" as "0"` on PostgreSQL (the fork passes the tables one by one).
 

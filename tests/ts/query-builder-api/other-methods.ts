@@ -55,6 +55,8 @@ import { Model, transaction } from '../../../typings/objection';
   builder.hasWithGraph();
   builder.has('range');
   builder.clear('orderBy').has('orderBy');
+  // The names of knex.
+  builder.clear('order').clear('join').clear('with').clear('group').clear('select');
 
   Person.query()
     .runBefore(async (result) => {
@@ -152,6 +154,9 @@ import { Model, transaction } from '../../../typings/objection';
   await Person.query().where('age', '>', 20).limit(10).range();
 
   await Person.query().first();
+
+  const first: Person | undefined = await Person.query().first('id', 'firstName');
+  const firstOfArray: Person | undefined = await Person.query().first(['id', 'firstName']);
 
   await Person.query().where('name', 'Java').andWhere('isModern', true).throwIfNotFound();
 

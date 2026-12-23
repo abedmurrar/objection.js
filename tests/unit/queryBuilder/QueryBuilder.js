@@ -1464,6 +1464,141 @@ describe('QueryBuilder', () => {
     });
   });
 
+  describe('clear() with the names of knex', () => {
+    const sql = (query) => query.toKnexQuery().toString();
+    const base = 'select "Model".* from "Model"';
+
+    const cases = [
+      ['with', (q) => q.with('a', TestModel.query()).withRecursive('b', TestModel.query())],
+      [
+        'with',
+        (q) =>
+          q
+            .withMaterialized('a', TestModel.query())
+            .withNotMaterialized('b', TestModel.query())
+            .withWrapped('c', TestModel.query()),
+      ],
+      ['select', (q) => q.select('a').count('b').distinct('c').max('d')],
+      ['columns', (q) => q.columns('a').column('b').sum('c')],
+      ['hintComments', (q) => q.hintComment('a')],
+      ['where', (q) => q.where('a', 1).orWhere('b', 2).whereIn('c', [3]).whereNull('d')],
+      ['union', (q) => q.union(TestModel.query()).unionAll(TestModel.query())],
+      ['union', (q) => q.intersect(TestModel.query()).except(TestModel.query())],
+      [
+        'join',
+        (q) => q.join('a', 'a.id', 'b').leftJoin('c', 'c.id', 'd').joinRaw('natural join e'),
+      ],
+      ['group', (q) => q.groupBy('a').groupByRaw('b')],
+      ['order', (q) => q.orderBy('a').orderByRaw('b')],
+      ['having', (q) => q.groupBy('a').having('a', '>', 1).orHaving('a', '<', 0).clearGroup()],
+      ['limit', (q) => q.limit(10)],
+      ['offset', (q) => q.offset(10)],
+    ];
+
+    for (const [name, build] of cases) {
+      const calls = String(build)
+        .replace(/^\(q\) =>\s*q\s*/, '')
+        .replace(/\s+/g, '');
+      it(`clear('${name}') should remove ${calls}`, () => {
+        expect(sql(build(TestModel.query()).clear(name))).to.equal(base);
+      });
+    }
+
+    it('should leave the other parts of the query', () => {
+      const query = TestModel.query()
+        .select('a')
+        .leftJoin('c', 'c.id', 'd')
+        .where('a', 1)
+        .orderBy('a')
+        .limit(1);
+
+      expect(sql(query.clone().clear('order'))).to.equal(
+        'select "a" from "Model" left join "c" on "c"."id" = "d" where "a" = 1 limit 1',
+      );
+      expect(sql(query.clone().clear('join'))).to.equal(
+        'select "a" from "Model" where "a" = 1 order by "a" asc limit 1',
+      );
+      expect(sql(query.clone().clear('where').clear('select'))).to.equal(
+        'select "Model".* from "Model" left join "c" on "c"."id" = "d" order by "a" asc limit 1',
+      );
+    });
+
+    it('should still take the name of an operation', () => {
+      const query = TestModel.query().orderBy('a').orderByRaw('b').where('a', 1).whereIn('b', [2]);
+
+      expect(sql(query.clone().clear('orderBy'))).to.equal(
+        'select "Model".* from "Model" where "a" = 1 and "b" in (2) order by b',
+      );
+      expect(sql(query.clone().clear('whereIn'))).to.equal(
+        'select "Model".* from "Model" where "a" = 1 order by "a" asc, b',
+      );
+      expect(sql(query.clone().clear(/^where$/))).to.equal(
+        'select "Model".* from "Model" where "b" in (2) order by "a" asc, b',
+      );
+    });
+  });
+
+  describe('arguments of knex that were dropped', () => {
+    const sql = (query) => query.toKnexQuery().toString();
+
+    it('first() should select the columns it is given', () => {
+      expect(sql(TestModel.query().first('id', 'name'))).to.equal(
+        'select "id", "name" from "Model"',
+      );
+      expect(sql(TestModel.query().first(['id', 'name']))).to.equal(
+        'select "id", "name" from "Model"',
+      );
+      expect(sql(TestModel.query().first())).to.equal('select "Model".* from "Model"');
+      expect(TestModel.query().first('id').has('first')).to.equal(true);
+    });
+
+    it('first() with columns should return the first model', () => {
+      mockKnexQueryResults = [[{ id: 1 }, { id: 2 }]];
+
+      return TestModel.query()
+        .first('id')
+        .then((model) => {
+          expect(model).to.be.a(TestModel);
+          expect(model.id).to.equal(1);
+          expect(executedQueries).to.eql(['select "id" from "Model"']);
+        });
+    });
+
+    for (const method of ['insert', 'update', 'patch']) {
+      it(`${method}() should take the columns to return second`, () => {
+        const data = { a: 1 };
+
+        expect(sql(TestModel.query()[method](data, 'id'))).to.equal(
+          sql(TestModel.query()[method](data).returning('id')),
+        );
+        expect(sql(TestModel.query()[method](data, ['id', 'a']))).to.equal(
+          sql(TestModel.query()[method](data).returning(['id', 'a'])),
+        );
+        expect(sql(TestModel.query()[method](data, '*'))).to.match(/ returning \*$/);
+
+        for (const none of [undefined, null, []]) {
+          expect(sql(TestModel.query()[method](data, none))).to.equal(
+            sql(TestModel.query()[method](data)),
+          );
+        }
+      });
+    }
+
+    it('insert() should pass the options of returning() third', () => {
+      const mssql = Knex({ client: 'mssql' });
+      const options = { includeTriggerModifications: true };
+
+      expect(sql(TestModel.query(mssql).insert({ a: 1 }, 'id', options))).to.equal(
+        sql(TestModel.query(mssql).insert({ a: 1 }).returning('id', options)),
+      );
+    });
+
+    it('a write that is called twice should not add the columns to return', () => {
+      const query = TestModel.query().insert({ a: 1 }).patch({ a: 2 }, 'id');
+      expect(query.has('returning')).to.equal(false);
+    });
+  });
+
   it('update() should call $beforeUpdate on the model', (done) => {
     TestModel.prototype.$beforeUpdate = function () {
       this.c = 'beforeUpdate';

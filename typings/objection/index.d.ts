@@ -2682,8 +2682,47 @@ declare namespace Objection {
     (tableNames: readonly (string | AnyModelConstructor)[]): QB;
   }
 
+  /**
+   * The names that `clear()` takes as knex does: `clear('order')` removes
+   * `orderBy()` and `orderByRaw()`. Other names remove the methods of that name.
+   */
+  type KnexClearStatement =
+    | 'with'
+    | 'select'
+    | 'columns'
+    | 'hintComments'
+    | 'where'
+    | 'union'
+    | 'join'
+    | 'group'
+    | 'order'
+    | 'having'
+    | 'limit'
+    | 'offset';
+
   interface ClearMethod<QB extends AnyQueryBuilder> {
-    (selector: string | RegExp | typeof QueryBuilderOperation): QB;
+    (selector: KnexClearStatement | (string & {}) | RegExp | typeof QueryBuilderOperation): QB;
+  }
+
+  /**
+   * The columns to return, the second argument of `insert()`, `update()` and
+   * `patch()`, as in knex.
+   */
+  type ReturningColumns = string | Raw | readonly (string | Raw)[];
+
+  interface ReturningOptions {
+    includeTriggerModifications?: boolean;
+  }
+
+  /**
+   * The options of `stream()`, for the stream of the driver.
+   */
+  interface StreamOptions {
+    /** How many rows the stream holds before it waits for the loop. */
+    highWaterMark?: number;
+    /** `pg-query-stream`: how many rows it reads at a time. */
+    batchSize?: number;
+    [option: string]: unknown;
   }
 
   /**
@@ -3425,7 +3464,9 @@ declare namespace Objection {
      *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/tips | Tips that are easy to miss}
      */
-    first(): IsAnyType<R> extends true ? any : [R] extends [readonly any[]] ? this['~maybe'] : this;
+    first(
+      ...columns: (ColumnRef | AnyQueryBuilder | readonly ColumnRef[])[]
+    ): IsAnyType<R> extends true ? any : [R] extends [readonly any[]] ? this['~maybe'] : this;
 
     orderBy: OrderByMethod<this>;
     orderByRaw: OrderByRawMethod<this>;
@@ -3459,7 +3500,10 @@ declare namespace Objection {
      *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/streaming | Streaming}
      */
-    stream(this: QueryBuilder<any, any[], any>): AsyncIterableIterator<this['~state']['item']>;
+    stream(
+      this: QueryBuilder<any, any[], any>,
+      options?: StreamOptions,
+    ): AsyncIterableIterator<this['~state']['item']>;
     // `castTo()` only changes the types. The relations of the graph methods are
     // still the relations of the original model, so they aren't checked after it.
     /**
@@ -3486,6 +3530,17 @@ declare namespace Objection {
     update<U extends object>(update: U & CheckModelUpdate<M, U>): this['~count'];
     update(update: PartialModelObject<M>): this['~count'];
     update(): this['~count'];
+    /** With the columns to return, as `update(data).returning(columns)`. */
+    update<U extends object>(
+      update: U & CheckModelUpdate<M, U>,
+      returning: ReturningColumns,
+      options?: ReturningOptions,
+    ): IsAnyType<R> extends true ? any : this['~many'];
+    update(
+      update: PartialModelObject<M>,
+      returning: ReturningColumns,
+      options?: ReturningOptions,
+    ): IsAnyType<R> extends true ? any : this['~many'];
     updateAndFetch<U extends object>(update: U & CheckModelUpdate<M, U>): this['~one'];
     updateAndFetch(update: PartialModelObject<M>): this['~one'];
     updateAndFetchById<U extends object>(
@@ -3500,6 +3555,17 @@ declare namespace Objection {
     patch<U extends object>(update: U & CheckModelUpdate<M, U>): this['~count'];
     patch(update: PartialModelObject<M>): this['~count'];
     patch(): this['~count'];
+    /** With the columns to return, as `patch(data).returning(columns)`. */
+    patch<U extends object>(
+      update: U & CheckModelUpdate<M, U>,
+      returning: ReturningColumns,
+      options?: ReturningOptions,
+    ): IsAnyType<R> extends true ? any : this['~many'];
+    patch(
+      update: PartialModelObject<M>,
+      returning: ReturningColumns,
+      options?: ReturningOptions,
+    ): IsAnyType<R> extends true ? any : this['~many'];
     patchAndFetch<U extends object>(update: U & CheckModelUpdate<M, U>): this['~one'];
     patchAndFetch(update: PartialModelObject<M>): this['~one'];
     patchAndFetchById<U extends object>(
@@ -3564,10 +3630,18 @@ declare namespace Objection {
     // For generic code where the model type isn't known.
     insert<T extends object = never>(insert: NoInfer<T>): this['~one'];
     insert<T extends object = never>(insert: NoInfer<T>[]): this['~many'];
-    insert(insert: PartialModelObject<M>[]): this['~many'];
+    insert(
+      insert: PartialModelObject<M>[],
+      returning?: ReturningColumns,
+      options?: ReturningOptions,
+    ): this['~many'];
     insert(): this['~one'];
     // The error of the last overload is reported, so this one is last.
-    insert(insert: PartialModelObject<M>): this['~one'];
+    insert(
+      insert: PartialModelObject<M>,
+      returning?: ReturningColumns,
+      options?: ReturningOptions,
+    ): this['~one'];
 
     /**
      * The unique columns that decide whether a row of the insert already exists.

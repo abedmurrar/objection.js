@@ -227,6 +227,44 @@ module.exports = (session) => {
       expect(count).to.equal(305);
     });
 
+    it('should pass its options to the stream of the driver', async () => {
+      const seen = [];
+      const query = Model1.query()
+        .orderBy('id')
+        .onBuildKnex((knexBuilder) => {
+          const stream = knexBuilder.stream;
+          knexBuilder.stream = function (options) {
+            seen.push(options === undefined ? undefined : { ...options });
+            return stream.call(this, options);
+          };
+        });
+
+      const options = { highWaterMark: 2 };
+      const models = [];
+      for await (const model of query.stream(options)) {
+        models.push(model.id);
+      }
+
+      expect(models).to.eql([1, 2, 3, 4, 5]);
+      expect(seen).to.eql([{ highWaterMark: 2 }]);
+      // The drivers of mysql add `objectMode` to the options they get.
+      expect(options).to.eql({ highWaterMark: 2 });
+
+      seen.length = 0;
+      await collect(query);
+      expect(seen).to.eql([undefined]);
+    });
+
+    for (const options of [null, 100, 'highWaterMark', [{ highWaterMark: 2 }]]) {
+      it(`should throw for the options ${JSON.stringify(options)}`, () => {
+        expect(() => Model1.query().stream(options)).to.throwException((err) => {
+          expect(err.message).to.equal(
+            'stream(): the options must be an object, like { highWaterMark: 100 }.',
+          );
+        });
+      });
+    }
+
     describe('queries that need the whole result', () => {
       const cases = [
         ['first()', () => Model1.query().first(), /first\(\)/],
