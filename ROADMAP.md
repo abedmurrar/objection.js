@@ -58,7 +58,7 @@ Found on 2026-12-22 by comparing knex 3.3 with the fork (the report "Knex featur
 | 11 | `[ ]` **`timeout()` and `options()` reach only the first query**: not the queries of `insertGraph()`, `upsertGraph()`, the relations of `withGraphFetched()`, the fetch of `insertAndFetch()` or the count of `page()`. So `timeout(ms, { cancel: true })` doesn't bound a graph. | medium | reproduced |
 | 14 | `[ ]` **Typings that differ from knex**: `forUpdate()`, `forShare()`, `forNoKeyUpdate()` and `forKeyShare()` take table names; `connection()` takes a driver connection; `debug()` takes `enabled`; `transaction(knex, callback, config)` takes the config. | small | read in the typings |
 
-Bugs of knex 3.3 found the same way, for an issue or pull request to knex: `whereJsonHasNone()` is broken on every dialect, `forNoKeyUpdate()` and `forKeyShare()` crash on MySQL, hints are dropped on writes, and `FOR UPDATE OF` is dropped on MySQL.
+Bugs of knex 3.3 found the same way, for an issue or pull request to knex: `whereJsonHasNone()` is broken on every dialect, `forNoKeyUpdate()` and `forKeyShare()` crash on MySQL, hints are dropped on writes, `FOR UPDATE OF` is dropped on MySQL, a transaction with both `isolationLevel` and `readOnly` sends `SET TRANSACTION ISOLATION LEVEL serializable READ ONLY` without the comma that MySQL and MariaDB need, and an unknown `isolationLevel` throws from `knex.transaction(callback, config)` instead of rejecting.
 
 Shipped on 2026-12-20: fix 1, graph writes in the wrong order. It shipped one reproduced case at a time from 4.12.4 (#129) to 4.14.6, and its last two known cases, the rows that a `HasManyRelation` keeps below a row that moves to a new owner, in 4.16.2 (#195). A new case gets a row of its own.
 
@@ -74,9 +74,11 @@ Known and left as they are, the same as upstream:
 
 | # | Item | Size | Checked |
 | --- | --- | --- | --- |
-| 1 | `[ ]` **Isolation levels without `raw()`**: start a transaction at a level, like `Person.transaction.serializable(async (trx) => ...)`, `.repeatableRead()`, `.readCommitted()`, `.readUncommitted()` and `.snapshot()` (SQL Server), with a `readOnly` option, and the same for `startTransaction()` and `transaction(knex, ...)`. The level must be set when the transaction starts, so these are ways to start one, not methods of an open `trx`. knex 3.3 already takes `{ isolationLevel, readOnly }` and sends `SET TRANSACTION ISOLATION LEVEL ...` before `BEGIN` on MySQL, MariaDB and Postgres; objection's `transaction()` and `startTransaction()` don't pass it on today. To decide: a nested transaction is a savepoint and can't change the level, so throw there; SQLite only has serializable (knex ignores the level with a warning), so throw or document; Postgres runs `read uncommitted` as `read committed`; and a helper that retries on serialization errors and deadlocks (Postgres `40001`, MySQL `1213`), which serializable needs. Typings and a transactions guide section with what each level means on MySQL, MariaDB, Postgres, SQLite and SQL Server. | small | idea; knex's support read in its source |
+| 3 | `[ ]` **Run a transaction again after a deadlock or a serialization failure**, which `serializable` needs: MySQL and MariaDB `ER_LOCK_DEADLOCK`, Postgres `40P01` and `40001`. The [recipe](doc/recipes/locking-and-concurrent-updates.md#retrying-after-a-deadlock) does it by hand today; maybe an option of `transaction()`. | small | idea |
 
 Feature 2, the `#delete` and `#unrelate` markers of an upsert graph, shipped in 4.17.0 (#198).
+
+Feature 1, isolation levels, shipped in 5.6.0: every way to start a transaction takes knex's `{ isolationLevel, readOnly }`.
 
 Shipped on 2026-12-22: `trx.afterCommit()` and `trx.afterRollback()` in 5.4.0 (#265), `patchMany()` and `updateMany()` in 5.3.0 (#267), named filters in 5.5.0 (#266).
 

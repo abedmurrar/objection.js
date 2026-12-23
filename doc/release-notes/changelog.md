@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- Isolation levels without `raw()`: every way to start a transaction takes knex's config, like `Person.transaction(callback, { isolationLevel: 'serializable' })`, `Person.startTransaction({ readOnly: true })`, `transaction(Person, Movie, callback, config)` and `transaction.start(knex, config)`. Only `transaction(knex, callback, config)` passed it on before. A level or `readOnly` on a nested transaction, which is a savepoint, throws, as knex ignored it; so does `'snapshot'` outside SQL Server, and both options at once on MySQL and MariaDB, where knex 3.3 sends them without a comma. An unknown level rejects the promise, where `Model.transaction()` threw. The typings take the config, and the [transactions guide](/guide/transactions.md#setting-the-isolation-level) says what each level does on each database: its `SET TRANSACTION` in `raw()` failed on MySQL and MariaDB.
+
 ## 5.5.3 (2026-12-23)
 
 ### Bug fixes

@@ -330,8 +330,8 @@ const knex = Person.knex();
 ## `static` transaction()
 
 ```js
-const result = await Person.transaction(callback);
-const result = await Person.transaction(trxOrKnex, callback);
+const result = await Person.transaction(callback, config);
+const result = await Person.transaction(trxOrKnex, callback, config);
 ```
 
 Shortcut for `Person.knex().transaction(callback)`. The transaction also has `trx.afterCommit(callback)` and `trx.afterRollback(callback)`, and the returned promise settles after their callbacks have run.
@@ -344,6 +344,7 @@ See the [transaction guide](/guide/transactions.html) and [after commit and afte
 | --------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | trxOrKnex | knex or Transaction | Optional existing transaction or knex instance. Defaults to `Person.knex()`.                                                  |
 | callback  | function            | Called with the transaction. The transaction is committed when the returned promise resolves and rolled back when it rejects. |
+| config    | Object              | Optional. knex's config of the transaction: `isolationLevel` and `readOnly`. See [setting the isolation level](/guide/transactions.html#setting-the-isolation-level). |
 
 ##### Examples
 
@@ -373,7 +374,8 @@ try {
 ## `static` startTransaction()
 
 ```js
-const trx = await Person.startTransaction(trxOrKnex);
+const trx = await Person.startTransaction(config);
+const trx = await Person.startTransaction(trxOrKnex, config);
 ```
 
 Shortcut for `objection.transaction.start(Person.knex())`. The transaction has `trx.afterCommit(callback)` and `trx.afterRollback(callback)`, and `trx.commit()` and `trx.rollback()` settle after their callbacks have run.
@@ -385,6 +387,7 @@ See the [transaction guide](/guide/transactions.html) and [after commit and afte
 | Argument  | Type                | Description                                     |
 | --------- | ------------------- | ----------------------------------------------- |
 | trxOrKnex | knex or Transaction | Optional existing transaction or knex instance. |
+| config    | Object              | Optional. knex's config of the transaction: `isolationLevel` and `readOnly`. See [setting the isolation level](/guide/transactions.html#setting-the-isolation-level). |
 
 ##### Examples
 
