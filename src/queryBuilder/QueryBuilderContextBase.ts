@@ -12,6 +12,11 @@ class QueryBuilderContextBase {
   declare aliasMap: Map<string, string> | null;
   declare tableMap: Map<string, string> | null;
 
+  // Whether a query that shares this context called `timeout()` or
+  // `options()`. The queries it starts look for those settings only then, so
+  // the others don't pay for the search.
+  declare knexSettings: boolean;
+
   constructor(builder?: QueryBuilderOperationSupport) {
     // `userContext` and `options` are only null in the copy that `clone()`
     // creates, which assigns them right away.
@@ -29,6 +34,7 @@ class QueryBuilderContextBase {
 
     this.aliasMap = null;
     this.tableMap = null;
+    this.knexSettings = false;
   }
 
   static get InternalOptions(): typeof InternalOptions {
@@ -44,6 +50,7 @@ class QueryBuilderContextBase {
 
     ctx.aliasMap = this.aliasMap;
     ctx.tableMap = this.tableMap;
+    ctx.knexSettings = this.knexSettings;
 
     return ctx;
   }

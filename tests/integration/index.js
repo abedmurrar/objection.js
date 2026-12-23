@@ -174,6 +174,7 @@ describe('integration tests', () => {
       require('./softDeletePlugin')(session);
       require('./namedFilters')(session);
       require('./modifiers')(session);
+      require('./timeoutAndOptions')(session);
       require('./toKnexQuery')(session);
       require('./relationOwnerGrouping')(session);
       require('./expressions')(session);
