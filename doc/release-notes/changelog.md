@@ -4,6 +4,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.6.0 (2026-12-23)
+
+### Features
+
+- Isolation levels without `raw()`: every way to start a transaction takes knex's config, like `Person.transaction(callback, { isolationLevel: 'serializable' })`, `Person.startTransaction({ readOnly: true })`, `transaction(Person, Movie, callback, config)` and `transaction.start(knex, config)`. Only `transaction(knex, callback, config)` passed it on before. A level or `readOnly` on a nested transaction, which is a savepoint, throws, as knex ignored it; so does `'snapshot'` outside SQL Server, and both options at once on MySQL and MariaDB, where knex 3.3 sends them without a comma. An unknown level rejects the promise, where `Model.transaction()` threw. The typings take the config, and the [transactions guide](/guide/transactions.md#setting-the-isolation-level) says what each level does on each database: its `SET TRANSACTION` in `raw()` failed on MySQL and MariaDB.
+
 ### Examples
 
 - [`examples/jobs`](https://github.com/abedmurrar/objection.js/tree/main/examples/jobs): two jobs over a table of 200,000 movies on MySQL 8.4. An export with `stream()` and `fetchGraph()` for each batch used 146 MB, where one query with `withGraphFetched()` used 600 MB. A batch update with `cursorPage()` and `patchMany()` saves its cursor in the transaction of each page, so it carries on after a crash. Its README also shows why to run `ANALYZE TABLE` after a bulk load into new tables: without it, the first export took 46 s instead of 3.4 s. CI runs its tests like the other examples.

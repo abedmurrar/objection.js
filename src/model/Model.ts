@@ -9,7 +9,14 @@ import { values, propKey, hasProps } from './modelValues';
 import { defineNonEnumerableProperty } from './modelUtils';
 import { parseRelationsIntoModelInstances } from './modelParseRelations';
 import { fetchTableMetadata, tableMetadata } from './modelTableMetadata';
-import { asArray, isFunction, isObject, isString, asSingle } from '../utils/objectUtils';
+import {
+  asArray,
+  isFunction,
+  isObject,
+  isPlainObject,
+  isString,
+  asSingle,
+} from '../utils/objectUtils';
 import { setJson, setFast, setRelated, appendRelated, setDatabaseJson } from './modelSet';
 import {
   getJsonAttributes,
@@ -699,22 +706,40 @@ class Model {
     }
   }
 
+  // `transaction(callback, config)` or `transaction(knex, callback, config)`.
+  // The config is knex's, like `{ isolationLevel: 'serializable' }`.
   static transaction(
-    knexOrTrx: Knex | TransactionCallback | null,
-    cb?: TransactionCallback,
+    knexOrTrx: Knex | TransactionCallback | null | undefined,
+    cbOrConfig?: TransactionCallback | Knex.TransactionConfig,
+    config?: Knex.TransactionConfig,
   ): Promise<unknown> {
-    if (!cb) {
+    let knex = knexOrTrx as Knex | null | undefined;
+    let cb = cbOrConfig as TransactionCallback | undefined;
+
+    if (isFunction(knexOrTrx) && !(knexOrTrx as Partial<Knex>).transaction) {
+      knex = null;
       cb = knexOrTrx as TransactionCallback;
-      knexOrTrx = null;
+      config = cbOrConfig as Knex.TransactionConfig | undefined;
     }
 
     const { runInTransaction } = require('../transaction') as typeof TransactionModule;
-    return runInTransaction((knexOrTrx as Knex | null) || this.knex(), [cb]);
+    return runInTransaction(knex || this.knex(), config === undefined ? [cb] : [cb, config]);
   }
 
-  static startTransaction(knexOrTrx?: Knex): Promise<Knex.Transaction> {
+  // `startTransaction(config)` or `startTransaction(knex, config)`.
+  static startTransaction(
+    knexOrConfig?: Knex | Knex.TransactionConfig | null,
+    config?: Knex.TransactionConfig,
+  ): Promise<Knex.Transaction> {
+    let knex = knexOrConfig as Knex | null | undefined;
+
+    if (isPlainObject(knexOrConfig)) {
+      knex = null;
+      config = knexOrConfig as Knex.TransactionConfig;
+    }
+
     const { transaction } = require('../transaction') as typeof TransactionModule;
-    return transaction.start(knexOrTrx || this.knex());
+    return transaction.start(knex || this.knex(), config);
   }
 
   static get raw(): typeof raw {

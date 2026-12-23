@@ -4596,7 +4596,15 @@ declare namespace Objection {
     knex(): Knex;
     knex(knex: Knex): void;
     knexQuery(): Knex.QueryBuilder;
-    startTransaction(knexOrTransaction?: TransactionOrKnex): Promise<TransactionWithHooks>;
+    /**
+     * Starts a transaction to commit or roll back yourself. The config is knex's, like
+     * `{ isolationLevel: 'serializable' }`.
+     */
+    startTransaction(config?: Knex.TransactionConfig): Promise<TransactionWithHooks>;
+    startTransaction(
+      knexOrTransaction: TransactionOrKnex | null | undefined,
+      config?: Knex.TransactionConfig,
+    ): Promise<TransactionWithHooks>;
 
     /**
      * Runs the callback in a transaction: commits when its promise resolves, and rolls
@@ -4604,7 +4612,10 @@ declare namespace Objection {
      *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/locking-and-concurrent-updates#retrying-after-a-deadlock | Retrying after a deadlock}
      */
-    transaction<T>(callback: (trx: TransactionWithHooks) => Promise<T>): Promise<T>;
+    transaction<T>(
+      callback: (trx: TransactionWithHooks) => Promise<T>,
+      config?: Knex.TransactionConfig,
+    ): Promise<T>;
     /**
      * Runs the callback in a transaction: commits when its promise resolves, and rolls
      * back when it rejects.
@@ -4614,6 +4625,7 @@ declare namespace Objection {
     transaction<T>(
       trxOrKnex: TransactionOrKnex | undefined,
       callback: (trx: TransactionWithHooks) => Promise<T>,
+      config?: Knex.TransactionConfig,
     ): Promise<T>;
 
     /**
@@ -4828,7 +4840,15 @@ declare namespace Objection {
     static knex(): Knex;
     static knex(knex: Knex): void;
     static knexQuery(): Knex.QueryBuilder;
-    static startTransaction(knexOrTransaction?: TransactionOrKnex): Promise<TransactionWithHooks>;
+    /**
+     * Starts a transaction to commit or roll back yourself. The config is knex's, like
+     * `{ isolationLevel: 'serializable' }`.
+     */
+    static startTransaction(config?: Knex.TransactionConfig): Promise<TransactionWithHooks>;
+    static startTransaction(
+      knexOrTransaction: TransactionOrKnex | null | undefined,
+      config?: Knex.TransactionConfig,
+    ): Promise<TransactionWithHooks>;
 
     /**
      * Runs the callback in a transaction: commits when its promise resolves, and rolls
@@ -4836,7 +4856,10 @@ declare namespace Objection {
      *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/locking-and-concurrent-updates#retrying-after-a-deadlock | Retrying after a deadlock}
      */
-    static transaction<T>(callback: (trx: TransactionWithHooks) => Promise<T>): Promise<T>;
+    static transaction<T>(
+      callback: (trx: TransactionWithHooks) => Promise<T>,
+      config?: Knex.TransactionConfig,
+    ): Promise<T>;
     /**
      * Runs the callback in a transaction: commits when its promise resolves, and rolls
      * back when it rejects.
@@ -4846,6 +4869,7 @@ declare namespace Objection {
     static transaction<T>(
       trxOrKnex: TransactionOrKnex | undefined,
       callback: (trx: TransactionWithHooks) => Promise<T>,
+      config?: Knex.TransactionConfig,
     ): Promise<T>;
 
     /**
@@ -4984,10 +5008,14 @@ declare namespace Objection {
     /**
      * Shortcut for `this.constructor.transaction()`.
      */
-    $transaction<T>(callback: (trx: TransactionWithHooks) => Promise<T>): Promise<T>;
+    $transaction<T>(
+      callback: (trx: TransactionWithHooks) => Promise<T>,
+      config?: Knex.TransactionConfig,
+    ): Promise<T>;
     $transaction<T>(
       trxOrKnex: TransactionOrKnex | undefined,
       callback: (trx: TransactionWithHooks) => Promise<T>,
+      config?: Knex.TransactionConfig,
     ): Promise<T>;
 
     QueryBuilderType: QueryBuilder<this, this[], QueryBuilderItemState<this>>;
@@ -5002,7 +5030,10 @@ declare namespace Objection {
    * @tutorial https://vincit.github.io/objection.js/guide/transactions.html#creating-a-transaction
    */
   export interface transaction {
-    start(knexOrModel: Knex | AnyModelConstructor): Promise<TransactionWithHooks>;
+    start(
+      knexOrModel: Knex | AnyModelConstructor,
+      config?: Knex.TransactionConfig,
+    ): Promise<TransactionWithHooks>;
 
     /**
      * `trx.afterCommit(callback)` for code that may run in a transaction or not, and for
@@ -5025,6 +5056,7 @@ declare namespace Objection {
     <MC1 extends AnyModelConstructor, ReturnValue>(
       modelClass1: MC1,
       callback: (boundModelClass: MC1, trx?: TransactionWithHooks) => Promise<ReturnValue>,
+      config?: Knex.TransactionConfig,
     ): Promise<ReturnValue>;
 
     <MC1 extends AnyModelConstructor, MC2 extends AnyModelConstructor, ReturnValue>(
@@ -5035,6 +5067,7 @@ declare namespace Objection {
         boundModelClass2: MC2,
         trx?: TransactionWithHooks,
       ) => Promise<ReturnValue>,
+      config?: Knex.TransactionConfig,
     ): Promise<ReturnValue>;
 
     <
@@ -5052,6 +5085,7 @@ declare namespace Objection {
         boundModelClass3: MC3,
         trx?: TransactionWithHooks,
       ) => Promise<ReturnValue>,
+      config?: Knex.TransactionConfig,
     ): Promise<ReturnValue>;
 
     <
@@ -5072,6 +5106,7 @@ declare namespace Objection {
         boundModelClass4: MC4,
         trx?: TransactionWithHooks,
       ) => Promise<ReturnValue>,
+      config?: Knex.TransactionConfig,
     ): Promise<ReturnValue>;
 
     <
@@ -5095,11 +5130,13 @@ declare namespace Objection {
         boundModelClass5: MC5,
         trx?: TransactionWithHooks,
       ) => Promise<ReturnValue>,
+      config?: Knex.TransactionConfig,
     ): Promise<ReturnValue>;
 
     <ReturnValue>(
       knex: Knex,
       callback: (trx: TransactionWithHooks) => Promise<ReturnValue>,
+      config?: Knex.TransactionConfig,
     ): Promise<ReturnValue>;
   }
 
