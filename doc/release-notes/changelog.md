@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.6.1 (2026-12-23)
+
 ### Bug fixes
 
 - The typings take what knex takes: [forUpdate()](/api/query-builder/find-methods.md#forupdate), `forShare()`, `forNoKeyUpdate()` and `forKeyShare()` take the tables to lock, as names, model classes or an array; `connection()` takes a connection of the driver, not a knex instance; `debug()` takes `enabled`; and [transaction(knex, callback, config)](/api/objection/#transaction) takes knex's config, like `{ isolationLevel: 'serializable' }`, which it already passed on.
