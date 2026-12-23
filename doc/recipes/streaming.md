@@ -26,6 +26,10 @@ The query reads the next rows only as the loop asks for them, so a slow loop bod
 
 The models are created and their `$afterFind()` hooks run as when the query is awaited. Breaking out of the loop, or an error, ends the query and releases the connection. Iterate with `for await`, or call `return()` on the iterator if you stop calling `next()`, so that the connection is released.
 
+::: tip A whole job
+[`examples/jobs`](https://github.com/abedmurrar/objection.js/tree/main/examples/jobs) exports 200,000 movies with their reviews this way, with tests, and measures it: the export used 146 MB where one query with `withGraphFetched()` used 600 MB.
+:::
+
 ## Drivers
 
 | Driver                         | Notes                                                                                                   |
