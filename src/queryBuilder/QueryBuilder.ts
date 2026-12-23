@@ -706,7 +706,9 @@ class QueryBuilder extends QueryBuilderBase {
     }
 
     // The count is a query of its own, so it needs the settings of this query.
-    applyKnexSettings(builder, countQuery, true, true);
+    if (builder.internalContext().knexSettings) {
+      applyKnexSettings(builder, countQuery, true, true);
+    }
 
     const result = isTracing()
       ? await traceQuery(this, 'count', countQuery, () => countQuery.then())
@@ -2307,7 +2309,7 @@ function buildKnexQuery(
 ): KnexLike {
   knexBuilder = builder.executeOnBuildKnex(knexBuilder);
 
-  if (builder._parentQuery !== null) {
+  if (builder._parentQuery !== null && builder.internalContext().knexSettings) {
     knexBuilder = inheritKnexSettings(builder, knexBuilder);
   }
 

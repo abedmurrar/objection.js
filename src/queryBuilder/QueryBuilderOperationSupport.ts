@@ -264,6 +264,11 @@ class QueryBuilderOperationSupport {
         ctx.options.isInternalQuery = true;
       }
 
+      // The settings of this query reach the queries it starts too.
+      if (this.internalContext().knexSettings) {
+        ctx.knexSettings = true;
+      }
+
       this._parentQuery = query;
       this.internalContext(ctx);
       this.context(currentCtx);

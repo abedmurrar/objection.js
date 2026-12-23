@@ -114,6 +114,10 @@ function buildCachedKnexQuery(
 // the shape would have them, or not, for every query of the shape. Its own
 // `timeout()` and `options()` make a shape that isn't cached.
 function inheritsKnexSettings(builder: QueryBuilder): boolean {
+  if (!builder.internalContext().knexSettings) {
+    return false;
+  }
+
   for (let query = builder._parentQuery; query !== null; query = query._parentQuery) {
     if (query.has('timeout') || query.has('options')) {
       return true;
