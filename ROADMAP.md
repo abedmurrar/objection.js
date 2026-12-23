@@ -101,16 +101,9 @@ Shipped in 5.2.5 (#260): item 1, [`examples/movies`](examples/movies), a REST AP
 | 3 | `[ ]` **More examples**, each small but complete: a REST API on Express 5 with MySQL; a typed API on Fastify with TypeScript and PostgreSQL; a multi-tenant app with a schema or database per tenant (`bindKnex()`); a job that streams a large table (`stream()`, `cursorPage()`); an admin list with the soft delete and DataTables plugins; the two plugin samples, brought up to date. | large | One pull request per example. MySQL and MariaDB first, as everywhere. |
 | 4 | `[ ]` **Replace the old examples**: `koa`, `koa-ts` and `minimal` give way to the projects above. | small | After item 3. |
 
-## Tests and tooling
-
-| # | Item | Size | Notes |
-| --- | --- | --- | --- |
-| 1 | `[ ]` **Set npm's publishing access** to "Require two-factor authentication and disallow bypass 2fa tokens". Releases use trusted publishing since 4.9.7, and the `NPM_TOKEN` secret is deleted. | small | The owner's step, in the npm settings. |
-
 ## Order of work
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-1. Tests and tooling item 1, npm's publishing access: the owner's step.
-2. Examples item 1, the movie database, with items 2 and 5.
-3. Examples item 3, one example at a time, then item 4.
+1. Examples item 1, the movie database, with items 2 and 5.
+2. Examples item 3, one example at a time, then item 4.
