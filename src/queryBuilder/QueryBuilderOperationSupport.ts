@@ -52,6 +52,24 @@ const OrderBySelector = /orderBy/;
 // `leftJoinRelation`, and so on.
 const JoinSelector = /(join|joinRaw|joinRelation)$/i;
 const FromSelector = /^(from|fromRaw|into|table)$/;
+const HavingSelector = /^(having|orHaving|andHaving)/;
+const GroupBySelector = /^groupBy/;
+
+// knex's names of the parts of a query, for `clear()`, which takes them as
+// knex does: `clear('order')` removes `orderBy()` and `orderByRaw()`. Other
+// names select the operations of that name, like `clear('orderBy')`.
+const KnexStatementSelectors = new Map<string, RegExp>([
+  ['with', /^with(Wrapped|Recursive|Materialized|NotMaterialized)?$/],
+  ['select', SelectSelector],
+  ['columns', SelectSelector],
+  ['hintComments', /^hintComment$/],
+  ['where', WhereSelector],
+  ['union', /^(union|unionAll|intersect|except)$/],
+  ['join', JoinSelector],
+  ['group', GroupBySelector],
+  ['order', OrderBySelector],
+  ['having', HavingSelector],
+]);
 
 // What a walk of the operations found, for the version of the operations it
 // was made for. Queries ask the same questions about their operations many
@@ -308,6 +326,10 @@ class QueryBuilderOperationSupport {
 
   clear(operationSelector: OperationSelector): this {
     const operationsToRemove = new Set<Operation>();
+
+    if (isString(operationSelector)) {
+      operationSelector = KnexStatementSelectors.get(operationSelector) ?? operationSelector;
+    }
 
     this.forEachOperation(operationSelector, (op) => {
       // If an ancestor operation has already been removed,
@@ -854,7 +876,7 @@ function getTableName(modelClassOrTableName: TableSource): string {
   }
 }
 
-export { QueryBuilderOperationSupport };
+export { QueryBuilderOperationSupport, HavingSelector, GroupBySelector };
 export type {
   OperationsSummary,
   TableSource,

@@ -542,6 +542,36 @@ module.exports = (session) => {
           });
         }
 
+        it('.first() with columns, like knex', async () => {
+          const model = await Model2.query()
+            .orderBy('id_col', 'desc')
+            .first('id_col', 'model2_prop1');
+          expect(model).to.be.a(Model2);
+          expect(model.toJSON()).to.eql({ idCol: 3, model2Prop1: 'hejsan 3' });
+
+          const models = await Model1.query().orderBy('id').select('id').first(['model1Prop1']);
+          expect(models.toJSON()).to.eql({ id: 1, model1Prop1: 'hello 1' });
+        });
+
+        it('.clear() with the names of knex', async () => {
+          const ids = await Model2.query()
+            .select('id_col')
+            .where('model2_prop2', '>', 15)
+            .orderBy('model2_prop2')
+            .orderByRaw('id_col')
+            .clear('where')
+            .clear('order')
+            .orderBy('id_col');
+          expect(ids.map((it) => it.idCol)).to.eql([1, 2, 3]);
+
+          const rows = await Model1.query()
+            .select('Model1.id')
+            .leftJoin('model2', 'model2.model1_id', 'Model1.id')
+            .clear('join')
+            .orderBy('Model1.id');
+          expect(rows.map((it) => it.id)).to.eql([1, 2]);
+        });
+
         it('.count()', () => {
           return Model2.query()
             .count()

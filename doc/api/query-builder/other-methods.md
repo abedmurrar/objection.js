@@ -497,11 +497,28 @@ queryBuilder = queryBuilder.clear(selector);
 
 Removes all operations in the query that match the given selector.
 
+A string selects the operations of that name, like `clear('orderBy')`, or takes knex's names of the parts of a query, as [knex's clear()](https://knexjs.org/guide/query-builder.html#clear) does:
+
+| Name                    | Removes                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------- |
+| `'select'`, `'columns'` | What [clearSelect()](#clearselect) removes                                                  |
+| `'where'`               | What [clearWhere()](#clearwhere) removes                                                    |
+| `'order'`               | `orderBy()` and `orderByRaw()`                                                              |
+| `'group'`               | `groupBy()` and `groupByRaw()`                                                              |
+| `'having'`              | `having()`, `orHaving()`, `andHaving()` and their forms like `havingIn()`                   |
+| `'join'`                | every join: `join()`, `leftJoin()`, `joinRaw()`, `joinRelated()` and the others             |
+| `'with'`                | `with()`, `withRecursive()`, `withMaterialized()`, `withNotMaterialized()`, `withWrapped()` |
+| `'union'`               | `union()`, `unionAll()`, `intersect()` and `except()`                                       |
+| `'hintComments'`        | `hintComment()`                                                                             |
+| `'limit'`, `'offset'`   | `limit()`, `offset()`                                                                       |
+
+Before 5.5.3, `clear('select')` and `clear('where')` removed only the `select()` and `where()` calls, and the other names did nothing. A regular expression like `clear(/^where$/)` still removes only the operations of that name.
+
 ##### Arguments
 
 | Argument | Type                           | Description                                                                          |
 | -------- | ------------------------------ | ------------------------------------------------------------------------------------ |
-| selector | string&nbsp;&#124;&nbsp;regexp | A name or regular expression to match all operations that are to be removed against. |
+| selector | string&nbsp;&#124;&nbsp;regexp | A name of knex or of an operation, or a regular expression to match all operations that are to be removed against. |
 
 ##### Return value
 
@@ -518,6 +535,10 @@ console.log(
     .clear('orderBy')
     .has('orderBy')
 );
+
+// Removes the joins and the orders, as in knex.
+const joined = Movie.query().leftJoin('reviews', 'reviews.movieId', 'movies.id').orderBy('title');
+await joined.clear('join').clear('order');
 ```
 
 ## clearSelect()
@@ -912,7 +933,7 @@ A query can be executed again, e.g. by awaiting it twice, except for the `*AndFe
 ## stream()
 
 ```js
-for await (const model of queryBuilder.stream()) {
+for await (const model of queryBuilder.stream(options)) {
   // ...
 }
 ```
@@ -928,6 +949,12 @@ for await (const person of Person.query().whereNotNull('birthDate').orderBy('id'
 The query runs on the first iteration. The models are created and their `$afterFind()` hooks run as with `execute()`. Breaking out of the loop, or an error, ends the query and releases the connection.
 
 `stream()` throws for queries that need the whole result: writes, `first()` (and `findById()`, `findOne()`), `page()`, `range()`, `runAfter()` and `throwIfNotFound()`, `withGraphFetched()` and `withGraphJoined()`, a model class with a static `afterFind()` hook, and `$relatedQuery()` of a model class with [relatedFindQueryMutates](/api/model/static-properties.html#static-relatedfindquerymutates). See the [streaming recipe](/recipes/streaming.html) for the drivers and for streaming in a transaction.
+
+##### Arguments
+
+| Argument | Type   | Description |
+| -------- | ------ | ----------- |
+| options  | Object | Optional. Passed to the stream of the driver, as knex's `stream(options)` does: `highWaterMark`, how many rows the stream holds before it waits for the loop, and on PostgreSQL the options of `pg-query-stream`, like `batchSize`. SQLite reads the whole result first and ignores them. |
 
 ##### Return value
 
@@ -1157,10 +1184,10 @@ console.log(result.total); // --> 3341
 ## first()
 
 ```js
-queryBuilder = queryBuilder.first();
+queryBuilder = queryBuilder.first(...columns);
 ```
 
-If the result is an array, selects the first item.
+If the result is an array, selects the first item. The columns are selected as with [select()](/api/query-builder/find-methods.html#select), as in knex: `first('id', 'title')` is `select('id', 'title').first()`. Before 5.5.3 they were ignored.
 
 NOTE: This doesn't add `limit 1` to the query by default. You can override the [Model.useLimitInFirst](/api/model/static-properties.html#static-uselimitinfirst) property to change this behaviour.
 
@@ -1178,6 +1205,8 @@ Also see [findById](/api/query-builder/find-methods.html#findbyid) and [findOne]
 const firstPerson = await Person.query().first();
 
 console.log(firstPerson.name);
+
+const firstMovie = await Movie.query().orderBy('releaseYear').first('id', 'title');
 ```
 
 ## throwIfNotFound()
