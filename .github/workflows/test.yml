@@ -160,3 +160,43 @@ jobs:
           cp .env.example .env
           npm run migrate
           npm test
+
+  example-admin:
+    # examples/admin against this checkout and its soft delete plugin: both
+    # packed and installed the way an app installs them from npm, this package
+    # under the name objection, as plugins need. On the example's own MySQL.
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: examples/admin
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      - name: Build and pack this checkout and the soft delete plugin
+        working-directory: .
+        run: |
+          npm ci
+          npm pack --pack-destination "$RUNNER_TEMP"
+          (cd packages/objection-soft-delete && npm pack --pack-destination "$RUNNER_TEMP")
+
+      - name: Install the example with the packed packages
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund \
+            "objection@file:$(ls "$RUNNER_TEMP"/abedmurrar-objection-[0-9]*.tgz)" \
+            "@abedmurrar/objection-soft-delete@file:$(ls "$RUNNER_TEMP"/abedmurrar-objection-soft-delete-*.tgz)"
+
+      - name: Start MySQL
+        run: npm run db:up
+
+      - name: Migrate, seed and test
+        run: |
+          cp .env.example .env
+          npm run setup
+          npm test

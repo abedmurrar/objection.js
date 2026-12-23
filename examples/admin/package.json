@@ -1,0 +1,30 @@
+{
+  "name": "objection-example-admin",
+  "private": true,
+  "description": "An admin list of movies on Express 5 and MySQL with @abedmurrar/objection and its plugins: objection-datatables for the table, @abedmurrar/objection-soft-delete for the reviews.",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "migrate": "knex migrate:latest",
+    "seed": "knex seed:run",
+    "setup": "npm run migrate && npm run seed",
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "DB_NAME=${TEST_DB_NAME:-admin_test} node --test --test-concurrency=1 'test/**/*.test.js'"
+  },
+  "dependencies": {
+    "@abedmurrar/objection-soft-delete": "^1.0.3",
+    "express": "^5.3.0",
+    "knex": "^3.3.0",
+    "mysql2": "^3.27.0",
+    "objection": "npm:@abedmurrar/objection@^5.5.3",
+    "objection-datatables": "^3.1.0"
+  },
+  "overrides": {
+    "objection": "$objection"
+  }
+}
