@@ -1,4 +1,8 @@
-import { QueryBuilderOperationSupport } from './QueryBuilderOperationSupport';
+import {
+  QueryBuilderOperationSupport,
+  HavingSelector,
+  GroupBySelector,
+} from './QueryBuilderOperationSupport';
 import { isSqlite, isMsSql } from '../utils/knexUtils';
 
 import { KnexOperation } from './operations/KnexOperation';
@@ -16,9 +20,6 @@ import { WhereInCompositeMsSqlOperation } from './operations/whereInComposite/Wh
 import { WhereJsonHasOperation } from './operations/jsonApi/WhereJsonHasOperation';
 import { WhereJsonNotObjectOperation } from './operations/jsonApi/WhereJsonNotObjectOperation';
 import type { KnexInstance } from './operations/types';
-
-const HavingSelector = /^(having|orHaving|andHaving)/;
-const GroupBySelector = /^groupBy/;
 
 class QueryBuilderBase extends QueryBuilderOperationSupport {
   // Defined on the prototype below.

@@ -347,6 +347,24 @@ module.exports = (session) => {
         });
       }
 
+      if (session.isPostgres() || session.isSqlite()) {
+        it('should take the columns to return second, like knex', async () => {
+          const inserted = await Model1.query().insert({ model1Prop1: 'hello 3' }, '*');
+          expect(inserted).to.be.a(Model1);
+          expect(inserted.$toJson()).to.eql({
+            id: 3,
+            model1Id: null,
+            model1Prop1: 'hello 3',
+            model1Prop2: null,
+          });
+
+          const patched = await Model1.query()
+            .patch({ model1Prop2: 7 }, ['id', 'model1Prop2'])
+            .where('id', 3);
+          expect(patched.map((it) => it.$toJson())).to.eql([{ id: 3, model1Prop2: 7 }]);
+        });
+      }
+
       it('should validate', (done) => {
         const ModelWithSchema = subClassWithSchema(Model1, {
           type: 'object',

@@ -3,7 +3,7 @@
 ## insert()
 
 ```js
-queryBuilder = queryBuilder.insert(modelsOrObjects);
+queryBuilder = queryBuilder.insert(modelsOrObjects, returning, returningOptions);
 ```
 
 Creates an insert query.
@@ -34,6 +34,8 @@ See [Batch inserts](/fork/mysql.md#batch-inserts).
 | Argument        | Type                                                                                                           | Description       |
 | --------------- | -------------------------------------------------------------------------------------------------------------- | ----------------- |
 | modelsOrObjects | Object&nbsp;&#124;&nbsp;[Model](/api/model/)&nbsp;&#124;&nbsp;Object[]&nbsp;&#124;&nbsp;[Model](/api/model/)[] | Objects to insert |
+| returning       | string&nbsp;&#124;&nbsp;string[]                                                                               | Optional. The columns to return, as in knex: `insert(movie, '*')` is `insert(movie).returning('*')`. See [returning()](/api/query-builder/find-methods.html#returning) |
+| returningOptions | Object                                                                                                        | Optional. The options of [returning()](/api/query-builder/find-methods.html#returning) |
 
 ##### Return value
 
@@ -166,7 +168,7 @@ Exactly like [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) b
 ## patch()
 
 ```js
-queryBuilder = queryBuilder.patch(modelOrObject);
+queryBuilder = queryBuilder.patch(modelOrObject, returning, returningOptions);
 ```
 
 Creates a patch query.
@@ -190,6 +192,8 @@ This generates an SQL `update` query. While there's also the [update](/api/query
 | Argument      | Type                                         | Description      |
 | ------------- | -------------------------------------------- | ---------------- |
 | modelOrObject | Object&nbsp;&#124;&nbsp;[Model](/api/model/) | The patch object |
+| returning | string&nbsp;&#124;&nbsp;string[] | Optional. The columns to return, as in knex: `patch(data, '*')` is `patch(data).returning('*')`, and the query returns the rows in place of their number |
+| returningOptions | Object | Optional. The options of [returning()](/api/query-builder/find-methods.html#returning) |
 
 ##### Return value
 
@@ -428,7 +432,7 @@ await Movie.transaction(async (trx) => {
 ## update()
 
 ```js
-queryBuilder = queryBuilder.update(modelOrObject);
+queryBuilder = queryBuilder.update(modelOrObject, returning, returningOptions);
 ```
 
 Creates an update query.
@@ -444,6 +448,8 @@ The return value of the query will be the number of affected rows. If you want t
 | Argument      | Type                                         | Description       |
 | ------------- | -------------------------------------------- | ----------------- |
 | modelOrObject | Object&nbsp;&#124;&nbsp;[Model](/api/model/) | The update object |
+| returning | string&nbsp;&#124;&nbsp;string[] | Optional. The columns to return, as in knex: `update(data, '*')` is `update(data).returning('*')`, and the query returns the rows in place of their number |
+| returningOptions | Object | Optional. The options of [returning()](/api/query-builder/find-methods.html#returning) |
 
 ##### Return value
 

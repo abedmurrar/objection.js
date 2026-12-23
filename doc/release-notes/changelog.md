@@ -4,6 +4,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Bug fixes
+
+- [clear()](/api/query-builder/other-methods.md#clear) takes knex's names of the parts of a query: `clear('order')` removes `orderBy()` and `orderByRaw()`, `clear('join')` every join, `leftJoin()` and `joinRelated()` too, `clear('with')` also `withRecursive()`, and `'group'`, `'having'`, `'union'`, `'columns'` and `'hintComments'` work. They did nothing, or removed only the calls of that exact name. `clear('select')` and `clear('where')` now remove what `clearSelect()` and `clearWhere()` remove, like `count()` and `whereIn()`; `clear(/^where$/)` removes only `where()`. Other names still select the operations of that name, like `clear('orderBy')`.
+- Arguments of knex that were dropped work: [first('id', 'title')](/api/query-builder/other-methods.md#first) selects its columns, [insert(data, returning)](/api/query-builder/mutate-methods.md#insert), `update()` and `patch()` take the columns to return second, and the options of `returning()` third, and [stream(options)](/api/query-builder/other-methods.md#stream) passes `highWaterMark` or `pg-query-stream`'s `batchSize` to the driver, without changing the object. Options that aren't an object throw. The typings take them.
+
 ## 5.5.2 (2026-12-22)
 
 ### Bug fixes

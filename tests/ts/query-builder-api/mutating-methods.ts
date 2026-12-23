@@ -1,7 +1,7 @@
 import { raw, ref } from '../../../';
 import { Movie } from '../fixtures/movie';
 import { Person } from '../fixtures/person';
-import { expectType } from '../_utils/expect';
+import { type Equal, type Expect, expectType } from '../_utils/expect';
 
 (async () => {
   await Person.query().insert({ firstName: 'Jennifer', lastName: 'Lawrence' });
@@ -190,6 +190,33 @@ import { expectType } from '../_utils/expect';
   await Person.query().decrement({ age: 1 });
   // @ts-expect-error the amounts of the object are numbers
   await Person.query().increment({ age: 'one' });
+
+  // The columns to return can come second, as in knex, with the type of
+  // `returning()`.
+  const inserted = await Person.query().insert({ firstName: 'Jennifer' }, '*');
+  const insertedReturning = await Person.query().insert({ firstName: 'Jennifer' }).returning('*');
+  type _inserted = Expect<Equal<typeof inserted, typeof insertedReturning>>;
+  const insertedMany = await Person.query().insert(
+    [{ firstName: 'Jennifer' }],
+    ['id', 'firstName'],
+  );
+  const insertedManyReturning = await Person.query()
+    .insert([{ firstName: 'Jennifer' }])
+    .returning(['id', 'firstName']);
+  type _insertedMany = Expect<Equal<typeof insertedMany, typeof insertedManyReturning>>;
+  const patched = await Person.query().patch({ age: 30 }, '*').where('id', 1);
+  const patchedReturning = await Person.query().patch({ age: 30 }).returning('*').where('id', 1);
+  type _patched = Expect<Equal<typeof patched, typeof patchedReturning>>;
+  const updated = await Person.query().update({ lastName: 'Lawrence', age: 30 }, ['id'], {
+    includeTriggerModifications: true,
+  });
+  const updatedReturning = await Person.query()
+    .update({ lastName: 'Lawrence', age: 30 })
+    .returning(['id'], { includeTriggerModifications: true });
+  type _updated = Expect<Equal<typeof updated, typeof updatedReturning>>;
+  expectType<number>()(await Person.query().patch({ age: 30 }));
+  // @ts-expect-error the columns to return are names or raw()
+  await Person.query().patch({ age: 30 }, 30);
 
   await Person.query().truncate();
 })();
