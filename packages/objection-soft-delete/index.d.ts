@@ -49,7 +49,7 @@ declare namespace softDelete {
     withDeleted(): this;
     /** Finds only the deleted rows. */
     onlyDeleted(): this;
-    /** Clears the column of the rows, which makes them visible again. */
+    /** Clears the column of the deleted rows, which makes them visible again. Resolves to the number restored. */
     restore(): this['~count'];
     /** Deletes the rows for real. */
     hardDelete(): this['~count'];

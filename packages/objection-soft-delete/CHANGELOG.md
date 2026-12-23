@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `restore()` only changes the deleted rows, and resolves to the number it restored. It patched every row of its query, so `Review.query().findById(2).restore()` resolved to 1 for a review that was never deleted, and an admin page couldn't tell a restore from nothing to restore. `onlyDeleted()` didn't change that, as only finds were filtered.
+
 ## 1.0.3 (2026-12-22)
 
 - Finds with `orWhere()` no longer bring back deleted rows: `Review.query().where('score', 9).orWhere('score', 7)` found the deleted reviews with a score of 7, since the plugin's `deletedAt is null` wasn't grouped apart from the query's conditions. The fix is in `@abedmurrar/objection` 5.2.6, which this version needs.

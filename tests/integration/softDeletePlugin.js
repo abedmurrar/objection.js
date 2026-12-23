@@ -147,10 +147,32 @@ module.exports = (session) => {
 
     it('restore() clears the column', async () => {
       await Review.query().deleteById(1);
-      await Review.query().findById(1).restore();
+      const count = await Review.query().findById(1).restore();
 
+      expect(count).to.equal(1);
       expect(await deletedAt(1)).to.equal(null);
       expect((await Review.query().findById(1)).score).to.equal(9);
+    });
+
+    it('restore() counts only the deleted rows that it restores', async () => {
+      await Review.query().deleteById(1);
+
+      // Reviews 2 and 3 were never deleted.
+      expect(await Review.query().restore()).to.equal(1);
+      expect(await Review.query().findById(2).restore()).to.equal(0);
+      expect(await Review.query().findById(1).restore()).to.equal(0);
+      expect(await Review.query().onlyDeleted().findById(1).restore()).to.equal(0);
+      expect(ids(await Review.query())).to.eql([1, 2, 3]);
+    });
+
+    it('restore() of a relation, and of a model with an alias', async () => {
+      await Movie.query().deleteById(2);
+      await Review.query().delete();
+
+      expect(await Movie.relatedQuery('reviews').for(1).restore()).to.equal(2);
+      expect(ids(await Review.query())).to.eql([1, 2]);
+      expect(await Movie.query().alias('m').restore()).to.equal(1);
+      expect(ids(await Movie.query())).to.eql([1, 2]);
     });
 
     it('hardDelete() deletes the row, and only for its query', async () => {
