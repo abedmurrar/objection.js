@@ -13,6 +13,10 @@ _NOTE:_ The following patterns don't work if you have a large amount of tenants 
 When the tenants share the tables, with a `tenantId` column in each, a [named filter](/recipes/named-filters.md) like `Person.query().filters({ tenant: req.user.tenantId })` keeps their rows apart in that query and every query it starts: eager loading, joins, graph operations and subqueries.
 :::
 
+::: tip A whole app
+[`examples/tenants`](https://github.com/abedmurrar/objection.js/tree/main/examples/tenants) runs this pattern on MySQL with tests: the tenants and their API keys in a control database, a database created and migrated for each new tenant, and pools that hold no connection while their tenant has no requests.
+:::
+
 ## Model binding pattern
 
 If you have a different database for each tenant, a useful pattern is to add a middleware that adds the models to `req.models` hash and then _always_ use the models through `req.models` instead of requiring them directly. What [bindKnex](/api/model/static-methods.html#static-bindknex) method actually does is that it creates an anonymous subclass of the model class and sets its knex connection. That way the database connection doesn't change for the other requests that are currently being executed.
