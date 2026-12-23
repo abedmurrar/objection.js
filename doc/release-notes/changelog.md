@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Bug fixes
+
+- [timeout()](/api/query-builder/other-methods.md#timeout) and [options()](/api/query-builder/other-methods.md#options) reach the queries that a query starts: those of `insertGraph()` and `upsertGraph()`, the relations of `withGraphFetched()`, the fetch of `insertAndFetch()` and the other `*AndFetch*()` methods, the count of `page()` and `relate()` of the static `relatedQuery()`. They reached only the first query, or none, so `timeout(ms, { cancel: true })` didn't bound a graph. A query with its own `timeout()` or `options()`, like one in `modifyGraph()`, keeps them.
+
 ## 5.5.2 (2026-12-22)
 
 ### Bug fixes

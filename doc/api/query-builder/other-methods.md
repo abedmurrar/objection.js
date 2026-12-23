@@ -1221,7 +1221,19 @@ try {
 
 ## timeout()
 
-See [knex documentation](https://knexjs.org/guide/query-builder.html#timeout)
+```js
+queryBuilder = queryBuilder.timeout(milliseconds, { cancel });
+```
+
+Rejects the query with a `KnexTimeoutError` when it takes longer than the time, and with `{ cancel: true }` cancels it in the database too. See [knex documentation](https://knexjs.org/guide/query-builder.html#timeout).
+
+The timeout applies to each query that the query runs, also those it starts: the queries of [insertGraph()](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph()](/api/query-builder/mutate-methods.html#upsertgraph), those of the relations of [withGraphFetched()](/api/query-builder/eager-methods.html#withgraphfetched), the fetch of `insertAndFetch()` and the `*AndFetch*()` methods, and the count of [page()](#page). A query that has its own `timeout()`, like one in `modifyGraph()`, keeps it. Each query gets the whole time: the time bounds each query, not all of them together.
+
+```js
+const people = await Person.query()
+  .withGraphFetched('movies.reviews')
+  .timeout(2000, { cancel: true });
+```
 
 ##### Return value
 
@@ -1242,6 +1254,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#connection)
 ## options()
 
 Passes options to the database driver, like `{ nestTables: true }` for mysql2. See [knex documentation](https://knexjs.org/guide/query-builder.html#options)
+
+Like [timeout()](#timeout), the options reach the queries that the query starts, unless a query has its own `options()`.
 
 ##### Return value
 
