@@ -62,7 +62,10 @@ import type { KnexLike, ModelClass, Operation } from './QueryBuilderOperationSup
 import type { FindOptions } from './operations/types';
 import { HookBits, QueryBuilderOperation } from './operations/QueryBuilderOperation';
 import type { HookName, PhaseHookName } from './operations/QueryBuilderOperation';
-import type { OperationsSummary } from './QueryBuilderOperationSupport';
+import type {
+  OperationsSummary,
+  QueryBuilderOperationSupport,
+} from './QueryBuilderOperationSupport';
 import type { InstanceUpdateOperation } from './operations/InstanceUpdateOperation';
 import type { RelationOperationOptions } from '../relations/Relation';
 import { filterJoinedWrite } from './operations/filterJoinedWriteByIds';
@@ -700,6 +703,11 @@ class QueryBuilder extends QueryBuilderBase {
 
     if (this.internalOptions().debug) {
       countQuery.debug();
+    }
+
+    // The count is a query of its own, so it needs the settings of this query.
+    if (builder.internalContext().knexSettings) {
+      applyKnexSettings(builder, countQuery, true, true);
     }
 
     const result = isTracing()
@@ -2310,6 +2318,10 @@ function buildKnexQuery(
 ): KnexLike {
   knexBuilder = builder.executeOnBuildKnex(knexBuilder);
 
+  if (builder._parentQuery !== null && builder.internalContext().knexSettings) {
+    knexBuilder = inheritKnexSettings(builder, knexBuilder);
+  }
+
   const fromOperation = builder.operationsSummary().lastFromOperation;
 
   if (!builder.isPartial()) {
@@ -2327,6 +2339,50 @@ function buildKnexQuery(
     ) {
       knexBuilder = setDefaultSelect(builder, knexBuilder);
     }
+  }
+
+  return knexBuilder;
+}
+
+// `timeout()` and `options()` reach the queries that a query starts, like those
+// of `insertGraph()`, the relations of `withGraphFetched()` or the fetch of
+// `insertAndFetch()`: a query without its own takes those of the nearest query
+// it was started from.
+function inheritKnexSettings(builder: QueryBuilder, knexBuilder: KnexLike): KnexLike {
+  return applyKnexSettings(
+    builder._parentQuery,
+    knexBuilder,
+    !builder.has('timeout'),
+    !builder.has('options'),
+  );
+}
+
+// Calls knex's `timeout()` and `options()` with the arguments of the nearest of
+// `query` and the queries it was started from that has them.
+function applyKnexSettings(
+  query: QueryBuilderOperationSupport | null,
+  knexBuilder: KnexLike,
+  timeout: boolean,
+  options: boolean,
+): KnexLike {
+  while (query !== null && (timeout || options)) {
+    if (timeout) {
+      const op = query.findOperation('timeout') as KnexOperation | null;
+
+      if (op !== null) {
+        knexBuilder = knexBuilder.timeout(...(op.args as unknown[]));
+        timeout = false;
+      }
+    }
+
+    if (options) {
+      query.forEachOperation('options', (op) => {
+        knexBuilder = knexBuilder.options(...((op as KnexOperation).args as unknown[]));
+        options = false;
+      });
+    }
+
+    query = query._parentQuery;
   }
 
   return knexBuilder;

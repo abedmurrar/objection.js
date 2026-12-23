@@ -511,6 +511,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   options(...args: unknown[]): this {
+    this.internalContext().knexSettings = true;
     return this.addOperation(new KnexOperation('options'), args);
   }
 
@@ -519,6 +520,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   timeout(...args: unknown[]): this {
+    this.internalContext().knexSettings = true;
     return this.addOperation(new KnexOperation('timeout'), args);
   }
 
