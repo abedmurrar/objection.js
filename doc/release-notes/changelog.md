@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Examples
+
+- [`examples/tenants`](https://github.com/abedmurrar/objection.js/tree/main/examples/tenants): a movie catalog for many tenants on Express 5 and MySQL 8.4, with a database for each tenant. The models are bound to the tenant of the request's API key with `bindKnex()`, the tenants and the hashes of their keys are in a control database, and a new tenant gets its database created and migrated, with what was made removed again if a step fails. The tests run in CI against the packed package, like `examples/movies`.
+
 ## 5.5.3 (2026-12-23)
 
 ### Bug fixes
