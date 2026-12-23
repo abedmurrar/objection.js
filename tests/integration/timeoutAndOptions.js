@@ -138,6 +138,21 @@ module.exports = (session) => {
       }
     });
 
+    // With `useSqlCache`, the SQL of a shape is cached with what knex's `toSQL()`
+    // returns, which has the timeout and the options.
+    it('the queries of one shape get the settings of their own query only', async () => {
+      const run = (query) => query.withGraphFetched('model1Relation2').findById(1);
+      const relationQuery = (queries) => queries.find((it) => /model2/.test(it.sql));
+
+      const withSettings = await settingsOf(() => run(Model1.query().timeout(5000)));
+      const without = await settingsOf(() => run(Model1.query()));
+      const withSettingsAgain = await settingsOf(() => run(Model1.query().timeout(5000)));
+
+      expect(relationQuery(withSettings).timeout).to.equal(5000);
+      expect(relationQuery(without).timeout).to.equal(false);
+      expect(relationQuery(withSettingsAgain).timeout).to.equal(5000);
+    });
+
     if (session.isMySql() || session.isPostgres()) {
       it('timeout() should end a slow query of a relation', async () => {
         const sleep = session.isPostgres() ? '(select pg_sleep(1)) is not null' : 'sleep(1) = 0';

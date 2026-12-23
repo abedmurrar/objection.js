@@ -81,7 +81,7 @@ function buildCachedKnexQuery(
 ): KnexLike {
   const knex = builder.knex();
   const config = (knex as { client?: { config?: object } }).client?.config;
-  const shape = config ? readShape(builder) : null;
+  const shape = config && !inheritsKnexSettings(builder) ? readShape(builder) : null;
 
   if (shape === null) {
     return build(builder);
@@ -107,6 +107,20 @@ function buildCachedKnexQuery(
   }
 
   return cachedKnexQuery(knex, compiled, values);
+}
+
+// Whether the query gets the `timeout()` or `options()` of a query it was
+// started from. They are in what knex's `toSQL()` returns, so the cached SQL of
+// the shape would have them, or not, for every query of the shape. Its own
+// `timeout()` and `options()` make a shape that isn't cached.
+function inheritsKnexSettings(builder: QueryBuilder): boolean {
+  for (let query = builder._parentQuery; query !== null; query = query._parentQuery) {
+    if (query.has('timeout') || query.has('options')) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function cacheOf(config: object, modelClass: ModelClass): BoundedCache<CompiledSql | null> {
