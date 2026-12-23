@@ -8,6 +8,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [`examples/jobs`](https://github.com/abedmurrar/objection.js/tree/main/examples/jobs): two jobs over a table of 200,000 movies on MySQL 8.4. An export with `stream()` and `fetchGraph()` for each batch used 146 MB, where one query with `withGraphFetched()` used 600 MB. A batch update with `cursorPage()` and `patchMany()` saves its cursor in the transaction of each page, so it carries on after a crash. Its README also shows why to run `ANALYZE TABLE` after a bulk load into new tables: without it, the first export took 46 s instead of 3.4 s. CI runs its tests like the other examples.
 
+## 5.6.1 (2026-12-23)
+
+### Bug fixes
+
+- The typings take what knex takes: [forUpdate()](/api/query-builder/find-methods.md#forupdate), `forShare()`, `forNoKeyUpdate()` and `forKeyShare()` take the tables to lock, as names, model classes or an array; `connection()` takes a connection of the driver, not a knex instance; `debug()` takes `enabled`; and [transaction(knex, callback, config)](/api/objection/#transaction) takes knex's config, like `{ isolationLevel: 'serializable' }`, which it already passed on.
+- `debug(false)` turns debugging off, as in knex. It turned it on.
+- `forShare(['movies'])`, `forNoKeyUpdate()` and `forKeyShare()` with an array of tables compiled to `for share of "movies" as "0"` on PostgreSQL, a syntax error, as knex 3.3 takes an array only in `forUpdate()`. The tables are passed to knex one by one.
+
 ## 5.6.0 (2026-12-23)
 
 ### Features
