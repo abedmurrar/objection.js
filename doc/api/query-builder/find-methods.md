@@ -249,6 +249,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#forshare)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#fornokeyupdate)
 
+Only PostgreSQL has this lock. On MySQL and MariaDB, knex 3.3 throws `this[this.single.lock] is not a function` when the query is built. SQLite has no row locks and leaves it out. Use [forUpdate()](#forupdate) or [forShare()](#forshare) there.
+
 ##### Return value
 
 | Type                                | Description                        |
@@ -258,6 +260,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#fornokeyupd
 ## forKeyShare()
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#forkeyshare)
+
+Only PostgreSQL has this lock. On MySQL and MariaDB, knex 3.3 throws `this[this.single.lock] is not a function` when the query is built. SQLite has no row locks and leaves it out. Use [forUpdate()](#forupdate) or [forShare()](#forshare) there.
 
 ##### Return value
 
@@ -345,7 +349,14 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#fromraw)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#updatefrom)
 
-Only works on postgres. See [knex methods](/fork/knex.md#new-methods) for an example.
+Only works on postgres. On MySQL, MariaDB and SQLite, knex 3.3 throws `Cannot read properties of undefined (reading 'apply')` when the query is built. A join in the update works on every database: `patch().join()` compiles to `update ... inner join ... set ...` on MySQL, and to a `where id in (select ...)` subquery on the others. See [knex methods](/fork/knex.md#new-methods) for an example.
+
+```js
+await Movie.query()
+  .patch({ studioId: 1 })
+  .join('studios', 'studios.id', 'movies.studioId')
+  .where('studios.country', 'USA');
+```
 
 ##### Return value
 
@@ -1142,6 +1153,8 @@ queryBuilder = queryBuilder.hintComment(['NO_ICP(people)']);
 ```
 
 Adds optimizer hints to the query: `select /*+ NO_ICP(people) */ ...`. MySQL and Oracle use the hints. Other databases read them as plain comments. Takes a string or an array of strings. See [knex documentation](https://knexjs.org/guide/query-builder.html#hintcomment) and [knex methods](/fork/knex.md#new-methods).
+
+The hints reach only selects: knex 3.3 leaves them out of updates and deletes on every database, so `patch().hintComment()` sends no hint.
 
 ##### Return value
 

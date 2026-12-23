@@ -106,9 +106,9 @@ having (COUNT(*) >= 2) and SUM("movies"."runtimeMinutes") between 100 and 300 or
 | `upsert()`                             | `insert(...).onConflict(columns).merge()`. See below.                                                                   |
 | `pluck(column)`                        | `select(column)` and `map()`. It was removed in objection 3.                                                            |
 | `clearCounters()`                      | Nothing: `increment()` and `decrement()` are patches in objection.                                                      |
-| `stream()`, `pipe()`                   | `toKnexQuery().stream()`. Streams return rows, not models.                                                              |
+| `pipe()`                               | [stream()](/api/query-builder/other-methods.md#stream), which yields models: `Readable.from(query.stream()).pipe(...)`. |
 | `toSQL()`, `toQuery()`                 | `toKnexQuery().toSQL()`, or `toKnexQuery().toQuery()`                                                                   |
-| `queryContext()`                       | `context()`                                                                                                             |
+| `queryContext()`                       | `onBuildKnex((knexBuilder) => knexBuilder.queryContext(ctx))`, which reaches knex's `wrapIdentifier` and `postProcessResponse`. Objection's `context()` doesn't reach them. |
 | `rank()`, `denseRank()`, `rowNumber()` | `fn.rank()`, `fn.denseRank()` and `fn.rowNumber()` with `over()`. See [Expressions](./expressions.md#window-functions). |
 
 ### Upserts

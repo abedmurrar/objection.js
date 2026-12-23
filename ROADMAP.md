@@ -59,7 +59,6 @@ Found on 2026-12-22 by comparing knex 3.3 with the fork (the report "Knex featur
 | 12 | `[ ]` **`clear()` takes knex's names**: `clear('order')` and `clear('columns')` do nothing, `clear('join')` leaves `leftJoin()`, `clear('with')` leaves `withRecursive()`. | small | reproduced |
 | 13 | `[ ]` **Arguments dropped without an error**: `first('id')` drops the columns, `insert(data, returning)` the second argument, and `stream()` takes no options for the driver (`highWaterMark`, `batchSize`). | small | reproduced |
 | 14 | `[ ]` **Typings that differ from knex**: `forUpdate()`, `forShare()`, `forNoKeyUpdate()` and `forKeyShare()` take table names; `connection()` takes a driver connection; `debug()` takes `enabled`; `transaction(knex, callback, config)` takes the config. | small | read in the typings |
-| 15 | `[ ]` **Docs**: `queryContext()` says to use `context()`, which never reaches knex's `wrapIdentifier` or `postProcessResponse`; on MySQL, `forNoKeyUpdate()` and `forKeyShare()` crash in knex, `hintComment()` is dropped on writes, and `updateFrom()` fails (use `patch().join()`). | small | reproduced |
 
 Bugs of knex 3.3 found the same way, for an issue or pull request to knex: `whereJsonHasNone()` is broken on every dialect, `forNoKeyUpdate()` and `forKeyShare()` crash on MySQL, hints are dropped on writes, and `FOR UPDATE OF` is dropped on MySQL.
 
