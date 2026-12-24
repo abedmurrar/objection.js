@@ -220,6 +220,7 @@ export default defineConfig({
           'sql-cache': 'Caching the SQL of small queries',
           streaming: 'Streaming',
           tracing: 'Tracing',
+          'n-plus-one-queries': 'Finding N+1 queries',
         }),
       ],
 
