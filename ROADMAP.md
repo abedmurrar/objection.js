@@ -88,19 +88,19 @@ The type of `toJSON()` became recursive in 5.0.0.
 
 ## Examples
 
-The projects in [`examples/`](examples) are small and old: two Koa APIs from 2015, a one-file script and two plugin samples. They should look like real projects that someone could copy as a start, and stay working.
+The projects in [`examples/`](examples) look like real projects that someone could copy as a start, and CI runs each of them against every change. Nothing is planned here now.
 
 Shipped: item 4, the old `koa`, `koa-ts` and `minimal` examples removed, with the getting started guide pointing at `examples/movies` and `examples/fastify-ts`; and item 3, [`examples/tenants`](examples/tenants), a database for each tenant with `bindKnex()`, [`examples/jobs`](examples/jobs), an export with `stream()` and a resumable batch update with `cursorPage()`, [`examples/admin`](examples/admin), an admin list with the DataTables and soft delete plugins, [`examples/fastify-ts`](examples/fastify-ts), a typed API on Fastify, TypeScript and PostgreSQL, and [`examples/plugin`](examples/plugin), the two plugin samples in one, rewritten, each with its CI job.
 
 Shipped in 5.2.5 (#260): item 1, [`examples/movies`](examples/movies), a REST API on Express 5 and MySQL 8.4 with the schema of the docs, and item 5, the `example-movies` CI job that packs this checkout, installs it into the example and runs its tests.
 
-| # | Item | Size | Notes |
-| --- | --- | --- | --- |
-| 2 | `[ ]` **The layout of a real project** for every new example, as in `examples/movies`: `src/` with `db/` (the knex connection and its configuration), `models/`, `services/` or `routes/`; `migrations/` and `seeds/`; `.env.example`; a `docker-compose.yml` for its database; tests; a README that starts it in a few commands. | medium | Applies to the examples of item 3, each with a CI job like `example-movies`. |
+Item 2, the layout of a real project (`src/`, migrations and seeds, `.env.example`, a `docker-compose.yml`, tests, and a README that starts it in a few commands), is what every app example above has. `examples/plugin` is a library, so it has tests on SQLite in memory instead.
 
 ## Order of work
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-1. Examples item 1, the movie database, with items 2 and 5.
-2. Examples item 3, one example at a time, then item 4.
+1. Features item 3, running a transaction again after a deadlock or a serialization failure.
+2. Fixes item 9, `INSERT ... SELECT`.
+
+The examples, items 1 to 5, shipped from 5.2.5 to 2026-12-24.
