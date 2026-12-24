@@ -44,7 +44,7 @@ module.exports = (session) => {
     if (isMySql || isPostgres) {
       // Two transactions that lock rows 1 and 2 in opposite order, each waiting
       // until the other has its first row: a deadlock. The database fails one.
-      async function deadlock(config) {
+      const deadlock = async (config) => {
         const runs = { a: 0, b: 0 };
         const firstLocks = [signal(), signal()];
 
@@ -67,7 +67,7 @@ module.exports = (session) => {
         ]);
 
         return { runs, results };
-      }
+      };
 
       it('without attempts, a deadlock fails one of the transactions', async () => {
         const { runs, results } = await deadlock(undefined);
@@ -119,7 +119,7 @@ module.exports = (session) => {
     if (isPostgres) {
       // Write skew: each reads the row the other writes. Postgres fails one of
       // two serializable transactions like these with 40001.
-      async function writeSkew(config) {
+      const writeSkew = async (config) => {
         const runs = { a: 0, b: 0 };
         const reads = [signal(), signal()];
 
@@ -143,7 +143,7 @@ module.exports = (session) => {
         ]);
 
         return { runs, results };
-      }
+      };
 
       it('without attempts, a serialization failure fails one of the transactions', async () => {
         const { results } = await writeSkew({});
