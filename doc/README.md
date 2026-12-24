@@ -100,4 +100,4 @@ What you don't get:
 
 Looking for how to do something? [Find a recipe](/recipes/): upserts, soft deletes, locking, reports, trees and more, with code that is tested on every database.
 
-The best way to get started is the [example project](https://github.com/abedmurrar/objection.js/tree/main/examples/koa). There's also a [TypeScript version](https://github.com/abedmurrar/objection.js/tree/main/examples/koa-ts).
+The best way to get started is the [example project](https://github.com/abedmurrar/objection.js/tree/main/examples/movies), a movie database API on Express 5 and MySQL. There's also a [TypeScript version](https://github.com/abedmurrar/objection.js/tree/main/examples/fastify-ts), on Fastify and PostgreSQL.
