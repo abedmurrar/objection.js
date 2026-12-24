@@ -1,63 +1,90 @@
 'use strict';
 
-// Objection.js plugins are class mixins. Read this excellent article for detailed description:
-// http://justinfagnani.com/2015/12/21/real-mixins-with-javascript-classes/
+// A plugin that records who created and who last changed each row. The
+// session, like the logged-in user of a request, is given to a query with
+// `.session()`, and the hooks write it into the row.
 //
-// A plugin should be a function that takes a model class as an argument. A plugin then needs to
-// extends that model and return it. A plugin should never modify the model directly!
-module.exports = (Model) => {
-  // If your plugin extends the QueryBuilder, you need to extend `Model.QueryBuilder`
-  // since it may have already been extended by other plugins.
-  class SessionQueryBuilder extends Model.QueryBuilder {
-    // Add a custom method that stores a session object to the query context. In this example
-    // plugin a session represents the logged-in user as in passport.js session.
-    session(session) {
-      // Save the session to the query context so that it will be available in all
-      // queries created by this builder and also in the model hooks. `session` is
-      // not a reserved word or some objection.js concept. You can store any data
-      // to the query context.
-      return this.context({
-        session: session,
-      });
+// A plugin is a mixin: a function that takes a model class and returns a
+// subclass of it. It never changes the class it's given, or `Model`, or
+// `QueryBuilder`: several plugins can then be stacked, in any order.
+//
+// A plugin with options is a function that returns the mixin:
+//
+//   class Movie extends session({ modifiedBy: false })(Model) {}
+
+const DEFAULTS = {
+  createdAt: 'createdAt',
+  createdBy: 'createdBy',
+  modifiedAt: 'modifiedAt',
+  modifiedBy: 'modifiedBy',
+};
+
+function session(options = {}) {
+  // Check the options when the plugin is applied, so that a typo like
+  // `{ createdOn: false }` is an error at startup and not a column that
+  // quietly keeps its default.
+  for (const [name, value] of Object.entries(options)) {
+    if (!Object.hasOwn(DEFAULTS, name)) {
+      throw new TypeError(`session(): unknown option ${JSON.stringify(name)}`);
+    }
+
+    if (value !== false && (typeof value !== 'string' || value === '')) {
+      throw new TypeError(`session(): option ${name} must be a column name or false`);
     }
   }
 
-  // A Plugin always needs to return the extended model class.
-  //
-  // IMPORTANT: Don't give a name for the returned class! This way the returned
-  // class inherits the super class's name (starting from node 8).
-  return class extends Model {
-    // Make our model use the extended QueryBuilder.
-    static get QueryBuilder() {
-      return SessionQueryBuilder;
+  const columns = { ...DEFAULTS, ...options };
+
+  return (Model) => {
+    // Extend the model's own query builder class, not objection's
+    // `QueryBuilder`: another plugin may have extended it already, and its
+    // methods have to stay.
+    class SessionQueryBuilder extends Model.QueryBuilder {
+      // Stores the session in the query context. The context is shared by
+      // all the queries the builder starts, like the inserts of the related
+      // rows in `insertGraph()`, and the hooks get it. `context()` merges, so
+      // other plugins' data in the context stays.
+      session(session) {
+        return this.context({ session });
+      }
     }
 
-    $beforeUpdate(opt, context) {
-      // If you extend existing methods like this one, always remember to call the
-      // super implementation. Check the documentation to see if the function can be
-      // async and prepare for that also.
-      const maybePromise = super.$beforeUpdate(opt, context);
+    // No name for the class: it then has the name of the class it extends,
+    // which objection uses in its error messages.
+    return class extends Model {
+      static QueryBuilder = SessionQueryBuilder;
 
-      return Promise.resolve(maybePromise).then(() => {
+      // Hooks can be async. Always call the super method first: the model, or
+      // another plugin, may have its own.
+      async $beforeInsert(context) {
+        await super.$beforeInsert(context);
+
         if (context.session) {
-          this.modifiedAt = new Date().toISOString();
-          this.modifiedBy = context.session.userId;
+          set(this, columns.createdAt, new Date());
+          // The session wins over what the client sent: a request can't
+          // pretend to be someone else with `{ createdBy: 'x' }`.
+          set(this, columns.createdBy, context.session.userId);
         }
-      });
-    }
+      }
 
-    $beforeInsert(context) {
-      // If you extend existing methods like this one, always remember to call the
-      // super implementation. Check the documentation to see if the function can be
-      // async and prepare for that also.
-      const maybePromise = super.$beforeInsert(context);
+      async $beforeUpdate(opt, context) {
+        await super.$beforeUpdate(opt, context);
 
-      return Promise.resolve(maybePromise).then(() => {
         if (context.session) {
-          this.createdAt = new Date().toISOString();
-          this.createdBy = context.session.userId;
+          set(this, columns.modifiedAt, new Date());
+          set(this, columns.modifiedBy, context.session.userId);
         }
-      });
-    }
+      }
+    };
   };
-};
+}
+
+function set(model, column, value) {
+  if (column !== false) {
+    model[column] = value;
+  }
+}
+
+module.exports = session;
+module.exports.session = session;
+module.exports.default = session;
