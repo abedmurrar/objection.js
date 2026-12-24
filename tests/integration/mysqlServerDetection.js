@@ -48,12 +48,12 @@ module.exports = (session) => {
     after(() => session.knex.schema.dropTableIfExists('MysqlServerDetection'));
 
     // A new mysql2 knex for the server of the session, and the SQL it runs.
-    function connect(config = {}) {
+    function connect(config = {}, connection = {}) {
       const { host, port, user, password, database } = session.knex.client.config.connection;
       const knex = Knex({
         ...config,
         client: 'mysql2',
-        connection: { host, port, user, password, database },
+        connection: { host, port, user, password, database, ...connection },
         pool: { min: 0, max: 3 },
       });
       const queries = [];
@@ -75,6 +75,18 @@ module.exports = (session) => {
       return queries.filter((sql) => /version\(\)/i.test(sql));
     }
 
+    // The query that asks, on MariaDB, how mysql2 returns JSON columns.
+    function jsonQueries(queries) {
+      return queries.filter((sql) => sql.includes(`json_extract('["x"]'`));
+    }
+
+    // The queries of the test, without the questions to the server.
+    function own(queries) {
+      return queries.filter(
+        (sql) => versionQueries([sql]).length === 0 && jsonQueries([sql]).length === 0,
+      );
+    }
+
     async function data(id) {
       const row = await session.knex('MysqlServerDetection').where('id', id).first();
       return typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
@@ -89,11 +101,13 @@ module.exports = (session) => {
         .patch({ 'data:a': { b: 3 } });
 
       expect(numUpdated).to.equal(1);
-      expectJsonSql(queries[0]);
+      expectJsonSql(own(queries)[0]);
       expect(await data(1)).to.eql({ a: { b: 3 }, tags: ['x'] });
       expect(isMariaDb(knex)).to.equal(serverIsMariaDb);
       // knex asked for the version itself when it connected.
       expect(versionQueries(queries)).to.eql([]);
+      // On MariaDB, objection asked once how mysql2 returns JSON columns.
+      expect(jsonQueries(queries)).to.have.length(serverIsMariaDb ? 1 : 0);
     });
 
     it('should run a whereJson method in the first query', async () => {
@@ -102,7 +116,7 @@ module.exports = (session) => {
       const rows = await Doc.query(knex).whereJsonSupersetOf('data:a', { b: 2 }).select('id');
 
       expect(rows.map((it) => it.id)).to.eql([2]);
-      expectJsonSql(queries[0]);
+      expectJsonSql(own(queries)[0]);
     });
 
     it('should cast a value with castJson() in the first query', async () => {
@@ -114,7 +128,7 @@ module.exports = (session) => {
         .orderBy('id');
 
       expect(rows.map((it) => it.id)).to.eql([1, 2]);
-      expectJsonSql(queries[0]);
+      expectJsonSql(own(queries)[0]);
     });
 
     it('should learn the server in a transaction that is the first query', async () => {
@@ -144,6 +158,7 @@ module.exports = (session) => {
         .patch({ 'data:a': { b: 5 } });
 
       expect(versionQueries(queries)).to.have.length(1);
+      expect(jsonQueries(queries)).to.have.length(serverIsMariaDb ? 1 : 0);
       expect(await data(1)).to.eql({ a: { b: 5 }, tags: ['z'] });
     });
 
@@ -165,9 +180,10 @@ module.exports = (session) => {
 
       expect(results[0]).to.equal(1);
       expect(results[1]).to.equal(1);
-      expect(queries).to.have.length(4);
-      queries.forEach(expectJsonSql);
+      expect(own(queries)).to.have.length(4);
+      own(queries).forEach(expectJsonSql);
       expect(versionQueries(queries)).to.eql([]);
+      expect(jsonQueries(queries)).to.have.length(serverIsMariaDb ? 1 : 0);
     });
 
     it("should ask the server with mysql2's own connection pool", async () => {
@@ -193,7 +209,7 @@ module.exports = (session) => {
 
         // knex doesn't ask the server for its version with this pool.
         expect(versionQueries(queries)).to.have.length(1);
-        expectJsonSql(queries[1]);
+        expectJsonSql(own(queries)[0]);
         expect(await data(1)).to.eql({ a: { b: 9 }, tags: ['x'] });
 
         await Doc.query(knex).whereJsonSupersetOf('data:a', { b: 9 }).select('id');
@@ -212,8 +228,64 @@ module.exports = (session) => {
         .findById(1)
         .patch({ 'data:a': { b: 8 } });
 
-      expectJsonSql(queries[0]);
+      expectJsonSql(own(queries)[0]);
       expect(versionQueries(queries)).to.eql([]);
+      expect(jsonQueries(queries)).to.have.length(serverIsMariaDb ? 1 : 0);
+    });
+
+    describe('a json column that holds a string', () => {
+      // A JSON attribute whose schema allows strings keeps a JSON string as it
+      // is. mysql2 3.23 and newer returns MariaDB's JSON columns parsed, unless
+      // `jsonStrings` is set, so objection must know which it got: parsing the
+      // string again turned `'123'` into `123`.
+      class StringDoc extends Model {
+        static get tableName() {
+          return 'MysqlServerDetection';
+        }
+
+        static get jsonAttributes() {
+          return ['data'];
+        }
+
+        static get jsonSchema() {
+          return {
+            type: 'object',
+            properties: { id: { type: 'integer' }, data: { type: ['string', 'object', 'array'] } },
+          };
+        }
+      }
+
+      const values = ['123', 'true', '{"a":1}', '"quoted"', 'plain'];
+
+      beforeEach(async () => {
+        await session.knex('MysqlServerDetection').delete();
+        await session
+          .knex('MysqlServerDetection')
+          .insert(values.map((value, i) => ({ id: i + 1, data: JSON.stringify(value) })));
+      });
+
+      async function read(knex) {
+        const docs = await StringDoc.query(knex).orderBy('id');
+        return docs.map((it) => it.data);
+      }
+
+      it('should read it as it was written, without a version in the config', async () => {
+        expect(await read(connect().knex)).to.eql(values);
+      });
+
+      it('should read it as it was written, with the version in the config', async () => {
+        const { knex } = connect({ version: serverIsMariaDb ? '10.6.0-MariaDB' : '8.0.0' });
+        expect(await read(knex)).to.eql(values);
+      });
+
+      it('should read it as it was written with the jsonStrings option of mysql2', async () => {
+        expect(await read(connect({}, { jsonStrings: true }).knex)).to.eql(values);
+      });
+
+      it('should read it as it was written in a transaction that is the first query', async () => {
+        const { knex } = connect();
+        expect(await knex.transaction((trx) => read(trx))).to.eql(values);
+      });
     });
   });
 };

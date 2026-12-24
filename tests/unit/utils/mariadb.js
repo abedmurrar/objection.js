@@ -7,6 +7,7 @@ const {
   mariaDbReturnsInsertedRows,
   isMySqlServerUnknown,
   learnMySqlServer,
+  driverParsesJson,
 } = require('../../../lib/utils/knexUtils');
 
 describe('MariaDB', () => {
@@ -133,7 +134,8 @@ describe('MariaDB', () => {
 
       expect(isMariaDb(knex)).to.equal(true);
       expect(getMariaDbVersion(knex)).to.eql([10, 6]);
-      expect(isMySqlServerUnknown(knex)).to.equal(false);
+      // How mysql2 returns MariaDB's JSON columns is still to be asked.
+      expect(isMySqlServerUnknown(knex)).to.equal(true);
       // The transactions of the knex know it too.
       expect(isMariaDb(transaction(knex.client))).to.equal(true);
       expect(getMariaDbVersion(transaction(knex.client))).to.eql([10, 6]);
@@ -214,12 +216,85 @@ describe('MariaDB', () => {
       expect(isMySqlServerUnknown(trx)).to.equal(true);
       await learnMySqlServer(trx);
 
-      expect(sql).to.eql(['select version() as version']);
+      // On MariaDB, it also asks how mysql2 returns JSON columns.
+      expect(sql).to.eql([
+        'select version() as version',
+        `select json_extract('["x"]', '$[0]') as j`,
+      ]);
       expect(isMariaDb(trx)).to.equal(true);
       expect(getMariaDbVersion(trx)).to.eql([10, 6]);
       expect(isMySqlServerUnknown(trx)).to.equal(false);
       // The knex of the transaction knows it too.
       expect(isMariaDb({ client: root })).to.equal(true);
+    });
+
+    describe('json columns of mysql2 on MariaDB', () => {
+      // A transaction whose server is MariaDB, and whose driver returns `j` for
+      // the JSON question.
+      function mariaDbTransaction(j, root = mysql2Client()) {
+        return transaction(root, async (query) =>
+          /version/.test(query) ? [[{ version: '10.6.28-MariaDB' }], []] : [[{ j }], []],
+        );
+      }
+
+      it('should take them as parsed when the driver parses the question', async () => {
+        const trx = mariaDbTransaction('x');
+        await learnMySqlServer(trx);
+        expect(driverParsesJson(trx)).to.equal(true);
+        expect(isMySqlServerUnknown(trx)).to.equal(false);
+      });
+
+      it('should take them as text when the driver returns the text', async () => {
+        const trx = mariaDbTransaction('"x"');
+        await learnMySqlServer(trx);
+        expect(driverParsesJson(trx)).to.equal(false);
+        expect(isMySqlServerUnknown(trx)).to.equal(false);
+      });
+
+      it('should take them as text when the question fails', async () => {
+        const trx = transaction(mysql2Client(), async (query) => {
+          if (/version/.test(query)) {
+            return [[{ version: '10.6.28-MariaDB' }], []];
+          }
+          throw new Error('FUNCTION json_extract does not exist');
+        });
+        await learnMySqlServer(trx);
+        expect(isMariaDb(trx)).to.equal(true);
+        expect(driverParsesJson(trx)).to.equal(false);
+      });
+
+      it('should ask with a version in the knex config too', async () => {
+        const sql = [];
+        const knex = {
+          client: mysql2Client({ config: { version: '10.6.0-MariaDB' } }),
+          raw: async (query) => {
+            sql.push(query);
+            return [[{ j: 'x' }], []];
+          },
+        };
+        expect(isMySqlServerUnknown(knex)).to.equal(true);
+        await learnMySqlServer(knex);
+        expect(sql).to.eql([`select json_extract('["x"]', '$[0]') as j`]);
+        expect(driverParsesJson(knex)).to.equal(true);
+        expect(isMySqlServerUnknown(knex)).to.equal(false);
+      });
+
+      it('should not ask on MySQL, and take its json columns as parsed', () => {
+        const knex = { client: mysql2Client({ isMariaDB: false, version: '8.4.0' }) };
+        expect(isMySqlServerUnknown(knex)).to.equal(false);
+        expect(driverParsesJson(knex)).to.equal(true);
+      });
+
+      it("should take them as text with mysql2's jsonStrings option", () => {
+        const knex = {
+          client: mysql2Client({
+            isMariaDB: false,
+            version: '8.4.0',
+            connectionSettings: { jsonStrings: true },
+          }),
+        };
+        expect(driverParsesJson(knex)).to.equal(false);
+      });
     });
 
     it('should ask again when the question fails', async () => {

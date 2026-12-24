@@ -4,6 +4,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- With the `mysql2` driver on MariaDB, a string in a JSON column whose schema allows strings, like `'123'`, was read as the number `123`, and `'{"a":1}'` as an object. mysql2 3.23 and newer returns MariaDB's JSON columns parsed, and objection parsed them a second time. objection now asks, once for each knex config and before its first query, how the driver returns them: `select json_extract('["x"]', '$[0]')` comes back as `x` when it parses them. Older mysql2 versions, and MariaDB before 10.5, return the text, which is parsed as before.
+- mysql2's `jsonStrings` option, which returns JSON columns as text, had the same effect on MySQL the other way around: `'123'` was read as `'"123"'`. objection reads the option from the connection settings of the knex config and parses the text.
+
 ### Docs
 
 - New recipe, [Finding N+1 queries](/recipes/n-plus-one-queries.md): count the queries of a test or a request with the tracing channel and `AsyncLocalStorage`, fail a test when a query runs once for each row of another, and warn about it in development. Its code runs in the tests.

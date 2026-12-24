@@ -449,6 +449,8 @@ What objection learns from the server is kept for each knex instance, and its tr
 
 Set the `version` in the config to build the right SQL before the first query, or to skip the question.
 
+With the `mysql2` driver on MariaDB, objection also asks, once for each knex config, before its first query, whether the driver returns JSON columns parsed: `select json_extract('["x"]', '$[0]')`. mysql2 3.23 and newer does, from the column metadata of MariaDB 10.5 and newer, unless its `jsonStrings` option is set. Older versions return the JSON text. objection needs to know so that a string in a JSON column, like `'123'`, is read as that string, see [JSON columns that hold strings](/recipes/json-string-columns.md). A `version` in the config doesn't skip this question.
+
 ```js
 const knex = Knex({
   client: 'mariadb',
