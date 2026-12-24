@@ -486,7 +486,7 @@ module.exports = (session) => {
         };
 
         const hint =
-          'To insert the rows of a query (INSERT ... SELECT), see the docs of `insert()`.';
+          'To insert the rows of a query (INSERT ... SELECT), use `insertSelect(columns, query)`.';
 
         for (const method of ['insert', 'insertGraph', 'patch', 'update', 'upsertGraph']) {
           it(`${method}() of a query builder throws and writes nothing`, async () => {
@@ -563,17 +563,13 @@ module.exports = (session) => {
         it('the INSERT ... SELECT of the docs inserts the rows of the query', async () => {
           await session.knex('Model1').where('id', 1).update({ model1Prop2: 5 });
 
-          const query = Model1.query()
-            .select('model1Prop1', raw('?? + 30', ['model1Prop2']))
-            .where('id', '<', 2)
-            .toKnexQuery();
-          const { sql, bindings } = query.toSQL();
-
-          await Model1.knex().raw(`insert into ?? (??) ${sql}`, [
-            Model1.getTableName(),
+          const count = await Model1.query().insertSelect(
             ['model1Prop1', 'model1Prop2'],
-            ...bindings,
-          ]);
+            Model1.query()
+              .select('model1Prop1', raw('?? + 30', ['model1Prop2']))
+              .where('id', '<', 2),
+          );
+          expect(count).to.equal(1);
 
           const copied = await session
             .knex('Model1')

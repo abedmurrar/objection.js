@@ -187,7 +187,7 @@ function notPropertyObjectMessage(model: Model, json: unknown): string {
 }
 
 function insertSelectHint(): string {
-  return 'To insert the rows of a query (INSERT ... SELECT), see the docs of `insert()`.';
+  return 'To insert the rows of a query (INSERT ... SELECT), use `insertSelect(columns, query)`.';
 }
 
 function describeValue(value: unknown): string {

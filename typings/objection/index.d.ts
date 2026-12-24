@@ -3626,6 +3626,25 @@ declare namespace Objection {
      */
     delete(): this['~count'];
     deleteById(id: MaybeCompositeId): this['~count'];
+    /**
+     * Inserts the rows of a query in one statement, `insert into table
+     * (columns) select ...`, and returns how many. The columns are the
+     * table's column names, in the order of the query's selects. It runs no
+     * hooks and no validation, and makes no models.
+     *
+     * ```ts
+     * await Movie.query().insertSelect(
+     *   ['title', 'releaseYear'],
+     *   Movie.query().select('title', raw('?? + 30', ['releaseYear'])).where('releaseYear', '<', 1990),
+     * );
+     * ```
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/mutate-methods#insertselect | insertSelect()}
+     */
+    insertSelect(
+      columns: readonly string[],
+      query: AnyQueryBuilder | Knex.QueryBuilder | Raw,
+    ): this['~count'];
 
     // For generic code where the model type isn't known.
     insert<T extends object = never>(insert: NoInfer<T>): this['~one'];

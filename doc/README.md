@@ -56,6 +56,9 @@ features:
   - title: Bulk updates
     details: "patchMany([{ id: 1, runtimeMinutes: 131 }, { id: 2, title: 'Northern Lights' }]) updates each row by its id with its own values, in one statement with every value bound, and runs each row's validation and update hooks. 10,000 rows took 130 ms on MySQL 8.4."
     link: /api/query-builder/mutate-methods#patchmany
+  - title: Copy rows in one statement
+    details: "insertSelect(['title', 'releaseYear'], query) runs insert into movies (title, releaseYear) select ..., with the columns escaped and the values bound, and resolves to the number of inserted rows."
+    link: /api/query-builder/mutate-methods#insertselect
   - title: Safer queries
     details: Escaped JSON field keys (an SQL injection in objection.js 3.1.5), orWhere() that can't match other owners' rows, a for() that is no longer ignored, strict graph writes that throw instead of skipping models, and patches with joins that only change the rows the joins match.
     link: /fork/breaking-changes

@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- [insertSelect(columns, query)](/api/query-builder/mutate-methods.md#insertselect): inserts the rows of a query builder, a knex query builder or a `raw()` in one statement, `insert into table (columns) select ...`, with the columns escaped as identifiers and the values bound, and resolves to the number of inserted rows on MySQL, MariaDB, Postgres and SQLite (knex reads only the id of the first row there). It runs no hooks and no validation, and makes no models. `tableName()` inserts into another table. It throws on `$query()` and relation queries, whose inserts set the keys of the relation, and with `from()`, `table()` or `into()`, which would replace the column list and insert by the order of the table's columns. The error of `insert()` given a query now names `insertSelect()`, which replaces the hand-written knex insert of its docs.
+
 ### Documentation
 
 - [TypeScript](/fork/typescript.md#named-modifiers-are-checked): a modifier that returns its query and calls the model's own `ref()` needs a return type, or TypeScript reports TS7023.

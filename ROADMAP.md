@@ -21,7 +21,7 @@ How to read the marks:
 
 ## In review
 
-None.
+Fixes item 9, `INSERT ... SELECT`: `insertSelect(columns, query)`.
 
 ## Optimizations
 
@@ -50,11 +50,7 @@ Bugs that a script reproduced on the fork in the review of the upstream and dito
 
 Fix 8, the values of an update with joins that read the joined tables on Postgres and SQLite, shipped in 5.0.1 (#227).
 
-Found on 2026-12-22 by comparing knex 3.3 with the fork (the report "Knex features missing in the fork" in the research folder). Each was checked at run time on the built package, by comparing the SQL that knex would send (no database), or by reading the code where the column says so:
-
-| # | Item | Size | Checked |
-| --- | --- | --- | --- |
-| 9 | `[ ]` **`INSERT ... SELECT`**: `insert()` of a query, `raw()` or a function throws a clear error since 5.5.1, and the docs of `insert()` write it with `knex.raw()`. Maybe support it, like `insert(query, columns)`, which returns no models and runs no hooks. | medium | idea |
+Found on 2026-12-22 by comparing knex 3.3 with the fork (the report "Knex features missing in the fork" in the research folder). Each was checked at run time on the built package, by comparing the SQL that knex would send (no database), or by reading the code where the column says so: Fix 9, `INSERT ... SELECT`, is in review; no other fix is open.
 
 Bugs of knex 3.3 found the same way, for an issue or pull request to knex: `whereJsonHasNone()` is broken on every dialect, `forNoKeyUpdate()` and `forKeyShare()` crash on MySQL, hints are dropped on writes, `FOR UPDATE OF` is dropped on MySQL, `forShare()`, `forNoKeyUpdate()` and `forKeyShare()` compile an array of tables to `of "movies" as "0"` on PostgreSQL (the fork passes the tables one by one), a transaction with both `isolationLevel` and `readOnly` sends `SET TRANSACTION ISOLATION LEVEL serializable READ ONLY` without the comma that MySQL and MariaDB need, and an unknown `isolationLevel` throws from `knex.transaction(callback, config)` instead of rejecting.
 
@@ -101,6 +97,5 @@ Item 2, the layout of a real project (`src/`, migrations and seeds, `.env.exampl
 What gets picked next, across the sections, when nothing else is asked for:
 
 1. Features item 3, running a transaction again after a deadlock or a serialization failure.
-2. Fixes item 9, `INSERT ... SELECT`.
 
 The examples, items 1 to 5, shipped from 5.2.5 to 2026-12-24.
