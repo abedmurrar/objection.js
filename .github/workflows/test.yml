@@ -240,3 +240,36 @@ jobs:
           cp .env.example .env
           npm run setup
           npm test
+
+  example-plugin:
+    # examples/plugin against this checkout, installed under the name objection
+    # as plugins need, on SQLite in memory.
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: examples/plugin
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      - name: Build and pack this checkout
+        working-directory: .
+        run: |
+          npm ci
+          npm pack --pack-destination "$RUNNER_TEMP"
+
+      - name: Install the example with the packed package
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund \
+            "objection@file:$(ls "$RUNNER_TEMP"/abedmurrar-objection-[0-9]*.tgz)"
+
+      - name: Type check and test
+        run: |
+          npm run typecheck
+          npm test

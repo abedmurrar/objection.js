@@ -90,14 +90,13 @@ The type of `toJSON()` became recursive in 5.0.0.
 
 The projects in [`examples/`](examples) are small and old: two Koa APIs from 2015, a one-file script and two plugin samples. They should look like real projects that someone could copy as a start, and stay working.
 
-Shipped: from item 3, [`examples/tenants`](examples/tenants), a database for each tenant with `bindKnex()`, [`examples/jobs`](examples/jobs), an export with `stream()` and a resumable batch update with `cursorPage()`, [`examples/admin`](examples/admin), an admin list with the DataTables and soft delete plugins, and [`examples/fastify-ts`](examples/fastify-ts), a typed API on Fastify, TypeScript and PostgreSQL, each with its CI job.
+Shipped: item 3, [`examples/tenants`](examples/tenants), a database for each tenant with `bindKnex()`, [`examples/jobs`](examples/jobs), an export with `stream()` and a resumable batch update with `cursorPage()`, [`examples/admin`](examples/admin), an admin list with the DataTables and soft delete plugins, [`examples/fastify-ts`](examples/fastify-ts), a typed API on Fastify, TypeScript and PostgreSQL, and [`examples/plugin`](examples/plugin), the two plugin samples in one, rewritten, each with its CI job.
 
 Shipped in 5.2.5 (#260): item 1, [`examples/movies`](examples/movies), a REST API on Express 5 and MySQL 8.4 with the schema of the docs, and item 5, the `example-movies` CI job that packs this checkout, installs it into the example and runs its tests.
 
 | # | Item | Size | Notes |
 | --- | --- | --- | --- |
 | 2 | `[ ]` **The layout of a real project** for every new example, as in `examples/movies`: `src/` with `db/` (the knex connection and its configuration), `models/`, `services/` or `routes/`; `migrations/` and `seeds/`; `.env.example`; a `docker-compose.yml` for its database; tests; a README that starts it in a few commands. | medium | Applies to the examples of item 3, each with a CI job like `example-movies`. |
-| 3 | `[ ]` **More examples**, each small but complete: the two plugin samples, brought up to date. | large | One pull request per example. MySQL and MariaDB first, as everywhere. |
 | 4 | `[ ]` **Replace the old examples**: `koa`, `koa-ts` and `minimal` give way to the projects above. | small | After item 3. |
 
 ## Order of work

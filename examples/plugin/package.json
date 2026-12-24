@@ -1,24 +1,23 @@
 {
   "name": "objection-plugin-example",
-  "version": "1.0.0",
-  "description": "An example plugin for objection",
+  "private": true,
+  "description": "How to write a plugin for @abedmurrar/objection: a model mixin with options, a query builder method, hooks and typings.",
   "main": "index.js",
-  "scripts": {
-    "test": "mocha --slow 10 --timeout 15000 --reporter spec tests.js"
-  },
+  "types": "index.d.ts",
   "engines": {
-    "node": ">=24"
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test 'test/**/*.test.js'",
+    "typecheck": "tsc"
   },
   "peerDependencies": {
-    "objection": "npm:@abedmurrar/objection@^5.0.0"
+    "objection": ">=5.6.0"
   },
-  "author": "Sami Koskimäki",
-  "license": "MIT",
   "devDependencies": {
-    "expect.js": "^0.3.1",
     "knex": "^3.3.0",
-    "mocha": "^12.0.3",
-    "objection": "npm:@abedmurrar/objection@^5.0.0",
-    "sqlite3": "^6.0.1"
+    "objection": "npm:@abedmurrar/objection@^5.6.2",
+    "sqlite3": "^6.0.1",
+    "typescript": "^7.1.2"
   }
 }

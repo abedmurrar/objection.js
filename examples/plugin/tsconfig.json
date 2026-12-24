@@ -1,0 +1,11 @@
+{
+  // Checks the typings of the plugin, index.d.ts, with test/types.check.ts.
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "nodenext",
+    "strict": true,
+    "noEmit": true,
+    "types": []
+  },
+  "files": ["test/types.check.ts"]
+}
