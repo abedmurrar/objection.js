@@ -36,13 +36,29 @@ The goal is the fastest ORM on Node.js. Where the time of a small query goes tod
 
 So there is no hot spot of our own left in small queries. The large gain that remained was not building the same SQL again, which `static useSqlCache` (4.12.0) does for plain queries; see [the SQL cache](doc/fork/performance.md#the-sql-cache).
 
-None open. Optimization 4, parsing JSON columns once, shipped in 5.0.0.
+### 5. Prepared statements for cached shapes on MySQL and MariaDB
+
+`[ ]` Size: large. Checked: measured.
+
+The SQL cache already knows which queries have a stable SQL text. Running those with the server's prepared statements (`execute()` of `mysql2` and of the `mariadb` driver) skips the server's parse and plan on each run. Measured on 2026-12-25 with `mysql2` on this machine, 10,000 runs each, two rounds:
+
+| Query | MySQL 8.4, `query()` | MySQL 8.4, `execute()` | MariaDB 10.6, `query()` | MariaDB 10.6, `execute()` |
+| --- | --- | --- | --- | --- |
+| `findById()` | 101.6 to 102.1 µs | 86.0 to 94.4 µs | 93.8 to 103.6 µs | 90.3 to 92.8 µs |
+| `IN` list of 10 ids | 122.8 to 129.6 µs | 116.5 to 122.9 µs | 127.5 to 128.5 µs | 118.9 to 122.0 µs |
+| 2 conditions, order, limit 20 | 514.5 to 520.1 µs | 509.0 to 509.6 µs | 540.9 to 542.8 µs | 524.0 to 530.7 µs |
+
+So 5% to 15% on point lookups, less on heavier queries. It's opt-in, because the binary protocol returns some types differently from the text protocol (dates, decimals, `TINYINT(1)`, numbers as strings in `LIMIT`), and each connection holds its statements up to the server's `max_prepared_stmt_count`. Before code: list every type difference with a test per type on both drivers, decide how statements are evicted, and keep knex's `query` events and timeouts working.
+
+Optimization 4, parsing JSON columns once, shipped in 5.0.0.
 
 Tried and dropped, so they aren't tried again:
 
 - **Skipping the tracing check when nobody listens.** Measured on 2026-12-02: between −0.5% and +0.1%, no gain.
 - **Folding `first()` into `findById()`.** It would change what `builder.has('first')` and `clear('first')` do on `findById()` queries.
 - **A cache of hook masks per class.** It cost more than it saved on queries with few operation classes.
+- **A plain-object result mode.** Measured on 2026-12-25: of the 1.04 ms that 1,000 rows took on a mocked database, 66% was `JSON.parse` of the two JSON columns, which plain objects need too. Copying the rows and creating the models was 17%, about 180 ns a row.
+- **Prebuilt query handles for `findById()` and relation loads.** Measured on 2026-12-25: a cached `findById()` takes 4.2 µs of objection's time (8.7 µs without the cache), spread so thin that the largest function is 5.5%, against about 100 µs for the query on MySQL. Prepared statements (optimization 5) save more.
 
 ## Fixes
 
@@ -67,6 +83,12 @@ Known and left as they are, the same as upstream:
 ## Features
 
 No feature is planned now.
+
+Looked at on 2026-12-25 and left out, so they aren't looked at again:
+
+- **`withCount()`.** `Movie.relatedQuery('reviews').count().as('reviewCount')` in a `select()` already does it in one line, as the [relation subqueries recipe](doc/recipes/relation-subqueries.md) shows.
+- **Loading relations inside `stream()`.** The [streaming recipe](doc/recipes/streaming.md) shows `fetchGraph()` for each batch in a few lines. Built in, it would deadlock in a transaction, whose one connection the stream holds.
+- **An N+1 detector in the library.** The tracing channel and `AsyncLocalStorage` do it in a few lines: the [Finding N+1 queries](doc/recipes/n-plus-one-queries.md) recipe.
 
 Feature 3, running a transaction again after a deadlock or a serialization failure, shipped in 5.7.0 (#288): `{ attempts }` in the config of a transaction.
 
@@ -96,6 +118,6 @@ Item 2, the layout of a real project (`src/`, migrations and seeds, `.env.exampl
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-Nothing is open: every item has shipped.
+Optimization 5, prepared statements for cached shapes on MySQL and MariaDB.
 
 The examples, items 1 to 5, shipped from 5.2.5 to 2026-12-24.
