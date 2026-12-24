@@ -1,0 +1,17 @@
+{
+  // Only type checks: Node runs the .ts files itself, by removing the types.
+  // So the code uses only TypeScript that can be removed without changing it
+  // (`erasableSyntaxOnly`: no enums, no parameter properties), imports with
+  // the .ts extension, and `import type` for types (`verbatimModuleSyntax`).
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "nodenext",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "types": ["node"]
+  },
+  "include": ["bin", "migrations", "seeds", "src", "test"]
+}

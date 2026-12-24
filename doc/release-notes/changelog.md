@@ -4,8 +4,13 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Documentation
+
+- [TypeScript](/fork/typescript.md#named-modifiers-are-checked): a modifier that returns its query and calls the model's own `ref()` needs a return type, or TypeScript reports TS7023.
+
 ### Examples
 
+- [`examples/fastify-ts`](https://github.com/abedmurrar/objection.js/tree/main/examples/fastify-ts): a typed movie API on Fastify 5, TypeScript and PostgreSQL 17. Node runs the `.ts` files, and `tsc` only checks them: relations typed from `relationMappings`, `Loaded<>` and `castTo<>()` results, a file of the mistakes the types catch, one-statement patches with `RETURNING`, and a GIN index that the jsonb filter uses. The CI job type checks the app against this checkout too.
 - [`examples/admin`](https://github.com/abedmurrar/objection.js/tree/main/examples/admin): an admin list of movies on Express 5 and MySQL 8.4 with both plugins on one model: a DataTables 3 page served by objection-datatables, with a search in the director's name, and soft deletes of movies and reviews with restore and erase. CI installs this package under the name `objection`, as plugins need, with the soft delete plugin of the checkout.
 - [`examples/jobs`](https://github.com/abedmurrar/objection.js/tree/main/examples/jobs): two jobs over a table of 200,000 movies on MySQL 8.4. An export with `stream()` and `fetchGraph()` for each batch used 146 MB, where one query with `withGraphFetched()` used 600 MB. A batch update with `cursorPage()` and `patchMany()` saves its cursor in the transaction of each page, so it carries on after a crash. Its README also shows why to run `ANALYZE TABLE` after a bulk load into new tables: without it, the first export took 46 s instead of 3.4 s. CI runs its tests like the other examples.
 

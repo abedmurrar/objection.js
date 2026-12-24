@@ -4,6 +4,8 @@ The fork's typings are a lot stricter than objection 3.1.5's. Relations are infe
 
 The typings are tested with `strict` on and off, and with TypeScript 7.
 
+[`examples/fastify-ts`](https://github.com/abedmurrar/objection.js/tree/main/examples/fastify-ts) is a Fastify API that uses these types, with a file of the mistakes they catch. CI type checks it against every change.
+
 ## Relations inferred from `relationMappings`
 
 Relation properties no longer need to be declared next to `relationMappings`. Their types are inferred from the mappings:
@@ -565,6 +567,8 @@ people[0].mentees; // Person[]
 ```
 
 :::
+
+A modifier that returns its query and calls the model's own static methods, like `return query.select(Person.ref('name'))`, needs a return type, or TypeScript reports `'orderByName' implicitly has return type 'any'` (TS7023): the type of `Person` then depends on itself. Write `orderByName(query: QueryBuilder<Person>): QueryBuilder<Person>`, or don't return the query. Its name is checked either way.
 
 **Opt out:** annotate the property, as in `static modifiers: Modifiers = { ... }`. Names added with `modifiers()`, or by a modifier the types can't see, aren't known, so names aren't checked after them.
 
