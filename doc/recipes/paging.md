@@ -110,8 +110,13 @@ To let the client filter and sort the list too, see [filtering and sorting from 
 [cursorPage](/api/query-builder/other-methods.html#cursorpage) pages by the values of the sort columns instead of an offset. It runs one query and no count, and a page far into the result is as fast as the first one. Use it for infinite scrolling, APIs and exports, where the user goes to the next page rather than to page 2500:
 
 <!-- doc-test: run
-// A router that runs the route once, for the first page.
-const router = { get: (path, route) => route({ query: {} }, { send() {} }) };
+// A router that runs the route once, for the first page, and keeps what it
+// sends.
+const router = {
+  get(path, route) {
+    router.done = route({ query: {} }, { send: (body) => (router.sent = body) });
+  },
+};
 -->
 
 ```js
@@ -124,6 +129,13 @@ router.get('/movies', async (req, res) => {
   res.send({ movies: page.results, next: page.next });
 });
 ```
+
+<!-- doc-test: run
+await router.done;
+if (!Array.isArray(router.sent.movies) || router.sent.movies.length === 0) {
+  throw new Error('the route sent no movies');
+}
+-->
 
 The client passes `next` back as `after` until it is `null`. An invalid `after` throws a `ValidationError` with status code 400, so it becomes a 400 response like any other invalid input.
 

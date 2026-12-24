@@ -8,6 +8,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - New recipe, [Finding N+1 queries](/recipes/n-plus-one-queries.md): count the queries of a test or a request with the tracing channel and `AsyncLocalStorage`, fail a test when a query runs once for each row of another, and warn about it in development. Its code runs in the tests.
 
+### Internal
+
+- The test of the paging recipe awaited nothing from its cursor pagination example, which then ran after the page's database was gone and printed "no database connection". It now awaits the route and checks the movies it sends.
+
 ## 5.8.1 (2026-12-24)
 
 ### Fixes
