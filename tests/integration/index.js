@@ -158,6 +158,7 @@ describe('integration tests', () => {
       require('./transactions')(session);
       require('./transactionHooks')(session);
       require('./transactionIsolation')(session);
+      require('./transactionRetry')(session);
       require('./queryContext')(session);
       require('./compositeKeys')(session);
       require('./compositeKeysMatrix')(session);

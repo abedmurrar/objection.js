@@ -38,6 +38,9 @@ features:
   - title: Isolation levels without raw SQL
     details: "Person.transaction(callback, { isolationLevel: 'serializable' }), and readOnly, in every way to start a transaction, with a clear error where knex would ignore the level or send SQL that MySQL rejects."
     link: /guide/transactions#setting-the-isolation-level
+  - title: Transactions that run again after a deadlock
+    details: "Person.transaction(callback, { attempts: 3 }) runs the callback again in a new transaction after a deadlock on MySQL and MariaDB, or a deadlock or a serialization failure on Postgres. Other errors reject at once."
+    link: /guide/transactions#running-again-after-a-deadlock
   - title: Tracing built in
     details: Every query is published on Node's diagnostics_channel with its model, relation and SQL, never its values, for OpenTelemetry and APM tools. Nothing to install or configure.
     link: /recipes/tracing
@@ -89,7 +92,7 @@ What you get:
 - **[Fetching, inserting, updating and deleting](/guide/query-examples.html) objects with the full power of SQL**
 - **[Streaming](/recipes/streaming.html) large results as models, one at a time, and [cursor pagination](/recipes/paging.html#cursor-pagination)**
 - **[Eager loading](/guide/query-examples.html#eager-loading), [inserting](/guide/query-examples.html#graph-inserts) and [upserting](/guide/query-examples.html#graph-upserts) object graphs**
-- **Easy [transactions](/guide/transactions.html)**, at the [isolation level](/guide/transactions.html#setting-the-isolation-level) you choose, with [callbacks that run after the commit or the rollback](/guide/transactions.html#after-commit-and-after-rollback)
+- **Easy [transactions](/guide/transactions.html)**, at the [isolation level](/guide/transactions.html#setting-the-isolation-level) you choose, [run again after a deadlock](/guide/transactions.html#running-again-after-a-deadlock), with [callbacks that run after the commit or the rollback](/guide/transactions.html#after-commit-and-after-rollback)
 - **[Strict TypeScript types](/fork/typescript)**
 - **[Tracing](/recipes/tracing.html) of every query through Node's `diagnostics_channel`**
 - **[snake_case columns with camelCase properties](/recipes/snake-case-to-camel-case-conversion.html)**, with options for JSON keys and digits

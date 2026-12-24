@@ -344,7 +344,7 @@ See the [transaction guide](/guide/transactions.html) and [after commit and afte
 | --------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | trxOrKnex | knex or Transaction | Optional existing transaction or knex instance. Defaults to `Person.knex()`.                                                  |
 | callback  | function            | Called with the transaction. The transaction is committed when the returned promise resolves and rolled back when it rejects. |
-| config    | Object              | Optional. knex's config of the transaction: `isolationLevel` and `readOnly`. See [setting the isolation level](/guide/transactions.html#setting-the-isolation-level). |
+| config    | Object              | Optional. knex's config of the transaction: `isolationLevel` and `readOnly`. See [setting the isolation level](/guide/transactions.html#setting-the-isolation-level). And `attempts`, the number of times to run the callback at most after a deadlock or a serialization failure: see [running again after a deadlock](/guide/transactions.html#running-again-after-a-deadlock). |
 
 ##### Examples
 

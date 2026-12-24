@@ -215,6 +215,8 @@ await transaction(Person.knex(), async (trx) => {
 }, { isolationLevel: 'serializable' });
 ```
 
+With `attempts`, the callback runs again in a new transaction after a deadlock or a serialization failure, up to that many times in all: `{ attempts: 3 }`. See [running again after a deadlock](/guide/transactions.html#running-again-after-a-deadlock). `transaction.start()` has no callback, and rejects `attempts`.
+
 The transaction has `trx.afterCommit(callback)` and `trx.afterRollback(callback)`, which run the callback after the transaction commits or rolls back. See [after commit and after rollback](/guide/transactions.html#after-commit-and-after-rollback).
 
 `transaction.start()` starts a transaction without a callback. It takes a model class or a knex instance. You then commit or roll back yourself:

@@ -66,9 +66,9 @@ Known and left as they are, the same as upstream:
 
 ## Features
 
-| # | Item | Size | Checked |
-| --- | --- | --- | --- |
-| 3 | `[ ]` **Run a transaction again after a deadlock or a serialization failure**, which `serializable` needs: MySQL and MariaDB `ER_LOCK_DEADLOCK`, Postgres `40P01` and `40001`. The [recipe](doc/recipes/locking-and-concurrent-updates.md#retrying-after-a-deadlock) does it by hand today; maybe an option of `transaction()`. | small | idea |
+No feature is planned now.
+
+Feature 3, running a transaction again after a deadlock or a serialization failure, shipped in 5.7.0 (#288): `{ attempts }` in the config of a transaction.
 
 Feature 2, the `#delete` and `#unrelate` markers of an upsert graph, shipped in 4.17.0 (#198).
 
@@ -96,6 +96,6 @@ Item 2, the layout of a real project (`src/`, migrations and seeds, `.env.exampl
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-1. Features item 3, running a transaction again after a deadlock or a serialization failure.
+Nothing is open: every item has shipped or is in review.
 
 The examples, items 1 to 5, shipped from 5.2.5 to 2026-12-24.
