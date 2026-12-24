@@ -1396,5 +1396,123 @@ module.exports = (session) => {
         });
       });
     });
+
+    describe('withGraphFetched() for many owners of a key of seven columns', () => {
+      const knex = session.knex;
+      const columns = ['k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7'];
+      // Postgres 17 ran out of stack above 7,691 tuples, and SQLite rejects the
+      // `or` of more than 997. SQLite is slow with long `or`s, so it gets fewer.
+      const ownerCount = session.isSqlite() ? 1000 : 9400;
+      let bindingCounts;
+
+      class Item extends Model {
+        static get tableName() {
+          return 'wide_key_items';
+        }
+      }
+
+      class Owner extends Model {
+        static get tableName() {
+          return 'wide_key_owners';
+        }
+
+        static get idColumn() {
+          return columns;
+        }
+
+        static get relationMappings() {
+          return {
+            items: {
+              relation: Model.HasManyRelation,
+              modelClass: Item,
+              join: {
+                from: columns.map((it) => `wide_key_owners.${it}`),
+                to: columns.map((it) => `wide_key_items.${it}`),
+              },
+            },
+          };
+        }
+      }
+
+      function onQuery(query) {
+        bindingCounts.push(query.bindings.length);
+      }
+
+      before(async () => {
+        await knex.schema.dropTableIfExists('wide_key_items');
+        await knex.schema.dropTableIfExists('wide_key_owners');
+        await knex.schema.createTable('wide_key_owners', (table) => {
+          for (const column of columns) table.integer(column);
+          table.primary(columns);
+        });
+        await knex.schema.createTable('wide_key_items', (table) => {
+          table.integer('id').primary();
+          for (const column of columns) table.integer(column);
+        });
+
+        const owners = [];
+
+        for (let i = 0; i < ownerCount; ++i) {
+          owners.push({ k1: i, k2: 2, k3: 3, k4: 4, k5: 5, k6: 6, k7: 7 });
+        }
+
+        await knex.batchInsert('wide_key_owners', owners, 100);
+        await knex('wide_key_items').insert([
+          { id: 1, k1: 0, k2: 2, k3: 3, k4: 4, k5: 5, k6: 6, k7: 7 },
+          { id: 2, k1: ownerCount - 1, k2: 2, k3: 3, k4: 4, k5: 5, k6: 6, k7: 7 },
+        ]);
+      });
+
+      after(async () => {
+        await knex.schema.dropTableIfExists('wide_key_items');
+        await knex.schema.dropTableIfExists('wide_key_owners');
+      });
+
+      beforeEach(() => {
+        bindingCounts = [];
+        knex.on('query', onQuery);
+      });
+
+      afterEach(() => {
+        knex.off('query', onQuery);
+      });
+
+      it('should fetch fewer owners at a time where the database limits the placeholders', async () => {
+        const owners = await Owner.query(knex).withGraphFetched('items').orderBy('k1');
+
+        expect(owners).to.have.length(ownerCount);
+        expect(owners[0].items.map((it) => it.id)).to.eql([1]);
+        expect(owners[ownerCount - 1].items.map((it) => it.id)).to.eql([2]);
+        expect(owners.filter((it) => it.items.length !== 0)).to.have.length(2);
+
+        // The batches run at the same time, so their queries come in any order.
+        const fetches = bindingCounts.slice(1).sort((a, b) => b - a);
+        const total = fetches.reduce((sum, it) => sum + it, 0);
+        expect(total).to.equal(ownerCount * columns.length);
+
+        if (session.isPostgres()) {
+          // 4,000 owners a query.
+          expect(fetches).to.eql([28000, 28000, 9800]);
+        } else if (session.isSqlite()) {
+          // 900 owners a query.
+          expect(fetches).to.eql([6300, 700]);
+        } else {
+          // MySQL and MariaDB get the values in the SQL, without a limit.
+          expect(fetches).to.eql([ownerCount * columns.length]);
+        }
+      });
+
+      it('should keep maxBatchSize as it is given', async () => {
+        const owners = await Owner.query(knex)
+          .withGraphFetched('items', { maxBatchSize: 500 })
+          .orderBy('k1');
+
+        expect(owners.filter((it) => it.items.length !== 0)).to.have.length(2);
+
+        const fetches = bindingCounts.slice(1);
+        expect(fetches).to.have.length(Math.ceil(ownerCount / 500));
+        expect(Math.max(...fetches)).to.equal(500 * columns.length);
+      });
+    });
   });
 };
