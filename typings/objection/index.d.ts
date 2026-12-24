@@ -4578,6 +4578,13 @@ declare namespace Objection {
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/sql-cache | Caching the SQL of small queries}
      */
     useSqlCache: boolean;
+    /**
+     * Runs the queries that the SQL cache runs again as prepared statements, on
+     * MySQL and MariaDB with the `mysql2` or `mariadb` driver.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/sql-cache#prepared-statements | Prepared statements}
+     */
+    usePreparedStatements: boolean;
     cloneObjectAttributes: boolean;
     concurrency: number | (() => number) | null;
     ValidationError: typeof ValidationError;
@@ -4781,6 +4788,15 @@ declare namespace Objection {
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/sql-cache | Caching the SQL of small queries}
      */
     static useSqlCache: boolean;
+    /**
+     * Runs the queries that the SQL cache runs again as prepared statements, with
+     * the driver's `execute()`, on MySQL and MariaDB with the `mysql2` or
+     * `mariadb` driver. Needs `useSqlCache`. Other databases and drivers ignore
+     * it. Defaults to `false`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/sql-cache#prepared-statements | Prepared statements}
+     */
+    static usePreparedStatements: boolean;
     static cloneObjectAttributes: boolean;
     /**
      * How many queries graph operations and eager loading run at a time. The

@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements): on MySQL and MariaDB with the `mysql2` or `mariadb` driver, `static usePreparedStatements = true` runs the queries that the [SQL cache](/recipes/sql-cache.md#prepared-statements) runs again with the driver's `execute()`, so the server parses and plans each shape once for each connection. A `findById()` took 6% to 10% less, a `patch()` by id 2% to 10% less. Every column type tested returned the same values as without it, on both drivers and both servers. Other databases and drivers ignore it. A CI run of the integration suite on MySQL and MariaDB has it on.
+
 ### Docs
 
 - New recipe, [Finding N+1 queries](/recipes/n-plus-one-queries.md): count the queries of a test or a request with the tracing channel and `AsyncLocalStorage`, fail a test when a query runs once for each row of another, and warn about it in development. Its code runs in the tests.

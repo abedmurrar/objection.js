@@ -9,6 +9,13 @@ if (process.env.OBJECTION_TEST_SQL_CACHE) {
   Model.useSqlCache = true;
 }
 
+// OBJECTION_TEST_PREPARED_STATEMENTS=1 also turns on
+// `Model.usePreparedStatements`: on MySQL and MariaDB, the queries that the SQL
+// cache runs again go through the driver's `execute()`.
+if (process.env.OBJECTION_TEST_PREPARED_STATEMENTS) {
+  Model.usePreparedStatements = true;
+}
+
 // Helps debugging.
 
 // DATABASES environment variable can contain a comma separated list
