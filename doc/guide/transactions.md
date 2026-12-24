@@ -272,7 +272,29 @@ What the databases do:
 | SQLite         | `serializable`    | SQLite has no other level: knex ignores `isolationLevel` and `readOnly`, with a warning, so the same code runs on every database. |
 | SQL Server     | `read committed`  | The only database with `'snapshot'`, which throws on the others. Not tested in this fork's CI. |
 
-A transaction that failed with a deadlock or a serialization failure can run again from the start. See [retrying after a deadlock](/recipes/locking-and-concurrent-updates.md#retrying-after-a-deadlock).
+A transaction that failed with a deadlock or a serialization failure can run again from the start, with `attempts`: see the next section.
+
+## Running again after a deadlock
+
+`attempts` in the config runs the callback again when the database rolled the transaction back to end a deadlock, or because it couldn't serialize it:
+
+```js
+const theLongNight = await Person.transaction(
+  async (trx) => {
+    const ada = await Person.query(trx).findOne({ name: 'Ada Brook' }).forUpdate();
+    return ada.$relatedQuery('directedMovies', trx).insert({ title: 'The Long Night' });
+  },
+  { isolationLevel: 'serializable', attempts: 3 }
+);
+```
+
+- The callback runs at most `attempts` times, each time in a new transaction, with the model classes bound to it. The default is 1.
+- It runs again after these errors only: `ER_LOCK_DEADLOCK` on MySQL and MariaDB, where InnoDB also fails `serializable` transactions with it, and `40P01` (deadlock) and `40001` (serialization failure) on Postgres. It reads the code of objection's `DBError` (`err.nativeError.code`) or of the error itself, as for the errors of the commit. Any other error rejects at once, and so does the conflict of the last attempt.
+- Between attempts it waits a few milliseconds, a random time that grows with each attempt, so that the transactions in the conflict don't meet again at once.
+- `afterRollback()` callbacks run after each failed attempt, and `afterCommit()` callbacks once, after the commit.
+- Everything in the callback runs again, so keep emails and calls to other services out of it, or in `afterCommit()`.
+- Every way to run a callback takes it: `Person.transaction(knex, callback, config)`, `transaction(Person, Movie, callback, config)`, `transaction(knex, callback, config)` and `$transaction()`. `Person.startTransaction()` and `transaction.start()` reject it: a transaction that you commit yourself has no callback to run again. So does a transaction in a transaction with `attempts` above 1, since the conflict rolls back the outer transaction too.
+
 
 ## After commit and after rollback
 

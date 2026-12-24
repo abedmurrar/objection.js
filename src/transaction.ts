@@ -76,17 +76,35 @@ function transaction(...transactionArgs: unknown[]): Promise<unknown> {
 function runInTransaction(knex: Knex, args: unknown[]): Promise<unknown> {
   const start = knex.transaction as (...args: unknown[]) => PromiseLike<unknown>;
   const [callback, ...rest] = args;
-  const configError = checkConfig(knex, typeof callback === 'function' ? rest[0] : callback);
+  const hasCallback = typeof callback === 'function';
+  const config = hasCallback ? rest[0] : callback;
+  const configError = checkConfig(knex, config, hasCallback);
 
   if (configError !== null) {
     return Promise.reject(configError);
   }
 
   try {
-    if (typeof callback === 'function') {
-      return startWithHooks(
-        (container) => start.call(knex, container, ...rest),
-        callback as (trx: Knex.Transaction) => unknown,
+    if (hasCallback) {
+      const attempts = attemptsOf(config);
+
+      if (attempts === undefined) {
+        return startWithHooks(
+          (container) => start.call(knex, container, ...rest),
+          callback as (trx: Knex.Transaction) => unknown,
+        );
+      }
+
+      // knex gets its own keys of the config, without `attempts`.
+      const knexRest = [withoutAttempts(config as TransactionConfig), ...rest.slice(1)];
+
+      return runAgainOnConflict(
+        () =>
+          startWithHooks(
+            (container) => start.call(knex, container, ...knexRest),
+            callback as (trx: Knex.Transaction) => unknown,
+          ),
+        attempts,
       );
     }
 
@@ -100,10 +118,66 @@ function runInTransaction(knex: Knex, args: unknown[]): Promise<unknown> {
   }
 }
 
+// knex's config, and `attempts`: how many times objection runs the callback at
+// most when the transaction fails with a deadlock or a serialization failure.
+type TransactionConfig = Knex.TransactionConfig & { attempts?: number };
+
+// The errors after which the whole transaction can run again: the database
+// rolled it back to end a deadlock, or because it couldn't be serialized.
+const CONFLICT_CODES = new Set([
+  // MySQL and MariaDB: a deadlock, also how InnoDB fails a serializable
+  // transaction.
+  'ER_LOCK_DEADLOCK',
+  // Postgres: a deadlock.
+  '40P01',
+  // Postgres: a serialization failure.
+  '40001',
+]);
+
+// `attempts` of the config, or undefined when it has none.
+function attemptsOf(config: unknown): number | undefined {
+  return (config as TransactionConfig | null | undefined)?.attempts;
+}
+
+function withoutAttempts(config: TransactionConfig): Knex.TransactionConfig {
+  const { attempts: _attempts, ...knexConfig } = config;
+  return knexConfig;
+}
+
+// Runs `run()` again, up to `attempts` times in all, while it fails with one
+// of CONFLICT_CODES. Any other error, or the last conflict, is thrown.
+async function runAgainOnConflict(run: () => Promise<unknown>, attempts: number) {
+  for (let attempt = 1; ; ++attempt) {
+    try {
+      return await run();
+    } catch (err) {
+      if (attempt >= attempts || !isConflict(err)) {
+        throw err;
+      }
+
+      // A short wait, not the same for the transactions in the conflict, so
+      // that they don't meet again at once. Longer after each attempt.
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * 20 * attempt));
+    }
+  }
+}
+
+function isConflict(err: unknown): boolean {
+  if (err === null || typeof err !== 'object') {
+    return false;
+  }
+
+  // objection wraps the errors of the driver in a DBError, with the driver's
+  // error in `nativeError`. Errors of knex's own queries and of the commit
+  // aren't wrapped.
+  const { nativeError, code } = err as { nativeError?: { code?: unknown }; code?: unknown };
+  return CONFLICT_CODES.has((nativeError?.code ?? code) as string);
+}
+
 // The config of knex's `transaction()`, like `{ isolationLevel: 'serializable',
 // readOnly: true }`, must be an object. knex ignores the level of a nested
 // transaction, which is a savepoint of the transaction it's in.
-function checkConfig(knex: Knex, config: unknown): Error | null {
+function checkConfig(knex: Knex, config: unknown, hasCallback: boolean): Error | null {
   if (config === undefined || config === null) {
     return null;
   }
@@ -114,12 +188,35 @@ function checkConfig(knex: Knex, config: unknown): Error | null {
     );
   }
 
-  const { isolationLevel, readOnly } = config as Knex.TransactionConfig;
+  const { isolationLevel, readOnly, attempts } = config as TransactionConfig;
+  const isNested = (knex as { isTransaction?: boolean }).isTransaction === true;
 
-  if (
-    (knex as { isTransaction?: boolean }).isTransaction &&
-    (isolationLevel !== undefined || readOnly !== undefined)
-  ) {
+  if (attempts !== undefined) {
+    if (!Number.isInteger(attempts) || attempts < 1) {
+      return new Error(
+        'objection.transaction: attempts must be an integer of 1 or more, the number of times ' +
+          'to run the callback at most',
+      );
+    }
+
+    if (!hasCallback) {
+      return new Error(
+        'objection.transaction: attempts needs a callback to run again. A transaction that ' +
+          'you commit or roll back yourself has none',
+      );
+    }
+
+    if (isNested && attempts > 1) {
+      // A deadlock or a serialization failure rolls back the whole outer
+      // transaction, so running the savepoint again can't succeed.
+      return new Error(
+        'objection.transaction: a transaction started in a transaction is a savepoint, which ' +
+          "can't run again on its own after a deadlock. Set attempts on the outer transaction",
+      );
+    }
+  }
+
+  if (isNested && (isolationLevel !== undefined || readOnly !== undefined)) {
     return new Error(
       'objection.transaction: a transaction started in a transaction is a savepoint, which ' +
         "can't set isolationLevel or readOnly. Set them when the outer transaction starts",
@@ -163,7 +260,7 @@ transaction.start = function (
     );
   }
 
-  const configError = checkConfig(knex, config);
+  const configError = checkConfig(knex, config, false);
 
   if (configError !== null) {
     return Promise.reject(configError);
@@ -177,3 +274,4 @@ transaction.afterCommit = afterCommit;
 transaction.afterRollback = afterRollback;
 
 export { transaction, runInTransaction };
+export type { TransactionConfig };

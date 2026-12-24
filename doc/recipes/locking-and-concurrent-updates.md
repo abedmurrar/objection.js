@@ -171,53 +171,37 @@ The transaction only marks the job. The work itself comes after it, so that a sl
 
 ## Retrying after a deadlock
 
-Two transactions that wait for each other's locks are a deadlock. The database ends it by failing one of them, which is safe to run again from the start:
+Two transactions that wait for each other's locks are a deadlock. The database ends it by failing one of them, and rolls that one back, so it's safe to run again from the start. `attempts` does that: the callback runs again in a new transaction, up to 3 times in all here:
 
 ```js
-const retryable = new Set([
-  'ER_LOCK_DEADLOCK', // MySQL and MariaDB
-  '40P01', // Postgres: deadlock
-  '40001', // Postgres: serialization failure
-]);
-
-async function withRetry(work, attempts = 3) {
-  for (let attempt = 1; ; ++attempt) {
-    try {
-      return await Movie.transaction(work);
-    } catch (err) {
-      // objection wraps the errors of the driver in a DBError.
-      const code = err.nativeError?.code ?? err.code;
-
-      if (attempt === attempts || !retryable.has(code)) {
-        throw err;
-      }
-
-      // Wait a little, and not the same time as the other one.
-      await new Promise((resolve) => setTimeout(resolve, Math.random() * 50 * attempt));
-    }
-  }
-}
-
-await withRetry(async (trx) => {
-  await Movie.query(trx).findById(1).patch({ runtimeMinutes: 128 });
-  await Movie.query(trx).findById(2).patch({ runtimeMinutes: 102 });
-});
+await Movie.transaction(
+  async (trx) => {
+    await Movie.query(trx).findById(1).patch({ runtimeMinutes: 128 });
+    await Movie.query(trx).findById(2).patch({ runtimeMinutes: 102 });
+  },
+  { attempts: 3 }
+);
 ```
 
 <!-- doc-test: run
 let runs = 0;
-const result = await withRetry(async () => {
-  if (++runs < 3) {
-    throw Object.assign(new Error('deadlock'), { nativeError: { code: 'ER_LOCK_DEADLOCK' } });
-  }
-  return 'done';
-});
+const result = await Movie.transaction(
+  async () => {
+    if (++runs < 3) {
+      throw Object.assign(new Error('deadlock'), { nativeError: { code: 'ER_LOCK_DEADLOCK' } });
+    }
+    return 'done';
+  },
+  { attempts: 3 }
+);
 if (runs !== 3 || result !== 'done') {
-  throw new Error('withRetry() should have retried twice');
+  throw new Error('attempts should have run the callback 3 times');
 }
 -->
 
-Run the whole transaction again, not only the query that failed, since its earlier queries were rolled back. Don't send emails or call other services inside, as they'd happen twice.
+It runs again after a deadlock on MySQL and MariaDB (`ER_LOCK_DEADLOCK`, also how InnoDB fails a `serializable` transaction), and after a deadlock (`40P01`) or a serialization failure (`40001`) on Postgres. Any other error is thrown at once, and so is the conflict of the last attempt. Between the attempts it waits a few milliseconds, a random time, so that the two transactions don't meet again at once. See [Running again after a deadlock](/guide/transactions.md#running-again-after-a-deadlock).
+
+The whole callback runs again, not only the query that failed, since its earlier queries were rolled back. Don't send emails or call other services inside, as they'd happen twice: use [`trx.afterCommit()`](/guide/transactions.md#after-commit-and-after-rollback), which runs once, after the commit that succeeded.
 
 Deadlocks get rare when every transaction locks its rows in the same order, for example by id.
 

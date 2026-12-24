@@ -3960,6 +3960,24 @@ declare namespace Objection {
   export type TransactionOrKnex = Transaction | Knex;
 
   /**
+   * The config of a transaction that runs a callback: knex's, like
+   * `{ isolationLevel: 'serializable' }`, and `attempts`.
+   */
+  export interface TransactionConfig extends Knex.TransactionConfig {
+    /**
+     * How many times to run the callback at most. After a deadlock or a
+     * serialization failure (MySQL and MariaDB `ER_LOCK_DEADLOCK`, Postgres
+     * `40P01` and `40001`), the database has rolled the transaction back, and
+     * objection runs the callback again in a new transaction. Any other error,
+     * or the conflict of the last attempt, rejects. Defaults to 1. Not for a
+     * transaction in a transaction, which is a savepoint.
+     *
+     * Guide: {@link https://abedmurrar.github.io/objection.js/guide/transactions#running-again-after-a-deadlock | Running again after a deadlock}
+     */
+    attempts?: number;
+  }
+
+  /**
    * The transaction that `transaction()`, `Model.transaction()` and
    * `Model.startTransaction()` give, and the nested transactions it starts. A
    * transaction from knex itself doesn't have these methods: use
@@ -4632,7 +4650,7 @@ declare namespace Objection {
      */
     transaction<T>(
       callback: (trx: TransactionWithHooks) => Promise<T>,
-      config?: Knex.TransactionConfig,
+      config?: TransactionConfig,
     ): Promise<T>;
     /**
      * Runs the callback in a transaction: commits when its promise resolves, and rolls
@@ -4643,7 +4661,7 @@ declare namespace Objection {
     transaction<T>(
       trxOrKnex: TransactionOrKnex | undefined,
       callback: (trx: TransactionWithHooks) => Promise<T>,
-      config?: Knex.TransactionConfig,
+      config?: TransactionConfig,
     ): Promise<T>;
 
     /**
@@ -4876,7 +4894,7 @@ declare namespace Objection {
      */
     static transaction<T>(
       callback: (trx: TransactionWithHooks) => Promise<T>,
-      config?: Knex.TransactionConfig,
+      config?: TransactionConfig,
     ): Promise<T>;
     /**
      * Runs the callback in a transaction: commits when its promise resolves, and rolls
@@ -4887,7 +4905,7 @@ declare namespace Objection {
     static transaction<T>(
       trxOrKnex: TransactionOrKnex | undefined,
       callback: (trx: TransactionWithHooks) => Promise<T>,
-      config?: Knex.TransactionConfig,
+      config?: TransactionConfig,
     ): Promise<T>;
 
     /**
@@ -5028,12 +5046,12 @@ declare namespace Objection {
      */
     $transaction<T>(
       callback: (trx: TransactionWithHooks) => Promise<T>,
-      config?: Knex.TransactionConfig,
+      config?: TransactionConfig,
     ): Promise<T>;
     $transaction<T>(
       trxOrKnex: TransactionOrKnex | undefined,
       callback: (trx: TransactionWithHooks) => Promise<T>,
-      config?: Knex.TransactionConfig,
+      config?: TransactionConfig,
     ): Promise<T>;
 
     QueryBuilderType: QueryBuilder<this, this[], QueryBuilderItemState<this>>;
@@ -5074,7 +5092,7 @@ declare namespace Objection {
     <MC1 extends AnyModelConstructor, ReturnValue>(
       modelClass1: MC1,
       callback: (boundModelClass: MC1, trx?: TransactionWithHooks) => Promise<ReturnValue>,
-      config?: Knex.TransactionConfig,
+      config?: TransactionConfig,
     ): Promise<ReturnValue>;
 
     <MC1 extends AnyModelConstructor, MC2 extends AnyModelConstructor, ReturnValue>(
@@ -5085,7 +5103,7 @@ declare namespace Objection {
         boundModelClass2: MC2,
         trx?: TransactionWithHooks,
       ) => Promise<ReturnValue>,
-      config?: Knex.TransactionConfig,
+      config?: TransactionConfig,
     ): Promise<ReturnValue>;
 
     <
@@ -5103,7 +5121,7 @@ declare namespace Objection {
         boundModelClass3: MC3,
         trx?: TransactionWithHooks,
       ) => Promise<ReturnValue>,
-      config?: Knex.TransactionConfig,
+      config?: TransactionConfig,
     ): Promise<ReturnValue>;
 
     <
@@ -5124,7 +5142,7 @@ declare namespace Objection {
         boundModelClass4: MC4,
         trx?: TransactionWithHooks,
       ) => Promise<ReturnValue>,
-      config?: Knex.TransactionConfig,
+      config?: TransactionConfig,
     ): Promise<ReturnValue>;
 
     <
@@ -5148,13 +5166,13 @@ declare namespace Objection {
         boundModelClass5: MC5,
         trx?: TransactionWithHooks,
       ) => Promise<ReturnValue>,
-      config?: Knex.TransactionConfig,
+      config?: TransactionConfig,
     ): Promise<ReturnValue>;
 
     <ReturnValue>(
       knex: Knex,
       callback: (trx: TransactionWithHooks) => Promise<ReturnValue>,
-      config?: Knex.TransactionConfig,
+      config?: TransactionConfig,
     ): Promise<ReturnValue>;
   }
 
