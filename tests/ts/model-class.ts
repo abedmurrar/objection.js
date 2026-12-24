@@ -42,6 +42,8 @@ import { expectType } from './_utils/expect';
     static concurrency = 4;
     static cloneObjectAttributes = false;
     static useAfterFindInGraphs = true;
+    static useSqlCache = true;
+    static usePreparedStatements = true;
   }
 
   class LazyConcurrency extends Model {
@@ -51,6 +53,7 @@ import { expectType } from './_utils/expect';
   const concurrency: number | (() => number) | null = Person.concurrency;
   const clone: boolean = Concurrent.cloneObjectAttributes;
   const afterFindInGraphs: boolean = Concurrent.useAfterFindInGraphs;
+  const prepared: boolean = Concurrent.usePreparedStatements;
   const lazy: () => number = LazyConcurrency.concurrency;
 
   const person = Person.fromJson({ firstName: 'Jennifer' });

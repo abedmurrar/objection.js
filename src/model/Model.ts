@@ -190,6 +190,7 @@ class Model {
   // Caches the compiled SQL of plain queries by their shape, see
   // `queryBuilder/sqlCache.ts`. Off by default.
   declare static useSqlCache: boolean;
+  declare static usePreparedStatements: boolean;
   declare static columnNameMappers: ColumnNameMappers | null;
   declare static relatedFindQueryMutates: boolean;
   declare static relatedInsertQueryMutates: boolean;
@@ -973,6 +974,7 @@ Model.filters = null;
 Model.useLimitInFirst = false;
 Model.useAfterFindInGraphs = true;
 Model.useSqlCache = false;
+Model.usePreparedStatements = false;
 Model.columnNameMappers = null;
 Model.relatedFindQueryMutates = false;
 Model.relatedInsertQueryMutates = false;

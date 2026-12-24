@@ -39,6 +39,43 @@ const some = await CachedMovie.query().whereIn('id', [1, 2]);
 
 A `null` value makes another shape, `IS NULL`, which isn't cached either, and so does a patch with a `null`. Inserts aren't cached. The full list is in the [useSqlCache](/api/model/static-properties.html#static-usesqlcache) reference.
 
+## Prepared statements
+
+On MySQL and MariaDB, [usePreparedStatements](/api/model/static-properties.html#static-usepreparedstatements) runs the queries that the cache runs again as prepared statements, with the driver's `execute()`. The server then parses and plans each shape once for each connection, and later runs only get the values:
+
+```js
+class PreparedMovie extends Movie {
+  static useSqlCache = true;
+  static usePreparedStatements = true;
+}
+
+const first = await PreparedMovie.query().findById(1);
+const prepared = await PreparedMovie.query().findById(2);
+console.log(first.title, prepared.title);
+```
+
+It needs `useSqlCache`, and the `mysql2` or `mariadb` driver. Other databases and drivers ignore it, and so does the first run of each shape, which compiles the SQL. Measured on 2026-12-25 against MySQL 8.4 and MariaDB 10.6 on the same machine, the median of 7 rounds of 5,000 queries:
+
+| Driver and server | `findById()` | `where()`, `orderBy()`, `limit(20)` | `patch()` by id |
+| --- | --- | --- | --- |
+| `mysql2`, MySQL 8.4 | 110 → 103 µs | 143 → 135 µs | 109 → 107 µs |
+| `mariadb`, MariaDB 10.6 | 125 → 113 µs | 162 → 149 µs | 110 → 99 µs |
+| `mysql2`, MariaDB 10.6 | 119 → 111 µs | 154 → 141 µs | 111 → 105 µs |
+
+The results are the same as without it. Every column type tested returned the same values with `execute()` as with `query()`, on both drivers and both servers: integers, `BIGINT`, `DECIMAL` (a string), floats, `BIT`, `YEAR`, dates and times, strings, binary, `ENUM`, `SET`, `JSON` and `NULL`. Values of every type that the cache takes were also bound alike, in `where()`, `limit()` and `offset()`. Hooks, transactions, the `query` events of knex and the errors of the database work as without it.
+
+Each connection keeps its statements until the driver drops the least used ones, and the server limits the statements of all its connections together with `max_prepared_stmt_count`, 16,382 by default. The drivers keep up to 16,000 statements a connection with `mysql2` (`maxPreparedStatements`) and 256 with `mariadb` (`prepareCacheLength`). So with `mysql2`, set its limit in the connection config so that the connections of all your apps stay below the server's:
+
+<!-- doc-test: skip: a knex config -->
+
+```js
+const knex = require('knex')({
+  client: 'mysql2',
+  connection: { host: '127.0.0.1', user: 'app', database: 'app', maxPreparedStatements: 500 },
+  pool: { min: 2, max: 10 },
+});
+```
+
 ## Safety
 
 The values of a query are never part of the cache key, and they're always sent as bindings, as without the cache. The first run of each shape checks that knex bound exactly the values that the cache read, in the same order, or the shape isn't cached. Each model class and knex config keeps at most 10,000 shapes, so queries built from user input can't grow the cache without end.

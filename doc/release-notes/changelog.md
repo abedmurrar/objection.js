@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements): on MySQL and MariaDB with the `mysql2` or `mariadb` driver, `static usePreparedStatements = true` runs the queries that the [SQL cache](/recipes/sql-cache.md#prepared-statements) runs again with the driver's `execute()`, so the server parses and plans each shape once for each connection. A `findById()` took 6% to 10% less, a `patch()` by id 2% to 10% less. Every column type tested returned the same values as without it, on both drivers and both servers. Other databases and drivers ignore it. A CI run of the integration suite on MySQL and MariaDB has it on.
+
 ### Fixes
 
 - With the `mysql2` driver on MariaDB, a string in a JSON column whose schema allows strings, like `'123'`, was read as the number `123`, and `'{"a":1}'` as an object. mysql2 3.23 and newer returns MariaDB's JSON columns parsed, and objection parsed them a second time. objection now asks, once for each knex config and before its first query, how the driver returns them: `select json_extract('["x"]', '$[0]')` comes back as `x` when it parses them. Older mysql2 versions, and MariaDB before 10.5, return the text, which is parsed as before.

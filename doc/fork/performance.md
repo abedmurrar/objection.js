@@ -97,6 +97,18 @@ Inserts aren't cached, and took the same time with and without the cache over 9 
 
 The queries of `withGraphFetched()` find the related rows of all the owners with `IN (...)`, one placeholder per owner, so each number of owners was SQL of its own and they weren't cached. The list is now padded by repeating its last value to one of 32 lengths, and each length is cached. With `useSqlCache` on every model, loading `pets.toys` of 91 to 100 people on MySQL 8.4, which pads the queries to 2 lengths each, took 6 to 11% less CPU time in Node per load: two builds in one process, alternating, 20 rounds of 100 loads each, in both orders (1.811 against 1.608 ms, and 2.034 against 1.919 ms). The machine was busy, so the exact figure is uncertain.
 
+### Prepared statements
+
+`static usePreparedStatements = true`, on top of the cache, runs the queries that the cache runs again with the driver's `execute()` on MySQL and MariaDB, so the server parses and plans each shape once for each connection. Measured on 2026-12-25 with one connection, the median of 7 rounds of 5,000 queries, each with the cache:
+
+| Driver and server | `findById()` | `where()`, `orderBy()`, `limit(20)` | `patch()` by id |
+| --- | --- | --- | --- |
+| `mysql2`, MySQL 8.4 | 110 → 103 µs (-6%) | 143 → 135 µs (-6%) | 109 → 107 µs (-2%) |
+| `mariadb`, MariaDB 10.6 | 125 → 113 µs (-10%) | 162 → 149 µs (-8%) | 110 → 99 µs (-10%) |
+| `mysql2`, MariaDB 10.6 | 119 → 111 µs (-7%) | 154 → 141 µs (-8%) | 111 → 105 µs (-5%) |
+
+See [Prepared statements](/recipes/sql-cache.md#prepared-statements) for what it changes and the server's limit on statements.
+
 ## Compared with other ORMs
 
 `bench/orms` runs the same scenarios on a real MySQL 8.4 through the mysql2 driver with this fork, objection 3.1.5 and 4.4.2, raw knex, kysely, drizzle-orm, sequelize, typeorm and mikro-orm, each with its own API. These are the results of 5.2.5 (2026-12-22), on Linux with Node.js 24.17 and MySQL 8.4.13 in Docker, median time per operation of 5 rounds, all from one run. The other contenders are their latest versions: knex 3.3.0, kysely 0.29.10, drizzle-orm 0.45.4, sequelize 6.37.8, typeorm 1.1.4 and mikro-orm 7.2.16. The machine wasn't idle: its load average stayed near 2 from other work, so the times are a little higher than on a quiet machine, the same for every contender.

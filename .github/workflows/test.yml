@@ -47,6 +47,16 @@ jobs:
         env:
           OBJECTION_TEST_SQL_CACHE: '1'
 
+      - name: Run the integration tests on MySQL and MariaDB with prepared statements
+        # Every plain query that the SQL cache runs again goes through the
+        # driver's `execute()`, on one Node.js version.
+        if: matrix.node-version == '24.x'
+        run: npx mocha --slow 10 --timeout 15000 tests/integration/index.js
+        env:
+          OBJECTION_TEST_SQL_CACHE: '1'
+          OBJECTION_TEST_PREPARED_STATEMENTS: '1'
+          DATABASES: mysql,mariadb10,mariadb10-mysql2
+
       - name: Stress graph writes on MySQL and MariaDB
         # Concurrent upsertGraph() calls must not deadlock. 5 of the 20 rounds
         # of `npm run stress:graph`, on one Node.js version.

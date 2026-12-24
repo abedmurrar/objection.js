@@ -658,6 +658,19 @@ A query with anything else that builds SQL is built as usual, like `orWhere()`, 
 
 Each model class and knex config keeps at most 10,000 shapes, whose keys and SQL add up to at most 1,000,000 characters. Once it's full, new shapes are built as usual and the cached ones stay. A `wrapIdentifier` in the knex config must not depend on the query, which objection doesn't pass to it anyway. See [the SQL cache](/fork/performance.md#the-sql-cache) for the numbers.
 
+## `static` usePreparedStatements
+
+```js
+class Person extends Model {
+  static useSqlCache = true;
+  static usePreparedStatements = true;
+}
+```
+
+If `true`, the queries that the [SQL cache](#static-usesqlcache) runs again are run as prepared statements, with the driver's `execute()`: the server parses and plans each shape once for each connection, and later runs only send the values. Only on MySQL and MariaDB with the `mysql2` or `mariadb` driver. Other databases and drivers ignore it, and so do the queries that the cache doesn't take. Defaults to `false`.
+
+On MySQL 8.4 and MariaDB 10.6, a `findById()` took 6% to 10% less with it. Mind the server's `max_prepared_stmt_count`, which limits the statements of all its connections together. See [Prepared statements](/recipes/sql-cache.md#prepared-statements) for the numbers and the limits.
+
 ## `static` relatedFindQueryMutates
 
 ```js

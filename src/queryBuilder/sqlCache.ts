@@ -106,7 +106,8 @@ function buildCachedKnexQuery(
     return knexQuery;
   }
 
-  return cachedKnexQuery(knex, compiled, values);
+  const prepared = builder.modelClass().usePreparedStatements === true && preparesStatements(knex);
+  return cachedKnexQuery(knex, compiled, values, prepared);
 }
 
 // Whether the query gets the `timeout()` or `options()` of a query it was
@@ -183,7 +184,13 @@ function compile(knexQuery: KnexLike, values: unknown[]): CompiledSql | null {
 }
 
 // A knex query builder whose `toSQL()` returns the compiled SQL with `values`.
-function cachedKnexQuery(knex: KnexLike, compiled: CompiledSql, values: unknown[]): KnexLike {
+// With `prepared`, the client runs it as a prepared statement.
+function cachedKnexQuery(
+  knex: KnexLike,
+  compiled: CompiledSql,
+  values: unknown[],
+  prepared: boolean,
+): KnexLike {
   const knexQuery = (knex as { queryBuilder(): KnexLike }).queryBuilder();
   const client = (knexQuery as { client: KnexClient }).client;
 
@@ -196,6 +203,10 @@ function cachedKnexQuery(knex: KnexLike, compiled: CompiledSql, values: unknown[
       bindings: values.slice(),
       __knexQueryUid: `objection-sql-cache-${++uid}`,
     };
+
+    if (prepared) {
+      query.objectionPrepared = true;
+    }
 
     query.toNative = () => ({
       sql: client.positionBindings(compiled.sql),
@@ -211,6 +222,84 @@ function cachedKnexQuery(knex: KnexLike, compiled: CompiledSql, values: unknown[
 interface KnexClient {
   positionBindings(sql: string): string;
   prepBindings(bindings: unknown[]): unknown[];
+}
+
+// Prepared statements, `usePreparedStatements`. knex's mysql2 and mariadb
+// clients send every query with the driver's `connection.query()`, the text
+// protocol. Both drivers also have `connection.execute()`, which prepares the
+// statement on the connection the first time and then only sends the values,
+// so the server doesn't parse and plan it again. The driver keeps the
+// statements of each connection, up to its own bound.
+//
+// The client of the knex, or of the transaction, gets its own `_query()`,
+// which runs the queries that the SQL cache marks with `execute()` and every
+// other query with knex's `_query()`. Only clients of models with
+// `usePreparedStatements` get it.
+
+interface MySqlClient {
+  driverName?: string;
+  _query(connection: unknown, obj: unknown): Promise<unknown>;
+  constructor: { prototype: { _query(connection: unknown, obj: unknown): Promise<unknown> } };
+}
+
+interface PreparedQuery {
+  sql: string;
+  bindings: unknown[];
+  options?: object;
+  objectionPrepared?: boolean;
+  response?: unknown;
+}
+
+interface ExecutingConnection {
+  execute(
+    options: object,
+    values: unknown[],
+    callback: (err: unknown, rows: unknown, fields: unknown) => void,
+  ): void;
+}
+
+// Whether the queries of `knex` can run as prepared statements. Gives its
+// client the `_query()` that runs them.
+function preparesStatements(knex: KnexLike): boolean {
+  const client = (knex as { client?: MySqlClient }).client;
+
+  if (client === undefined || (client.driverName !== 'mysql2' && client.driverName !== 'mariadb')) {
+    return false;
+  }
+
+  if (client._query !== preparedQuery) {
+    client._query = preparedQuery;
+  }
+
+  return true;
+}
+
+function preparedQuery(this: MySqlClient, connection: unknown, obj: unknown): Promise<unknown> {
+  const query = obj as PreparedQuery | null;
+
+  if (query === null || typeof query !== 'object' || query.objectionPrepared !== true) {
+    // knex's own `_query()`. A transaction's client is created from the
+    // prototype, not from the knex's client, so this never finds itself.
+    return this.constructor.prototype._query.call(this, connection, obj);
+  }
+
+  return new Promise((resolve, reject) => {
+    (connection as ExecutingConnection).execute(
+      { ...query.options, sql: query.sql },
+      query.bindings,
+      (err, rows, fields) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+
+        // The response that knex's mysql clients read, as their `_query()`
+        // sets it.
+        query.response = [rows, fields];
+        resolve(query);
+      },
+    );
+  });
 }
 
 // The shape of the query, or `null` if an operation that builds SQL can't be
