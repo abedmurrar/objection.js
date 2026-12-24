@@ -31,7 +31,7 @@ Write the two types with `anyOf`. `type: ['object', 'string']` allows the same, 
 
 ## Why the schema matters
 
-The Postgres drivers, mysql2 on MySQL and the mariadb driver return JSON columns already parsed, so a string column value comes back as a JavaScript string. Other drivers, like SQLite's, return the JSON text, which objection parses. When the schema doesn't allow strings, objection parses every string of a JSON attribute, so that a `text` column that holds JSON objects works with any driver. So with a schema that doesn't allow strings, the parsed `"123"` is parsed once more, into the number `123`:
+The Postgres drivers, mysql2 (on MariaDB from version 3.23, and not with its `jsonStrings` option) and the mariadb driver return JSON columns already parsed, so a string column value comes back as a JavaScript string. Other drivers, like SQLite's, return the JSON text, which objection parses. When the schema doesn't allow strings, objection parses every string of a JSON attribute, so that a `text` column that holds JSON objects works with any driver. So with a schema that doesn't allow strings, the parsed `"123"` is parsed once more, into the number `123`:
 
 ```js
 // Person's schema only allows an object for contact.

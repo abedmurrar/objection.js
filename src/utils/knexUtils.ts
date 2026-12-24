@@ -13,6 +13,9 @@ interface KnexClientLike {
   transacting?: boolean;
   pool?: unknown;
   checkVersion?: unknown;
+  // The connection settings of the knex config. mysql2's `jsonStrings` turns
+  // off its parsing of JSON columns.
+  connectionSettings?: { jsonStrings?: unknown };
   acquireConnection?: () => Promise<unknown>;
   releaseConnection?: (connection: unknown) => unknown;
 }
@@ -157,6 +160,9 @@ function configVersion(client: KnexClientLike): string {
 interface MySqlServer {
   mariaDb: boolean;
   version: string;
+  // mysql2 on MariaDB: whether the driver returns JSON columns parsed, see
+  // `mysql2ParsesJson()`.
+  jsonParsed?: boolean;
 }
 
 // The servers of the mysql and mysql2 clients, for each knex configuration.
@@ -213,18 +219,30 @@ function checkMySqlServerUnknown(knex: KnexLike): boolean {
 
   const config = client.config;
 
-  if (
-    !config ||
-    client.driverName === 'mariadb' ||
-    servers.has(config) ||
-    configVersion(client) !== ''
-  ) {
+  if (!config || client.driverName === 'mariadb') {
     return false;
   }
 
-  if (typeof client.isMariaDB === 'boolean') {
-    // knex has connected. Its transactions read it from here.
-    servers.set(config, { mariaDb: client.isMariaDB, version: serverVersion(client) });
+  let server = servers.get(config);
+
+  if (server === undefined) {
+    const version = configVersion(client);
+
+    if (version !== '') {
+      server = { mariaDb: /mariadb/i.test(version), version };
+    } else if (typeof client.isMariaDB === 'boolean') {
+      // knex has connected. Its transactions read it from here.
+      server = { mariaDb: client.isMariaDB, version: serverVersion(client) };
+      servers.set(config, server);
+    }
+  }
+
+  // Once the server is known, only mysql2 on MariaDB still asks how its driver
+  // returns JSON columns, see `mysql2ParsesJson()`.
+  if (
+    server !== undefined &&
+    !(server.mariaDb && server.jsonParsed === undefined && client.driverName === 'mysql2')
+  ) {
     return false;
   }
 
@@ -259,8 +277,28 @@ function learnMySqlServer(knex: unknown): Promise<void> {
 }
 
 async function askMySqlServer(knex: KnexLike): Promise<void> {
+  const config = knex.client!.config!;
+  const server = servers.get(config) ?? (await findMySqlServer(knex));
+
+  if (server === null) {
+    return;
+  }
+
+  if (server.mariaDb && server.jsonParsed === undefined && knex.client!.driverName === 'mysql2') {
+    server.jsonParsed = await mysql2ParsesJson(knex);
+  }
+
+  servers.set(config, server);
+}
+
+// The server of `knex`, or `null` if asking it failed.
+async function findMySqlServer(knex: KnexLike): Promise<MySqlServer | null> {
   const client = knex.client!;
-  const config = client.config!;
+  const configured = configVersion(client);
+
+  if (configured !== '') {
+    return { mariaDb: /mariadb/i.test(configured), version: configured };
+  }
 
   if (!client.transacting && client.acquireConnection && client.releaseConnection) {
     const connection = await client.acquireConnection();
@@ -268,37 +306,62 @@ async function askMySqlServer(knex: KnexLike): Promise<void> {
   }
 
   if (typeof client.isMariaDB === 'boolean') {
-    servers.set(config, { mariaDb: client.isMariaDB, version: serverVersion(client) });
-    return;
+    return { mariaDb: client.isMariaDB, version: serverVersion(client) };
   }
 
   // Only knex's own mysql clients, which ask the server the same way. Clients
   // that mock knex's get no query that they don't expect.
-  if (typeof client.checkVersion !== 'function' || typeof knex.raw !== 'function') {
-    servers.set(config, { mariaDb: false, version: '' });
-    return;
+  if (!isKnexMySqlClient(knex)) {
+    return { mariaDb: false, version: '' };
   }
 
   let version: unknown;
 
   try {
     // mysql and mysql2 resolve raw queries with [rows, fields].
-    const result = (await knex.raw('select version() as version')) as
+    const result = (await knex.raw!('select version() as version')) as
       | [Array<{ version?: unknown }>]
       | undefined;
     version = result?.[0]?.[0]?.version;
   } catch {
-    return;
+    return null;
   }
 
   const versionString = typeof version === 'string' ? version : '';
-  servers.set(config, { mariaDb: /mariadb/i.test(versionString), version: versionString });
+  return { mariaDb: /mariadb/i.test(versionString), version: versionString };
+}
+
+function isKnexMySqlClient(knex: KnexLike): boolean {
+  return typeof knex.client!.checkVersion === 'function' && typeof knex.raw === 'function';
+}
+
+// Whether mysql2 returns the JSON columns of MariaDB parsed. MariaDB's `JSON` is
+// `LONGTEXT`, and only the extended metadata of MariaDB 10.5 and newer says
+// it's JSON. mysql2 3.23 and newer reads it and parses the values, unless its
+// `jsonStrings` option is set. Older versions return the text. A JSON string
+// tells the two apart: `json_extract('["x"]', '$[0]')` is `"x"`, which the
+// driver parses to `x`. Asked once for each knex config, by one query.
+async function mysql2ParsesJson(knex: KnexLike): Promise<boolean> {
+  if (!isKnexMySqlClient(knex)) {
+    return false;
+  }
+
+  try {
+    const result = (await knex.raw!(`select json_extract('["x"]', '$[0]') as j`)) as
+      | [Array<{ j?: unknown }>]
+      | undefined;
+    return result?.[0]?.[0]?.j === 'x';
+  } catch {
+    return false;
+  }
 }
 
 // Whether the driver returns the values of JSON columns parsed: the Postgres
 // drivers for `json` and `jsonb` columns, mysql2 for MySQL's `JSON` columns,
-// and the mariadb driver for MariaDB's (its `autoJsonMap`). mysql2 returns
-// MariaDB's as text: there, `JSON` is an alias of `LONGTEXT`.
+// and the mariadb driver for MariaDB's (its `autoJsonMap`). Not mysql2 with its
+// `jsonStrings` option. mysql2 on MariaDB depends on its version and options,
+// which the server question finds out, see `mysql2ParsesJson()`: until then,
+// the values are taken as text.
 function driverParsesJson(knex: unknown): boolean {
   if (isPostgres(knex)) {
     return true;
@@ -307,7 +370,14 @@ function driverParsesJson(knex: unknown): boolean {
   }
 
   const client = (knex as KnexLike).client!;
-  return client.driverName === 'mariadb' || (client.driverName === 'mysql2' && !isMariaDb(knex));
+
+  if (client.driverName === 'mariadb') {
+    return true;
+  } else if (client.driverName !== 'mysql2' || client.connectionSettings?.jsonStrings) {
+    return false;
+  }
+
+  return !isMariaDb(knex) || servers.get(client.config!)?.jsonParsed === true;
 }
 
 function isSqlite(knex: unknown): boolean {
