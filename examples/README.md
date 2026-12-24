@@ -8,6 +8,5 @@
 | [admin](admin) | An admin list of movies on Express 5 and MySQL with the plugins: a DataTables table served by objection-datatables, and soft deletes with restore and erase by @abedmurrar/objection-soft-delete. |
 | [fastify-ts](fastify-ts) | A typed movie API on Fastify 5, TypeScript and PostgreSQL 17, with no build step: relations typed from their mappings, `Loaded<>` results, the mistakes the types catch, `RETURNING`, and a GIN index for jsonb. |
 | [plugin](plugin), [plugin-with-options](plugin-with-options) | How to write a plugin. |
-| [koa](koa), [koa-ts](koa-ts), [minimal](minimal) | Older and smaller examples, to be replaced. |
 
 Each example has its own `package.json`: run `npm install` in its folder.

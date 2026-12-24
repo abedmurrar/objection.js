@@ -4,29 +4,25 @@ To use objection.js all you need to do is [initialize knex](https://knexjs.org/g
 
 The next step is to create some migrations and models and start using objection.js. The best way to get started is to check out one of our example projects:
 
-- [The minimal example](https://github.com/abedmurrar/objection.js/tree/main/examples/minimal) contains the bare minimum for you to start testing out things with objection.
+- [examples/movies](https://github.com/abedmurrar/objection.js/tree/main/examples/movies) is a movie database API on Express 5 and MySQL, with the schema of these docs, laid out like a real project: migrations, seeds, models, services, routes and tests. MySQL runs in Docker.
 
 ```bash
-git clone git@github.com:abedmurrar/objection.js.git objection
-cd objection/examples/minimal
+git clone https://github.com/abedmurrar/objection.js.git objection
+cd objection/examples/movies
 npm install
-npm start
+cp .env.example .env
+npm run db:up
+npm run setup
+npm run dev
 ```
 
-- [The koa example project](https://github.com/abedmurrar/objection.js/tree/main/examples/koa) is a simple [koa](https://koajs.com) server. The `client.js` file contains a bunch of http requests for you to start playing with the REST API.
+- [examples/fastify-ts](https://github.com/abedmurrar/objection.js/tree/main/examples/fastify-ts) is the same kind of API in TypeScript, on Fastify and PostgreSQL, with relations typed from their mappings and a file of the mistakes the types catch.
 
-```bash
-git clone git@github.com:abedmurrar/objection.js.git objection
-cd objection/examples/koa
-npm install
-npm start
-```
-
-We also have a [typescript version](https://github.com/abedmurrar/objection.js/tree/main/examples/koa-ts) of the example.
+See [the examples](https://github.com/abedmurrar/objection.js/tree/main/examples) for the others: a database per tenant, jobs over a large table, an admin list with plugins, and how to write a plugin.
 
 Also check out our [API reference](/api/query-builder/) and [recipe book](/recipes/).
 
-If installing the example project seems like too much work, here is a simple standalone example. Just copy this into a file and run it. It uses two tables of [the example schema](/guide/example-schema) that the rest of these docs use: `people` and `movies`, related by the director of each movie.
+If installing an example project seems like too much work, here is a simple standalone example, on SQLite. Just copy this into a file and run it. It uses two tables of [the example schema](/guide/example-schema) that the rest of these docs use: `people` and `movies`, related by the director of each movie.
 
 ::: code-group
 
