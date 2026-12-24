@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- [Running again after a deadlock](/guide/transactions.md#running-again-after-a-deadlock): `{ attempts: 3 }` in the config of `Person.transaction()`, `transaction()` and `$transaction()` runs the callback again in a new transaction after a deadlock on MySQL and MariaDB (`ER_LOCK_DEADLOCK`) or Postgres (`40P01`), or a serialization failure on Postgres (`40001`), with a short random wait between attempts. Other errors, and the conflict of the last attempt, reject at once. `afterRollback()` runs after each failed attempt and `afterCommit()` once. `startTransaction()`, `transaction.start()` and a transaction in a transaction reject `attempts`, and so do the typings. knex gets the config without it. The recipe [Retrying after a deadlock](/recipes/locking-and-concurrent-updates.md#retrying-after-a-deadlock) uses it instead of a loop of its own.
+
 ### Documentation
 
 - [TypeScript](/fork/typescript.md#named-modifiers-are-checked): a modifier that returns its query and calls the model's own `ref()` needs a return type, or TypeScript reports TS7023.
