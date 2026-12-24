@@ -514,6 +514,137 @@ module.exports = (session) => {
       expect(queries[0].sql).to.contain('sql_cache_items');
     });
 
+    // Every query below differs from some other one in one argument that isn't
+    // a value. Each runs on a model with an empty cache, which compiles it, and
+    // on one model whose cache all of them share. If two shapes had the same
+    // key, the second would get the SQL of the first.
+    it('a query should never get the SQL of another shape', async () => {
+      const makeItem = () =>
+        class extends Model {
+          static get tableName() {
+            return 'sql_cache_items';
+          }
+
+          static get useSqlCache() {
+            return true;
+          }
+        };
+
+      const queriesOf = (M) => [
+        M.query(knex).where('id', 1),
+        M.query(knex).where('num', 1),
+        M.query(knex).where('id', '1'),
+        M.query(knex).where('id', '=', 1),
+        M.query(knex).where('id', '>', 1),
+        M.query(knex).where('id', '<', 1),
+        M.query(knex).where('id', '>=', 1),
+        M.query(knex).where('id', '<=', 1),
+        M.query(knex).where('id', '<>', 1),
+        M.query(knex).where('id', '!=', 1),
+        M.query(knex).where('name', 'like', 'a%'),
+        M.query(knex).where('name', 'not like', 'a%'),
+        M.query(knex).where('name', 'LIKE', 'a%'),
+        M.query(knex).where('id', 1).where('num', 10),
+        M.query(knex).where('num', 10).where('id', 1),
+        M.query(knex).where('id', 1).andWhere('num', 10),
+        M.query(knex).where('sql_cache_items.id', 1),
+        M.query(knex).alias('i').where('i.id', 1),
+        M.query(knex).alias('j').where('j.id', 1),
+        M.query(knex).alias('i').where('id', 1),
+        M.query(knex).alias('j').where('id', 1),
+        M.query(knex).alias('i').select('id').orderBy('id'),
+        M.query(knex).alias('j').select('id').orderBy('id'),
+        M.query(knex).orderBy('id'),
+        M.query(knex).orderBy('num'),
+        M.query(knex).orderBy('id', 'asc'),
+        M.query(knex).orderBy('id', 'desc'),
+        M.query(knex).orderBy('id', 'DESC'),
+        M.query(knex).orderBy('id').orderBy('num'),
+        M.query(knex).orderBy('num').orderBy('id'),
+        M.query(knex).limit(1),
+        M.query(knex).offset(1),
+        M.query(knex).offset(0),
+        M.query(knex).limit(1).offset(1),
+        M.query(knex).limit(1).offset(0),
+        M.query(knex).offset(1).limit(1),
+        M.query(knex).where('id', 1).limit(1),
+        M.query(knex).limit(1).where('id', 1),
+        M.query(knex).first(),
+        M.query(knex).first().where('id', 1),
+        M.query(knex).select('id'),
+        M.query(knex).select('num'),
+        M.query(knex).select('id', 'num'),
+        M.query(knex).select('num', 'id'),
+        M.query(knex).select(['id', 'num']),
+        M.query(knex).select('id').select('num'),
+        M.query(knex).select('sql_cache_items.*'),
+        M.query(knex).findById(1),
+        M.query(knex).findById('1'),
+        M.query(knex).findByIds([1]),
+        M.query(knex).findByIds([1, 2]),
+        M.query(knex).findByIds([1, 2, 3]),
+        M.query(knex).findByIds(['1', '2']),
+        M.query(knex).findByIds([1, null]),
+        M.query(knex).whereInComposite('id', [1, 2]),
+        M.query(knex).whereNotInComposite('id', [1, 2]),
+        M.query(knex).whereInComposite('num', [1, 2]),
+        M.query(knex).whereComposite('id', 1),
+        M.query(knex).whereComposite(['id', 'num'], [1, 10]),
+        M.query(knex).whereComposite(['num', 'id'], [10, 1]),
+        M.query(knex).whereComposite(['id', 'num'], '>', [1, 10]),
+        M.query(knex)
+          .onBuild((query) => query.where('num', 10))
+          .where('id', 1),
+        M.query(knex)
+          .onBuild((query) => query.where('id', 1))
+          .where('num', 10),
+        M.query(knex)
+          .onBuild((query) => query.where('num', 10).orWhere('num', 20))
+          .where('id', 1),
+        M.query(knex).deleteById(1),
+        M.query(knex).delete().where('id', 1),
+        M.query(knex).delete().where('num', 1),
+        M.query(knex).delete().where('id', '>', 1),
+        M.query(knex).patch({ name: 'x' }).where('id', 1),
+        M.query(knex).patch({ num: 1 }).where('id', 1),
+        M.query(knex).patch({ name: 'x', num: 1 }).where('id', 1),
+        M.query(knex).patch({ num: 1, name: 'x' }).where('id', 1),
+        M.query(knex).patch({ name: 'x' }).where('num', 1),
+        M.query(knex).patch({ name: 1 }).where('id', 1),
+        M.query(knex).patch({ name: 'x' }).findById(1),
+        M.query(knex).patchAndFetchById(1, { name: 'x' }),
+        M.query(knex).update({ id: 1, name: 'x', num: 1 }).where('id', 1),
+        M.fromJson({ id: 1 }).$query(knex).patch({ name: 'x' }),
+        M.fromJson({ id: 1 }).$query(knex).patch({ num: 1 }),
+        M.fromJson({ id: 1, name: 'x', num: 1 }).$query(knex).update(),
+      ];
+
+      const Shared = makeItem();
+      const count = queriesOf(Shared).length;
+
+      for (let pass = 0; pass < 2; ++pass) {
+        let sharedCompiles = 0;
+
+        for (let i = 0; i < count; ++i) {
+          queries = [];
+          await queriesOf(makeItem())[i];
+          const expected = queries;
+
+          queries = [];
+          const before = compiles;
+          await queriesOf(Shared)[i];
+          sharedCompiles += compiles - before;
+
+          expect({ i, queries }).to.eql({ i, queries: expected });
+        }
+
+        if (pass === 1) {
+          // Most of the queries of the shared model came from its cache.
+          expect(sharedCompiles).to.be.lessThan(count / 4);
+        }
+      }
+    });
+
     it('should not be used without useSqlCache', async () => {
       await expectRuns(
         async (id) => plain(await Uncached.query(knex).findById(id)),

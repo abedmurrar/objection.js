@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Internal
+
+- A new test runs about 80 queries that each differ from another in one argument that isn't a value: an operator, a column, the order of clauses, an alias, `whereNotIn`, a patched column. Each runs once on a model with an empty SQL cache and once on a model whose cache all of them share, and the two must send the same SQL. It fails if two shapes ever get the same key. Breaking the key by hand (dropping the operator, the `not` of `whereNotIn`, or the alias) makes it fail.
+
 ## 5.8.0 (2026-12-24)
 
 ### Features
