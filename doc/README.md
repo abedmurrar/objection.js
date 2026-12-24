@@ -63,7 +63,7 @@ features:
     details: "@abedmurrar/objection-soft-delete makes delete() set deletedAt, and leaves the deleted rows out of every find, also in relations and graphs. objection-datatables answers the server-side requests of DataTables 3 with one call. The community plugins are checked against this package too."
     link: /guide/plugins
   - title: A whole app to start from
-    details: examples/movies is a movie database API on Express 5 and MySQL with the schema of these docs, laid out like a real project, with migrations, seeds, models, services, routes and tests against a real database. examples/tenants does the same with a database for each tenant, examples/jobs runs an export and a batch update over 200,000 movies, and examples/admin is an admin list with the plugins. CI runs them on every pull request.
+    details: examples/movies is a movie database API on Express 5 and MySQL with the schema of these docs, laid out like a real project, with migrations, seeds, models, services, routes and tests against a real database. examples/tenants does the same with a database for each tenant, examples/jobs runs an export and a batch update over 200,000 movies, examples/admin is an admin list with the plugins, and examples/fastify-ts is a typed API on Fastify, TypeScript and PostgreSQL. CI runs them on every pull request.
     link: https://github.com/abedmurrar/objection.js/tree/main/examples/movies
   - title: Modern
     details: Written in strict TypeScript. Node.js 22+, ES modules and CommonJS from one package, knex 3.3, no lodash and no bluebird.
