@@ -1,0 +1,23 @@
+# PostgreSQL for the example and its tests. Port 5440 so that it doesn't clash
+# with a PostgreSQL you already run on 5432.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: movies
+      POSTGRES_PASSWORD: movies
+      POSTGRES_DB: movies
+    ports:
+      - '5440:5432'
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'movies', '-d', 'movies']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - movies-postgres:/var/lib/postgresql/data
+      # Creates the database of the tests too.
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+volumes:
+  movies-postgres:

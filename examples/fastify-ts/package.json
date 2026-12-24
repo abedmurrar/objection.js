@@ -1,0 +1,31 @@
+{
+  "name": "objection-example-fastify-ts",
+  "private": true,
+  "description": "A typed movie API on Fastify 5, TypeScript and PostgreSQL with @abedmurrar/objection.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "migrate": "node bin/migrate.ts",
+    "seed": "node bin/seed.ts",
+    "setup": "npm run migrate && npm run seed",
+    "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts",
+    "typecheck": "tsc",
+    "test": "DB_NAME=${TEST_DB_NAME:-movies_test} node --test --test-concurrency=1 'test/**/*.test.ts'"
+  },
+  "dependencies": {
+    "@abedmurrar/objection": "^5.6.2",
+    "fastify": "^5.12.10",
+    "knex": "^3.3.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2"
+  }
+}
