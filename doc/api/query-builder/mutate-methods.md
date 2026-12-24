@@ -81,25 +81,8 @@ await Movie.query().insert({
 
 A query, `raw()` or a function can only be the value of a property. Given as
 the whole object to insert, they throw, like in `patch()`, `update()` and the
-graph methods. To insert the rows of a query (`INSERT ... SELECT`), write the
-insert with knex. It runs no hooks and no validation, and returns no models:
-
-```js
-const { raw } = require('objection');
-
-// A copy of every movie from before 1990, released 30 years later.
-const rereleases = Movie.query()
-  .select('title', raw('?? + 30', ['releaseYear']))
-  .where('releaseYear', '<', 1990)
-  .toKnexQuery();
-const { sql, bindings } = rereleases.toSQL();
-
-await Movie.knex().raw(`insert into ?? (??) ${sql}`, [
-  Movie.tableName,
-  ['title', 'releaseYear'],
-  ...bindings
-]);
-```
+graph methods. To insert the rows of a query (`INSERT ... SELECT`), use
+[insertSelect()](#insertselect).
 
 Fields marked as `extras` for many-to-many relations in [relationMappings](/api/model/static-properties.html#static-relationmappings) are automatically
 written to the join table instead of the target table. The `characterName` field in the following example is written
@@ -131,6 +114,51 @@ Note that on postgres and SQLite you can just chain [returning('\*')](/api/query
 | Argument        | Type                                                                                                           | Description       |
 | --------------- | -------------------------------------------------------------------------------------------------------------- | ----------------- |
 | modelsOrObjects | Object&nbsp;&#124;&nbsp;[Model](/api/model/)&nbsp;&#124;&nbsp;Object[]&nbsp;&#124;&nbsp;[Model](/api/model/)[] | Objects to insert |
+
+##### Return value
+
+| Type                                | Description                        |
+| ----------------------------------- | ---------------------------------- |
+| [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
+
+## insertSelect()
+
+```js
+queryBuilder = queryBuilder.insertSelect(columns, query);
+```
+
+Inserts the rows of a query in one statement, `insert into table (columns) select ...`, and resolves to the number of inserted rows. The rows don't pass through Node: the database copies them.
+
+```js
+const { raw } = require('objection');
+
+// A copy of every movie from before 1990, released 30 years later.
+const count = await Movie.query().insertSelect(
+  ['title', 'releaseYear'],
+  Movie.query()
+    .select('title', raw('?? + 30', ['releaseYear']))
+    .where('releaseYear', '<', 1990)
+);
+```
+
+The SQL on MySQL:
+
+```sql
+insert into `movies` (`title`, `releaseYear`) select `title`, `releaseYear` + 30 from `movies` where `releaseYear` < ?
+```
+
+- `columns` are the column names of the table, as in `select()` and `where()`, in the order of the query's selects. They are escaped as identifiers, and the values of the query are bound, never written into the SQL.
+- The query can be a query builder of any model, a knex query builder, or a `raw()`. Copy into another model's table with that model, like `ArchivedMovie.query().insertSelect(...)`, or into any table with [tableName()](/api/query-builder/other-methods.html#tablename).
+- It runs no hooks, `$beforeInsert()` or static `beforeInsert()`, and no validation, and makes no models, since the rows never become objects. Write what the hooks would set, like timestamps, in the query.
+- It resolves to the number of inserted rows on MySQL, MariaDB, Postgres and SQLite, also with `returning()` on Postgres. [throwIfNotFound()](/api/query-builder/other-methods.html#throwifnotfound) throws when the query found no rows. knex keeps no count for SQL Server and Oracle, where it resolves to `undefined`.
+- It works on a query of the table, like `Movie.query()`. On `$query()` and relation queries, whose inserts set the keys of the relation, it throws, and so it does with `from()`, `table()` or `into()`, which would replace its column list.
+
+##### Arguments
+
+| Argument | Type                                                                                       | Description                                             |
+| -------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| columns  | string[]                                                                                   | The columns to insert into, in the order of the selects |
+| query    | [QueryBuilder](/api/query-builder/)&nbsp;&#124;&nbsp;knex query builder&nbsp;&#124;&nbsp;[raw()](/api/objection/#raw) | The query of the rows to insert                         |
 
 ##### Return value
 

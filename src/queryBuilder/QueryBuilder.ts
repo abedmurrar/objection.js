@@ -27,6 +27,7 @@ import { DeleteOperation } from './operations/DeleteOperation';
 import { UpdateOperation } from './operations/UpdateOperation';
 import { UpdateManyOperation } from './operations/UpdateManyOperation';
 import { InsertOperation } from './operations/InsertOperation';
+import { InsertSelectOperation } from './operations/InsertSelectOperation';
 import { RelateOperation } from './operations/RelateOperation';
 import { UnrelateOperation } from './operations/UnrelateOperation';
 
@@ -1193,6 +1194,20 @@ class QueryBuilder extends QueryBuilderBase {
     });
   }
 
+  // `insert into table (columns) select ...`: inserts the rows of `query` in
+  // one statement, and resolves to their number.
+  insertSelect(columns: unknown, query: unknown): this {
+    return writeOperation(this, () => {
+      if (this._insertOperationFactory !== insertOperationFactory) {
+        throw new Error(
+          `insertSelect() only works on a query of the table, like ${this.modelClass().name}.query(), not on $query() or relation queries, whose inserts set the keys of the relation.`,
+        );
+      }
+
+      this.addOperation(new InsertSelectOperation('insertSelect'), [columns, query]);
+    });
+  }
+
   updateMany(rows: unknown, options?: Record<string, unknown>): this {
     return writeOperation(this, () => {
       this.addOperation(updateManyOperation(this, 'updateMany', {}, options), [rows]);
@@ -1433,10 +1448,13 @@ function operationKind(op: Operation): number {
         op instanceof UpdateOperation ||
         op instanceof DeleteOperation ||
         op instanceof RelateOperation ||
-        op instanceof UnrelateOperation
+        op instanceof UnrelateOperation ||
+        op instanceof InsertSelectOperation
           ? KIND_WRITE
           : 0) |
         (op instanceof InsertOperation ? KIND_INSERT : 0) |
+        // `insertSelect()` sets the table of the query itself.
+        (op instanceof InsertSelectOperation ? KIND_INSERT | KIND_FROM : 0) |
         (op instanceof FindOperation ? KIND_FIND : 0) |
         (op instanceof EagerOperation ? KIND_EAGER : 0) |
         nameKind(op);
@@ -1445,6 +1463,7 @@ function operationKind(op: Operation): number {
       kind =
         (isWriteOperation(op) ? KIND_WRITE : 0) |
         (op.is(InsertOperation) ? KIND_INSERT : 0) |
+        (op.is(InsertSelectOperation) ? KIND_INSERT | KIND_FROM : 0) |
         (op.is(FindOperation) ? KIND_FIND : 0) |
         (op.is(EagerOperation) ? KIND_EAGER : 0) |
         nameKind(op);
@@ -1487,7 +1506,8 @@ function isWriteOperation(op: Operation): boolean {
     op.is(UpdateOperation) ||
     op.is(DeleteOperation) ||
     op.is(RelateOperation) ||
-    op.is(UnrelateOperation)
+    op.is(UnrelateOperation) ||
+    op.is(InsertSelectOperation)
   );
 }
 

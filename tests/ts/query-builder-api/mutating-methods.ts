@@ -96,6 +96,28 @@ import { type Equal, type Expect, expectType } from '../_utils/expect';
   // @ts-expect-error: batchSize is a number
   await Person.query().patchMany([{ id: 1, age: 24 }], { batchSize: '100' });
 
+  // The rows of a query, in one statement.
+  expectType<number>()(
+    await Person.query().insertSelect(
+      ['firstName', 'lastName'],
+      Person.query()
+        .select('firstName', raw('upper(??)', ['lastName']))
+        .where('age', '>', 20),
+    ),
+  );
+  expectType<number>()(
+    await Person.query().insertSelect(['firstName'], raw('select ? as ??', ['Ada', 'firstName'])),
+  );
+  expectType<number>()(
+    await Person.query()
+      .insertSelect(['firstName'], Person.knex().select('firstName').from('persons'))
+      .throwIfNotFound(),
+  );
+  // @ts-expect-error: the columns are an array
+  await Person.query().insertSelect('firstName', Person.query().select('firstName'));
+  // @ts-expect-error: a query, not rows
+  await Person.query().insertSelect(['firstName'], [{ firstName: 'Ada' }]);
+
   let jennifer = await Person.query().findOne({ firstName: 'Jennifer' });
   let updatedJennifer = await jennifer!.$query().patchAndFetch({ age: 24 });
 
