@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- `withGraphFetched()`, `fetchGraph()` and `upsertGraph()` failed on PostgreSQL when they loaded a relation with a key of more than one column for more than about 7,700 owners. PostgreSQL ran out of stack on the list of tuples (`stack depth limit exceeded`). SQLite failed the same way above 997 owners (`Expression tree is too large`). A relation with such a key is now fetched for at most 4,000 owners a query on PostgreSQL and 900 on SQLite. A `maxBatchSize` you give is kept as it is, and MySQL and MariaDB, which took 20,000 owners of a 7-column key, keep 10,000.
+
 ## 5.8.0 (2026-12-24)
 
 ### Features

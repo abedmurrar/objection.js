@@ -609,7 +609,7 @@ class Person extends Model {
 Sets the default options for [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) and [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined). See the possible
 fields [here](/api/types/#type-graphoptions).
 
-Defaults to `{ minimize: false, separator: ':', aliases: {}, maxBatchSize: 10000 }`.
+Defaults to `{ minimize: false, separator: ':', aliases: {} }`. Without a `maxBatchSize`, a relation is fetched for at most 10,000 owners a query on MySQL, MariaDB and PostgreSQL, 999 on SQLite, and fewer for a key of more than one column: 4,000 on PostgreSQL and 900 on SQLite, which reject longer lists of tuples.
 
 ## `static` useLimitInFirst
 

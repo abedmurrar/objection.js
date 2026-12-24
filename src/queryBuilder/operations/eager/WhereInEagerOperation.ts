@@ -1,7 +1,7 @@
 import * as promiseUtils from '../../../utils/promiseUtils';
 
 import { EagerOperation } from './EagerOperation';
-import { isMsSql, isOracle, isSqlite } from '../../../utils/knexUtils';
+import { isMsSql, isOracle, isPostgres, isSqlite } from '../../../utils/knexUtils';
 import { isObject, asArray, chunk } from '../../../utils/objectUtils';
 import { ValidationErrorType } from '../../../model/ValidationError';
 import { createModifier } from '../../../utils/createModifier';
@@ -38,22 +38,29 @@ class WhereInEagerOperation extends EagerOperation {
     this.omitProps = [];
   }
 
-  batchSize(knex: KnexInstance): number {
+  // For how many owners a relation is fetched in one query. The owners of a
+  // key of more than one column are a list of tuples, which postgres and
+  // sqlite turn into an expression as deep as the list is long.
+  batchSize(knex: KnexInstance, keySize: number): number {
     if (this.graphOptions.maxBatchSize) {
       return this.graphOptions.maxBatchSize;
+    } else if (isPostgres(knex)) {
+      // With the default `max_stack_depth` of 2 MB, postgres 17 ran out of stack
+      // above 7,691 tuples, whatever their size. A query also has at most
+      // 65,535 placeholders, of which 1,000 are left for the other clauses.
+      return keySize === 1 ? 10000 : Math.min(4000, Math.floor(64535 / keySize));
     } else if (isMsSql(knex)) {
-      // On MSSQL the parameter limit is actually 2100, but since I couldn't figure out
-      // if the limit is for all parameters in a query or for individual clauses, we set
-      // the limit to 2000 to leave 100 parameters for where clauses etc.
-      return 2000;
+      // A query has at most 2,100 parameters. 100 are left for the rest.
+      return Math.floor(2000 / keySize);
     } else if (isOracle(knex)) {
+      // An IN list has at most 1,000 values.
       return 1000;
     } else if (isSqlite(knex)) {
-      // SQLITE_MAX_VARIABLE_NUMBER is 999 by default
-      return 999;
+      // SQLITE_MAX_VARIABLE_NUMBER was 999 before SQLite 3.32, and an
+      // expression is at most 1,000 deep, which the `or` of 998 tuples is.
+      return keySize === 1 ? 999 : 900;
     } else {
-      // I'm sure there is some kind of limit for other databases too, but let's lower
-      // this if someone ever hits those limits.
+      // MySQL and MariaDB took 20,000 tuples of 7 columns.
       return 10000;
     }
   }
@@ -134,7 +141,7 @@ class WhereInEagerOperation extends EagerOperation {
     expr: RelationExpression,
   ): Promise<void> {
     const modelClass = builder.resultModelClass();
-    const batchSize = this.batchSize(builder.knex());
+    const batchSize = this.batchSize(builder.knex(), relation.ownerProp.size);
     const modelBatches = chunk(models, batchSize);
 
     await promiseUtils.map(
