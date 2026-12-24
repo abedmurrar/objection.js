@@ -48,6 +48,8 @@ app.get('/movies', async (req, res) => {
 
 See [its README](https://github.com/abedmurrar/objection-datatables#readme) for the page's side and the options.
 
+[`examples/admin`](https://github.com/abedmurrar/objection.js/tree/main/examples/admin) runs both plugins on one model, with a DataTables page and tests.
+
 ## Community plugins
 
 These plugins are written for objection.js 3 or older. Each one below was run against this package (5.1.0) on SQLite, and the list says which ones work.
