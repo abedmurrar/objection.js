@@ -21,7 +21,7 @@ How to read the marks:
 
 ## In review
 
-None.
+- `[~]` **An optimistic locking plugin.** `@abedmurrar/objection-optimistic-lock`: a version column that every update raises, and a 409 error for a write with a stale version. Size: medium. Checked: reproduced.
 
 Shipped on 2026-12-25: cancelling queries with an `AbortSignal`, `signal()` in 5.11.0 (#303).
 

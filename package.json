@@ -26,7 +26,7 @@
     "test": "npm run lint && mocha --slow 10 --timeout 15000 --reporter spec --recursive tests --exclude \"tests/unit/relations/files/**\" && npm run test:typings",
     "pretest:fast": "npm run build",
     "test:fast": "mocha --slow 10 --timeout 15000 --reporter spec --recursive tests --bail --exclude \"tests/unit/relations/files/**\"",
-    "test:typings": "npm run build && node scripts/generate-fn-typings.js --check && node scripts/generate-esm-typings.js --check && tsc && tsc -p tests/ts/tsconfig.loose.json && tsc -p tests/ts-drift/tsconfig.json && node scripts/typings-errors.js && attw --pack . && tsc -p packages/objection-soft-delete && attw --pack packages/objection-soft-delete",
+    "test:typings": "npm run build && node scripts/generate-fn-typings.js --check && node scripts/generate-esm-typings.js --check && tsc && tsc -p tests/ts/tsconfig.loose.json && tsc -p tests/ts-drift/tsconfig.json && node scripts/typings-errors.js && attw --pack . && tsc -p packages/objection-soft-delete && attw --pack packages/objection-soft-delete && tsc -p packages/objection-optimistic-lock && attw --pack packages/objection-optimistic-lock",
     "bench:typings": "node scripts/typings-bench.js",
     "prebench": "npm run build",
     "bench": "node bench/run.js",

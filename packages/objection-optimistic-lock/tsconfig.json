@@ -1,0 +1,12 @@
+{
+  // Checks the typings of the plugin against the typings of the package in this
+  // repository, which the plugin imports as `objection`.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "objection": ["../../typings/objection/index.d.ts"],
+      "@abedmurrar/objection-optimistic-lock": ["./index.d.ts"]
+    }
+  },
+  "include": ["index.d.ts", "test/**/*.ts", "test/**/*.mts"]
+}
