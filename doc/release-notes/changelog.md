@@ -13,6 +13,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- JSON field expressions and the `whereJson*` methods on MySQL can use a functional or multi-valued index on the field, like `((cast(metadata->>'$.year' as signed)))`. They bound the path as `'$."year"'`, which no index matches, so MySQL scanned the whole table, also with prepared statements. A path of plain keys and indexes is now written into the SQL as `'$.year'`; a path with any other key is still quoted and bound. On 50,000 rows with MySQL 8.4, a `castInt()` comparison went from 19.9 ms to 1.0 ms and a `whereJsonSupersetOf()` from 33.3 ms to 0.97 ms. See [Indexes on JSON fields](/fork/mysql.html#indexes-on-json-fields).
 - `updateFrom()` on MySQL, MariaDB and SQLite, where knex doesn't have it, crashed with `Cannot read properties of undefined (reading 'apply')`. It now throws `updateFrom() can't be used with mysql: knex doesn't have it for that database.`, and so does any other knex method that a database lacks. `patch().ignore()` without `onConflict()` throws a clear error since #319.
 
 - `forShare().skipLocked()` and `forShare().noWait()` on MySQL compile to `for share skip locked` and `for share nowait`. knex 3.3 writes `lock in share mode skip locked`, which MySQL rejects as a syntax error: it takes a wait mode only after `for share`. MariaDB, which has no `for share` and takes the wait mode after `lock in share mode`, and a shared lock without a wait mode compile as before. See [forShare()](/api/query-builder/find-methods.md#forshare).

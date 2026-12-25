@@ -201,8 +201,8 @@ await Person.query()
 
 | SQL                 | postgres                                | MySQL                                              |
 | ------------------- | --------------------------------------- | -------------------------------------------------- |
-| `ref('contact:a')`  | `"contact"#>'{a}'`                      | `JSON_EXTRACT(contact, '$."a"')`                   |
-| `.castText()`       | `CAST("contact"#>>'{a}' AS text)`       | `JSON_UNQUOTE(JSON_EXTRACT(contact, '$."a"'))`     |
+| `ref('contact:a')`  | `"contact"#>'{a}'`                      | `JSON_EXTRACT(contact, '$.a')`                   |
+| `.castText()`       | `CAST("contact"#>>'{a}' AS text)`       | `JSON_UNQUOTE(JSON_EXTRACT(contact, '$.a'))`     |
 | `.castInt()`        | `CAST("contact"#>>'{a}' AS integer)`    | `CAST(JSON_UNQUOTE(JSON_EXTRACT(…)) AS SIGNED)`    |
 | `.castBool()`       | `CAST("contact"#>>'{a}' AS boolean)`    | `(JSON_UNQUOTE(JSON_EXTRACT(…)) IN ('true', '1'))` |
 | patch `'contact:a'` | `jsonb_set(COALESCE(contact, '{}'), …)` | `JSON_SET(COALESCE(contact, JSON_OBJECT()), …)`    |

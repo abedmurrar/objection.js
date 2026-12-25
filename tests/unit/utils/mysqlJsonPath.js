@@ -1,7 +1,7 @@
 const expect = require('expect.js');
 const Knex = require('knex');
 const { Model, ref, raw } = require('../../../');
-const { toMySqlJsonPath } = require('../../../lib/utils/mysqlJsonPath');
+const { toMySqlJsonPath, mySqlJsonPathSql } = require('../../../lib/utils/mysqlJsonPath');
 
 const PAYLOADS = [
   "x') or 1=1 --",
@@ -30,7 +30,7 @@ function keyExpr(column, key) {
 
 describe('mysqlJsonPath', () => {
   describe('toMySqlJsonPath', () => {
-    it('should quote keys and not array indexes', () => {
+    it('should quote only the keys that are no plain identifiers, and not array indexes', () => {
       expect(
         toMySqlJsonPath([
           { type: 'object', ref: 'a' },
@@ -39,11 +39,42 @@ describe('mysqlJsonPath', () => {
           { type: 'object', ref: 'd"e\\f' },
           { type: 'object', ref: '1' },
         ]),
-      ).to.equal('$."a"[1]."b.c"."d\\"e\\\\f"."1"');
+      ).to.equal('$.a[1]."b.c"."d\\"e\\\\f"."1"');
     });
 
     it('should return the whole document for an empty path', () => {
       expect(toMySqlJsonPath([])).to.equal('$');
+    });
+  });
+
+  describe('mySqlJsonPathSql', () => {
+    const key = (ref) => ({ type: 'object', ref });
+
+    it('should write a path of plain keys and indexes as a string literal', () => {
+      expect(mySqlJsonPathSql([key('year')])).to.eql({ sql: "'$.year'", bindings: [] });
+      expect(mySqlJsonPathSql([key('_a1'), { type: 'array', ref: 2 }, key('B')])).to.eql({
+        sql: "'$._a1[2].B'",
+        bindings: [],
+      });
+      expect(mySqlJsonPathSql([])).to.eql({ sql: "'$'", bindings: [] });
+    });
+
+    it('should bind any other path', () => {
+      for (const ref of [...PAYLOADS, '1', 'é', 'a-b', '', "'", '\\', "a'b"]) {
+        const path = mySqlJsonPathSql([key('a'), key(ref)]);
+        expect(path.sql).to.equal('?');
+        expect(path.bindings).to.eql([toMySqlJsonPath([key('a'), key(ref)])]);
+      }
+    });
+
+    it('should only write letters, digits, `_`, `$`, `.` and brackets into the SQL', () => {
+      const refs = ['a', 'Z9', '_', 'x_y', 'a b', 'a.b', "a'b", 'a?b', '0', '[0]', 'ü'];
+      for (const a of refs) {
+        for (const b of refs) {
+          const { sql } = mySqlJsonPathSql([key(a), { type: 'array', ref: 1 }, key(b)]);
+          expect(sql === '?' || /^'\$[A-Za-z0-9_.[\]]*'$/.test(sql)).to.be(true);
+        }
+      }
     });
   });
 
@@ -69,25 +100,25 @@ describe('mysqlJsonPath', () => {
 
     it('ref() should use JSON_EXTRACT', () => {
       expect(sql(TestModel.query(mysql).where(ref('Model.data:a.b[1]'), 1))).to.equal(
-        'select `Model`.* from `Model` where JSON_EXTRACT(`Model`.`data`, \'$.\\"a\\".\\"b\\"[1]\') = 1',
+        "select `Model`.* from `Model` where JSON_EXTRACT(`Model`.`data`, '$.a.b[1]') = 1",
       );
     });
 
     it('casts should unquote the value', () => {
       expect(sql(TestModel.query(mysql).where(ref('data:a').castText(), 'x'))).to.equal(
-        "select `Model`.* from `Model` where JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.\\\"a\\\"')) = 'x'",
+        "select `Model`.* from `Model` where JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.a')) = 'x'",
       );
 
       expect(sql(TestModel.query(mysql).whereIn(ref('data:a').castInt(), [1, 2]))).to.equal(
-        'select `Model`.* from `Model` where CAST(JSON_UNQUOTE(JSON_EXTRACT(`data`, \'$.\\"a\\"\')) AS SIGNED) in (1, 2)',
+        "select `Model`.* from `Model` where CAST(JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.a')) AS SIGNED) in (1, 2)",
       );
 
       expect(sql(TestModel.query(mysql).where(ref('data:a').castBool(), true))).to.equal(
-        "select `Model`.* from `Model` where (JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.\\\"a\\\"')) IN ('true', '1')) = true",
+        "select `Model`.* from `Model` where (JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.a')) IN ('true', '1')) = true",
       );
 
       expect(sql(TestModel.query(mysql).select(ref('data:a').castDecimal().as('a')))).to.equal(
-        'select CAST(JSON_UNQUOTE(JSON_EXTRACT(`data`, \'$.\\"a\\"\')) AS DECIMAL(65,30)) as `a` from `Model`',
+        "select CAST(JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.a')) AS DECIMAL(65,30)) as `a` from `Model`",
       );
     });
 
@@ -125,7 +156,7 @@ describe('mysqlJsonPath', () => {
         sql:
           'update `Model` set `data` = JSON_SET(JSON_SET(COALESCE(`data`, JSON_OBJECT()), ?, CAST(? AS JSON)), ?, CAST(? AS JSON)), ' +
           '`other` = JSON_SET(COALESCE(`other`, JSON_ARRAY()), ?, CAST(? AS JSON))',
-        bindings: ['$."a"."b"', '1', '$."c"', '"x"', '$[0]', '{"d":[1]}'],
+        bindings: ['$.a.b', '1', '$.c', '"x"', '$[0]', '{"d":[1]}'],
       });
     });
 
@@ -137,8 +168,8 @@ describe('mysqlJsonPath', () => {
           .toSQL()
           .toNative(),
       ).to.eql({
-        sql: 'update `Model` set `data` = JSON_SET(JSON_SET(COALESCE(`data`, JSON_OBJECT()), ?, JSON_EXTRACT(`other`, ?)), ?, NOW())',
-        bindings: ['$."a"', '$."b"', '$."c"'],
+        sql: "update `Model` set `data` = JSON_SET(JSON_SET(COALESCE(`data`, JSON_OBJECT()), ?, JSON_EXTRACT(`other`, '$.b')), ?, NOW())",
+        bindings: ['$.a', '$.c'],
       });
     });
 
@@ -146,13 +177,13 @@ describe('mysqlJsonPath', () => {
       expect(
         sql(TestModel.query(mysql).insert({ id: 1 }).onConflict('id').merge({ 'data:a': 1 })),
       ).to.equal(
-        "insert into `Model` (`id`) values (1) on duplicate key update `data` = JSON_SET(COALESCE(`data`, JSON_OBJECT()), '$.\\\"a\\\"', CAST('1' AS JSON))",
+        "insert into `Model` (`id`) values (1) on duplicate key update `data` = JSON_SET(COALESCE(`data`, JSON_OBJECT()), '$.a', CAST('1' AS JSON))",
       );
     });
 
     it('whereJson* methods should use MySQL functions', () => {
       expect(sql(TestModel.query(mysql).whereJsonSupersetOf('Model.data:a', { b: 1 }))).to.equal(
-        "select `Model`.* from `Model` where (JSON_CONTAINS(JSON_EXTRACT(`Model`.`data`, '$.\\\"a\\\"'), CAST('{\\\"b\\\":1}' AS JSON)) AND JSON_TYPE(JSON_EXTRACT(`Model`.`data`, '$.\\\"a\\\"')) = 'OBJECT')",
+        "select `Model`.* from `Model` where (JSON_CONTAINS(JSON_EXTRACT(`Model`.`data`, '$.a'), CAST('{\\\"b\\\":1}' AS JSON)) AND JSON_TYPE(JSON_EXTRACT(`Model`.`data`, '$.a')) = 'OBJECT')",
       );
 
       expect(sql(TestModel.query(mysql).whereJsonNotSubsetOf('data', [1]))).to.equal(
@@ -180,7 +211,7 @@ describe('mysqlJsonPath', () => {
             .orWhereJsonNotOverlaps('data', 'other'),
         ),
       ).to.equal(
-        "select `Model`.* from `Model` where JSON_OVERLAPS(JSON_EXTRACT(`data`, '$.\\\"a\\\"'), CAST('[1]' AS JSON)) or NOT COALESCE(JSON_OVERLAPS(`data`, `other`), FALSE)",
+        "select `Model`.* from `Model` where JSON_OVERLAPS(JSON_EXTRACT(`data`, '$.a'), CAST('[1]' AS JSON)) or NOT COALESCE(JSON_OVERLAPS(`data`, `other`), FALSE)",
       );
     });
 
@@ -228,7 +259,8 @@ describe('mysqlJsonPath', () => {
             const placeholders = stripStringLiterals(native.sql).match(/\?/g) || [];
 
             expect(placeholders).to.have.length(native.bindings.length);
-            // The path and the keys are always bindings, so the key never appears in the sql.
+            // A path with a key that isn't a plain identifier is a binding, and so are
+            // the keys, so the key never appears in the sql.
             expect(native.sql).to.not.contain(key);
 
             const path = native.bindings.find((it) => typeof it === 'string' && it[0] === '$');

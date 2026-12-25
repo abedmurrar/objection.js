@@ -116,7 +116,7 @@ update "people" set "contact" = jsonb_set(COALESCE("contact", '{}'::jsonb), '{em
 where "people"."id" = 5
 
 -- MySQL
-update `people` set `contact` = JSON_SET(COALESCE(`contact`, JSON_OBJECT()), '$."email"', CAST('"nina@example.com"' AS JSON))
+update `people` set `contact` = JSON_SET(COALESCE(`contact`, JSON_OBJECT()), '$.email', CAST('"nina@example.com"' AS JSON))
 where `people`.`id` = 5
 
 -- postgres, with the key 'contact:[0]'

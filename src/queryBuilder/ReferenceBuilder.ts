@@ -3,7 +3,12 @@ import { parseFieldExpression, type ParsedFieldExpression } from '../utils/parse
 import { isObject } from '../utils/objectUtils';
 import { isMySql, isMariaDb } from '../utils/knexUtils';
 import { toPgJsonPathLiteral, getJsonDialect } from '../utils/postgresJsonPath';
-import { toMySqlJsonPath, toMySqlCastType, isBooleanType, toJsonSql } from '../utils/mysqlJsonPath';
+import {
+  mySqlJsonPathSql,
+  toMySqlCastType,
+  isBooleanType,
+  toJsonSql,
+} from '../utils/mysqlJsonPath';
 import { checkCastType } from '../utils/castType';
 import {
   addExpressionMethods,
@@ -216,17 +221,19 @@ class ReferenceBuilder {
     }
 
     if (getJsonDialect(builder.unsafeKnex(), this._expr!) === 'mysql') {
-      bindings.push(toMySqlJsonPath(access));
+      // A literal path when it can be, so an index on the expression matches.
+      const path = mySqlJsonPathSql(access);
+      bindings.push(...path.bindings);
+      const extract = `JSON_EXTRACT(??, ${path.sql})`;
+
       // Casts need the unquoted value: `abc` instead of the JSON string `"abc"`.
       if (this._cast) {
-        return 'JSON_UNQUOTE(JSON_EXTRACT(??, ?))';
+        return `JSON_UNQUOTE(${extract})`;
       }
 
       // MariaDB's JSON_EXTRACT() returns the JSON with spaces, so it would never
       // be equal to a value like `val({ a: 1 })`, which is compact.
-      return isMariaDb(builder.unsafeKnex())
-        ? 'JSON_COMPACT(JSON_EXTRACT(??, ?))'
-        : 'JSON_EXTRACT(??, ?)';
+      return isMariaDb(builder.unsafeKnex()) ? `JSON_COMPACT(${extract})` : extract;
     }
 
     const extractor = this._cast ? '#>>' : '#>';
