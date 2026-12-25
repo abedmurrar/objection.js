@@ -3,7 +3,12 @@ import { parseFieldExpression, type ParsedFieldExpression } from '../utils/parse
 import { isObject } from '../utils/objectUtils';
 import { isMySql, isMariaDb, isSqlite } from '../utils/knexUtils';
 import { toPgJsonPathLiteral, getJsonDialect } from '../utils/postgresJsonPath';
-import { toMySqlJsonPath, toMySqlCastType, isBooleanType, toJsonSql } from '../utils/mysqlJsonPath';
+import {
+  mySqlJsonPathSql,
+  toMySqlCastType,
+  isBooleanType,
+  toJsonSql,
+} from '../utils/mysqlJsonPath';
 import { checkCastType, isJsonType } from '../utils/castType';
 import {
   addExpressionMethods,
@@ -226,23 +231,27 @@ class ReferenceBuilder {
       // The path syntax of SQLite is MySQL's. `json_extract()` returns SQL values
       // for scalars, like `abc` for the JSON string `"abc"`, so they compare to
       // values and cast, and the JSON text of objects and arrays. `->` returns
-      // the JSON text of any value, for `castJson()`.
-      bindings.push(toMySqlJsonPath(access));
-      return this._isSqliteJsonText() ? '(?? -> ?)' : 'json_extract(??, ?)';
+      // the JSON text of any value, for `castJson()`. A literal path when it can
+      // be, so an index on the expression matches, as on MySQL.
+      const path = mySqlJsonPathSql(access);
+      bindings.push(...path.bindings);
+      return this._isSqliteJsonText() ? `(?? -> ${path.sql})` : `json_extract(??, ${path.sql})`;
     }
 
     if (dialect === 'mysql') {
-      bindings.push(toMySqlJsonPath(access));
+      // A literal path when it can be, so an index on the expression matches.
+      const path = mySqlJsonPathSql(access);
+      bindings.push(...path.bindings);
+      const extract = `JSON_EXTRACT(??, ${path.sql})`;
+
       // Casts need the unquoted value: `abc` instead of the JSON string `"abc"`.
       if (this._cast) {
-        return 'JSON_UNQUOTE(JSON_EXTRACT(??, ?))';
+        return `JSON_UNQUOTE(${extract})`;
       }
 
       // MariaDB's JSON_EXTRACT() returns the JSON with spaces, so it would never
       // be equal to a value like `val({ a: 1 })`, which is compact.
-      return isMariaDb(builder.unsafeKnex())
-        ? 'JSON_COMPACT(JSON_EXTRACT(??, ?))'
-        : 'JSON_EXTRACT(??, ?)';
+      return isMariaDb(builder.unsafeKnex()) ? `JSON_COMPACT(${extract})` : extract;
     }
 
     const extractor = this._cast ? '#>>' : '#>';

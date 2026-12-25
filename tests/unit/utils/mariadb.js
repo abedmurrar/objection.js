@@ -344,24 +344,24 @@ describe('MariaDB', () => {
 
     it('should patch fields of JSON columns', () => {
       expect(sql(Person.query(mariadb).patch({ 'data:a': { b: 1 } }))).to.equal(
-        'update `persons` set `data` = JSON_SET(COALESCE(`data`, JSON_OBJECT()), \'$.\\"a\\"\', JSON_COMPACT(\'{\\"b\\":1}\'))',
+        "update `persons` set `data` = JSON_SET(COALESCE(`data`, JSON_OBJECT()), '$.a', JSON_COMPACT('{\\\"b\\\":1}'))",
       );
       expect(sql(Person.query(mysql).patch({ 'data:a': { b: 1 } }))).to.equal(
-        'update `persons` set `data` = JSON_SET(COALESCE(`data`, JSON_OBJECT()), \'$.\\"a\\"\', CAST(\'{\\"b\\":1}\' AS JSON))',
+        "update `persons` set `data` = JSON_SET(COALESCE(`data`, JSON_OBJECT()), '$.a', CAST('{\\\"b\\\":1}' AS JSON))",
       );
     });
 
     it('should compare fields of JSON columns in their compact form', () => {
       // MariaDB's JSON_EXTRACT() returns the JSON with spaces.
       expect(sql(Person.query(mariadb).where(ref('data:a'), val({ b: 1 })))).to.equal(
-        'select `persons`.* from `persons` where JSON_COMPACT(JSON_EXTRACT(`data`, \'$.\\"a\\"\')) = JSON_COMPACT(\'{\\"b\\":1}\')',
+        "select `persons`.* from `persons` where JSON_COMPACT(JSON_EXTRACT(`data`, '$.a')) = JSON_COMPACT('{\\\"b\\\":1}')",
       );
       expect(sql(Person.query(mysql).where(ref('data:a'), val({ b: 1 })))).to.equal(
-        'select `persons`.* from `persons` where JSON_EXTRACT(`data`, \'$.\\"a\\"\') = CAST(\'{\\"b\\":1}\' AS JSON)',
+        "select `persons`.* from `persons` where JSON_EXTRACT(`data`, '$.a') = CAST('{\\\"b\\\":1}' AS JSON)",
       );
       // Casts unquote the value, as on MySQL.
       expect(sql(Person.query(mariadb).where(ref('data:a').castText(), 'x'))).to.equal(
-        "select `persons`.* from `persons` where JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.\\\"a\\\"')) = 'x'",
+        "select `persons`.* from `persons` where JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.a')) = 'x'",
       );
     });
 

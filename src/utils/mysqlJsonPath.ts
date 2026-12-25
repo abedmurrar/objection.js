@@ -20,10 +20,18 @@ const MYSQL_CAST_TYPES: Record<string, string> = {
   jsonb: 'JSON',
 };
 
+// A key that a JSON path takes without quotes: an identifier of ASCII
+// letters, digits and `_`.
+const PLAIN_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 /**
  * Converts the `access` part of a parsed field expression into a MySQL JSON
- * path like `$."a"[1]."b.c"`. Keys are always quoted, so they can contain any
- * characters. The path must be passed to MySQL as a binding.
+ * path like `$.a[1]."b.c"`. A key that isn't a plain identifier is quoted, so
+ * it can contain any characters.
+ *
+ * A plain key is written without quotes, `$.year`, as an index is written: a
+ * functional or multi-valued index on `metadata->>'$.year'` doesn't match
+ * `'$."year"'`, so MySQL scanned the whole table.
  */
 function toMySqlJsonPath(access: readonly FieldExpressionAccess[]): string {
   return (
@@ -32,12 +40,37 @@ function toMySqlJsonPath(access: readonly FieldExpressionAccess[]): string {
       .map((it) => {
         if (it.type === 'array' && Number.isInteger(it.ref)) {
           return `[${it.ref}]`;
-        } else {
-          return `.${JSON.stringify(String(it.ref))}`;
         }
+
+        const key = String(it.ref);
+        return PLAIN_KEY.test(key) ? `.${key}` : `.${JSON.stringify(key)}`;
       })
       .join('')
   );
+}
+
+// A path of plain keys and indexes, which has no quote, backslash or `?`.
+const LITERAL_PATH = /^\$(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\])*$/;
+
+/**
+ * The SQL of the JSON path of `access`, for `JSON_EXTRACT()`: a string literal
+ * like `'$.year'` when the path has only plain keys and indexes, and a binding
+ * otherwise.
+ *
+ * MySQL matches an index on an expression only to the same expression with
+ * the same literal path. With a bound path it can't, and a prepared statement
+ * sends the path as a parameter. The literal has only letters, digits, `_`,
+ * `$`, `.` and brackets, so it can't end the string or add a binding, in any
+ * `sql_mode`. Any other path is bound.
+ */
+function mySqlJsonPathSql(access: readonly FieldExpressionAccess[]): {
+  sql: string;
+  bindings: string[];
+} {
+  const path = toMySqlJsonPath(access);
+  return LITERAL_PATH.test(path)
+    ? { sql: `'${path}'`, bindings: [] }
+    : { sql: '?', bindings: [path] };
 }
 
 function toMySqlCastType(sqlType: string): string {
@@ -69,6 +102,7 @@ function jsonCastsForDialect(sql: string, knex: unknown): string {
 
 export {
   toMySqlJsonPath,
+  mySqlJsonPathSql,
   toMySqlCastType,
   isBooleanType,
   toJsonSql,

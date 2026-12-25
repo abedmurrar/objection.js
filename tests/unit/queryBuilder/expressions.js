@@ -67,7 +67,7 @@ describe('expressions', () => {
       [Person.ref('age').gte(18), '(`persons`.`age` >= 18)'],
       [
         ref('data:a.b').castInt().gt(1),
-        '(CAST(JSON_UNQUOTE(JSON_EXTRACT(`data`, \'$.\\"a\\".\\"b\\"\')) AS SIGNED) > 1)',
+        "(CAST(JSON_UNQUOTE(JSON_EXTRACT(`data`, '$.a.b')) AS SIGNED) > 1)",
       ],
       [fn.count().gt(1), '(COUNT(*) > 1)'],
       [val(1).eq(1), '(1 = 1)'],

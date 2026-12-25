@@ -9,6 +9,7 @@ import { KnexOperation } from './operations/KnexOperation';
 import { JoinLateralOperation } from './operations/JoinLateralOperation';
 import { OrderByOperation, hasNullsOrder } from './operations/OrderByOperation';
 import { ForShareOperation } from './operations/ForShareOperation';
+import { HintCommentOperation } from './operations/HintCommentOperation';
 import { checkSignal } from './abortSignal';
 import { checkSqlTags, mergeSqlTags } from './sqlTags';
 import { expression } from './expressions';
@@ -42,6 +43,30 @@ function checkConflictAction(builder: QueryBuilderBase, method: 'ignore' | 'merg
   if (builder.has(/^(ignore|merge)$/)) {
     throw new Error(
       `onConflict() takes one ignore() or merge(), not ${method}() after another one.`,
+    );
+  }
+}
+
+// knex reads a limit or an offset with `parseInt()`, and leaves one that isn't
+// a number out of the query with only a warning: `limit(req.query.limit)` with
+// 'abc' read every row of the table. Throw instead. What knex reads stays
+// valid: a number, or a string that starts with digits. `null` still means
+// none, as in knex, `offset()` still takes a raw or a query, and `undefined`
+// is rejected by the operation, as before.
+function checkRowCount(method: 'limit' | 'offset', value: unknown): void {
+  if (value === undefined || value === null) {
+    return;
+  }
+
+  if (typeof value === 'object' && method === 'offset') {
+    return;
+  }
+
+  const count = typeof value === 'string' ? parseInt(value, 10) : value;
+
+  if (typeof count !== 'number' || !(count >= 0) || count === Infinity) {
+    throw new Error(
+      `${method}(): the ${method} must be a non-negative integer, got ${String(value)}.`,
     );
   }
 }
@@ -477,7 +502,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   hintComment(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('hintComment'), args);
+    return this.addOperation(new HintCommentOperation('hintComment'), args);
   }
 
   using(...args: unknown[]): this {
@@ -493,10 +518,12 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   offset(...args: unknown[]): this {
+    checkRowCount('offset', args[0]);
     return this.addOperation(new KnexOperation('offset'), args);
   }
 
   limit(...args: unknown[]): this {
+    checkRowCount('limit', args[0]);
     return this.addOperation(new KnexOperation('limit'), args);
   }
 
