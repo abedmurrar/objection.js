@@ -181,5 +181,5 @@ function tagKnexQuery(builder: TaggedBuilder, knexQuery: KnexLike): void {
   };
 }
 
-export { checkSqlTags, mergeSqlTags, withSqlTags, tagKnexQuery };
+export { checkSqlTags, mergeSqlTags, withSqlTags, tagKnexQuery, isQuery };
 export type { SqlTags };

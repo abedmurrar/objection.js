@@ -224,6 +224,7 @@ export default defineConfig({
           'n-plus-one-queries': 'Finding N+1 queries',
           'cancelling-queries': 'Cancelling queries',
           'tagging-queries': 'Tagging queries with the request',
+          'read-replicas': 'Read replicas',
         }),
       ],
 

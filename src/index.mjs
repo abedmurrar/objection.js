@@ -31,6 +31,7 @@ export const {
   raw,
   fn,
   withSqlTags,
+  withPrimary,
   snakeCaseMappers,
   knexSnakeCaseMappers,
   knexIdentifierMapping,

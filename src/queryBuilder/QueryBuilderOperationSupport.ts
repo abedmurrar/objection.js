@@ -89,6 +89,8 @@ class QueryBuilderOperationSupport {
   declare _context: QueryBuilderContextBase;
   declare _parentQuery: QueryBuilderOperationSupport | null;
   declare _isPartialQuery: boolean;
+  // The read replica that `execute()` chose for this query, see `replicas.ts`.
+  declare _replicaKnex: KnexInstance | null;
   declare _activeOperations: ActiveOperation[];
   declare _whereScope: WhereScope | null;
   // The operations that the `onBuild` hooks of the context added when the
@@ -113,6 +115,7 @@ class QueryBuilderOperationSupport {
     self._context = skipContext ? null! : new this.QueryBuilderContext(self);
     self._parentQuery = null;
     self._isPartialQuery = false;
+    self._replicaKnex = null;
     self._activeOperations = [];
     self._whereScope = null;
   }
@@ -326,7 +329,7 @@ class QueryBuilderOperationSupport {
   }
 
   unsafeKnex(): KnexInstance | null {
-    return this._context.knex || this._modelClass.knex() || null;
+    return this._context.knex || this._replicaKnex || this._modelClass.knex() || null;
   }
 
   clear(operationSelector: OperationSelector): this {
@@ -708,6 +711,7 @@ class QueryBuilderOperationSupport {
     builder._context = this._context.clone();
     builder._parentQuery = this._parentQuery;
     builder._isPartialQuery = this._isPartialQuery;
+    builder._replicaKnex = this._replicaKnex;
 
     // Don't copy the active operation stack. We never continue (nor can we)
     // a query from the exact mid-hook-call state.

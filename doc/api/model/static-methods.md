@@ -327,6 +327,55 @@ Get the knex instance:
 const knex = Person.knex();
 ```
 
+## `static` replicas()
+
+```js
+Model.replicas(replicas);
+const replicas = Person.replicas();
+```
+
+Sets or gets the knex instances of read replicas of the database of [knex()](#static-knex). A query that only reads runs on a replica, and the replicas take turns. Everything else runs on `knex()`, the primary:
+
+- queries that write, and the queries that they start, like the fetch of [insertAndFetch()](/api/query-builder/mutate-methods.html#insertandfetch) and the reads of [upsertGraph()](/api/query-builder/mutate-methods.html#upsertgraph);
+- queries that lock rows, with [forUpdate()](/api/query-builder/find-methods.html#forupdate), `forShare()`, `forNoKeyUpdate()` or `forKeyShare()`;
+- queries of a transaction, of `query(trx)` or [knex(knex)](/api/query-builder/other-methods.html#knex), and of a subclass with a knex instance of its own, like a class bound with [bindKnex()](#static-bindknex);
+- queries of [usePrimary()](/api/query-builder/other-methods.html#useprimary), inside [withPrimary()](/api/objection/#withprimary), and the queries they start.
+
+Subclasses inherit the replicas, like they inherit the knex instance, unless they have a knex instance of their own: the replicas are of the database of the class's `knex()`. So classes bound with `bindKnex()` have none, since a transaction reads where it writes, and another database has other replicas. `null` or an empty array removes them, and the getter returns an empty array then.
+
+See [Read replicas](/recipes/read-replicas.md).
+
+##### Examples
+
+```js
+const primary = require('knex')({ client: 'mysql2', connection: process.env.DATABASE_URL });
+const replica = require('knex')({ client: 'mysql2', connection: process.env.REPLICA_URL });
+
+Model.knex(primary);
+Model.replicas(replica);
+
+await Person.query().where('age', '>', 30); // on the replica
+await Person.query().insert({ firstName: 'Jennifer' }); // on the primary
+```
+
+Several replicas take turns:
+
+```js
+Model.replicas([replica1, replica2]);
+```
+
+##### Arguments
+
+| Argument | Type                    | Description                                                               |
+| -------- | ----------------------- | ------------------------------------------------------------------------- |
+| replicas | knex \| knex[] \| null | A knex instance, an array of them, or `null` or `[]` to remove them. A transaction throws a `TypeError`. |
+
+##### Return value
+
+| Type             | Description                                    |
+| ---------------- | ---------------------------------------------- |
+| readonly knex[]  | The replicas, without an argument. Frozen.     |
+
 ## `static` transaction()
 
 ```js

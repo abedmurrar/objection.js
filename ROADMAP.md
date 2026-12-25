@@ -21,7 +21,7 @@ How to read the marks:
 
 ## In review
 
-None.
+- `[~]` **Read replicas.** `Model.replicas()`, `usePrimary()` and `withPrimary()`: reads on replicas, writes, locking reads and transactions on the primary. Size: medium. Checked: reproduced.
 
 Shipped on 2026-12-25: cancelling queries with an `AbortSignal`, `signal()` in 5.11.0 (#303), `@abedmurrar/objection-optimistic-lock` 1.0.0, an optimistic locking plugin (#305), and SQL comment tags, `withSqlTags()` and `sqlTags()` in 5.12.0 (#307).
 

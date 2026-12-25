@@ -1348,6 +1348,29 @@ See [Tagging queries with the request](/recipes/tagging-queries.md).
 | ----------------------------------- | ---------------------------------- |
 | [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
 
+## usePrimary()
+
+```js
+queryBuilder = queryBuilder.usePrimary();
+```
+
+Runs a query that would run on a read replica of [Model.replicas()](/api/model/static-methods.html#static-replicas) on the primary instead, with the queries it starts, like those of the relations of [withGraphFetched()](/api/query-builder/eager-methods.html#withgraphfetched) and the count of [page()](#page). For a read right after a write, which a replica may not have yet:
+
+```js
+await Movie.query().findById(1).patch({ title: 'Alien' });
+const movie = await Movie.query().findById(1).withGraphFetched('reviews').usePrimary();
+```
+
+[withPrimary()](/api/objection/#withprimary) does the same for every query of a function. A model class without replicas runs every query on the primary anyway.
+
+See [Read replicas](/recipes/read-replicas.md).
+
+##### Return value
+
+| Type                                | Description                        |
+| ----------------------------------- | ---------------------------------- |
+| [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
+
 ## connection()
 
 Runs the query on a connection of the driver, like a client that you took from a `pg` pool. See [knex documentation](https://knexjs.org/guide/query-builder.html#connection). To run a query in a transaction, pass the transaction to `query(trx)` or use [transacting()](#transacting).

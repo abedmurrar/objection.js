@@ -191,6 +191,7 @@ async function runPage(knex, file) {
 
   const tablesBefore = new Set(await listTables(knex));
   const knexBefore = objection.Model.knex();
+  const replicasBefore = objection.Model.replicas();
   const movies = freshMovies();
   const logs = [];
   const subscriptions = [];
@@ -275,6 +276,7 @@ async function runPage(knex, file) {
     }
 
     objection.Model.knex(knexBefore);
+    objection.Model.replicas(replicasBefore.slice());
     const created = (await listTables(knex)).filter((it) => !tablesBefore.has(it));
     await dropTables(knex, created);
     await movies.down(knex);

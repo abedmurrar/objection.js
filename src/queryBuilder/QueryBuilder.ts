@@ -9,6 +9,7 @@ import { ValidationErrorType } from '../model/ValidationError';
 import { isObject, isFunction, isPlainObject, asArray } from '../utils/objectUtils';
 import { isPromise } from '../utils/promiseUtils/isPromise';
 import { isMySqlServerUnknown, learnMySqlServer } from '../utils/knexUtils';
+import { readsOnly, replicaFor, sendStartedQueriesToPrimary } from './replicas';
 import { RelationExpression, DuplicateRelationError } from './RelationExpression';
 import { hasUndefinedId } from '../utils/assert';
 
@@ -676,8 +677,8 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   async resultSize(): Promise<number> {
-    const knex = this.knex();
     const builder = this.clone().clear(/orderBy|offset|limit/);
+    const knex = replicaFor(builder) || this.knex();
     const joinEagerOp = builder.findOperation(JoinEagerOperation) as JoinEagerOperation | null;
 
     if (joinEagerOp !== null) {
@@ -746,6 +747,7 @@ class QueryBuilder extends QueryBuilderBase {
       const signal = builder.internalContext().signal;
       if (signal !== null) signal.throwIfAborted();
       addImplicitOperations(builder);
+      sendStartedQueriesToPrimary(builder);
 
       // The `runBefore` hooks are read before the hooks run.
       const userRunBefore = builder.context().runBefore;
@@ -2040,6 +2042,8 @@ function checkForUsage(builder: QueryBuilder): void {
 }
 
 function doExecute(builder: QueryBuilder): unknown {
+  builder._replicaKnex = replicaFor(builder);
+
   // The SQL is built before knex connects. A mysql or mysql2 client finds out
   // here, before its first query, whether the server is MariaDB.
   const knex = builder.unsafeKnex();
@@ -2053,6 +2057,22 @@ function doExecute(builder: QueryBuilder): unknown {
 
 function buildAndExecute(builder: QueryBuilder): unknown {
   builder = callOnBuildHooks(builder);
+
+  // An `onBuild()` hook, like the `modify` of a relation, can make a read lock
+  // rows, which runs on the primary.
+  if (builder._replicaKnex !== null && !readsOnly(builder)) {
+    builder._replicaKnex = null;
+    const knex = builder.unsafeKnex();
+
+    if (knex !== null && isMySqlServerUnknown(knex)) {
+      return learnMySqlServer(knex).then(() => executeBuilt(builder));
+    }
+  }
+
+  return executeBuilt(builder);
+}
+
+function executeBuilt(builder: QueryBuilder): unknown {
   const hooks = builder.operationsSummary().hooks;
   const queryExecutorOperation =
     (hooks & HookBits.queryExecutor) === 0 ? null : findQueryExecutorOperation(builder);

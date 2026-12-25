@@ -1,7 +1,8 @@
 import { Person } from '../fixtures/person';
 import { UniqueViolationError } from 'db-errors';
 import { Animal } from '../fixtures/animal';
-import { Model, transaction, withSqlTags } from '../../../typings/objection';
+import type { Knex } from 'knex';
+import { Model, transaction, withPrimary, withSqlTags } from '../../../typings/objection';
 
 (async () => {
   const debugResult = Person.query().joinRelated('children').where('age', '>', '21').debug();
@@ -181,6 +182,19 @@ import { Model, transaction, withSqlTags } from '../../../typings/objection';
   Person.query().sqlTags({ user: { id: 1 } });
   // @ts-expect-error not an AbortSignal
   Person.query().signal(1000);
+
+  Person.replicas(Person.knex());
+  Person.replicas([Person.knex(), Person.knex()]);
+  Person.replicas(null);
+  const replicas: readonly Knex[] = Person.replicas();
+  const fresh: Person | undefined = await Person.query().usePrimary().findById(1);
+  const afterWrite: Person[] = await withPrimary(() => Person.query());
+  const written: number = await withPrimary(async () => {
+    await Person.query().insert({ firstName: 'Ann' });
+    return Person.query().resultSize();
+  });
+  // @ts-expect-error a replica is a knex instance
+  Person.replicas('replica');
 
   Person.query().modify('defaultSelects');
   Person.query().modify(['defaultSelects', 'orderByAge']);
