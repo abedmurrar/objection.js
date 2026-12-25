@@ -41,7 +41,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Internal
 
-- The doc tests drop the views a page creates, before its tables. A page that failed before dropping its view made the next pages fail on PostgreSQL, which doesn't drop a table that a view reads, and on MySQL and MariaDB, where creating the view again failed.
+- The doc tests drop the views a page creates, before its tables, and keep dropping MariaDB's system-versioned tables. A page that failed before dropping its view made the next pages fail on PostgreSQL, which doesn't drop a table that a view reads, and on MySQL and MariaDB, where creating the view again failed.
 - The test that two unique and required keys of `upsertGraph()` can't be swapped runs in a transaction. Its two updates are sent at once, and on two connections of the pool, PostgreSQL could end them with a deadlock instead of the unique violation, which failed CI now and then.
 
 ## 5.13.0 (2026-12-25)

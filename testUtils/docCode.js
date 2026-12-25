@@ -143,7 +143,8 @@ async function listTables(knex, type = 'table') {
     const rows = await knex('information_schema.tables')
       .select('table_name as name')
       .whereRaw('table_schema = database()')
-      .where('table_type', type === 'view' ? 'VIEW' : 'BASE TABLE');
+      // MariaDB's system-versioned tables are 'SYSTEM VERSIONED', not 'BASE TABLE'.
+      .where('table_type', type === 'view' ? '=' : '<>', 'VIEW');
     return rows.map((it) => it.name ?? it.NAME);
   }
 
