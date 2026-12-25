@@ -39,6 +39,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | stop two users from overwriting each other | [A version column](/recipes/locking-and-concurrent-updates.md#a-version-column) |
 | build a job queue on a table | [A queue of jobs](/recipes/locking-and-concurrent-updates.md#a-queue-of-jobs) |
 | retry after a deadlock | [Retrying after a deadlock](/recipes/locking-and-concurrent-updates.md#retrying-after-a-deadlock) |
+| run a task on one server at a time | [Advisory locks](/recipes/locking-and-concurrent-updates.md#advisory-locks) |
 | hide deleted rows and restore them | [Soft deletes](/recipes/soft-deletes.md) |
 | get the changed rows back from a write | [PostgreSQL "returning" tricks](/recipes/returning-tricks.md) |
 
