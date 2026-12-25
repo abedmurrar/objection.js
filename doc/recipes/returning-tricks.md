@@ -66,3 +66,23 @@ const deletedReviews = await movie
 console.log(deletedReviews.length); // How many such reviews the movie had
 console.log(deletedReviews[0].score); // Maybe 7
 ```
+
+## Old and new values
+
+Since PostgreSQL 18, `returning` reads the row before and after the write, as `old` and `new`. Give them aliases, since `old.score` and `new.score` both come back as `score` otherwise, and the last one wins:
+
+```js
+const changes = await Review.query()
+  .where('movieId', 1)
+  .patch({ score: 10 })
+  .returning(['id', 'old.score as before', 'new.score as after']);
+
+console.log(changes.map((it) => [it.before, it.after])); // [[9, 10], [8, 10]]
+```
+
+<!-- doc-test: run
+const assert = require('node:assert/strict');
+assert.deepEqual(changes.map((it) => [it.before, it.after]).sort(), [[8, 10], [9, 10]]);
+-->
+
+`old` is null for an inserted row, and `new` for a deleted one. On PostgreSQL 17 and older, `old.score` fails with "missing FROM-clause entry for table old".
