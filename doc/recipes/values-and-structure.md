@@ -1,0 +1,167 @@
+# What is bound and what is SQL
+
+A query has two parts: its values, which the database receives apart from the SQL as bindings, and its structure, the SQL itself: the names of tables and columns, operators, sort directions, types. A value can't change the statement, whatever it holds. A name can, so objection and knex quote names and check the rest of the structure, but a quoted name from a request can still name any column. Take values from a request as they are, and map names through a list you wrote, as in [Filtering and sorting from a request](/recipes/filtering-and-sorting.md). The examples use the [example schema](/guide/example-schema.md).
+
+| Argument | Example | Sent as |
+| --- | --- | --- |
+| A value | `where('title', value)`, `whereIn('id', ids)`, `patch({ title })`, `val(value)`, `insert()` | A binding |
+| A value in raw SQL | `raw('title = ?', [value])` | A binding |
+| A count | `limit(n)`, `offset(n)`, `page(page, size)` | A binding. A value that isn't a count throws |
+| A name | `where(column, ...)`, `select()`, `orderBy(column)`, `groupBy()`, `alias()`, `raw('??', [name])`, `forceIndex(name)` | A quoted name, which can name any column |
+| An operator | `where(column, operator, value)`, `having()` | SQL, from knex's list of operators. Another one throws |
+| A sort direction | `orderBy(column, direction)` | `desc`, or `asc` for anything else |
+| A type | `castTo(type)` | SQL, if it's a type name. Anything else throws |
+| A window frame | `over({ rows: [start, end] })` | SQL, if the bounds are integers or `null`. Anything else throws |
+| A key of a JSON field | `ref('metadata:title')` | Escaped, so it can't end a string or add a binding |
+| A modifier name, a relation expression | `modify(name)`, `withGraphFetched(expression)` | Looked up in the model: never SQL. An unknown one throws |
+| A hint | `hintComment(text)` | An SQL comment. `/*` and `*/` throw |
+| Raw SQL | `raw(sql)`, `whereRaw(sql)` | SQL, as it is: never from a request |
+
+## Values are bindings
+
+```js
+const sql = (query) => query.toKnexQuery().toSQL().toNative();
+const title = "x'; drop table movies; --";
+
+const { sql: text, bindings } = sql(Movie.query().where('title', title));
+
+// select `movies`.* from `movies` where `title` = ?
+console.log(text);
+// [ "x'; drop table movies; --" ]
+console.log(bindings);
+```
+
+<!-- doc-test: run
+const assert = require('node:assert/strict');
+assert.deepEqual(bindings, [title]);
+assert.ok(!text.includes(title));
+-->
+
+The value stays out of the SQL, in every method that takes one: `whereIn()`, `insert()`, `patch()`, `val()` in an [expression](/fork/expressions.md), and the `?` of raw SQL.
+
+```js
+const queries = [
+  Movie.query().whereIn('id', [1, title]),
+  Movie.query().patch({ title }).where('id', 1),
+  Movie.query().select(fn.coalesce(ref('title'), val(title)).as('title')),
+  Movie.query().whereRaw('title = ?', [title]),
+];
+```
+
+<!-- doc-test: run
+for (const query of queries) {
+  const native = sql(query);
+  assert.ok(native.bindings.includes(title));
+  assert.ok(!native.sql.includes(title));
+}
+-->
+
+## Names are quoted
+
+A name is written into the SQL, quoted for the database. The quotes keep it a name, so it can't end the statement, but any name works, even one that you didn't mean to expose:
+
+```js
+// select `movies`.* from `movies` order by `x'; drop table movies; --` asc
+const sorted = sql(Movie.query().orderBy(title));
+```
+
+<!-- doc-test: run
+assert.deepEqual(sorted.bindings, []);
+assert.ok(sorted.sql.includes(title));
+assert.match(sorted.sql, /order by [`"]x'; drop table movies; --[`"] asc$/);
+-->
+
+So a column from a request goes through a list of the columns that it may name:
+
+```js
+const sorts = { title: 'movies.title', releaseYear: 'movies.releaseYear' };
+
+function sortBy(query, name) {
+  if (!Object.hasOwn(sorts, name)) {
+    throw new Error(`can't sort by ${name}`);
+  }
+
+  return query.orderBy(sorts[name]);
+}
+```
+
+<!-- doc-test: throws: can't sort by budget -->
+
+```js
+sql(sortBy(Movie.query(), 'budget'));
+```
+
+## Operators, directions and types are checked
+
+An operator that knex doesn't know throws when the query is built, a direction that isn't `desc` is `asc`, and `castTo()` takes only a type name:
+
+<!-- doc-test: throws: The operator "or 1=1 --" is not permitted -->
+
+```js
+sql(Movie.query().where('title', 'or 1=1 --', 1));
+```
+
+```js
+// select `movies`.* from `movies` order by `title` asc
+const direction = sql(Movie.query().orderBy('title', 'desc; drop table movies'));
+```
+
+<!-- doc-test: run
+assert.match(direction.sql, /order by [`"]title[`"] asc$/);
+-->
+
+<!-- doc-test: throws: is not an SQL type name -->
+
+```js
+sql(Movie.query().select(ref('title').castTo('text) or 1=1 --')));
+```
+
+## Names that objection looks up
+
+A modifier name and a relation expression are looked up in the model, and never written as SQL. An unknown one throws, so a request that names one only reaches what the model has. Use [allowGraph()](/api/query-builder/eager-methods.md#allowgraph) to limit the relations of a request to the ones it may load:
+
+<!-- doc-test: throws: Unable to determine modify function -->
+
+```js
+sql(Movie.query().modify('drop table movies'));
+```
+
+<!-- doc-test: throws: Invalid relation expression -->
+
+```js
+sql(Movie.query().withGraphFetched("x'; drop table movies; --"));
+```
+
+## Counts
+
+`limit()`, `offset()`, `page()` and `range()` bind their numbers. A value that isn't a count throws, so a page that a request sends as `'abc'` can't remove the limit:
+
+```js
+// select `movies`.* from `movies` limit ? offset ?
+const page = sql(Movie.query().page('2', '10'));
+```
+
+<!-- doc-test: run
+assert.deepEqual(page.bindings, [10, 20]);
+-->
+
+<!-- doc-test: throws: page(): the page and the page size must be non-negative integers -->
+
+```js
+sql(Movie.query().page('abc', 10));
+```
+
+## Raw SQL
+
+`raw()`, `whereRaw()` and the other raw methods write their SQL as it is. Build it from your code only, and pass what comes from a request as a `?` binding, or as a `??` name that you checked:
+
+```js
+const year = '2010';
+
+// select `movies`.* from `movies` where `releaseYear` > ?
+const raw = sql(Movie.query().whereRaw('?? > ?', ['releaseYear', year]));
+```
+
+<!-- doc-test: run
+assert.deepEqual(raw.bindings, [year]);
+-->

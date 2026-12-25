@@ -210,6 +210,7 @@ export default defineConfig({
         }),
         ...section('In an app', '/recipes/', {
           'filtering-and-sorting': 'Filtering and sorting from a request',
+          'values-and-structure': 'What is bound and what is SQL',
           'named-filters': 'Named filters',
           paging: 'Paging',
           'error-handling': 'Error handling',
