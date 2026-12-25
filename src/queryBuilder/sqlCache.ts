@@ -208,8 +208,10 @@ function cachedKnexQuery(
       query.objectionPrepared = true;
     }
 
+    // Reads the query's SQL when called, as knex's does, so that it has what
+    // was added to it, like the comment of `sqlTags()`.
     query.toNative = () => ({
-      sql: client.positionBindings(compiled.sql),
+      sql: client.positionBindings(query.sql as string),
       bindings: client.prepBindings(values.slice()),
     });
 

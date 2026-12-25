@@ -1314,6 +1314,40 @@ The connection of a cancelled query is closed, not lent again, since a cancel th
 | ----------------------------------- | ---------------------------------- |
 | [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
 
+## sqlTags()
+
+```js
+queryBuilder = queryBuilder.sqlTags(tags);
+```
+
+Adds the tags to the end of the SQL of the query, and of the queries it starts, as a comment in the [sqlcommenter](https://google.github.io/sqlcommenter/spec/) format, so that the database's process list and monitoring tools show where a query comes from:
+
+```js
+await Movie.query().withGraphFetched('reviews').sqlTags({ report: 'monthly' });
+// select `movies`.* from `movies` /*report='monthly'*/
+// select `reviews`.* from `reviews` where ... /*report='monthly'*/
+```
+
+- A value is a string, a number or a boolean. A `null` or `undefined` value leaves its tag out, and anything else throws a `TypeError`.
+- The keys are sorted, and the keys and values percent-encoded: everything but letters, digits and `-_.~`. A tag can't end the comment, or make it SQL that MySQL runs (`/*!`) or an optimizer hint (`/*+`).
+- Like [signal()](#signal), the tags reach the queries that the query starts: those of the relations of [withGraphFetched()](/api/query-builder/eager-methods.html#withgraphfetched), of [insertGraph()](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph()](/api/query-builder/mutate-methods.html#upsertgraph), and the count of [page()](#page) and [resultSize()](#resultsize).
+- Several calls merge their tags. They join the tags of [withSqlTags()](/api/objection/#withsqltags), and win for the keys that both have.
+- The comment is added when the query runs, so knex's `query` events see it, but [toKnexQuery()](#toknexquery) and `toString()` don't.
+
+See [Tagging queries with the request](/recipes/tagging-queries.md).
+
+##### Arguments
+
+| Argument | Type   | Description                                                   |
+| -------- | ------ | ------------------------------------------------------------- |
+| tags     | Object | The tags: strings, numbers or booleans, by the name of the tag. |
+
+##### Return value
+
+| Type                                | Description                        |
+| ----------------------------------- | ---------------------------------- |
+| [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
+
 ## connection()
 
 Runs the query on a connection of the driver, like a client that you took from a `pg` pool. See [knex documentation](https://knexjs.org/guide/query-builder.html#connection). To run a query in a transaction, pass the transaction to `query(trx)` or use [transacting()](#transacting).

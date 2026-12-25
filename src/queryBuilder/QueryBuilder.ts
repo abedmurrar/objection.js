@@ -22,6 +22,7 @@ import { RelationFindOperation } from '../relations/RelationFindOperation';
 import { hasStaticHook } from './StaticHookArguments';
 import { isTracing, traceQuery, startStreamTrace, finishStreamTrace } from './tracing';
 import { runWithSignal } from './abortSignal';
+import { tagKnexQuery } from './sqlTags';
 import { buildCachedKnexQuery } from './sqlCache';
 import type { StreamTrace, QueryTraceOperation } from './tracing';
 import { DeleteOperation } from './operations/DeleteOperation';
@@ -1678,6 +1679,7 @@ class StreamRowsOperation extends QueryBuilderOperation {
     assertStreamable(builder, this);
 
     const knexQuery = buildKnexQuery(builder);
+    tagKnexQuery(builder, knexQuery);
     const trace = isTracing() ? startStreamTrace(builder, knexQuery) : null;
     return new StreamedRows(
       builder,
@@ -2102,13 +2104,16 @@ function executeKnexQuery(builder: QueryBuilder): unknown {
   return executeBuiltKnexQuery(builder, null, buildKnexQuery(builder));
 }
 
-// Runs a knex query of `builder`, traced if anyone listens, and under the
-// AbortSignal of `signal()`, if it has one.
+// Runs a knex query of `builder`, with the tags of `sqlTags()` and
+// `withSqlTags()`, traced if anyone listens, and under the AbortSignal of
+// `signal()`, if it has one.
 function executeBuiltKnexQuery(
   builder: QueryBuilder,
   operation: QueryTraceOperation | null,
   knexQuery: KnexLike,
 ): unknown {
+  tagKnexQuery(builder, knexQuery);
+
   const signal = builder.internalContext().signal;
   const run =
     signal === null

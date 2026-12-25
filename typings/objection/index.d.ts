@@ -31,6 +31,26 @@ declare namespace Objection {
   const ref: ReferenceFunction;
   const fn: FunctionFunction;
 
+  /**
+   * Runs `fn` with the tags added, as an SQL comment, to every query that it runs,
+   * also in the promises and callbacks that it starts:
+   * `select ... /*route='%2Fmovies'*\/`. A query that `fn` returns is started in
+   * there, and the result is its promise. Tags of a `withSqlTags()` around it stay,
+   * unless these have the same keys.
+   *
+   * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/tagging-queries | Tagging queries with the request}
+   */
+  function withSqlTags<T>(
+    tags: SqlTags,
+    fn: () => T,
+  ): T extends QueryBuilder<any, infer R> ? Promise<R> : T;
+
+  /**
+   * The tags of `sqlTags()` and `withSqlTags()`. A null or undefined value leaves
+   * the tag out.
+   */
+  type SqlTags = Readonly<Record<string, string | number | boolean | bigint | null | undefined>>;
+
   const compose: ComposeFunction;
   const mixin: MixinFunction;
   const defineRelations: DefineRelationsFunction;
@@ -3807,6 +3827,14 @@ declare namespace Objection {
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/cancelling-queries | Cancelling queries}
      */
     signal(signal: AbortSignal): this;
+    /**
+     * Adds the tags to the SQL of the query, and of the queries it starts, as a
+     * comment in the sqlcommenter format: `select ... /*action='list'*\/`. Merges
+     * with the tags of earlier calls and of `withSqlTags()`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/tagging-queries | Tagging queries with the request}
+     */
+    sqlTags(tags: SqlTags): this;
     columnInfo: ColumnInfoMethod<this>;
 
     /**

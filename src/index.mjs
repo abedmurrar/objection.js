@@ -30,6 +30,7 @@ export const {
   val,
   raw,
   fn,
+  withSqlTags,
   snakeCaseMappers,
   knexSnakeCaseMappers,
   knexIdentifierMapping,

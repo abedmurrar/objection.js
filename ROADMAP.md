@@ -21,7 +21,7 @@ How to read the marks:
 
 ## In review
 
-None.
+- `[~]` **SQL comment tags.** `withSqlTags()` and `sqlTags()`: tags in the sqlcommenter format, for the database's process list and monitoring tools. Size: medium. Checked: reproduced.
 
 Shipped on 2026-12-25: cancelling queries with an `AbortSignal`, `signal()` in 5.11.0 (#303), and `@abedmurrar/objection-optimistic-lock` 1.0.0, an optimistic locking plugin (#305).
 

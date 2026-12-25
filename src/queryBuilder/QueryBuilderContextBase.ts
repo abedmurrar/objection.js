@@ -1,4 +1,5 @@
 import { InternalOptions } from './InternalOptions';
+import type { SqlTags } from './sqlTags';
 import type { QueryBuilderOperationSupport } from './QueryBuilderOperationSupport';
 import type { KnexInstance } from './operations/types';
 import type { QueryBuilderUserContext } from './QueryBuilderUserContext';
@@ -21,6 +22,10 @@ class QueryBuilderContextBase {
   // run under: the query that called it and the queries it starts.
   declare signal: AbortSignal | null;
 
+  // The tags of `sqlTags()`, which the queries that share this context add to
+  // their SQL.
+  declare sqlTags: SqlTags | null;
+
   constructor(builder?: QueryBuilderOperationSupport) {
     // `userContext` and `options` are only null in the copy that `clone()`
     // creates, which assigns them right away.
@@ -40,6 +45,7 @@ class QueryBuilderContextBase {
     this.tableMap = null;
     this.knexSettings = false;
     this.signal = null;
+    this.sqlTags = null;
   }
 
   static get InternalOptions(): typeof InternalOptions {
@@ -57,6 +63,7 @@ class QueryBuilderContextBase {
     ctx.tableMap = this.tableMap;
     ctx.knexSettings = this.knexSettings;
     ctx.signal = this.signal;
+    ctx.sqlTags = this.sqlTags;
 
     return ctx;
   }
