@@ -50,6 +50,9 @@ features:
   - title: Reads on replicas, writes on the primary
     details: "Model.replicas(replica) sends the queries that only read to read replicas and keeps writes, locking reads and transactions on the primary. usePrimary() and withPrimary(fn) read your own writes."
     link: /recipes/read-replicas
+  - title: Index hints
+    details: "Movie.query().forceIndex('idx_year'), useIndex() and ignoreIndex() write MySQL and MariaDB index hints after the table, in selects, updates and patches, and keep the model's own select."
+    link: /api/query-builder/find-methods#forceindex
   - title: Queries that stop when nobody waits
     details: "query.signal(controller.signal) stops a query and the queries it starts when the signal is aborted, like fetch(). A running query is cancelled in the database on MySQL, MariaDB and PostgreSQL."
     link: /recipes/cancelling-queries

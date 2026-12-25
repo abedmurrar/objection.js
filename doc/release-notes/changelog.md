@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- `forceIndex()`, `useIndex()` and `ignoreIndex()`: MySQL and MariaDB index hints, written after the table and its alias, in selects, updates and patches. The query keeps its `` `movies`.* `` select, which `from(raw(...))` lost, so a join overwrote the model's `id` with the joined one. They throw on other databases, and in deletes and inserts. See [forceIndex()](/api/query-builder/find-methods.html#forceindex).
+
 ### Fixes
 
 - `forShare().skipLocked()` and `forShare().noWait()` on MySQL compile to `for share skip locked` and `for share nowait`. knex 3.3 writes `lock in share mode skip locked`, which MySQL rejects as a syntax error: it takes a wait mode only after `for share`. MariaDB, which has no `for share` and takes the wait mode after `lock in share mode`, and a shared lock without a wait mode compile as before. See [forShare()](/api/query-builder/find-methods.md#forshare).

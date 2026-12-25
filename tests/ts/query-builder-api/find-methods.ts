@@ -284,4 +284,10 @@ import { Person } from '../fixtures/person';
 
   await Person.query().orWhereJsonHasAll('additionalData', 'foo');
   await Person.query().orWhereJsonHasAll('additionalData', ['foo', 'bar']);
+
+  const hinted: Person[] = await Person.query().forceIndex('idx_age').where('age', '>', 30);
+  await Person.query().useIndex('idx_a', 'idx_b').joinRelated('pets');
+  await Person.query().ignoreIndex(['idx_a']).findById(1).patch({ firstName: 'Jennifer' });
+  // @ts-expect-error: index names are strings.
+  await Person.query().forceIndex(1);
 })();

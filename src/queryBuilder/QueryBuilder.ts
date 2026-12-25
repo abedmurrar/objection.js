@@ -31,6 +31,7 @@ import { UpdateOperation } from './operations/UpdateOperation';
 import { UpdateManyOperation } from './operations/UpdateManyOperation';
 import { InsertOperation } from './operations/InsertOperation';
 import { InsertSelectOperation } from './operations/InsertSelectOperation';
+import { IndexHintOperation } from './operations/IndexHintOperation';
 import { RelateOperation } from './operations/RelateOperation';
 import { UnrelateOperation } from './operations/UnrelateOperation';
 
@@ -1201,6 +1202,19 @@ class QueryBuilder extends QueryBuilderBase {
 
   // `insert into table (columns) select ...`: inserts the rows of `query` in
   // one statement, and resolves to their number.
+  // MySQL and MariaDB index hints, see operations/IndexHintOperation.ts.
+  forceIndex(...indexes: unknown[]): this {
+    return this.addOperation(new IndexHintOperation('forceIndex'), indexes);
+  }
+
+  useIndex(...indexes: unknown[]): this {
+    return this.addOperation(new IndexHintOperation('useIndex'), indexes);
+  }
+
+  ignoreIndex(...indexes: unknown[]): this {
+    return this.addOperation(new IndexHintOperation('ignoreIndex'), indexes);
+  }
+
   insertSelect(columns: unknown, query: unknown): this {
     return writeOperation(this, () => {
       if (this._insertOperationFactory !== insertOperationFactory) {
