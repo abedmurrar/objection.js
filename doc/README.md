@@ -50,6 +50,21 @@ features:
   - title: Reads on replicas, writes on the primary
     details: "Model.replicas(replica) sends the queries that only read to read replicas and keeps writes, locking reads and transactions on the primary. usePrimary() and withPrimary(fn) read your own writes."
     link: /recipes/read-replicas
+  - title: Generated columns that stay out of writes
+    details: "static generatedColumns = ['titleLower'] lists the columns the database computes. They're read as usual and never sent by an insert, update, patch or graph write, which MySQL, MariaDB, PostgreSQL and SQLite reject."
+    link: /api/model/static-properties#static-generatedcolumns
+  - title: Index hints
+    details: "Movie.query().forceIndex('idx_year'), useIndex() and ignoreIndex() write MySQL and MariaDB index hints after the table, in selects, updates and patches, and keep the model's own select."
+    link: /api/query-builder/find-methods#forceindex
+  - title: The plan of a query
+    details: "await query.explain({ format: 'tree' }) resolves to the rows of the database's EXPLAIN, with the values bound, on MySQL, MariaDB, PostgreSQL and SQLite. A write is explained, not run."
+    link: /api/query-builder/other-methods#explain
+  - title: Lateral joins
+    details: "joinLateral() and leftJoinLateral() join a subquery that reads the rows before it, like the best reviews of each movie, on MySQL 8.0.14+ and PostgreSQL."
+    link: /api/query-builder/join-methods#joinlateral
+  - title: Settings for one transaction
+    details: "{ settings: { 'app.tenant_id': 7 } } in the config of a transaction sets PostgreSQL settings for that transaction only, for row-level security and timeouts. They're bound, and end with the transaction."
+    link: /guide/transactions#settings-for-one-transaction
   - title: Queries that stop when nobody waits
     details: "query.signal(controller.signal) stops a query and the queries it starts when the signal is aborted, like fetch(). A running query is cancelled in the database on MySQL, MariaDB and PostgreSQL."
     link: /recipes/cancelling-queries
@@ -57,7 +72,7 @@ features:
     details: "withGraphJoined('[directedMovies, actedIn]') returns a row for each pair of the two relations' rows, 100 rows for 10 of each. The query emits a Node.js warning, OBJECTION_JOINED_TO_MANY, once, that names them and says how to load them."
     link: /api/query-builder/eager-methods#withgraphjoined
   - title: Expressions without raw SQL
-    details: Movie.ref('runtimeMinutes').gte(120), fn.count().filter(...), fn.case(), window functions and more, all typed.
+    details: Movie.ref('runtimeMinutes').gte(120), fn.count().filter(...), fn.case(), null-safe comparisons, window functions with frames and more, all typed.
     link: /fork/expressions
   - title: Conditions on related joins
     details: leftJoinRelated('mentees', { on }) adds conditions to the join of the related table, so the rows can be filtered by their owner's columns and every owner stays.

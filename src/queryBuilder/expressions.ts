@@ -31,6 +31,8 @@ export interface ExpressionQueryBuilder {
 export interface ExpressionMethods {
   eq(value: unknown): FunctionBuilder;
   ne(value: unknown): FunctionBuilder;
+  isDistinctFrom(value: unknown): FunctionBuilder;
+  isNotDistinctFrom(value: unknown): FunctionBuilder;
   in(values: unknown): FunctionBuilder;
   notIn(values: unknown): FunctionBuilder;
   like(pattern: unknown): FunctionBuilder;
@@ -85,6 +87,17 @@ const methods: Record<string, ExpressionMethod | undefined> = {
 
   ne(value: unknown) {
     return value === null ? this.isNotNull() : expression('(? <> ?)', [this, value]);
+  },
+
+  // Comparisons where `null` is a value: `ref('rating').isDistinctFrom(7.5)` is
+  // also true where `rating` is null, which `ne(7.5)` and `whereNot()` leave
+  // out. See `DistinctFromBuilder` for the SQL of each database.
+  isDistinctFrom(value: unknown) {
+    return functionBuilderModule().distinctFrom(this, value, true);
+  },
+
+  isNotDistinctFrom(value: unknown) {
+    return functionBuilderModule().distinctFrom(this, value, false);
   },
 
   in(values: unknown) {
@@ -178,9 +191,13 @@ function isSubquery(value: unknown) {
 }
 
 function expression(sql: string, args: unknown[]): FunctionBuilder {
-  // Required here because `FunctionBuilder` itself gets these methods.
-  const { FunctionBuilder } = require('./FunctionBuilder') as typeof FunctionBuilderModule;
+  const { FunctionBuilder } = functionBuilderModule();
   return new FunctionBuilder(sql, args);
+}
+
+// Required here because `FunctionBuilder` itself gets these methods.
+function functionBuilderModule(): typeof FunctionBuilderModule {
+  return require('./FunctionBuilder') as typeof FunctionBuilderModule;
 }
 
 function addExpressionMethods(prototype: object): void {

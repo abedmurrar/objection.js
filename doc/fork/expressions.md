@@ -9,6 +9,7 @@ The fork can build conditions, comparisons and arithmetic without raw SQL. Every
 | Method                                                      | SQL                                                                                                                 |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `eq(value)`, `ne(value)`                                    | `(a = value)`, `(a <> value)`. `eq(null)` is `IS NULL` and `ne(null)` is `IS NOT NULL`, as in `where(column, null)` |
+| `isDistinctFrom(value)`, `isNotDistinctFrom(value)`         | Comparisons where `null` is a value. See [null-safe comparisons](#null-safe-comparisons)                             |
 | `gt(value)`, `gte(value)`, `lt(value)`, `lte(value)`        | `(a > value)`, `(a >= value)`, ...                                                                                  |
 | `in(values)`, `notIn(values)`                               | `(a IN (...))`. Takes an array or a subquery. `in([])` matches nothing                                              |
 | `like(pattern)`, `between(min, max)`                        | `(a LIKE pattern)`, `(a BETWEEN min AND max)`                                                                       |
@@ -93,6 +94,25 @@ const empty = await Review.query().where(Review.ref('body').isBlank());
 - Conditions are booleans on postgres, and `0` or `1` on MySQL and SQLite.
 - Expressions don't trigger the [where-scope grouping](./breaking-changes.md#orwhere-no-longer-escapes-the-conditions-objection-adds) unless their arguments contain raw SQL.
 - In TypeScript, values are checked against the type of the column: `Movie.ref('releaseYear').eq('2024')` is an error when `releaseYear` is a number. Dates can also be compared with strings.
+
+## Null-safe comparisons
+
+In SQL, a comparison with `null` is `null`, so `ne(7.5)` and `whereNot('rating', 7.5)` leave out the rows where `rating` is null, and `eq(ref('b'))` doesn't match two nulls. `isDistinctFrom(value)` and `isNotDistinctFrom(value)` compare `null` as a value: two nulls are equal, and `null` differs from everything else.
+
+| Method                       | MySQL and MariaDB   | SQLite       | PostgreSQL and others          |
+| ---------------------------- | ------------------- | ------------ | ------------------------------ |
+| `a.isDistinctFrom(b)`        | `(NOT (a <=> b))`   | `(a IS NOT b)` | `(a IS DISTINCT FROM b)`     |
+| `a.isNotDistinctFrom(b)`     | `(a <=> b)`         | `(a IS b)`   | `(a IS NOT DISTINCT FROM b)`   |
+
+The SQL is picked when the query is built, so the same expression works on each database.
+
+```js
+// The movies whose rating isn't 7.5, including the ones without a rating.
+await Movie.query().where(Movie.ref('rating').isDistinctFrom(7.5));
+
+// The reviews whose score didn't change, also when both are null.
+await Review.query().where(ref('score').isNotDistinctFrom(ref('previousScore')));
+```
 
 ## `fn.case()`
 
@@ -264,6 +284,18 @@ Movie 3 has no good reviews, so `having()` leaves it out. The rows are `Review` 
 ## Window functions
 
 `over({ partitionBy, orderBy })` turns an aggregate or a window function into a window function call. Strings in `partitionBy` and `orderBy` are column names. `orderBy` takes a column, `[column, 'desc']`, or a list of them.
+
+`rows: [start, end]` or `range: [start, end]` sets the frame, the rows of the partition that the function sees. A negative number is that many rows before the current one (for `range`, that much less in the value of `orderBy`), 0 is the current row, a positive number is after it, and `null` is unbounded. They work on postgres, MySQL 8, MariaDB and SQLite. Only integers and `null` are accepted, because the bounds are written into the SQL.
+
+| Option                | SQL                                                       |
+| --------------------- | --------------------------------------------------------- |
+| `rows: [-2, 0]`       | `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW`                |
+| `rows: [null, 0]`     | `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`        |
+| `rows: [null, null]`  | `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING` |
+| `rows: [1, 3]`        | `ROWS BETWEEN 1 FOLLOWING AND 3 FOLLOWING`                |
+| `range: [-5, 5]`      | `RANGE BETWEEN 5 PRECEDING AND 5 FOLLOWING`               |
+
+Without a frame, the database's default applies: with an `orderBy`, every row up to the current one and the rows that sort the same as it.
 
 The window functions are:
 

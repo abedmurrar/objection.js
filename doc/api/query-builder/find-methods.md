@@ -307,6 +307,43 @@ Fails right away when another transaction has locked the row. See [locking the r
 | ----------------------------------- | ---------------------------------- |
 | [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
 
+## forceIndex()
+
+```js
+queryBuilder.forceIndex(...indexes);
+queryBuilder.useIndex(...indexes);
+queryBuilder.ignoreIndex(...indexes);
+```
+
+MySQL and MariaDB index hints. They're written after the table and its alias, and the query keeps its `` `movies`.* `` select, so a join doesn't overwrite the model's `id` with the joined one. `from(raw('movies force index (idx)'))` loses that select.
+
+They work in selects, updates and patches, and in the root query of `withGraphFetched()`, not in the queries it runs for the relations. MySQL takes no index hints in single-table deletes, so a delete or an insert with one throws. On other databases they throw too: PostgreSQL has no index hints. The names are escaped as identifiers, and a name the table doesn't have is an error from the database.
+
+```js
+// select `movies`.* from `movies` force index (`idx_year`) where `releaseYear` > 2000
+await Movie.query().forceIndex('idx_year').where('releaseYear', '>', 2000);
+
+// select `m`.* from `movies` as `m` use index (`idx_year`, `PRIMARY`) inner join ...
+await Movie.query().alias('m').useIndex('idx_year', 'PRIMARY').joinRelated('reviews');
+
+// update `movies` ignore index (`idx_year`) set ...
+await Movie.query().ignoreIndex(['idx_year']).patch({ title: 'x' }).where('id', 1);
+```
+
+On MySQL 8.0.20 and later, and MariaDB 12, optimizer hints in [hintComment()](#hintcomment) like `INDEX(movies idx_year)` do the same in selects.
+
+##### Arguments
+
+| Argument | Type                     | Description                                     |
+| -------- | ------------------------ | ----------------------------------------------- |
+| indexes  | string \| string[]       | The names of the indexes, as strings or a list. |
+
+##### Return value
+
+| Type                                | Description                        |
+| ----------------------------------- | ---------------------------------- |
+| [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
+
 ## as()
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#as)
@@ -363,7 +400,7 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#fromraw)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#updatefrom)
 
-Only works on postgres. On MySQL, MariaDB and SQLite, knex 3.3 throws `Cannot read properties of undefined (reading 'apply')` when the query is built. A join in the update works on every database: `patch().join()` compiles to `update ... inner join ... set ...` on MySQL, and to a `where id in (select ...)` subquery on the others. See [knex methods](/fork/knex.md#new-methods) for an example.
+Only works on postgres, where knex has it. On MySQL, MariaDB and SQLite it throws `updateFrom() can't be used with mysql: knex doesn't have it for that database.` when the query is built. A join in the update works on every database: `patch().join()` compiles to `update ... inner join ... set ...` on MySQL, and to a `where id in (select ...)` subquery on the others. See [knex methods](/fork/knex.md#new-methods) for an example.
 
 ```js
 await Movie.query()
@@ -1366,6 +1403,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#avg)
 See [knex documentation](https://knexjs.org/guide/query-builder.html#returning)
 
 MySQL has no `returning()`. knex leaves it out there with a warning, and the query returns what it would without it, like the number of updated rows. MariaDB with knex's `mariadb` client has it for inserts and deletes on 10.5 and newer, and for updates on 13 and newer, but not for updates and deletes with a join. See [`RETURNING` on MariaDB](/fork/mysql.md#returning-on-mariadb).
+
+On SQLite, knex 3.3 leaves `returning()` out of deletes, and the delete returned the number of rows. Since 5.13.1, `delete().returning()` returns the deleted rows there, as on Postgres. It needs SQLite 3.35 or newer.
 
 knex's options come after the columns, like `returning('*', { includeTriggerModifications: true })` for MSSQL. The columns can be a readonly array.
 

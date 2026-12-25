@@ -11,6 +11,8 @@ _NOTE:_ The following patterns don't work if you have a large amount of tenants 
 
 ::: tip Tenants in shared tables
 When the tenants share the tables, with a `tenantId` column in each, a [named filter](/recipes/named-filters.md) like `Person.query().filters({ tenant: req.user.tenantId })` keeps their rows apart in that query and every query it starts: eager loading, joins, graph operations and subqueries.
+
+On PostgreSQL, row-level security can keep them apart in the database too, with the tenant set for each transaction: see [Settings for one transaction](/guide/transactions.md#settings-for-one-transaction).
 :::
 
 ::: tip A whole app

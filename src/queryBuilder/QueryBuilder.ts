@@ -9,6 +9,7 @@ import { ValidationErrorType } from '../model/ValidationError';
 import { isObject, isFunction, isPlainObject, asArray } from '../utils/objectUtils';
 import { isPromise } from '../utils/promiseUtils/isPromise';
 import { isMySqlServerUnknown, learnMySqlServer } from '../utils/knexUtils';
+import { explainPrefix, type ExplainOptions } from './explain';
 import { readsOnly, replicaFor, sendStartedQueriesToPrimary } from './replicas';
 import { RelationExpression, DuplicateRelationError } from './RelationExpression';
 import { hasUndefinedId } from '../utils/assert';
@@ -31,6 +32,7 @@ import { UpdateOperation } from './operations/UpdateOperation';
 import { UpdateManyOperation } from './operations/UpdateManyOperation';
 import { InsertOperation } from './operations/InsertOperation';
 import { InsertSelectOperation } from './operations/InsertSelectOperation';
+import { IndexHintOperation } from './operations/IndexHintOperation';
 import { RelateOperation } from './operations/RelateOperation';
 import { UnrelateOperation } from './operations/UnrelateOperation';
 
@@ -730,6 +732,34 @@ class QueryBuilder extends QueryBuilderBase {
     return buildKnexQuery(prebuiltQuery, knexBuilder);
   }
 
+  // The plan of the query, as the rows of the database's `EXPLAIN`. See
+  // explain.ts.
+  async explain(options: ExplainOptions = {}): Promise<Record<string, unknown>[]> {
+    const knexQuery = this.toKnexQuery() as KnexLike & { toSQL(): unknown };
+    const compiled = knexQuery.toSQL() as Record<string, unknown> & { sql: string };
+
+    if (Array.isArray(compiled)) {
+      throw new Error("explain() can't explain a query that knex runs as several statements.");
+    }
+
+    const prefix = explainPrefix(this.knex(), options, this.isFind());
+
+    // knex runs it as a select, which resolves to the rows on MySQL and
+    // SQLite. On postgres, knex resolves a command that isn't `SELECT` to the
+    // driver's result, which has the rows.
+    knexQuery.toSQL = () => ({
+      ...compiled,
+      sql: prefix + compiled.sql,
+      method: 'select',
+      returning: undefined,
+    });
+
+    const result = (await knexQuery) as
+      | Record<string, unknown>[]
+      | { rows: Record<string, unknown>[] };
+    return Array.isArray(result) ? result : result.rows;
+  }
+
   // Resolves to whatever the operations produce: models, rows, counts...
   async execute(): Promise<any> {
     // Take a clone so that we don't modify this instance during execution.
@@ -1201,6 +1231,19 @@ class QueryBuilder extends QueryBuilderBase {
 
   // `insert into table (columns) select ...`: inserts the rows of `query` in
   // one statement, and resolves to their number.
+  // MySQL and MariaDB index hints, see operations/IndexHintOperation.ts.
+  forceIndex(...indexes: unknown[]): this {
+    return this.addOperation(new IndexHintOperation('forceIndex'), indexes);
+  }
+
+  useIndex(...indexes: unknown[]): this {
+    return this.addOperation(new IndexHintOperation('useIndex'), indexes);
+  }
+
+  ignoreIndex(...indexes: unknown[]): this {
+    return this.addOperation(new IndexHintOperation('ignoreIndex'), indexes);
+  }
+
   insertSelect(columns: unknown, query: unknown): this {
     return writeOperation(this, () => {
       if (this._insertOperationFactory !== insertOperationFactory) {

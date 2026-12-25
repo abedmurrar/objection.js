@@ -166,6 +166,7 @@ describe('integration tests', () => {
       require('./transactionHooks')(session);
       require('./transactionIsolation')(session);
       require('./transactionRetry')(session);
+      require('./transactionSettings')(session);
       require('./queryContext')(session);
       require('./compositeKeys')(session);
       require('./compositeKeysMatrix')(session);

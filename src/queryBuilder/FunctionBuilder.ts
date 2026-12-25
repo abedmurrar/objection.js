@@ -17,7 +17,14 @@ import {
 interface OverOptions {
   partitionBy?: unknown;
   orderBy?: unknown;
+  // The frame, `[start, end]`: a negative number is that many rows (or values
+  // of `orderBy`, for `range`) before the current one, 0 the current row, a
+  // positive number after it, and `null` unbounded.
+  rows?: unknown;
+  range?: unknown;
 }
+
+const OVER_OPTIONS = new Set(['partitionBy', 'orderBy', 'rows', 'range']);
 
 class FunctionBuilder extends RawBuilder {
   declare _mysqlFunction: string | null;
@@ -66,9 +73,21 @@ class FunctionBuilder extends RawBuilder {
   // `fn.rowNumber().over({ partitionBy: 'ownerId', orderBy: ['createdAt', 'desc'] })`.
   over(window: OverOptions = {}): this {
     for (const key of Object.keys(window)) {
-      if (key !== 'partitionBy' && key !== 'orderBy') {
-        throw new Error(`over(): unknown option "${key}". Use partitionBy and orderBy.`);
+      if (!OVER_OPTIONS.has(key)) {
+        throw new Error(
+          `over(): unknown option "${key}". Use partitionBy, orderBy, and rows or range.`,
+        );
       }
+    }
+
+    if (window.rows !== undefined && window.range !== undefined) {
+      throw new Error('over(): use rows or range, not both.');
+    }
+
+    if (window.rows !== undefined) {
+      checkFrame('rows', window.rows);
+    } else if (window.range !== undefined) {
+      checkFrame('range', window.range);
     }
 
     this._over = window;
@@ -263,7 +282,7 @@ class NowBuilder extends FunctionBuilder {
   }
 }
 
-function buildOver({ partitionBy, orderBy }: OverOptions): [string, unknown[]] {
+function buildOver({ partitionBy, orderBy, rows, range }: OverOptions): [string, unknown[]] {
   const parts: string[] = [];
   const args: unknown[] = [];
 
@@ -281,7 +300,44 @@ function buildOver({ partitionBy, orderBy }: OverOptions): [string, unknown[]] {
     args.push(...orderByArgs);
   }
 
+  if (rows !== undefined) {
+    parts.push(buildFrame('ROWS', rows as FrameBounds));
+  } else if (range !== undefined) {
+    parts.push(buildFrame('RANGE', range as FrameBounds));
+  }
+
   return [parts.join(' '), args];
+}
+
+type FrameBounds = [number | null, number | null];
+
+// The bounds are written into the SQL, so they must be integers or `null`.
+function checkFrame(option: string, frame: unknown): void {
+  const isBound = (bound: unknown) => bound === null || Number.isSafeInteger(bound);
+
+  if (!Array.isArray(frame) || frame.length !== 2 || !isBound(frame[0]) || !isBound(frame[1])) {
+    throw new Error(
+      `over(): ${option} takes [start, end], integers or null, like ${option}: [-2, 0] for the 2 rows before the current one and the current row.`,
+    );
+  }
+
+  if (frame[0] !== null && frame[1] !== null && frame[0] > frame[1]) {
+    throw new Error(`over(): the start of ${option}, ${frame[0]}, is after its end, ${frame[1]}.`);
+  }
+}
+
+function buildFrame(unit: string, [start, end]: FrameBounds): string {
+  return `${unit} BETWEEN ${frameBound(start, 'PRECEDING')} AND ${frameBound(end, 'FOLLOWING')}`;
+}
+
+function frameBound(bound: number | null, unbounded: string): string {
+  if (bound === null) {
+    return `UNBOUNDED ${unbounded}`;
+  } else if (bound === 0) {
+    return 'CURRENT ROW';
+  }
+
+  return bound < 0 ? `${-bound} PRECEDING` : `${bound} FOLLOWING`;
 }
 
 // `fn` with the helpers that the loops below add by name.
@@ -430,4 +486,35 @@ Object.defineProperties(FunctionBuilder.prototype, {
   },
 });
 
-export { FunctionBuilder, fn };
+// `a.isDistinctFrom(b)` and `a.isNotDistinctFrom(b)`: comparisons where `null`
+// is a value, equal to `null` and different from the rest. Each database writes
+// them its own way, so the SQL is picked once the database is known.
+class DistinctFromBuilder extends FunctionBuilder {
+  declare _distinct: boolean;
+
+  toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
+    this._sql = distinctFromSql(builder.unsafeKnex(), this._distinct);
+    return super.toKnexRaw(builder);
+  }
+}
+
+function distinctFromSql(knex: unknown, distinct: boolean): string {
+  if (isMySql(knex)) {
+    // The null-safe equality of MySQL and MariaDB, which have no `IS DISTINCT FROM`.
+    return distinct ? '(NOT (? <=> ?))' : '(? <=> ?)';
+  } else if (isSqlite(knex)) {
+    // SQLite's `IS` compares like `IS NOT DISTINCT FROM`, which it has only
+    // since 3.39.
+    return distinct ? '(? IS NOT ?)' : '(? IS ?)';
+  }
+
+  return distinct ? '(? IS DISTINCT FROM ?)' : '(? IS NOT DISTINCT FROM ?)';
+}
+
+function distinctFrom(left: unknown, right: unknown, distinct: boolean): FunctionBuilder {
+  const builder = new DistinctFromBuilder(distinctFromSql(null, distinct), [left, right]);
+  builder._distinct = distinct;
+  return builder;
+}
+
+export { FunctionBuilder, fn, distinctFrom };

@@ -6,6 +6,7 @@ import {
 import { isSqlite, isMsSql } from '../utils/knexUtils';
 
 import { KnexOperation } from './operations/KnexOperation';
+import { JoinLateralOperation } from './operations/JoinLateralOperation';
 import { ForShareOperation } from './operations/ForShareOperation';
 import { HintCommentOperation } from './operations/HintCommentOperation';
 import { checkSignal } from './abortSignal';
@@ -30,6 +31,19 @@ import type { KnexInstance } from './operations/types';
 // `for share of "movies" as "0"` on PostgreSQL.
 function lockTables(args: unknown[]): unknown[] {
   return args.length === 1 && Array.isArray(args[0]) ? args[0] : args;
+}
+
+// `ignore()` and `merge()` come once, right after `onConflict()`.
+function checkConflictAction(builder: QueryBuilderBase, method: 'ignore' | 'merge'): void {
+  if (!builder.has('onConflict')) {
+    throw new Error(`${method}() needs onConflict() before it.`);
+  }
+
+  if (builder.has(/^(ignore|merge)$/)) {
+    throw new Error(
+      `onConflict() takes one ignore() or merge(), not ${method}() after another one.`,
+    );
+  }
 }
 
 class QueryBuilderBase extends QueryBuilderOperationSupport {
@@ -117,6 +131,21 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
 
   leftJoin(...args: unknown[]): this {
     return this.addOperation(new KnexOperation('leftJoin'), args);
+  }
+
+  // MySQL 8.0.14+ and PostgreSQL, see operations/JoinLateralOperation.ts.
+  joinLateral(subquery: unknown, on?: unknown): this {
+    return this.addOperation(
+      new JoinLateralOperation('joinLateral'),
+      on === undefined ? [subquery] : [subquery, on],
+    );
+  }
+
+  leftJoinLateral(subquery: unknown, on?: unknown): this {
+    return this.addOperation(
+      new JoinLateralOperation('leftJoinLateral'),
+      on === undefined ? [subquery] : [subquery, on],
+    );
   }
 
   leftOuterJoin(...args: unknown[]): this {
@@ -889,15 +918,27 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
     return this.addOperation(new KnexOperation('orWhereNotColumn'), args);
   }
 
+  // An insert has one conflict clause. knex 3.3 compiled a second
+  // `onConflict()` into invalid SQL on postgres, kept only its columns on
+  // SQLite, and wrote `insert ignore ... on duplicate key update` on MySQL, and
+  // crashed on a second `ignore()` or an `ignore()` without `onConflict()`.
   onConflict(...args: unknown[]): this {
+    if (this.has('onConflict')) {
+      throw new Error(
+        'onConflict() can only be used once in a query. List all the conflict columns in one onConflict().',
+      );
+    }
+
     return this.addOperation(new KnexOperation('onConflict'), args);
   }
 
   ignore(...args: unknown[]): this {
+    checkConflictAction(this, 'ignore');
     return this.addOperation(new KnexOperation('ignore'), args);
   }
 
   merge(...args: unknown[]): this {
+    checkConflictAction(this, 'merge');
     return this.addOperation(new MergeOperation('merge'), args);
   }
 }

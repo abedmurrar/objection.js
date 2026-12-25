@@ -652,8 +652,7 @@ queryBuilder = queryBuilder.delete();
 
 Creates a delete query.
 
-The return value of the query will be the number of deleted rows. if you're using Postgres
-and want to get the deleted rows, _take a look at [this recipe](/recipes/returning-tricks.html)_.
+The return value of the query will be the number of deleted rows. With [returning()](/api/query-builder/find-methods.html#returning), it's the deleted rows as models instead, on Postgres, SQLite 3.35 or newer, and MariaDB with knex's `mariadb` client. See [this recipe](/recipes/returning-tricks.html).
 
 Also see [deleteById](/api/query-builder/mutate-methods.html#deletebyid).
 
@@ -1136,6 +1135,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#truncate)
 See [knex documentation](https://knexjs.org/guide/query-builder.html#onconflict)
 
 Use `insert(...).onConflict(columns).merge()` to upsert. It works on postgres, MySQL and SQLite. On MySQL it compiles to `on duplicate key update`, and the columns don't appear in the SQL. See [Upserts](/fork/knex.md#upserts), and the recipe [upserts and bulk writes](/recipes/upserts-and-bulk-writes.md) for counters and imports.
+
+A query has one `onConflict()`, followed by one `ignore()` or `merge()`. A second `onConflict()` throws `onConflict() can only be used once in a query.`: list all the conflict columns in one call, like `onConflict(['movieId', 'url'])`. `ignore()` or `merge()` without `onConflict()` before it, or after another one, throws too.
 
 ##### Return value
 
