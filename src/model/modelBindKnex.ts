@@ -25,6 +25,9 @@ function bindKnex<M extends ModelClass>(modelClass: M, knex: Knex): M {
     BoundModelClass = inheritModel(modelClass);
     copyHiddenProperties(modelClass, BoundModelClass);
     BoundModelClass.knex(knex);
+    // A transaction reads where it writes, and another database has other
+    // replicas, if any.
+    defineNonEnumerableProperty(BoundModelClass, '$$replicas', null);
 
     // Cached before its relations are bound: binding them binds the related
     // model classes, whose relations can lead back to this one.

@@ -647,6 +647,38 @@ See [Tagging queries with the request](/recipes/tagging-queries.md).
 | ---- | ----------------------------------------------------------------- |
 | any  | What `fn` returns, or the promise of the query that `fn` returns. |
 
+## withPrimary
+
+```js
+const result = withPrimary(fn);
+```
+
+Runs `fn`, and every query that it runs on the primary instead of a read replica of [Model.replicas()](/api/model/static-methods.html#static-replicas), like [usePrimary()](/api/query-builder/other-methods.html#useprimary) does for one query. For the reads right after a write, which a replica may not have yet. The scope stays with the queries after an `await` and in callbacks: Node's [AsyncLocalStorage](https://nodejs.org/api/async_context.html#class-asynclocalstorage) carries it.
+
+```js
+const { withPrimary } = require('objection');
+
+// With Express: the requests that change data read on the primary after.
+app.use((req, res, next) => (req.method === 'GET' ? next() : withPrimary(next)));
+```
+
+- Returns what `fn` returns. A query that `fn` returns, like `() => Person.query()`, runs when it's awaited, which is after `withPrimary()`, so it's started inside, and the result is its promise.
+- Queries that objection doesn't run, like `knex('movies')`, run on the knex instance that runs them.
+
+See [Read replicas](/recipes/read-replicas.md).
+
+##### Arguments
+
+| Argument | Type     | Description                                      |
+| -------- | -------- | ------------------------------------------------ |
+| fn       | function | The function whose queries run on the primary.   |
+
+##### Return value
+
+| Type | Description                                                       |
+| ---- | ----------------------------------------------------------------- |
+| any  | What `fn` returns, or the promise of the query that `fn` returns. |
+
 ## Expressions
 
 `ref()`, `val()`, `fn()` and `raw()` have methods that build comparisons, conditions and arithmetic, so that expressions don't need to be written as raw SQL. Each method returns a new [FunctionBuilder](/api/types/#class-functionbuilder), so they can be chained and used anywhere a `fn()` can: in `select()` with `.as()`, `where()`, `having()`, `orderBy()`, join callbacks, `patch()` and `onConflict().merge()` values, and as arguments of other functions.

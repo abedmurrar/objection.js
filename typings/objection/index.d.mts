@@ -12,6 +12,7 @@ export import ref = objection.ref;
 export import fn = objection.fn;
 export import withSqlTags = objection.withSqlTags;
 export import SqlTags = objection.SqlTags;
+export import withPrimary = objection.withPrimary;
 export import compose = objection.compose;
 export import mixin = objection.mixin;
 export import defineRelations = objection.defineRelations;

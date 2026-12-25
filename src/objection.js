@@ -39,6 +39,7 @@ const { val } = require('./queryBuilder/ValueBuilder');
 const { raw } = require('./queryBuilder/RawBuilder');
 const { fn } = require('./queryBuilder/FunctionBuilder');
 const { withSqlTags } = require('./queryBuilder/sqlTags');
+const { withPrimary } = require('./queryBuilder/replicas');
 
 // Returns the relation mappings as is. This only exists for typescript: it
 // preserves the exact types of the mappings (like the names of `extra`
@@ -75,6 +76,7 @@ module.exports = {
   raw,
   fn,
   withSqlTags,
+  withPrimary,
   snakeCaseMappers,
   knexSnakeCaseMappers,
   knexIdentifierMapping,

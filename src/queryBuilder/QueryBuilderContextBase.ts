@@ -26,6 +26,11 @@ class QueryBuilderContextBase {
   // their SQL.
   declare sqlTags: SqlTags | null;
 
+  // Whether the queries that share this context run on the primary instead of
+  // a read replica: set by `usePrimary()`, and by a query that writes or locks
+  // rows, for the queries it starts. See `replicas.ts`.
+  declare primary: boolean;
+
   constructor(builder?: QueryBuilderOperationSupport) {
     // `userContext` and `options` are only null in the copy that `clone()`
     // creates, which assigns them right away.
@@ -46,6 +51,7 @@ class QueryBuilderContextBase {
     this.knexSettings = false;
     this.signal = null;
     this.sqlTags = null;
+    this.primary = false;
   }
 
   static get InternalOptions(): typeof InternalOptions {
@@ -64,6 +70,7 @@ class QueryBuilderContextBase {
     ctx.knexSettings = this.knexSettings;
     ctx.signal = this.signal;
     ctx.sqlTags = this.sqlTags;
+    ctx.primary = this.primary;
 
     return ctx;
   }

@@ -51,6 +51,16 @@ declare namespace Objection {
    */
   type SqlTags = Readonly<Record<string, string | number | boolean | bigint | null | undefined>>;
 
+  /**
+   * Runs `fn` with every query that it runs on the primary instead of a read
+   * replica of `Model.replicas()`, also in the promises and callbacks that it
+   * starts, like the reads right after a write. A query that `fn` returns is
+   * started in there, and the result is its promise.
+   *
+   * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/read-replicas | Read replicas}
+   */
+  function withPrimary<T>(fn: () => T): T extends QueryBuilder<any, infer R> ? Promise<R> : T;
+
   const compose: ComposeFunction;
   const mixin: MixinFunction;
   const defineRelations: DefineRelationsFunction;
@@ -3835,6 +3845,13 @@ declare namespace Objection {
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/tagging-queries | Tagging queries with the request}
      */
     sqlTags(tags: SqlTags): this;
+    /**
+     * Runs the query, and the queries it starts, on the primary instead of a read
+     * replica of `Model.replicas()`.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/read-replicas | Read replicas}
+     */
+    usePrimary(): this;
     columnInfo: ColumnInfoMethod<this>;
 
     /**
@@ -4947,6 +4964,16 @@ declare namespace Objection {
 
     static knex(): Knex;
     static knex(knex: Knex): void;
+    /**
+     * The knex instances of read replicas of the database of `knex()`. Queries
+     * that only read run on them, in turn; writes, locking reads, the queries a
+     * write starts and transactions run on `knex()`. Subclasses inherit them,
+     * classes bound with `bindKnex()` don't. null or an empty array removes them.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/read-replicas | Read replicas}
+     */
+    static replicas(): readonly Knex[];
+    static replicas(replicas: Knex | readonly Knex[] | null): void;
     static knexQuery(): Knex.QueryBuilder;
     /**
      * Starts a transaction to commit or roll back yourself. The config is knex's, like

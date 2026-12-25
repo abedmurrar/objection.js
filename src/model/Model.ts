@@ -50,6 +50,8 @@ import { InstanceUpdateOperation } from '../queryBuilder/operations/InstanceUpda
 import { InstanceDeleteOperation } from '../queryBuilder/operations/InstanceDeleteOperation';
 
 import type { Knex } from 'knex';
+import { createReplicaSet } from '../queryBuilder/replicas';
+import type { ReplicaSet } from '../queryBuilder/replicas';
 import type * as TransactionModule from '../transaction';
 import type { Relation } from '../relations/Relation';
 import type { QueryBuilderOperation } from '../queryBuilder/operations/QueryBuilderOperation';
@@ -199,6 +201,8 @@ class Model {
   // The hidden (non-enumerable) properties the static methods memoize per class.
   // See `staticHiddenProps` in modelUtils.
   declare static $$knex: Knex | undefined;
+  // Not copied to bound classes, see `replicas()`.
+  declare static $$replicas: ReplicaSet | null | undefined;
   declare static $$validator: Validator;
   declare static $$jsonSchema: JsonSchema | null;
   declare static $$colToProp: Map<string, string>;
@@ -704,6 +708,21 @@ class Model {
       defineNonEnumerableProperty(this, '$$knex', args[0]);
     } else {
       return this.$$knex;
+    }
+  }
+
+  // The knex instances of read replicas of the database of `knex()`: queries
+  // that only read run on them, in turn, see `replicas.ts`. A knex instance or
+  // an array of them; null or an empty array removes them. Subclasses inherit
+  // them, bound classes don't: `bindKnex()` binds a class to a transaction or
+  // to another database.
+  static replicas(): readonly Knex[];
+  static replicas(replicas: Knex | readonly Knex[] | null): void;
+  static replicas(...args: unknown[]): readonly Knex[] | void {
+    if (args.length) {
+      defineNonEnumerableProperty(this, '$$replicas', createReplicaSet(args[0]));
+    } else {
+      return (this.$$replicas?.knexes ?? []) as readonly Knex[];
     }
   }
 

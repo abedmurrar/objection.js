@@ -536,6 +536,13 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
     return this;
   }
 
+  // Runs the query, and the queries it starts, on the primary instead of a read
+  // replica: see `replicas.ts`.
+  usePrimary(): this {
+    this.internalContext().primary = true;
+    return this;
+  }
+
   timeout(...args: unknown[]): this {
     this.internalContext().knexSettings = true;
     return this.addOperation(new KnexOperation('timeout'), args);

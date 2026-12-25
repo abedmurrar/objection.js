@@ -47,6 +47,9 @@ features:
   - title: Queries that say which request ran them
     details: "withSqlTags({ route }, handler) adds the tags to every query of a request as an SQL comment in the sqlcommenter format, so the database's process list and monitoring tools show where a slow query comes from."
     link: /recipes/tagging-queries
+  - title: Reads on replicas, writes on the primary
+    details: "Model.replicas(replica) sends the queries that only read to read replicas and keeps writes, locking reads and transactions on the primary. usePrimary() and withPrimary(fn) read your own writes."
+    link: /recipes/read-replicas
   - title: Queries that stop when nobody waits
     details: "query.signal(controller.signal) stops a query and the queries it starts when the signal is aborted, like fetch(). A running query is cancelled in the database on MySQL, MariaDB and PostgreSQL."
     link: /recipes/cancelling-queries
