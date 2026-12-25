@@ -46,6 +46,30 @@ function checkConflictAction(builder: QueryBuilderBase, method: 'ignore' | 'merg
   }
 }
 
+// knex reads a limit or an offset with `parseInt()`, and leaves one that isn't
+// a number out of the query with only a warning: `limit(req.query.limit)` with
+// 'abc' read every row of the table. Throw instead. What knex reads stays
+// valid: a number, or a string that starts with digits. `null` still means
+// none, as in knex, `offset()` still takes a raw or a query, and `undefined`
+// is rejected by the operation, as before.
+function checkRowCount(method: 'limit' | 'offset', value: unknown): void {
+  if (value === undefined || value === null) {
+    return;
+  }
+
+  if (typeof value === 'object' && method === 'offset') {
+    return;
+  }
+
+  const count = typeof value === 'string' ? parseInt(value, 10) : value;
+
+  if (typeof count !== 'number' || !(count >= 0) || count === Infinity) {
+    throw new Error(
+      `${method}(): the ${method} must be a non-negative integer, got ${String(value)}.`,
+    );
+  }
+}
+
 class QueryBuilderBase extends QueryBuilderOperationSupport {
   // Defined on the prototype below.
   declare readonly isObjectionQueryBuilderBase: true;
@@ -493,10 +517,12 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   offset(...args: unknown[]): this {
+    checkRowCount('offset', args[0]);
     return this.addOperation(new KnexOperation('offset'), args);
   }
 
   limit(...args: unknown[]): this {
+    checkRowCount('limit', args[0]);
     return this.addOperation(new KnexOperation('limit'), args);
   }
 

@@ -1227,6 +1227,8 @@ The hints reach only selects: knex 3.3 leaves them out of updates and deletes on
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#offset)
 
+An offset that isn't a number, like `'abc'`, or that is negative throws. knex would leave it out of the query. A string that starts with digits, like the `'20'` of a query string, is read as the number.
+
 ##### Return value
 
 | Type                                | Description                        |
@@ -1236,6 +1238,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#offset)
 ## limit()
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#limit)
+
+A limit that isn't a number, like `'abc'`, or that is negative throws "limit(): the limit must be a non-negative integer, got abc.". knex would leave it out of the query, which would then read every row. A string that starts with digits, like the `'20'` of a query string, is read as the number.
 
 In the query of a relation with many owners, like a modifier of `withGraphFetched()`, `limit()` limits the rows of all owners together. Use [limitPerParent()](#limitperparent) for the first rows of each owner.
 
