@@ -33,6 +33,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Docs
 
+- [Soft deletes with a view](/recipes/soft-deletes.md#with-a-view-instead): a view of the rows that aren't deleted, read by one model while another writes the table, so raw SQL and other apps don't see the deleted rows either. It covers `checkOption()` on MySQL, MariaDB and PostgreSQL, SQLite's read-only views, and columns added after the view.
 - A recipe of what is bound and what is SQL: values, names, operators, directions, types, counts, JSON keys, modifier names, relation expressions and raw SQL, each with a test of the SQL. See [What is bound and what is SQL](/recipes/values-and-structure.html).
 - [Advisory locks](/recipes/locking-and-concurrent-updates.md#advisory-locks) in the locking recipe: `GET_LOCK()` on MySQL and MariaDB, which belongs to the connection and stays after the commit, counts once per row in a model query, and has names shared by the whole server, and `pg_try_advisory_xact_lock()` on PostgreSQL, which ends with the transaction.
 - [Full-text search](/recipes/full-text-search.md), a new recipe: a `FULLTEXT` index and `fn.match()` on MySQL and MariaDB, a generated `tsvector` column with a GIN index on PostgreSQL, and an FTS5 table kept by triggers on SQLite. It covers what each one does with what a user types, with word stems and short words, and with rows of the same transaction, which InnoDB doesn't find until the commit.
@@ -40,6 +41,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Internal
 
+- The doc tests drop the views a page creates, before its tables. A page that failed before dropping its view made the next pages fail on PostgreSQL, which doesn't drop a table that a view reads, and on MySQL and MariaDB, where creating the view again failed.
 - The test that two unique and required keys of `upsertGraph()` can't be swapped runs in a transaction. Its two updates are sent at once, and on two connections of the pool, PostgreSQL could end them with a deadlock instead of the unique violation, which failed CI now and then.
 
 ## 5.13.0 (2026-12-25)
