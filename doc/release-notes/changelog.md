@@ -34,6 +34,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Docs
 
 - A recipe of what is bound and what is SQL: values, names, operators, directions, types, counts, JSON keys, modifier names, relation expressions and raw SQL, each with a test of the SQL. See [What is bound and what is SQL](/recipes/values-and-structure.html).
+- [Advisory locks](/recipes/locking-and-concurrent-updates.md#advisory-locks) in the locking recipe: `GET_LOCK()` on MySQL and MariaDB, which belongs to the connection and stays after the commit, counts once per row in a model query, and has names shared by the whole server, and `pg_try_advisory_xact_lock()` on PostgreSQL, which ends with the transaction.
 
 ## 5.13.0 (2026-12-25)
 
