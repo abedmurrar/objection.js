@@ -264,13 +264,15 @@ class InsertOperation extends QueryBuilderOperation {
 
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     const knex = builder.knex();
-    // SQLite only returns the id of the last row of an insert without a
-    // `returning` clause. That isn't needed if every row has an id. MySQL has
-    // no `returning` clause. MariaDB has one, see `prepareMySqlInsertIds()`.
+    // Without a `returning` clause, SQLite returns the rowid of the last row,
+    // which is the id only if the id column is the rowid (`integer primary
+    // key`). A table with another key, like a text id with a default, would
+    // give the model the rowid. That isn't needed if every row has an id.
+    // MySQL has no `returning` clause. MariaDB has one, see
+    // `prepareMySqlInsertIds()`.
     const returnsIds = isMySql(knex)
       ? this.returnsRows
-      : !isSqlite(knex) ||
-        (this.models.length > 1 && !this.models.every((model) => model.$hasId()));
+      : !isSqlite(knex) || !this.models.every((model) => model.$hasId());
 
     if (!builder.has(/returning/)) {
       if (returnsIds) {

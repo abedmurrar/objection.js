@@ -6,6 +6,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- On SQLite, `insert()` of one row without an id gave the model the rowid of the row, which is the id only if the id column is an `integer primary key`. A table with another key, like a text id with a database default, got a wrong id, so `insertAndFetch()` could fetch another row and `insertGraph()` wrote the children with a wrong foreign key. Such an insert now reads the id with `returning`, as inserts of several rows already did, so it needs SQLite 3.35 or newer. An insert of a row that has its id is unchanged.
+
 - `fn.grouping()` works on PostgreSQL, which has `GROUPING()` with the same meaning, instead of throwing that it's a MySQL function. `fn.bitAnd()`, `fn.bitOr()` and `fn.bitXor()` still throw there: over no rows they return all ones or 0 on MySQL and `null` on PostgreSQL.
 
 ## 5.13.0 (2026-12-25)

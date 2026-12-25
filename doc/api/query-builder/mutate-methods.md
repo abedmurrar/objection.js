@@ -19,7 +19,9 @@ properties - see [this recipe](/recipes/returning-tricks.html) for some examples
 **plus** the properties listed in `returning`. On other databases you can use the [insertAndFetch](/api/query-builder/mutate-methods.html#insertandfetch) method.
 
 Batch inserts work on all databases. Postgres, SQL Server and SQLite return the
-ids of all inserted rows (SQLite 3.35 or newer is needed for batch inserts). MySQL only
+ids of all inserted rows. On SQLite, an insert of rows without an id reads the ids with
+`returning`, which needs SQLite 3.35 or newer: without it, SQLite gives the rowid, which is the
+id only for an `integer primary key`. MySQL only
 returns the id of the first row, so objection computes the other ids. InnoDB gives the rows of
 one multi-row insert consecutive ids, `@@auto_increment_increment` apart. On MySQL:
 
