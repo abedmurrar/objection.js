@@ -45,7 +45,7 @@ const expectRanOn = (...expected) => {
 };
 -->
 
-Subclasses inherit them, like they inherit the knex instance. A replica must be the same kind of database as the primary, with the same tables. With the examples' [schema](/guide/example-schema.md):
+Subclasses inherit them, like they inherit the knex instance, unless they have a knex instance of their own, of another database. A replica must be the same kind of database as the primary, with the same tables. With the examples' [schema](/guide/example-schema.md):
 
 ```js
 const movies = await Movie.query()
@@ -69,7 +69,7 @@ The movies, their directors and their reviews come from the replica, and the rev
 | Writes: `insert()`, `update()`, `patch()`, `delete()`, `relate()`, `unrelate()`, `insertGraph()`, `upsertGraph()` | The primary |
 | The queries that a write starts: the fetch of `insertAndFetch()` and `patchAndFetchById()`, the reads of `upsertGraph()` | The primary |
 | Reads that lock rows: `forUpdate()`, `forShare()`, `forNoKeyUpdate()`, `forKeyShare()`, also when an `onBuild()` hook adds the lock | The primary |
-| Queries of a transaction, of `query(trx)`, of `knex(knex)`, and of classes bound with `bindKnex()` | Their knex instance |
+| Queries of a transaction, of `query(trx)`, of `knex(knex)`, and of subclasses with a knex instance of their own, like classes bound with `bindKnex()` | Their knex instance |
 | Queries of `usePrimary()`, inside `withPrimary()`, and the queries they start | The primary |
 | The columns of the tables that `withGraphJoined()` reads, once per table | The primary |
 

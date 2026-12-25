@@ -338,10 +338,10 @@ Sets or gets the knex instances of read replicas of the database of [knex()](#st
 
 - queries that write, and the queries that they start, like the fetch of [insertAndFetch()](/api/query-builder/mutate-methods.html#insertandfetch) and the reads of [upsertGraph()](/api/query-builder/mutate-methods.html#upsertgraph);
 - queries that lock rows, with [forUpdate()](/api/query-builder/find-methods.html#forupdate), `forShare()`, `forNoKeyUpdate()` or `forKeyShare()`;
-- queries of a transaction, of `query(trx)` or [knex(knex)](/api/query-builder/other-methods.html#knex), and of a class bound with [bindKnex()](#static-bindknex);
+- queries of a transaction, of `query(trx)` or [knex(knex)](/api/query-builder/other-methods.html#knex), and of a subclass with a knex instance of its own, like a class bound with [bindKnex()](#static-bindknex);
 - queries of [usePrimary()](/api/query-builder/other-methods.html#useprimary), inside [withPrimary()](/api/objection/#withprimary), and the queries they start.
 
-Subclasses inherit the replicas, like they inherit the knex instance. Classes bound with `bindKnex()` have none: a transaction reads where it writes, and another database has other replicas. `null` or an empty array removes them, and the getter returns an empty array then.
+Subclasses inherit the replicas, like they inherit the knex instance, unless they have a knex instance of their own: the replicas are of the database of the class's `knex()`. So classes bound with `bindKnex()` have none, since a transaction reads where it writes, and another database has other replicas. `null` or an empty array removes them, and the getter returns an empty array then.
 
 See [Read replicas](/recipes/read-replicas.md).
 

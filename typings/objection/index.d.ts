@@ -4970,7 +4970,8 @@ declare namespace Objection {
      * The knex instances of read replicas of the database of `knex()`. Queries
      * that only read run on them, in turn; writes, locking reads, the queries a
      * write starts and transactions run on `knex()`. Subclasses inherit them,
-     * classes bound with `bindKnex()` don't. null or an empty array removes them.
+     * unless they have a knex instance of their own, like classes bound with
+     * `bindKnex()`. null or an empty array removes them.
      *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/read-replicas | Read replicas}
      */

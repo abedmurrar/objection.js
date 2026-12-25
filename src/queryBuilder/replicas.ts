@@ -7,7 +7,8 @@
 //   `insertAndFetch()` or the reads of `upsertGraph()`;
 // - queries that lock rows, like `forUpdate()`, which a replica can't lock;
 // - queries of a transaction or with a knex instance of their own, like
-//   `query(trx)` or `knex(knex)`, and those of a class bound to one;
+//   `query(trx)` or `knex(knex)`, and those of a class with a knex instance
+//   below the class of the replicas, like a class bound to a transaction;
 // - queries of `usePrimary()`, inside `withPrimary()`, and the queries that
 //   they start.
 
@@ -21,9 +22,14 @@ interface ReplicaSet {
   next: number;
 }
 
+interface ReplicatedClass {
+  knex(): KnexInstance | undefined;
+  $$replicas?: ReplicaSet | null;
+}
+
 interface RoutedBuilder {
   internalContext(): { knex: KnexInstance | null | undefined; primary: boolean };
-  modelClass(): { knex(): KnexInstance | undefined; $$replicas?: ReplicaSet | null };
+  modelClass(): ReplicatedClass;
   isFind(): boolean;
   has(selector: RegExp): boolean;
 }
@@ -62,6 +68,30 @@ function createReplicaSet(knexes: unknown): ReplicaSet | null {
 
   inUse = true;
   return { knexes: Object.freeze(list.slice()), next: 0 };
+}
+
+// The replicas of a model class: those of the nearest class up its chain that
+// was given replicas, unless a class on the way has a knex instance of its own.
+// The replicas are of the database of the knex instance of their class or of a
+// class above it. A class bound with `bindKnex()`, to a transaction or to
+// another database, has a knex instance of its own, and so has no replicas,
+// without a property for them on every bound class, which slowed transactions.
+function replicasOf(modelClass: ReplicatedClass): ReplicaSet | null {
+  for (
+    let cls: unknown = modelClass;
+    typeof cls === 'function' && cls !== Function.prototype;
+    cls = Object.getPrototypeOf(cls)
+  ) {
+    if (Object.hasOwn(cls, '$$replicas')) {
+      return (cls as { $$replicas?: ReplicaSet | null }).$$replicas ?? null;
+    }
+
+    if (Object.hasOwn(cls, '$$knex')) {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 // Runs `fn` with every query that it runs on the primary, also in the promises
@@ -110,10 +140,8 @@ function replicaFor(builder: RoutedBuilder): KnexInstance | null {
   }
 
   const ctx = builder.internalContext();
-  const replicas = builder.modelClass().$$replicas;
 
   if (
-    replicas == null ||
     ctx.knex ||
     ctx.primary ||
     (storage !== null && storage.getStore() === true) ||
@@ -122,9 +150,15 @@ function replicaFor(builder: RoutedBuilder): KnexInstance | null {
     return null;
   }
 
-  // A class whose own knex is a transaction, like one that `Model.knex(trx)`
-  // set, reads in it.
-  if ((builder.modelClass().knex() as { isTransaction?: boolean } | undefined)?.isTransaction) {
+  const modelClass = builder.modelClass();
+  const replicas = replicasOf(modelClass);
+
+  // A class whose knex is a transaction, like one that `Model.knex(trx)` set,
+  // reads in it.
+  if (
+    replicas === null ||
+    (modelClass.knex() as { isTransaction?: boolean } | undefined)?.isTransaction
+  ) {
     return null;
   }
 
@@ -135,5 +169,12 @@ function replicaFor(builder: RoutedBuilder): KnexInstance | null {
   return knex;
 }
 
-export { createReplicaSet, withPrimary, readsOnly, sendStartedQueriesToPrimary, replicaFor };
+export {
+  createReplicaSet,
+  replicasOf,
+  withPrimary,
+  readsOnly,
+  sendStartedQueriesToPrimary,
+  replicaFor,
+};
 export type { ReplicaSet };

@@ -151,8 +151,6 @@ module.exports = (session) => {
       });
 
       it('runs the reads of a class with the SQL cache on the replica', async () => {
-        CachedOwner.knex(primary);
-
         for (let i = 0; i < 3; ++i) {
           const owner = await CachedOwner.query().findById(1);
           expect(owner.name).to.equal('Ann');
@@ -321,6 +319,22 @@ module.exports = (session) => {
         SubOwner.replicas(replica2);
         expect(SubOwner.replicas()).to.eql([replica2]);
         expect(Owner.replicas()).to.eql([replica1, replica2]);
+      });
+
+      it('leaves them out of a subclass with a knex instance of its own', async () => {
+        // Like a class of another database: the replicas are of the database of
+        // `Owner.knex()`.
+        class OtherOwner extends Owner {}
+        OtherOwner.knex(replica2);
+
+        expect(OtherOwner.replicas()).to.eql([]);
+        await OtherOwner.query().findById(1);
+        expect(ran()).to.eql(['R2']);
+
+        OtherOwner.replicas(replica1);
+        expect(OtherOwner.replicas()).to.eql([replica1]);
+        await OtherOwner.query().findById(1);
+        expect(ran()).to.eql(['R2', 'R1']);
       });
 
       it('removes them with null or an empty array', async () => {
