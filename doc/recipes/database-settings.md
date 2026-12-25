@@ -39,6 +39,8 @@ const knex = require('knex')({
 });
 ```
 
+  knex's `mariadb` client is different: the mariadb driver always writes a `Date` in the app's time zone, and its `timezone` option sets the session's `time_zone` instead. So `timezone: 'Z'` makes the server read the app's local time as UTC, and `timezone: 'auto'` is the one that makes them agree, as long as the server has its time zone tables for a name like `Europe/Paris`. Running Node with `TZ=UTC` on a server in UTC works with both drivers. A `Date` written and read back by the same app looks right in every case. The difference shows when it's compared with a time the server set, like `now()`.
+
 - **`BIGINT`** is read as a number, which is wrong past 2^53: `9007199254740993` comes back as `9007199254740992`. mysql2's `supportBigNumbers: true` reads those as strings, and `bigNumberStrings: true` reads every `BIGINT` as a string.
 - **utf8mb4.** A column in utf8mb3 (`utf8`) or latin1 can't hold every character: an emoji throws "Incorrect string value" in strict mode. MySQL 8 creates tables in utf8mb4. For MariaDB, check `@@character_set_server`, and give the tables a charset in the migration if it isn't utf8mb4: `table.charset('utf8mb4')`.
 - **Strict mode**, `STRICT_TRANS_TABLES` in `sql_mode`, is the default of both. Without it, a value too long for its column is cut, `'abcdef'` stored as `'abc'` with only warning 1265, and an invalid date becomes a zero date. Keep it on.
