@@ -62,6 +62,9 @@ features:
   - title: Lateral joins
     details: "joinLateral() and leftJoinLateral() join a subquery that reads the rows before it, like the best reviews of each movie, on MySQL 8.0.14+ and PostgreSQL."
     link: /api/query-builder/join-methods#joinlateral
+  - title: Settings for one transaction
+    details: "{ settings: { 'app.tenant_id': 7 } } in the config of a transaction sets PostgreSQL settings for that transaction only, for row-level security and timeouts. They're bound, and end with the transaction."
+    link: /guide/transactions#settings-for-one-transaction
   - title: Queries that stop when nobody waits
     details: "query.signal(controller.signal) stops a query and the queries it starts when the signal is aborted, like fetch(). A running query is cancelled in the database on MySQL, MariaDB and PostgreSQL."
     link: /recipes/cancelling-queries

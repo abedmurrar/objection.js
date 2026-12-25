@@ -4140,10 +4140,27 @@ declare namespace Objection {
   export type TransactionOrKnex = Transaction | Knex;
 
   /**
-   * The config of a transaction that runs a callback: knex's, like
-   * `{ isolationLevel: 'serializable' }`, and `attempts`.
+   * The config of a transaction that you commit or roll back yourself: knex's, like
+   * `{ isolationLevel: 'serializable' }`, and `settings`.
    */
-  export interface TransactionConfig extends Knex.TransactionConfig {
+  export interface StartTransactionConfig extends Knex.TransactionConfig {
+    /**
+     * Settings of PostgreSQL for this transaction only, like
+     * `{ 'app.tenant_id': 7, statement_timeout: '5s' }`, for row-level security and
+     * timeouts. objection sends `select set_config(name, value, true)` after `BEGIN`, with
+     * the names and the values bound, and they end with the transaction. PostgreSQL only.
+     * Not for a transaction in a transaction, which is a savepoint.
+     *
+     * Guide: {@link https://abedmurrar.github.io/objection.js/guide/transactions#settings-for-one-transaction | Settings for one transaction}
+     */
+    settings?: Record<string, string | number | boolean>;
+  }
+
+  /**
+   * The config of a transaction that runs a callback: knex's, like
+   * `{ isolationLevel: 'serializable' }`, `attempts` and `settings`.
+   */
+  export interface TransactionConfig extends StartTransactionConfig {
     /**
      * How many times to run the callback at most. After a deadlock or a
      * serialization failure (MySQL and MariaDB `ER_LOCK_DEADLOCK`, Postgres
@@ -4828,12 +4845,12 @@ declare namespace Objection {
     knexQuery(): Knex.QueryBuilder;
     /**
      * Starts a transaction to commit or roll back yourself. The config is knex's, like
-     * `{ isolationLevel: 'serializable' }`.
+     * `{ isolationLevel: 'serializable' }`, and `settings` on PostgreSQL.
      */
-    startTransaction(config?: Knex.TransactionConfig): Promise<TransactionWithHooks>;
+    startTransaction(config?: StartTransactionConfig): Promise<TransactionWithHooks>;
     startTransaction(
       knexOrTransaction: TransactionOrKnex | null | undefined,
-      config?: Knex.TransactionConfig,
+      config?: StartTransactionConfig,
     ): Promise<TransactionWithHooks>;
 
     /**
@@ -5097,12 +5114,12 @@ declare namespace Objection {
     static knexQuery(): Knex.QueryBuilder;
     /**
      * Starts a transaction to commit or roll back yourself. The config is knex's, like
-     * `{ isolationLevel: 'serializable' }`.
+     * `{ isolationLevel: 'serializable' }`, and `settings` on PostgreSQL.
      */
-    static startTransaction(config?: Knex.TransactionConfig): Promise<TransactionWithHooks>;
+    static startTransaction(config?: StartTransactionConfig): Promise<TransactionWithHooks>;
     static startTransaction(
       knexOrTransaction: TransactionOrKnex | null | undefined,
-      config?: Knex.TransactionConfig,
+      config?: StartTransactionConfig,
     ): Promise<TransactionWithHooks>;
 
     /**
@@ -5287,7 +5304,7 @@ declare namespace Objection {
   export interface transaction {
     start(
       knexOrModel: Knex | AnyModelConstructor,
-      config?: Knex.TransactionConfig,
+      config?: StartTransactionConfig,
     ): Promise<TransactionWithHooks>;
 
     /**
