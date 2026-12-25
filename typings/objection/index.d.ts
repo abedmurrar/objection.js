@@ -492,17 +492,17 @@ declare namespace Objection {
     // The MySQL built-in functions. Generated from lib/queryBuilder/functions/mysql.js
     // by scripts/generate-fn-typings.js.
     // <generated:mysql-functions>
-    /** `ASCII()` (portable) */
+    /** `ASCII()` (portable, not on SQLite) */
     ascii(str: FnArg): FunctionBuilder<number | null>;
     /** `BIN()` (MySQL) */
     bin(n: FnArg): FunctionBuilder<string | null>;
-    /** `BIT_LENGTH()` (portable) */
+    /** `BIT_LENGTH()` (portable, not on SQLite) */
     bitLength(str: FnArg): FunctionBuilder<number | null>;
     /** `CHAR()` (MySQL) */
     char(codes: FnArg | FnArg[], options?: { using?: string }): FunctionBuilder<Buffer | null>;
-    /** `CHAR_LENGTH()` (portable) */
+    /** `CHAR_LENGTH()` (portable, not on SQLite) */
     charLength(str: FnArg): FunctionBuilder<number | null>;
-    /** `CHARACTER_LENGTH()` (portable) */
+    /** `CHARACTER_LENGTH()` (portable, not on SQLite) */
     characterLength(str: FnArg): FunctionBuilder<number | null>;
     /** `CONCAT_WS()` (portable) */
     concatWs(separator: FnArg, ...strs: FnArg[]): FunctionBuilder<string | null>;
@@ -532,13 +532,13 @@ declare namespace Objection {
     instr(str: FnArg, substr: FnArg): FunctionBuilder<number | null>;
     /** `LCASE()` (MySQL) */
     lcase(str: FnArg): FunctionBuilder<string | null>;
-    /** `LEFT()` (portable) */
+    /** `LEFT()` (portable, not on SQLite) */
     left(str: FnArg, len: FnArg): FunctionBuilder<string | null>;
     /** `LENGTH()` (portable) */
     length(str: FnArg): FunctionBuilder<number | null>;
     /** `LOCATE()` (MySQL) */
     locate(substr: FnArg, str: FnArg, pos?: FnArg): FunctionBuilder<number | null>;
-    /** `LPAD()` (portable) */
+    /** `LPAD()` (portable, not on SQLite) */
     lpad(str: FnArg, len: FnArg, padStr: FnArg): FunctionBuilder<string | null>;
     /** `LTRIM()` (portable) */
     ltrim(str: FnArg): FunctionBuilder<string | null>;
@@ -584,15 +584,15 @@ declare namespace Objection {
       occurrence?: FnArg,
       matchType?: FnArg,
     ): FunctionBuilder<string | null>;
-    /** `REPEAT()` (portable) */
+    /** `REPEAT()` (portable, not on SQLite) */
     repeat(str: FnArg, count: FnArg): FunctionBuilder<string | null>;
     /** `REPLACE()` (portable) */
     replace(str: FnArg, from: FnArg, to: FnArg): FunctionBuilder<string | null>;
-    /** `REVERSE()` (portable) */
+    /** `REVERSE()` (portable, not on SQLite) */
     reverse(str: FnArg): FunctionBuilder<string | null>;
-    /** `RIGHT()` (portable) */
+    /** `RIGHT()` (portable, not on SQLite) */
     right(str: FnArg, len: FnArg): FunctionBuilder<string | null>;
-    /** `RPAD()` (portable) */
+    /** `RPAD()` (portable, not on SQLite) */
     rpad(str: FnArg, len: FnArg, padStr: FnArg): FunctionBuilder<string | null>;
     /** `RTRIM()` (portable) */
     rtrim(str: FnArg): FunctionBuilder<string | null>;
@@ -647,7 +647,7 @@ declare namespace Objection {
     conv(n: FnArg, fromBase: FnArg, toBase: FnArg): FunctionBuilder<string | null>;
     /** `COS()` (portable) */
     cos(x: FnArg): FunctionBuilder<number | null>;
-    /** `COT()` (portable) */
+    /** `COT()` (portable, not on SQLite) */
     cot(x: FnArg): FunctionBuilder<number | null>;
     /** `CRC32()` (MySQL) */
     crc32(x: FnArg): FunctionBuilder<number | null>;
@@ -849,17 +849,17 @@ declare namespace Objection {
     jsonObjectAgg(key: FnArg, value: FnArg): FunctionBuilder<Record<string, unknown> | null>;
     /** `STD()` (MySQL, aggregate) */
     std(x: FnArg): AggregateFunctionBuilder<number | null>;
-    /** `STDDEV()` (portable, aggregate) */
+    /** `STDDEV()` (portable, not on SQLite, aggregate) */
     stddev(x: FnArg): AggregateFunctionBuilder<number | null>;
-    /** `STDDEV_POP()` (portable, aggregate) */
+    /** `STDDEV_POP()` (portable, not on SQLite, aggregate) */
     stddevPop(x: FnArg): AggregateFunctionBuilder<number | null>;
-    /** `STDDEV_SAMP()` (portable, aggregate) */
+    /** `STDDEV_SAMP()` (portable, not on SQLite, aggregate) */
     stddevSamp(x: FnArg): AggregateFunctionBuilder<number | null>;
-    /** `VARIANCE()` (portable, aggregate) */
+    /** `VARIANCE()` (portable, not on SQLite, aggregate) */
     variance(x: FnArg): AggregateFunctionBuilder<number | null>;
-    /** `VAR_POP()` (portable, aggregate) */
+    /** `VAR_POP()` (portable, not on SQLite, aggregate) */
     varPop(x: FnArg): AggregateFunctionBuilder<number | null>;
-    /** `VAR_SAMP()` (portable, aggregate) */
+    /** `VAR_SAMP()` (portable, not on SQLite, aggregate) */
     varSamp(x: FnArg): AggregateFunctionBuilder<number | null>;
     /** `ROW_NUMBER()` (portable, window function) */
     rowNumber(): WindowFunctionBuilder<number>;
@@ -883,7 +883,7 @@ declare namespace Objection {
     lastValue(x: FnArg): WindowFunctionBuilder<unknown>;
     /** `NTH_VALUE()` (portable, window function) */
     nthValue(x: FnArg, n: number): WindowFunctionBuilder<unknown>;
-    /** `GREATEST()` (portable) */
+    /** `GREATEST()` (portable, not on SQLite) */
     greatest(...values: FnArg[]): FunctionBuilder<unknown>;
     /** `IF()` (MySQL) */
     if(condition: FnArg, then: FnArg, otherwise: FnArg): FunctionBuilder<unknown>;
@@ -893,7 +893,7 @@ declare namespace Objection {
     interval(n: FnArg, ...ns: FnArg[]): FunctionBuilder<number | null>;
     /** `ISNULL()` (MySQL) */
     isNull(x: FnArg): FunctionBuilder<0 | 1 | null>;
-    /** `LEAST()` (portable) */
+    /** `LEAST()` (portable, not on SQLite) */
     least(...values: FnArg[]): FunctionBuilder<unknown>;
     /** `NULLIF()` (portable) */
     nullIf(a: FnArg, b: FnArg): FunctionBuilder<unknown>;
@@ -939,7 +939,7 @@ declare namespace Objection {
     aesEncrypt(str: FnArg, key: FnArg, ...options: FnArg[]): FunctionBuilder<Buffer | null>;
     /** `COMPRESS()` (MySQL) */
     compress(str: FnArg): FunctionBuilder<Buffer | null>;
-    /** `MD5()` (portable) */
+    /** `MD5()` (portable, not on SQLite) */
     md5(str: FnArg): FunctionBuilder<string | null>;
     /** `RANDOM_BYTES()` (MySQL) */
     randomBytes(length: FnArg): FunctionBuilder<Buffer | null>;

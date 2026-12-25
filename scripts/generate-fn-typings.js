@@ -11,6 +11,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const {
   FUNCTIONS,
+  SQLITE_UNSUPPORTED,
   INTERVAL_UNITS,
   TIMESTAMP_UNITS,
 } = require('../lib/queryBuilder/functions/mysql');
@@ -38,9 +39,17 @@ function builderType(options) {
   }
 }
 
+function portability(name, options) {
+  if (!options.portable) {
+    return 'MySQL';
+  }
+
+  return SQLITE_UNSUPPORTED.has(name) ? 'portable, not on SQLite' : 'portable';
+}
+
 function functionMembers() {
   return FUNCTIONS.flatMap(([name, sql, params, result, options = {}]) => [
-    `/** \`${sql}()\` (${options.portable ? 'portable' : 'MySQL'}${
+    `/** \`${sql}()\` (${portability(name, options)}${
       options.window ? ', window function' : options.aggregate ? ', aggregate' : ''
     }) */`,
     `${name}(${params}): ${builderType(options)}<${result}>;`,

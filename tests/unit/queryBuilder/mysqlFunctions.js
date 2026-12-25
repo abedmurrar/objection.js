@@ -3,7 +3,7 @@ const path = require('node:path');
 const Knex = require('knex');
 const expect = require('expect.js');
 const { Model, fn, ref, raw } = require('../../../');
-const { FUNCTIONS } = require('../../../lib/queryBuilder/functions/mysql');
+const { FUNCTIONS, SQLITE_UNSUPPORTED } = require('../../../lib/queryBuilder/functions/mysql');
 
 describe('MySQL fn helpers', () => {
   class Person extends Model {
@@ -230,5 +230,29 @@ describe('MySQL fn helpers', () => {
         new RegExp(`fn\\.${name}\\(\\) is a MySQL function and can't be used with postgres`),
       );
     }
+  });
+
+  // SQLite 3.52 rejects these with `no such function`.
+  it('the portable helpers that SQLite lacks should throw on SQLite and work on postgres', () => {
+    const sqlite = Knex({ client: 'sqlite3', useNullAsDefault: true });
+    const portable = new Set(
+      FUNCTIONS.filter(([, , , , opt]) => opt && opt.portable).map(([name]) => name),
+    );
+
+    expect(SQLITE_UNSUPPORTED.size).to.equal(20);
+
+    for (const name of SQLITE_UNSUPPORTED) {
+      // The other helpers already throw on every database but MySQL.
+      expect(portable.has(name)).to.equal(true);
+
+      const args = name === 'greatest' || name === 'least' ? [ref('a'), ref('b')] : [ref('a')];
+
+      expect(() => sql(fn[name](...args), sqlite)).to.throwException(
+        new RegExp(`^fn\\.${name}\\(\\) doesn't exist on SQLite\\.$`),
+      );
+      expect(sql(fn[name](...args), pg)).to.match(/^select [A-Z0-9_]+\(/);
+    }
+
+    expect(sql(fn.abs(ref('a')), sqlite)).to.equal('select ABS(`a`) as `v` from `persons`');
   });
 });

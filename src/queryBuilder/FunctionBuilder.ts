@@ -8,6 +8,7 @@ import { jsonCastsForDialect, JSON_CAST } from '../utils/mysqlJsonPath';
 import {
   FUNCTIONS,
   MARIADB_UNSUPPORTED,
+  SQLITE_UNSUPPORTED,
   buildOrderBy,
   type FunctionOptions,
 } from './functions/mysql';
@@ -21,6 +22,8 @@ interface OverOptions {
 class FunctionBuilder extends RawBuilder {
   declare _mysqlFunction: string | null;
   declare _mariaDbError: string | null;
+  // The name of a helper that SQLite doesn't have.
+  declare _notOnSqlite: string | null;
   declare _aggregated: number | '*' | null;
   declare _windowFunction: string | null;
   declare _filters: unknown[];
@@ -33,6 +36,7 @@ class FunctionBuilder extends RawBuilder {
     this._mysqlFunction = null;
     // Why the helper can't be used on MariaDB, if it can't.
     this._mariaDbError = null;
+    this._notOnSqlite = null;
     // For aggregate functions, the number of the first `?`s that are aggregated,
     // or '*' for `COUNT(*)`.
     this._aggregated = null;
@@ -89,6 +93,10 @@ class FunctionBuilder extends RawBuilder {
 
     if (this._mariaDbError && knex && isMariaDb(knex)) {
       throw new Error(this._mariaDbError);
+    }
+
+    if (this._notOnSqlite && knex && isSqlite(knex)) {
+      throw new Error(`fn.${this._notOnSqlite}() doesn't exist on SQLite.`);
     }
 
     if (this._windowFunction && !this._over) {
@@ -359,6 +367,10 @@ function createMySqlFunction(
 
     if (mariaDbReason) {
       builder._mariaDbError = `fn.${name}() ${mariaDbReason}.`;
+    }
+
+    if (SQLITE_UNSUPPORTED.has(name)) {
+      builder._notOnSqlite = name;
     }
 
     if (options.window) {
