@@ -5,6 +5,7 @@ import { InsertOperation } from './InsertOperation';
 import { DelegateOperation } from './DelegateOperation';
 import { isMySql, mySqlHasRowAlias } from '../../utils/knexUtils';
 import { after } from '../../utils/promiseUtils';
+import { patchCompiler, type KnexCompiler } from '../compilerPatches';
 import type { KnexBuilder, Model, OperationOptions, QueryBuilder } from './types';
 
 class MergeOperation extends QueryBuilderOperation {
@@ -138,11 +139,9 @@ class MergeOperation extends QueryBuilderOperation {
 // the same as postgres and SQLite call it.
 const ROW_ALIAS = 'excluded';
 
-interface MySqlCompiler {
-  client: { raw(sql: string, bindings: unknown[]): unknown };
+interface MySqlCompiler extends KnexCompiler {
   _merge(updates: unknown, insert: unknown): string;
   _prepInsert(insert: unknown): { columns: string[] } | string;
-  toSQL(method: unknown, tz: unknown): unknown;
 }
 
 // On MySQL 8.0.19+, names the inserted row with a row alias, and updates from
@@ -153,45 +152,40 @@ interface MySqlCompiler {
 // knex adds the update clause, from its MySQL compiler's `_merge()`, right
 // after the values, where the alias goes. So the compiler of this query gets a
 // `_merge()` that writes the alias first, and turns `merge()` and
-// `merge([columns])` into updates from it. `toSQL()` is the same as knex's
-// otherwise. An insert of a raw or of a query keeps `values(a)`: MySQL has no
-// row alias after a select. This relies on knex's `queryCompiler()`, `_merge()`
-// and `_prepInsert()`, which the tests on MySQL 8.4 check.
+// `merge([columns])` into updates from it. An insert of a raw or of a query
+// keeps `values(a)`: MySQL has no row alias after a select. This relies on
+// knex's `_merge()` and `_prepInsert()`, which the tests on MySQL 8.4 check.
 function useRowAlias(knexBuilder: KnexBuilder): void {
-  knexBuilder.toSQL = function (
-    this: { client: { queryCompiler(b: unknown): MySqlCompiler }; _method: unknown },
-    method: unknown,
-    tz: unknown,
-  ) {
-    const compiler = this.client.queryCompiler(this);
-    const merge = compiler._merge;
+  patchCompiler(knexBuilder, mergeFromRowAlias);
+}
 
-    compiler._merge = function (this: MySqlCompiler, updates: unknown, insert: unknown): string {
-      if (!isPlainObject(insert) && !(Array.isArray(insert) && insert.every(isPlainObject))) {
-        return merge.call(this, updates, insert);
+function mergeFromRowAlias(knexCompiler: KnexCompiler): void {
+  const compiler = knexCompiler as MySqlCompiler;
+  const merge = compiler._merge;
+
+  compiler._merge = function (this: MySqlCompiler, updates: unknown, insert: unknown): string {
+    if (!isPlainObject(insert) && !(Array.isArray(insert) && insert.every(isPlainObject))) {
+      return merge.call(this, updates, insert);
+    }
+
+    if (updates === undefined || Array.isArray(updates)) {
+      const prepared = Array.isArray(updates) ? null : this._prepInsert(insert);
+      const columns = Array.isArray(updates)
+        ? (updates as string[])
+        : typeof prepared === 'string'
+          ? []
+          : prepared!.columns;
+      const json: Record<string, unknown> = {};
+
+      for (const column of columns) {
+        json[column] = this.client.raw('??', [`${ROW_ALIAS}.${column}`]);
       }
 
-      if (updates === undefined || Array.isArray(updates)) {
-        const prepared = Array.isArray(updates) ? null : this._prepInsert(insert);
-        const columns = Array.isArray(updates)
-          ? (updates as string[])
-          : typeof prepared === 'string'
-            ? []
-            : prepared!.columns;
-        const json: Record<string, unknown> = {};
+      updates = json;
+    }
 
-        for (const column of columns) {
-          json[column] = this.client.raw('??', [`${ROW_ALIAS}.${column}`]);
-        }
-
-        updates = json;
-      }
-
-      return ` as \`${ROW_ALIAS}\`` + merge.call(this, updates, insert);
-    };
-
-    return compiler.toSQL(method || this._method, tz);
-  } as KnexBuilder['toSQL'];
+    return ` as \`${ROW_ALIAS}\`` + merge.call(this, updates, insert);
+  };
 }
 
 // The insert operation, also when an operation like `insertAndFetch()`
