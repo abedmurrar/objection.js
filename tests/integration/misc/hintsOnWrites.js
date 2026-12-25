@@ -6,8 +6,9 @@ module.exports = (session) => {
   describe('hintComment() in writes', () => {
     const knex = session.knex;
     // MySQL 8 reads `SET_VAR()`. MariaDB and the others take the hints as a
-    // comment.
-    const readsHints = session.isMySql() && !session.isMariaDb();
+    // comment. MariaDB through the mysql2 client is only known after a query,
+    // so the server is asked.
+    let readsHints = false;
 
     class Parent extends Model {
       static tableName = 'hw_parent';
@@ -18,6 +19,11 @@ module.exports = (session) => {
     }
 
     before(async () => {
+      if (session.isMySql()) {
+        const [rows] = await knex.raw('select version() as version');
+        readsHints = !/mariadb/i.test(rows[0].version);
+      }
+
       await knex.schema.dropTableIfExists('hw_child');
       await knex.schema.dropTableIfExists('hw_parent');
       await knex.schema.createTable('hw_parent', (table) => {
@@ -57,22 +63,23 @@ module.exports = (session) => {
       );
     });
 
-    if (!readsHints) {
-      it('writes with hints run', async () => {
-        await Child.query(knex)
-          .hintComment('NO_ICP(hw_child)')
-          .patch({ parentId: 2 })
-          .where('id', 1);
-        await Child.query(knex).hintComment('NO_ICP(hw_child)').insert({ id: 2, parentId: 2 });
-        await Child.query(knex).hintComment('NO_ICP(hw_child)').delete().where('id', 2);
+    it('writes with hints run', async () => {
+      await Child.query(knex).hintComment('NO_ICP(hw_child)').patch({ parentId: 2 }).where('id', 1);
+      await Child.query(knex).hintComment('NO_ICP(hw_child)').insert({ id: 2, parentId: 2 });
+      await Child.query(knex).hintComment('NO_ICP(hw_child)').delete().where('id', 2);
 
-        expect(await Child.query(knex)).to.eql([{ id: 1, parentId: 2 }]);
-      });
+      expect(await Child.query(knex)).to.eql([{ id: 1, parentId: 2 }]);
+    });
 
-      return;
+    // The rest needs a server that reads the hints.
+    function mysqlOnly(test) {
+      if (!readsHints) {
+        test.skip();
+      }
     }
 
-    it('MySQL reads the hints of an update, a delete and an insert', async () => {
+    it('MySQL reads the hints of an update, a delete and an insert', async function () {
+      mysqlOnly(this);
       // Each write breaks the foreign key, which MySQL allows only with the hint.
       await Child.query(knex).hintComment(NO_FK).patch({ parentId: 9 }).where('id', 1);
       await Child.query(knex).hintComment(NO_FK).insert({ id: 2, parentId: 8 });
@@ -85,7 +92,8 @@ module.exports = (session) => {
       expect(await Parent.query(knex)).to.eql([{ id: 2 }]);
     });
 
-    it('without the hint, MySQL checks the foreign key', async () => {
+    it('without the hint, MySQL checks the foreign key', async function () {
+      mysqlOnly(this);
       let error = null;
 
       try {
@@ -97,7 +105,8 @@ module.exports = (session) => {
       expect(error).to.be.ok();
     });
 
-    it('$query().patch() and two hintComment() calls', async () => {
+    it('$query().patch() and two hintComment() calls', async function () {
+      mysqlOnly(this);
       const child = await Child.query(knex).findById(1);
 
       await child
