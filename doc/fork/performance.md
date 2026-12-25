@@ -172,6 +172,19 @@ const people = await Person.query().withGraphFetched('actedIn', { maxBatchSize: 
 
 These times need the table's statistics, which MySQL keeps for a table in use. Right after a bulk load, before `ANALYZE TABLE` or MySQL's own update of the statistics, even 1,000 parents took 34 to 39 ms 4 at a time, and batches of 500 took up to 10 times as long as one batch of 10,000.
 
+### Joined or fetched
+
+`withGraphFetched()` runs one query for the models and then one for each relation, and the queries of the relations of one level run at the same time, so a graph of one level takes 2 round trips. `withGraphJoined()` takes 1, but its rows repeat the columns of the parent for each related row. Measured on 2026-12-25 on MySQL 8.4.13 with mysql2, the movie schema with 1,000 movies, 50 directors, 2 studios and 3 reviews a movie, median of 300 to 500 queries, range of 3 runs:
+
+| Query | `withGraphFetched()` | `withGraphJoined()` |
+| --- | ---: | ---: |
+| One movie, `[director, studio]` | 512-670 µs | 388-500 µs |
+| 100 movies, `[director, studio]` | 660-694 µs | 729-803 µs |
+| One movie, `[director, studio, reviews]` | 484-515 µs | 395-444 µs |
+| 100 movies, `[director, studio, reviews]` | 1,409-1,438 µs | 1,648-1,941 µs |
+
+So joining saves a round trip for one row, about 20% here, and fetching is faster for lists, where the joined rows grow. Joining the to-one relations and fetching the to-many ones after the query was slower than both (541-610 µs for one movie, 2,054-2,078 µs for 100), because it still takes 2 round trips and its first query is the larger one.
+
 ## Graph operations in a Postgres transaction
 
 A transaction has one connection. node-postgres runs the queries of a connection one at a time, so the 4 queries that eager loading and graph writes send at once wait in pg's queue. pg 8 prints a deprecation warning when more than one waits, and pg 9 will reject them. Since 4.4.7, objection sends the queries of a Postgres transaction one at a time, which is slower because objection builds the next query only after the last one returns. With pg's pipeline mode (`connection: { ..., pipeline: true }`, pg 8.23 or later), pg sends the queries without waiting, and objection keeps sending 4 at a time.
