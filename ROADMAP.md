@@ -111,7 +111,7 @@ Tried and dropped, so they aren't tried again:
 ## Docs and recipes
 
 - `[ ]` **Values and structure**: which arguments are bound and which become SQL (identifiers, operators, directions, `castTo()`, `raw()`, modifier names, relation expressions), with a `toSQL()` test for each.
-- `[ ]` **Settings that change results**: on MySQL, `utf8mb4`, `DECIMAL` returned as strings, strict `sql_mode`, `max_prepared_stmt_count`; on SQLite, `foreign_keys` (off with `sqlite3`, on with `better-sqlite3`, so cascades differ), `busy_timeout`, WAL, `Date` values bound as milliseconds, case-insensitive `whereLike()`, and `fn.now()` in whole seconds.
+- `[~]` **Settings that change results**: on MySQL, `utf8mb4`, `DECIMAL` returned as strings, strict `sql_mode`, `max_prepared_stmt_count`, mysql2's local time zone and `BIGINT` past 2^53; on SQLite, `foreign_keys` (off with `sqlite3`, on with `better-sqlite3`, so cascades differ), `busy_timeout`, WAL, `Date` values bound as milliseconds, case-insensitive `whereLike()`, and `fn.now()` in whole seconds. The checks found that `whereLike()` failed on MySQL and MariaDB with utf8mb4, fixed in #338.
 - `[ ]` **Advisory locks**: `GET_LOCK()` on MySQL and MariaDB, which runs once per row in a model query and belongs to one connection, and `pg_advisory_xact_lock()` on PostgreSQL, in the locking recipe.
 - `[ ]` **Full-text search**: `fn.match()` on MySQL, `tsvector` with a GIN index on PostgreSQL, FTS5 on SQLite.
 - `[ ]` **Rows from JSON arrays** with `JSON_TABLE()` (MySQL 8.0.4+, MariaDB 10.6+, PostgreSQL 17).
