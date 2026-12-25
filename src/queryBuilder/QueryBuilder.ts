@@ -136,6 +136,11 @@ function takeSkipNextContext(): boolean {
   return skip;
 }
 
+// A number that can be a row index or a count: finite and not negative.
+function isRowNumber(value: number): boolean {
+  return value >= 0 && value !== Infinity;
+}
+
 class QueryBuilder extends QueryBuilderBase {
   // Types `this.constructor` (and `builder.constructor.forClass()` in the operations).
   // biome-ignore lint/complexity/useLiteralKeys: a field can't be named `constructor` without the brackets.
@@ -930,6 +935,14 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   page(page: number, pageSize: number): this {
+    // Not a number, like `page('abc', 20)` from a request, left the limit and
+    // the offset out, and the query read every row.
+    if (!isRowNumber(+page) || !isRowNumber(+pageSize)) {
+      throw new Error(
+        `page(): the page and the page size must be non-negative integers, got ${String(page)} and ${String(pageSize)}.`,
+      );
+    }
+
     return this.range(+page * +pageSize, (+page + 1) * +pageSize - 1);
   }
 

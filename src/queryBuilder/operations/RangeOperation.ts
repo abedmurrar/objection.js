@@ -14,6 +14,14 @@ class RangeOperation extends QueryBuilderOperation {
       const start = args[0] as number;
       const end = args[1] as number;
 
+      // Not a number, like `range('abc', 9)` from a request, left the limit and
+      // the offset out, and the query read every row.
+      if (!(start >= 0) || !(end - start + 1 >= 0) || end === Infinity) {
+        throw new Error(
+          `range(): start and end must be integers with 0 <= start <= end + 1, got ${String(start)} and ${String(end)}.`,
+        );
+      }
+
       // Need to set these here instead of `onBuildKnex` so that they
       // don't end up in the resultSize query.
       builder.limit(end - start + 1).offset(start);
