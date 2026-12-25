@@ -173,7 +173,7 @@ Caveats when using special characters in keys:
 
 SQLite has no JSON type: the JSON is text, and its JSON functions read it. objection writes them for field expressions and the `whereJson*` methods, and they find the same rows as on postgres and MySQL. They need SQLite 3.38 or newer, where the JSON functions are built in.
 
-- `ref('data:a.b')` is `json_extract(data, '$."a"."b"')`. A scalar is a SQL value, so `where(ref('data:year'), 1979)` and `ref('data:year').castInt()` work as they are, and a JSON `true` is 1. A field that holds an object or an array is selected as its JSON text, like `'{"n":1}'`, as SQLite has no JSON type for the driver to parse. `castJson()` gives the JSON text of any value: `data -> '$."a"'`.
+- `ref('data:a.b')` is `json_extract(data, '$.a.b')`. A scalar is a SQL value, so `where(ref('data:year'), 1979)` and `ref('data:year').castInt()` work as they are, and a JSON `true` is 1. A field that holds an object or an array is selected as its JSON text, like `'{"n":1}'`, as SQLite has no JSON type for the driver to parse. `castJson()` gives the JSON text of any value: `data -> '$.a'`. A path of plain keys and indexes is written into the SQL, so an index on the same expression, like `create index movies_year on movies (json_extract(metadata, '$.year'))`, is used by `where(ref('metadata:year'), 1979)`. A path with any other key is quoted and bound.
 - `patch({ 'data:a.b': value })` is `json_set(data, path, json(?))`, and `val(object)` and `val(x).castJson()` are `json(?)`, so the value is nested as JSON, not stored as a string.
 - `whereJsonSupersetOf()` and `whereJsonSubsetOf()` take a JSON value on the right, and the test is written from its shape with `json_type()`, `json_extract()` and `json_each()`. A field expression on the right, like `whereJsonSupersetOf('data:a', 'data:b')`, throws: the test would need the shape of a value that only the row has.
 - `whereJsonOverlaps()` is MySQL only, as before.
@@ -210,8 +210,8 @@ await Person.query()
 
 | SQL                 | postgres                                | MySQL                                              |
 | ------------------- | --------------------------------------- | -------------------------------------------------- |
-| `ref('contact:a')`  | `"contact"#>'{a}'`                      | `JSON_EXTRACT(contact, '$."a"')`                   |
-| `.castText()`       | `CAST("contact"#>>'{a}' AS text)`       | `JSON_UNQUOTE(JSON_EXTRACT(contact, '$."a"'))`     |
+| `ref('contact:a')`  | `"contact"#>'{a}'`                      | `JSON_EXTRACT(contact, '$.a')`                   |
+| `.castText()`       | `CAST("contact"#>>'{a}' AS text)`       | `JSON_UNQUOTE(JSON_EXTRACT(contact, '$.a'))`     |
 | `.castInt()`        | `CAST("contact"#>>'{a}' AS integer)`    | `CAST(JSON_UNQUOTE(JSON_EXTRACT(…)) AS SIGNED)`    |
 | `.castBool()`       | `CAST("contact"#>>'{a}' AS boolean)`    | `(JSON_UNQUOTE(JSON_EXTRACT(…)) IN ('true', '1'))` |
 | patch `'contact:a'` | `jsonb_set(COALESCE(contact, '{}'), …)` | `JSON_SET(COALESCE(contact, JSON_OBJECT()), …)`    |
