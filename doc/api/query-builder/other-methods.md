@@ -1113,6 +1113,8 @@ console.log(result.total); // --> 3341
 
 Two queries are performed by this method: the actual query and a query to get the `total` count.
 
+`page` and `pageSize` must be numbers that aren't negative, or strings of them, like the `'2'` of a query string. Anything else, like `page('abc', 20)` or `page(undefined, 20)`, throws, where it used to leave the limit out and read every row.
+
 `page()` throws in an update or a delete, as it counts the rows that the query finds. Use `limit()` and `offset()` there. See [Updates and deletes with a limit or an offset](/fork/knex.md#updates-and-deletes-with-a-limit-or-an-offset).
 
 Mysql has the `SQL_CALC_FOUND_ROWS` option and `FOUND_ROWS()` function that can be used to calculate the result size, but according to my tests and [the interwebs](https://www.google.com/search?q=SQL_CALC_FOUND_ROWS+performance) the performance is significantly worse than just executing a separate count query.
@@ -1179,7 +1181,7 @@ See also [Paging](/recipes/paging.html#cursor-pagination).
 queryBuilder = queryBuilder.range(start, end);
 ```
 
-Only returns the given range of results.
+Only returns the given range of results. `start` must be a number that isn't negative and `end` at least `start - 1`, or it throws.
 
 Two queries are performed by this method: the actual query and a query to get the `total` count.
 

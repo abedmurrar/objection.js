@@ -1217,7 +1217,15 @@ queryBuilder = queryBuilder.hintComment(['NO_ICP(people)']);
 
 Adds optimizer hints to the query: `select /*+ NO_ICP(people) */ ...`. MySQL and Oracle use the hints. Other databases read them as plain comments. Takes a string or an array of strings. See [knex documentation](https://knexjs.org/guide/query-builder.html#hintcomment) and [knex methods](/fork/knex.md#new-methods).
 
-The hints reach only selects: knex 3.3 leaves them out of updates and deletes on every database, so `patch().hintComment()` sends no hint.
+knex 3.3 writes the hints only in selects ([knex#6640](https://github.com/knex/knex/issues/6640)). The fork adds them to updates, patches, deletes and inserts too, right after the first keyword, where MySQL reads them:
+
+```js
+// update /*+ SET_VAR(foreign_key_checks=OFF) */ `movies` set ...
+await Movie.query().hintComment('SET_VAR(foreign_key_checks=OFF)').patch({ studioId: 9 }).where('id', 1);
+
+// delete /*+ NO_ICP(movies) */ from `movies` where ...
+await Movie.query().hintComment('NO_ICP(movies)').delete().where('releaseYear', '<', 1950);
+```
 
 ##### Return value
 
@@ -1229,6 +1237,8 @@ The hints reach only selects: knex 3.3 leaves them out of updates and deletes on
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#offset)
 
+An offset that isn't a number, like `'abc'`, or that is negative throws. knex would leave it out of the query. A string that starts with digits, like the `'20'` of a query string, is read as the number.
+
 ##### Return value
 
 | Type                                | Description                        |
@@ -1238,6 +1248,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#offset)
 ## limit()
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#limit)
+
+A limit that isn't a number, like `'abc'`, or that is negative throws "limit(): the limit must be a non-negative integer, got abc.". knex would leave it out of the query, which would then read every row. A string that starts with digits, like the `'20'` of a query string, is read as the number.
 
 In the query of a relation with many owners, like a modifier of `withGraphFetched()`, `limit()` limits the rows of all owners together. Use [limitPerParent()](#limitperparent) for the first rows of each owner.
 
