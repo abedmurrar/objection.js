@@ -1,12 +1,6 @@
-const v8 = require('node:v8');
 const expect = require('expect.js');
 const { Model, snakeCaseMappers } = require('../../../');
-
-// Whether V8 keeps `obj` in fast mode, not as a dictionary, whose properties
-// are read several times slower. A `delete` turns an object into a dictionary.
-v8.setFlagsFromString('--allow-natives-syntax');
-const hasFastProperties = new Function('obj', 'return %HasFastProperties(obj)');
-v8.setFlagsFromString('--no-allow-natives-syntax');
+const { hasFastProperties } = require('../../../testUtils/hasFastProperties');
 
 // A relation query whose `select()` leaves out the join column, like a
 // modifier that selects only the name, selects the column too, to know which
