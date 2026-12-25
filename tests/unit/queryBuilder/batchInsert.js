@@ -145,11 +145,23 @@ describe('batch insert', () => {
       expect(people.map((it) => it.id)).to.eql([1, 2]);
     });
 
-    it('should not change single inserts', async () => {
-      results = [[7]];
+    // Without `returning`, SQLite gives the rowid, which isn't the id of a
+    // table whose key isn't `integer primary key`.
+    it('should use returning for a single insert without an id', async () => {
+      results = [[{ id: 7 }]];
       const person = await Person.query().insert({ name: 'a' });
 
-      expect(executedQueries).to.eql(["insert into `persons` (`name`) values ('a')"]);
+      expect(executedQueries).to.eql([
+        "insert into `persons` (`name`) values ('a') returning `id`",
+      ]);
+      expect(person.id).to.equal(7);
+    });
+
+    it('should not use returning for a single insert with an id', async () => {
+      results = [[7]];
+      const person = await Person.query().insert({ id: 7, name: 'a' });
+
+      expect(executedQueries).to.eql(["insert into `persons` (`id`, `name`) values (7, 'a')"]);
       expect(person.id).to.equal(7);
     });
   });
