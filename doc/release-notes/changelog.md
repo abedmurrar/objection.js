@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.12.0 (2026-12-25)
+
 ### Features
 
 - [withSqlTags()](/api/objection/#withsqltags) and [sqlTags()](/api/query-builder/other-methods.md#sqltags) add tags to the SQL of queries as a comment in the [sqlcommenter](https://google.github.io/sqlcommenter/spec/) format, `select ... /*action='list',route='%2Fmovies'*/`, so that the database's process list and monitoring tools show which request ran a query. `withSqlTags(tags, fn)` tags every query that `fn` runs, also after awaits and in transactions, with Node's `AsyncLocalStorage`; `sqlTags()` tags a query and the queries it starts, like those of `withGraphFetched()`. Keys and values are percent-encoded, everything but letters, digits and `-_.~`, so a tag can't end the comment, or make it SQL that MySQL runs (`/*!`) or an optimizer hint. The comment is added after the SQL cache. Queries without tags run as before. New recipe: [Tagging queries with the request](/recipes/tagging-queries.md).
