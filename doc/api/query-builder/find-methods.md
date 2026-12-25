@@ -1567,7 +1567,7 @@ queryBuilder = queryBuilder.whereJsonSupersetOf(
 
 Where left hand json field reference is a superset of the right hand json value or reference.
 
-Works on postgres (`@>`) and MySQL (`JSON_CONTAINS()`), and throws on other databases. Like on postgres, an object is only contained in an object on MySQL too: `whereJsonSupersetOf('arrayColumn', { a: 1 })` doesn't find `[{ "a": 1 }]`. Below the top level MySQL's rules apply, which also find objects inside arrays. See [MySQL](/fork/mysql.md#the-wherejson-methods).
+Works on postgres (`@>`), MySQL (`JSON_CONTAINS()`) and [SQLite](/api/types/#on-sqlite), where the right side is a JSON value, and throws on other databases. Like on postgres, an object is only contained in an object on MySQL too: `whereJsonSupersetOf('arrayColumn', { a: 1 })` doesn't find `[{ "a": 1 }]`. Below the top level MySQL's rules apply, which also find objects inside arrays. See [MySQL](/fork/mysql.md#the-wherejson-methods).
 
 ##### Arguments
 
@@ -1684,7 +1684,7 @@ queryBuilder = queryBuilder.whereJsonSubsetOf(
 
 Where left hand json field reference is a subset of the right hand json value or reference.
 
-Object and array are always their own subsets. Works on postgres and MySQL, and throws on other databases.
+Object and array are always their own subsets. Works on postgres, MySQL and [SQLite](/api/types/#on-sqlite), where the right side is a JSON value, and throws on other databases.
 
 See [whereJsonSupersetOf](/api/query-builder/find-methods.html#wherejsonsupersetof)
 
@@ -1727,7 +1727,7 @@ See [whereJsonSubsetOf](/api/query-builder/find-methods.html#wherejsonsubsetof)
 queryBuilder = queryBuilder.whereJsonIsArray(fieldExpression);
 ```
 
-Where json field reference is an array. Works on postgres and MySQL, and throws on other databases.
+Where json field reference is an array. Works on postgres, MySQL and [SQLite](/api/types/#on-sqlite), and throws on other databases.
 
 ##### Arguments
 
@@ -1759,7 +1759,7 @@ See [whereJsonIsArray](/api/query-builder/find-methods.html#wherejsonisarray)
 queryBuilder = queryBuilder.whereJsonIsObject(fieldExpression);
 ```
 
-Where json field reference is an object. Works on postgres and MySQL, and throws on other databases.
+Where json field reference is an object. Works on postgres, MySQL and [SQLite](/api/types/#on-sqlite), and throws on other databases.
 
 ##### Arguments
 
@@ -1791,7 +1791,7 @@ See [whereJsonIsObject](/api/query-builder/find-methods.html#wherejsonisobject)
 queryBuilder = queryBuilder.whereJsonHasAny(fieldExpression, keys);
 ```
 
-Where any of given strings is found from json object keys, the string items of an array, or a string. Works on postgres and MySQL, and throws on other databases.
+Where any of given strings is found from json object keys, the string items of an array, or a string. Works on postgres, MySQL and [SQLite](/api/types/#on-sqlite), and throws on other databases.
 
 ::: tip
 Only the string items of arrays are matched. To check if an array contains an item of another type, use [whereJsonSupersetOf](/api/query-builder/find-methods.html#wherejsonsupersetof) with an array: `whereJsonSupersetOf('numbers', [1])`.
@@ -1820,7 +1820,7 @@ See [whereJsonHasAny](/api/query-builder/find-methods.html#wherejsonhasany)
 queryBuilder = queryBuilder.whereJsonHasAll(fieldExpression, keys);
 ```
 
-Where all of given strings are found from json object keys, the string items of an array, or a string. Works on postgres and MySQL, and throws on other databases.
+Where all of given strings are found from json object keys, the string items of an array, or a string. Works on postgres, MySQL and [SQLite](/api/types/#on-sqlite), and throws on other databases.
 
 ::: tip
 Only the string items of arrays are matched. To check if an array contains items of another type, use [whereJsonSupersetOf](/api/query-builder/find-methods.html#wherejsonsupersetof) with an array: `whereJsonSupersetOf('numbers', [1, 2])`.

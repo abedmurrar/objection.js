@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- JSON field expressions and the `whereJson*` methods work on SQLite 3.38 and newer, where they threw that they're only supported on postgres and MySQL. `ref('data:a.b')` is `json_extract()`, a patch of `'data:a.b'` is `json_set()`, and `whereJsonSupersetOf()`, `whereJsonSubsetOf()`, `whereJsonIsArray()`, `whereJsonHasAny()` and the others find the same rows as on postgres and MySQL, with `json_type()` and `json_each()`. The right side of `whereJsonSupersetOf()` and `whereJsonSubsetOf()` must be a JSON value there, and a field that holds an object is selected as JSON text. `val(object)` and `castJson()` are `json(?)` on SQLite, where `CAST(? AS jsonb)` gave 0. See [On SQLite](/api/types/#on-sqlite).
+
 ### Fixes
 
 - `forShare().skipLocked()` and `forShare().noWait()` on MySQL compile to `for share skip locked` and `for share nowait`. knex 3.3 writes `lock in share mode skip locked`, which MySQL rejects as a syntax error: it takes a wait mode only after `for share`. MariaDB, which has no `for share` and takes the wait mode after `lock in share mode`, and a shared lock without a wait mode compile as before. See [forShare()](/api/query-builder/find-methods.md#forshare).

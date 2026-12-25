@@ -50,6 +50,9 @@ features:
   - title: Reads on replicas, writes on the primary
     details: "Model.replicas(replica) sends the queries that only read to read replicas and keeps writes, locking reads and transactions on the primary. usePrimary() and withPrimary(fn) read your own writes."
     link: /recipes/read-replicas
+  - title: JSON on SQLite
+    details: "Field expressions like ref('data:a.b'), their patches and the whereJson* methods work on SQLite with its JSON functions, and find the same rows as on postgres and MySQL."
+    link: /api/types/#on-sqlite
   - title: Queries that stop when nobody waits
     details: "query.signal(controller.signal) stops a query and the queries it starts when the signal is aborted, like fetch(). A running query is cancelled in the database on MySQL, MariaDB and PostgreSQL."
     link: /recipes/cancelling-queries

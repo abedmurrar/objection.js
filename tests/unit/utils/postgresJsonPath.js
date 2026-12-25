@@ -198,17 +198,49 @@ describe('postgresJsonPath', () => {
     });
 
     it('should throw for field expressions on other databases', () => {
-      const sqlite = Knex({ client: 'sqlite3', useNullAsDefault: true });
+      const mssql = Knex({ client: 'mssql' });
 
-      expect(() => TestModel.query(sqlite).where(ref('data:a'), 1).toKnexQuery()).to.throwException(
-        /only supported on postgres and mysql/,
+      expect(() => TestModel.query(mssql).where(ref('data:a'), 1).toKnexQuery()).to.throwException(
+        /only supported on postgres, mysql and sqlite/,
       );
-      expect(() => TestModel.query(sqlite).patch({ 'data:a': 1 }).toKnexQuery()).to.throwException(
-        /only supported on postgres and mysql/,
+      expect(() => TestModel.query(mssql).patch({ 'data:a': 1 }).toKnexQuery()).to.throwException(
+        /only supported on postgres, mysql and sqlite/,
       );
+      expect(() => TestModel.query(mssql).whereJsonIsArray('data').toKnexQuery()).to.throwException(
+        /only supported on postgres, mysql and sqlite/,
+      );
+    });
+
+    it('should use the JSON functions of SQLite', () => {
+      const sqlite = Knex({ client: 'sqlite3', useNullAsDefault: true });
+      const native = (query) => query.toKnexQuery().toSQL().toNative();
+
+      expect(native(TestModel.query(sqlite).where(ref('data:a.b').castInt(), 1))).to.eql({
+        sql: 'select `Model`.* from `Model` where CAST(json_extract(`data`, ?) AS integer) = ?',
+        bindings: ['$."a"."b"', 1],
+      });
+      expect(native(TestModel.query(sqlite).select(ref('data:a').castJson().as('a')))).to.eql({
+        sql: 'select (`data` -> ?) as `a` from `Model`',
+        bindings: ['$."a"'],
+      });
+      expect(native(TestModel.query(sqlite).patch({ 'data:a[0]': { x: 1 } }))).to.eql({
+        sql: 'update `Model` set `data` = json_set(COALESCE(`data`, json_object()), ?, json(?))',
+        bindings: ['$."a"[0]', '{"x":1}'],
+      });
+      expect(native(TestModel.query(sqlite).whereJsonIsArray('data:tags'))).to.eql({
+        sql: "select `Model`.* from `Model` where (json_type(`data`, ?) = 'array')",
+        bindings: ['$."tags"'],
+      });
+      expect(native(TestModel.query(sqlite).whereJsonSupersetOf('data', { tags: ['x'] }))).to.eql({
+        sql:
+          "select `Model`.* from `Model` where (json_type(`data`, ?) = 'object' and (json_type(`data`, (? || ?)) = 'array' and " +
+          "exists (select 1 from json_each(`data`, (? || ?)) as objection_json_1 where (json_type(`data`, objection_json_1.fullkey) = 'text' " +
+          'and json_extract(`data`, objection_json_1.fullkey) = ?))))',
+        bindings: ['$', '$', '."tags"', '$', '."tags"', 'x'],
+      });
       expect(() =>
-        TestModel.query(sqlite).whereJsonIsArray('data').toKnexQuery(),
-      ).to.throwException(/only supported on postgres and mysql/);
+        TestModel.query(sqlite).whereJsonSupersetOf('data:a', 'data:b').toKnexQuery(),
+      ).to.throwException(/^whereJsonSupersetOf\(\) on SQLite takes a JSON value on the right/);
     });
 
     it('should allow plain refs on other databases', () => {

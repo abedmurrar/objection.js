@@ -276,7 +276,7 @@ await Movie.query().patch({
 });
 ```
 
-Field expression keys work on postgres and MySQL, and throw on other databases. Only the given field changes, the rest of the JSON column is kept. If the column is `NULL`, the patch creates the object, or an array if the path starts with an index. See [JSON field expressions](/fork/mysql.md#json-field-expressions) and [Breaking changes](/fork/breaking-changes.md#patching-a-field-of-a-null-json-column-creates-the-object).
+Field expression keys work on postgres, MySQL and [SQLite](/api/types/#on-sqlite), and throw on other databases. Only the given field changes, the rest of the JSON column is kept. If the column is `NULL`, the patch creates the object, or an array if the path starts with an index. See [JSON field expressions](/fork/mysql.md#json-field-expressions) and [Breaking changes](/fork/breaking-changes.md#patching-a-field-of-a-null-json-column-creates-the-object).
 
 A patch can have joins, which limit it to the rows that they match:
 
@@ -510,7 +510,7 @@ await Movie.query().update({
 });
 ```
 
-Updating single value inside json column and referring attributes inside json columns (postgres and MySQL) etc.:
+Updating single value inside json column and referring attributes inside json columns (postgres, MySQL and SQLite) etc.:
 
 ```js
 await Person.query()

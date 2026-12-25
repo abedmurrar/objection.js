@@ -189,9 +189,7 @@ describe('integration tests', () => {
       require('./relationOwnerGrouping')(session);
       require('./expressions')(session);
 
-      if (session.isPostgres() || session.isMySql()) {
-        require('./jsonQueries')(session);
-      }
+      require('./jsonQueries')(session);
 
       if (session.isPostgres()) {
         require('./jsonRelations')(session);
