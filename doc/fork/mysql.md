@@ -4,7 +4,7 @@ Objection 3.1.5 treated a lot of features as postgres-only. On MySQL 8.0.17 or n
 
 ## JSON field expressions
 
-[Field expressions](../api/types/#type-fieldexpression) (`'column:path'`) now work on MySQL `json` columns: in selects, wheres, joins and orderBys, and as keys in `patch()`, `update()` and `onConflict().merge()`. The path is always sent as a binding.
+[Field expressions](../api/types/#type-fieldexpression) (`'column:path'`) now work on MySQL `json` columns: in selects, wheres, joins and orderBys, and as keys in `patch()`, `update()` and `onConflict().merge()`.
 
 ```js
 // `metadata` is a json column like { "budget": 40000000, "genres": ["drama", "thriller"] }.
@@ -21,16 +21,16 @@ await Movie.query()
 ```
 
 ```sql
-select JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."genres"[0]')) as `mainGenre`
+select JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$.genres[0]')) as `mainGenre`
 from `movies`
-where CAST(JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."budget"')) AS SIGNED) = 40000000
+where CAST(JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$.budget')) AS SIGNED) = 40000000
 
 update `movies`
-set `metadata` = JSON_SET(COALESCE(`metadata`, JSON_OBJECT()), '$."boxOffice"', CAST('95000000' AS JSON))
-where CAST(JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."budget"')) AS SIGNED) = 40000000
+set `metadata` = JSON_SET(COALESCE(`metadata`, JSON_OBJECT()), '$.boxOffice', CAST('95000000' AS JSON))
+where CAST(JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$.budget')) AS SIGNED) = 40000000
 ```
 
-The paths, like `'$."budget"'`, are sent as bindings. They are shown inline here.
+The values are bindings, shown inline here. A path of plain keys and indexes, like `'$.budget'` or `'$.genres[0]'`, is written into the SQL, so that an index on it matches (see [Indexes on JSON fields](#indexes-on-json-fields)). A path with a key that isn't a plain identifier of ASCII letters, digits and `_`, like `metadata:['release date']`, is quoted, `'$."release date"'`, and sent as a binding. So is every path that `patch()` and `update()` write.
 
 A movie search on the `json` column `metadata`, whose objects can hold more than the budget and the genres, like `{ "budget": 40000000, "genres": ["drama", "thriller"], "language": "en", "streaming": true, "rating": { "imdb": 7.9 } }`:
 
@@ -55,18 +55,18 @@ const movies = await Movie.query()
 
 ```sql
 select `id`, `title`,
-  JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."language"')) as `language`,
-  CAST(JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."rating"."imdb"')) AS DECIMAL(65,30)) as `imdbRating`
+  JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$.language')) as `language`,
+  CAST(JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$.rating.imdb')) AS DECIMAL(65,30)) as `imdbRating`
 from `movies`
-where JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."language"')) = 'en'
-  and (JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."streaming"')) IN ('true', '1')) = true
-  and JSON_CONTAINS(JSON_EXTRACT(`metadata`, '$."genres"'), CAST('["drama"]' AS JSON))
+where JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$.language')) = 'en'
+  and (JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$.streaming')) IN ('true', '1')) = true
+  and JSON_CONTAINS(JSON_EXTRACT(`metadata`, '$.genres'), CAST('["drama"]' AS JSON))
   and (CASE JSON_TYPE(`metadata`)
-    WHEN 'OBJECT' THEN JSON_CONTAINS_PATH(`metadata`, 'one', '$."sequelOf"', '$."remakeOf"')
+    WHEN 'OBJECT' THEN JSON_CONTAINS_PATH(`metadata`, 'one', '$.sequelOf', '$.remakeOf')
     WHEN 'ARRAY' THEN JSON_OVERLAPS(`metadata`, CAST('["sequelOf","remakeOf"]' AS JSON))
     WHEN 'STRING' THEN (JSON_UNQUOTE(`metadata`) = 'sequelOf' OR JSON_UNQUOTE(`metadata`) = 'remakeOf')
     ELSE FALSE END)
-order by CAST(JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$."rating"."imdb"')) AS DECIMAL(65,30)) desc
+order by CAST(JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$.rating.imdb')) AS DECIMAL(65,30)) desc
 ```
 
 One patch can set several fields. Each one becomes a `JSON_SET()` around the previous one, so they are all written in one `UPDATE`:
@@ -83,20 +83,40 @@ await Movie.query()
 ```sql
 update `movies`
 set `metadata` = JSON_SET(
-  JSON_SET(COALESCE(`metadata`, JSON_OBJECT()), '$."streaming"', CAST('false' AS JSON)),
-  '$."rating"."imdb"', CAST('7.9' AS JSON))
+  JSON_SET(COALESCE(`metadata`, JSON_OBJECT()), '$.streaming', CAST('false' AS JSON)),
+  '$.rating.imdb', CAST('7.9' AS JSON))
 where `movies`.`id` = 1
 ```
 
 | Expression          | postgres                                | MySQL                                              |
 | ------------------- | --------------------------------------- | -------------------------------------------------- |
-| `ref('payload:a')`  | `"payload"#>'{a}'`                      | `JSON_EXTRACT(payload, '$."a"')`                   |
-| `.castText()`       | `CAST("payload"#>>'{a}' AS text)`       | `JSON_UNQUOTE(JSON_EXTRACT(payload, '$."a"'))`     |
+| `ref('payload:a')`  | `"payload"#>'{a}'`                      | `JSON_EXTRACT(payload, '$.a')`                   |
+| `.castText()`       | `CAST("payload"#>>'{a}' AS text)`       | `JSON_UNQUOTE(JSON_EXTRACT(payload, '$.a'))`     |
 | `.castInt()`        | `CAST("payload"#>>'{a}' AS integer)`    | `CAST(JSON_UNQUOTE(JSON_EXTRACT(…)) AS SIGNED)`    |
 | `.castBool()`       | `CAST("payload"#>>'{a}' AS boolean)`    | `(JSON_UNQUOTE(JSON_EXTRACT(…)) IN ('true', '1'))` |
 | patch `'payload:a'` | `jsonb_set(COALESCE(payload, '{}'), …)` | `JSON_SET(COALESCE(payload, JSON_OBJECT()), …)`    |
 
 `castText()` of a JSON field only unquotes the value, so it keeps the same case-sensitive collation as MySQL's `->>` operator.
+
+
+### Indexes on JSON fields
+
+A functional index on a JSON field, and a multi-valued index on a JSON array, are used by the queries that name the same field. MySQL matches an index on an expression only to the same expression with the same path, so write the path in the index as objection writes it, with plain keys: `'$.year'`, not `'$."year"'`. `->>` is the same as `JSON_UNQUOTE(JSON_EXTRACT(...))`.
+
+```sql
+create index movies_year on movies ((cast(metadata->>'$.year' as signed)));
+create index movies_tag_ids on movies ((cast(metadata->'$.tagIds' as unsigned array)));
+```
+
+```js
+// Uses movies_year: the cast is the cast of the index.
+await Movie.query().where(ref('metadata:year').castInt(), 1979);
+
+// Uses movies_tag_ids.
+await Movie.query().whereJsonSupersetOf('metadata:tagIds', [5]);
+```
+
+It works with [usePreparedStatements](../api/model/static-properties.md#static-usepreparedstatements) too, since the path isn't a parameter. On 50,000 rows with MySQL 8.4, the two queries above took 1.0 ms and 0.97 ms with the index, against 19.9 ms and 33.3 ms for a full scan, which is what objection 5.13 and older sent: they bound the path, so no index could match it. MariaDB has no index on an expression: index a generated column there, and query the column.
 
 ## Casts use MySQL types
 
@@ -138,7 +158,7 @@ const movies = await Movie.query().whereJsonOverlaps('metadata:genres', [
   'thriller',
 ]);
 // select `movies`.* from `movies`
-// where JSON_OVERLAPS(JSON_EXTRACT(`metadata`, '$."genres"'), CAST('["drama","thriller"]' AS JSON))
+// where JSON_OVERLAPS(JSON_EXTRACT(`metadata`, '$.genres'), CAST('["drama","thriller"]' AS JSON))
 
 // A NULL or missing field doesn't overlap anything, so rows without the field are found.
 const others = await Movie.query().whereJsonNotOverlaps(
@@ -146,7 +166,7 @@ const others = await Movie.query().whereJsonNotOverlaps(
   ['drama', 'thriller'],
 );
 // select `movies`.* from `movies`
-// where NOT COALESCE(JSON_OVERLAPS(JSON_EXTRACT(`metadata`, '$."genres"'), CAST('["drama","thriller"]' AS JSON)), FALSE)
+// where NOT COALESCE(JSON_OVERLAPS(JSON_EXTRACT(`metadata`, '$.genres'), CAST('["drama","thriller"]' AS JSON)), FALSE)
 ```
 
 On postgres, they throw `whereJsonOverlaps is only supported on mysql.`
@@ -348,7 +368,7 @@ This lists the people under 30 per birth month, without the ones who won Best Di
 | Locking                 | `getLock`, `releaseLock`, `isFreeLock`, `releaseAllLocks`                                                      |
 | Miscellaneous           | `uuid`, `uuidToBin`, `binToUuid`, `inet6Aton`, `anyValue`, `sleep`                                             |
 
-The full list is in [`lib/queryBuilder/functions/mysql.js`](https://github.com/abedmurrar/objection.js/blob/main/lib/queryBuilder/functions/mysql.js). Not included: spatial functions, `JSON_TABLE()`, and deprecated functions. For those, use `fn('NAME', ...args)`.
+The full list is in [`lib/queryBuilder/functions/mysql.js`](https://github.com/abedmurrar/objection.js/blob/main/lib/queryBuilder/functions/mysql.js). Not included: spatial functions and deprecated functions. For those, use `fn('NAME', ...args)`. `JSON_TABLE()` is a table, not a function: see [Rows from JSON arrays](/recipes/rows-from-json-arrays.md).
 
 ### JSON arguments
 
@@ -382,6 +402,8 @@ Some functions have keywords in their syntax. Their helpers take the keyword as 
 | `fn.groupConcat([ref('a'), ref('b')], { distinct: true, orderBy: [[ref('a'), 'desc'], ref('b')], separator: '; ' })` | `GROUP_CONCAT(DISTINCT a, b ORDER BY a DESC, b SEPARATOR '; ')` |
 | `fn.countDistinct(ref('a'), ref('b'))`                                                                               | `COUNT(DISTINCT a, b)`                                          |
 | `fn.jsonValue(ref('p'), '$.a', { returning: 'decimal(4,2)' })`                                                       | `JSON_VALUE(p, '$.a' RETURNING DECIMAL(4,2))`                   |
+
+`fn.match()` needs a `FULLTEXT` index on the same columns. See [Full-text search](/recipes/full-text-search.md#mysql-and-mariadb).
 
 ### Portability
 

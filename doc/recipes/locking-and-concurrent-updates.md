@@ -8,6 +8,7 @@ Two people open the same movie, both save, and the first one's change is gone. T
 | save a form that was open for a while | [a version column](#a-version-column) |
 | read a row, decide, then write it | [forUpdate()](#locking-the-row) |
 | hand out jobs to several workers | [skipLocked()](#a-queue-of-jobs) |
+| run a task on one server at a time, where there's no row to lock | [an advisory lock](#advisory-locks) |
 
 ## Let the database do it
 
@@ -170,6 +171,89 @@ MySQL can end one of two `takeJob()` calls with a deadlock when many workers ask
 The transaction only marks the job. The work itself comes after it, so that a slow job doesn't hold a lock and a connection. A worker that crashes leaves its job `running`: store when it started, and put old ones back to `waiting`.
 
 `skipLocked()` needs MySQL 8, MariaDB 10.6 or Postgres, and knex throws on SQLite. It works after `forShare()` too, which on MySQL compiles to `for share skip locked`.
+
+## Advisory locks
+
+An advisory lock is a lock on a name instead of a row, for work that has no row to lock: a nightly report that only one server builds, or an import that mustn't run twice. The database only checks the lock when code asks for it, so every server that runs the task has to take it.
+
+### MySQL and MariaDB
+
+`GET_LOCK(name, seconds)` takes the lock, waiting up to that many seconds for it. It returns 1 when it has the lock and 0 when the wait ran out. `RELEASE_LOCK(name)` gives it back:
+
+<!-- doc-test: only mysql -->
+
+```js
+async function withLock(name, work) {
+  return Movie.transaction(async (trx) => {
+    const [[{ locked }]] = await trx.raw('select get_lock(?, 0) as locked', [name]);
+
+    if (locked !== 1) {
+      throw new Error(`${name} is running somewhere else`);
+    }
+
+    try {
+      return await work(trx);
+    } finally {
+      await trx.raw('select release_lock(?)', [name]);
+    }
+  });
+}
+
+const results = await Promise.allSettled([
+  withLock('app:nightly-report', () => new Promise((resolve) => setTimeout(resolve, 200))),
+  withLock('app:nightly-report', () => new Promise((resolve) => setTimeout(resolve, 200))),
+]);
+
+// [ 'fulfilled', 'rejected' ]
+console.log(results.map((result) => result.status).sort());
+```
+
+<!-- doc-test: run
+if (typeof results !== 'undefined') {
+  require('node:assert/strict').deepEqual(
+    results.map((result) => result.status).sort(),
+    ['fulfilled', 'rejected'],
+  );
+}
+-->
+
+- **The lock belongs to the connection, not to the transaction.** It stays after the commit, held by the connection that went back to the pool, until `RELEASE_LOCK()` or until that connection closes. Release it in a `finally`. The transaction is only there to run both statements on one connection: two `knex.raw()` calls can get two connections of the pool, and `RELEASE_LOCK()` on the other one returns 0 and frees nothing.
+- **Don't call it in a model query.** `Movie.query().select(raw('get_lock(?, 0)', [name]))` runs it once per row. A connection can take a lock it already has, and each time counts, so 3 rows take it 3 times, and it's free after 3 `RELEASE_LOCK()` calls. Call it with `trx.raw()`, as above.
+- **The names are shared by the whole server**, by every database on it. Start them with the name of the app. MySQL throws for a name longer than 64 characters.
+- A negative number of seconds waits as long as it takes. `GET_LOCK()` returns `NULL` on an error, so compare with 1, as above.
+
+### PostgreSQL
+
+`pg_advisory_xact_lock(key)` takes a lock that ends with the transaction, at its commit or rollback, so it can't stay behind on a connection of the pool. `pg_try_advisory_xact_lock(key)` doesn't wait: it returns `false` when somebody else has the lock. The key is a number, and `hashtextextended(name, 0)` turns a name into one:
+
+<!-- doc-test: only postgres -->
+
+```js
+const built = await Movie.transaction(async (trx) => {
+  const {
+    rows: [{ locked }],
+  } = await trx.raw('select pg_try_advisory_xact_lock(hashtextextended(?, 0)) as locked', [
+    'app:nightly-report',
+  ]);
+
+  if (!locked) {
+    return false;
+  }
+
+  // Build the report here, with trx.
+  return true;
+});
+```
+
+<!-- doc-test: run
+if (typeof built !== 'undefined') {
+  require('node:assert/strict').equal(built, true);
+}
+-->
+
+Two names can get the same key, which with 64 bits is rare. `pg_advisory_lock()` without `xact` belongs to the connection, like `GET_LOCK()`, and stays on a connection of the pool until `pg_advisory_unlock()`.
+
+SQLite has no advisory locks: it allows one writer at a time, and a transaction that writes waits for the others.
 
 ## Retrying after a deadlock
 

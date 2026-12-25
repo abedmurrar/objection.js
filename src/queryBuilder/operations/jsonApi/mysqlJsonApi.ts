@@ -1,6 +1,6 @@
 import { parseFieldExpression } from '../../../utils/parseFieldExpression';
 import { asArray, isObject, isPlainObject, isString } from '../../../utils/objectUtils';
-import { toMySqlJsonPath } from '../../../utils/mysqlJsonPath';
+import { mySqlJsonPathSql, toMySqlJsonPath } from '../../../utils/mysqlJsonPath';
 import { isMariaDb } from '../../../utils/knexUtils';
 import type { KnexInstance } from '../types';
 
@@ -43,9 +43,12 @@ function field(expression: string): SqlPart {
   if (parsed.access.length === 0) {
     return { sql: '??', bindings: [parsed.columnName] };
   } else {
+    // A literal path when it can be, so an index on the expression matches.
+    const path = mySqlJsonPathSql(parsed.access);
+
     return {
-      sql: 'JSON_EXTRACT(??, ?)',
-      bindings: [parsed.columnName, toMySqlJsonPath(parsed.access)],
+      sql: `JSON_EXTRACT(??, ${path.sql})`,
+      bindings: [parsed.columnName, ...path.bindings],
     };
   }
 }
