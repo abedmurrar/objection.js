@@ -35,6 +35,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Docs
 
 - [Totals with WITH ROLLUP](/recipes/reports-and-totals.md#totals-with-with-rollup) in the reports recipe: `with rollup` on MySQL and MariaDB, with the outer query that MariaDB needs to sort it and the `coalesce()` that stands in for its missing `GROUPING()`, `rollup`, `grouping sets` and `fn.grouping()` on PostgreSQL, and a `unionAll()` with the total on SQLite and everywhere.
+- A recipe of what is bound and what is SQL: values, names, operators, directions, types, counts, JSON keys, modifier names, relation expressions and raw SQL, each with a test of the SQL. See [What is bound and what is SQL](/recipes/values-and-structure.html).
+- [Advisory locks](/recipes/locking-and-concurrent-updates.md#advisory-locks) in the locking recipe: `GET_LOCK()` on MySQL and MariaDB, which belongs to the connection and stays after the commit, counts once per row in a model query, and has names shared by the whole server, and `pg_try_advisory_xact_lock()` on PostgreSQL, which ends with the transaction.
+- [Full-text search](/recipes/full-text-search.md), a new recipe: a `FULLTEXT` index and `fn.match()` on MySQL and MariaDB, a generated `tsvector` column with a GIN index on PostgreSQL, and an FTS5 table kept by triggers on SQLite. It covers what each one does with what a user types, with word stems and short words, and with rows of the same transaction, which InnoDB doesn't find until the commit.
+- [Rows from JSON arrays](/recipes/rows-from-json-arrays.md), a new recipe: `JSON_TABLE()` on MySQL, MariaDB and PostgreSQL 17+, `jsonb_array_elements_text()` on older PostgreSQL and `json_each()` on SQLite, to group the items of a JSON column, and a list of ids as one JSON value, which MySQL and MariaDB still look up by primary key. The function helper docs no longer suggest `fn()` for `JSON_TABLE()`, which it can't write.
+
+### Internal
+
+- The test that two unique and required keys of `upsertGraph()` can't be swapped runs in a transaction. Its two updates are sent at once, and on two connections of the pool, PostgreSQL could end them with a deadlock instead of the unique violation, which failed CI now and then.
 
 ## 5.13.0 (2026-12-25)
 
