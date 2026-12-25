@@ -152,6 +152,36 @@ function mariaDbReturnsInsertedRows(knex: unknown): boolean {
   return major > 10 || (major === 10 && Number(match[2]) >= 5);
 }
 
+// Whether an upsert on the mysql dialect can name the row it tried to insert
+// with a row alias, `insert ... values (...) as excluded on duplicate key
+// update c = excluded.c`, instead of `values(c)`, which MySQL deprecated in
+// 8.0.20. MySQL 8.0.19 and newer have it, MariaDB doesn't. The version must be
+// known, from the knex config or from the server: `values(c)` works on every
+// version, with a deprecation warning on the new ones.
+function mySqlHasRowAlias(knex: unknown): boolean {
+  if (!isMySql(knex) || isMariaDb(knex)) {
+    return false;
+  }
+
+  const client = (knex as KnexLike).client!;
+  let version = configVersion(client);
+
+  if (version === '') {
+    version = serverVersion(client);
+  }
+
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+
+  if (match === null) {
+    // A version without a patch, like '8.0', only counts from 8.1.
+    const short = /^(\d+)\.(\d+)$/.exec(version);
+    return short !== null && (Number(short[1]) > 8 || (short[1] === '8' && Number(short[2]) >= 1));
+  }
+
+  const [major, minor, patch] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  return major > 8 || (major === 8 && (minor > 0 || patch >= 19));
+}
+
 function configVersion(client: KnexClientLike): string {
   const version = client.config && client.config.version;
   return typeof version === 'string' ? version : '';
@@ -181,7 +211,10 @@ function serverVersion(client: KnexClientLike): string {
     return server.version;
   }
 
-  return client.isMariaDB === true && typeof client.version === 'string' ? client.version : '';
+  // knex sets both once it has asked the server, for MySQL too.
+  return typeof client.isMariaDB === 'boolean' && typeof client.version === 'string'
+    ? client.version
+    : '';
 }
 
 // Whether `knex` is a mysql or mysql2 client that has no `version` in its config
@@ -424,6 +457,7 @@ export {
   isMariaDb,
   getMariaDbVersion,
   mariaDbReturnsInsertedRows,
+  mySqlHasRowAlias,
   isMySqlServerUnknown,
   driverParsesJson,
   learnMySqlServer,

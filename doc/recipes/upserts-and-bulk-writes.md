@@ -100,7 +100,11 @@ console.log(posters.length); // 3
 knex writes the statement for each database:
 
 ```sql
--- MySQL and MariaDB
+-- MySQL 8.0.19 and later
+insert into `posters` (`movieId`, `url`) values (?, ?), (?, ?), (?, ?)
+as `excluded` on duplicate key update `url` = `excluded`.`url`
+
+-- MariaDB, and MySQL before 8.0.19
 insert into `posters` (`movieId`, `url`) values (?, ?), (?, ?), (?, ?)
 on duplicate key update `url` = values(`url`)
 
@@ -113,7 +117,7 @@ insert into `posters` (`movieId`, `url`) select ? as `movieId`, ? as `url` union
 on conflict (`movieId`) do update set `url` = excluded.`url` returning `id`
 ```
 
-MySQL 8.0.20 and later warn that `values()` in `on duplicate key update` is deprecated, and MySQL 8.4 still runs it. MariaDB has no such warning.
+MySQL deprecated `values()` in `on duplicate key update` in 8.0.20, and warns about it on every statement. So on 8.0.19 and later, `merge()` and `merge([columns])` name the inserted row with a row alias instead. An object of updates keeps `values()`, see [Upserts](/fork/knex.md#upserts). MariaDB has no row alias, and no such warning.
 
 What the models of the rows go through:
 
