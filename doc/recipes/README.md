@@ -14,6 +14,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | select or filter by a joined table | [Joins](/recipes/joins.md) |
 | reuse a filter in many queries | [Modifiers](/recipes/modifiers.md) |
 | get averages, counts, a top 3 or a running total | [Reports and totals](/recipes/reports-and-totals.md) |
+| find the rows that have a word, the best first | [Full-text search](/recipes/full-text-search.md) |
 | add my own methods to queries | [Custom query builder](/recipes/custom-query-builder.md) |
 
 ## Relations

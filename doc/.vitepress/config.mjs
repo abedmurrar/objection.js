@@ -177,6 +177,7 @@ export default defineConfig({
           joins: 'Joins',
           modifiers: 'Modifiers',
           'reports-and-totals': 'Reports and totals',
+          'full-text-search': 'Full-text search',
           'custom-query-builder': 'Custom query builder',
         }),
         ...section('Relations', '/recipes/', {
