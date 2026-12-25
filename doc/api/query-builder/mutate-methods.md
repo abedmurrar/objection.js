@@ -1137,6 +1137,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#onconflict)
 
 Use `insert(...).onConflict(columns).merge()` to upsert. It works on postgres, MySQL and SQLite. On MySQL it compiles to `on duplicate key update`, and the columns don't appear in the SQL. See [Upserts](/fork/knex.md#upserts), and the recipe [upserts and bulk writes](/recipes/upserts-and-bulk-writes.md) for counters and imports.
 
+A query has one `onConflict()`, followed by one `ignore()` or `merge()`. A second `onConflict()` throws `onConflict() can only be used once in a query.`: list all the conflict columns in one call, like `onConflict(['movieId', 'url'])`. `ignore()` or `merge()` without `onConflict()` before it, or after another one, throws too.
+
 ##### Return value
 
 | Type                                | Description                        |
