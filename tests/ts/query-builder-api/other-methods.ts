@@ -221,4 +221,8 @@ import { Model, transaction, withPrimary, withSqlTags } from '../../../typings/o
     .withGraphFetched('children(selectFields, filterWomen)');
 
   Person.query().modifiers();
+  const plan: Record<string, unknown>[] = await Person.query().where('age', '>', 30).explain();
+  await Person.query().explain({ analyze: true, format: 'tree' });
+  // @ts-expect-error: an unknown format.
+  await Person.query().explain({ format: 'graphviz' });
 })();

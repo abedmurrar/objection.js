@@ -259,12 +259,46 @@ declare namespace Objection {
   }
 
   /**
+   * The options of `explain()`.
+   */
+  export interface ExplainOptions {
+    /**
+     * Runs the query and adds what happened: `EXPLAIN ANALYZE` on MySQL and PostgreSQL,
+     * `ANALYZE` on MariaDB. Only for selects. Not on SQLite.
+     */
+    analyze?: boolean;
+    /**
+     * `tree`, `json` or `traditional` on MySQL, `json` on MariaDB, `text`, `json`, `yaml` or
+     * `xml` on PostgreSQL. Not on SQLite.
+     */
+    format?: 'tree' | 'json' | 'traditional' | 'text' | 'yaml' | 'xml';
+  }
+
+  /**
    * The window of `over()`. Strings are column names.
    */
-  interface FnWindow {
+  type FnWindow = {
     partitionBy?: FnArg | readonly FnArg[];
     orderBy?: FnOrderBy | readonly FnOrderBy[];
-  }
+  } & (
+    | {
+        /**
+         * The frame, `[start, end]`: a negative number is that many rows before the current one,
+         * 0 the current row, a positive number after it, and `null` unbounded.
+         * `rows: [-2, 0]` is `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW`.
+         */
+        rows?: readonly [number | null, number | null];
+        range?: never;
+      }
+    | {
+        /**
+         * The frame by the value of `orderBy`, `[start, end]`, like `rows`.
+         * `range: [-5, 5]` is `RANGE BETWEEN 5 PRECEDING AND 5 FOLLOWING`.
+         */
+        range?: readonly [number | null, number | null];
+        rows?: never;
+      }
+  );
 
   /**
    * `fn.case()` and `fn.case(value)`.
@@ -328,6 +362,28 @@ declare namespace Objection {
      * `<> value`. `ne(null)` is `IS NOT NULL`.
      */
     ne<S extends Typed>(this: S, value: CompareValue<S['~type']>): FunctionBuilder<SqlBoolean>;
+    /**
+     * A comparison where `null` is a value: true where the two differ, also when only one is
+     * `null`, which `ne()` and `whereNot()` leave out. `NOT (a <=> b)` on MySQL and MariaDB,
+     * `a IS NOT b` on SQLite and `a IS DISTINCT FROM b` elsewhere.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/fork/expressions#null-safe-comparisons | Null-safe comparisons}
+     */
+    isDistinctFrom<S extends Typed>(
+      this: S,
+      value: CompareValue<S['~type']>,
+    ): FunctionBuilder<SqlBoolean>;
+    /**
+     * A comparison where `null` is a value: true where the two are equal, also when both are
+     * `null`. `a <=> b` on MySQL and MariaDB, `a IS b` on SQLite and `a IS NOT DISTINCT FROM b`
+     * elsewhere.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/fork/expressions#null-safe-comparisons | Null-safe comparisons}
+     */
+    isNotDistinctFrom<S extends Typed>(
+      this: S,
+      value: CompareValue<S['~type']>,
+    ): FunctionBuilder<SqlBoolean>;
     gt<S extends Typed>(this: S, value: CompareValue<S['~type']>): FunctionBuilder<SqlBoolean>;
     gte<S extends Typed>(this: S, value: CompareValue<S['~type']>): FunctionBuilder<SqlBoolean>;
     lt<S extends Typed>(this: S, value: CompareValue<S['~type']>): FunctionBuilder<SqlBoolean>;
@@ -3481,6 +3537,27 @@ declare namespace Objection {
     outerJoin: JoinMethod<this>;
     fullOuterJoin: JoinMethod<this>;
     crossJoin: CrossJoinMethod<this>;
+    /**
+     * `inner join lateral (subquery) as alias on true`: a join of a subquery that reads the
+     * columns of the rows before it, like the best reviews of each movie. MySQL 8.0.14+ and
+     * PostgreSQL. The subquery needs an alias, and the callback adds the conditions of `on`.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/join-methods#joinlateral | joinLateral()}
+     */
+    joinLateral(
+      subquery: AnyQueryBuilder | Knex.QueryBuilder,
+      on?: CallbackVoid<JoinBuilder>,
+    ): this;
+    /**
+     * `left join lateral (subquery) as alias on true`, which keeps the rows the subquery has no
+     * rows for. MySQL 8.0.14+ and PostgreSQL.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/join-methods#joinlateral | joinLateral()}
+     */
+    leftJoinLateral(
+      subquery: AnyQueryBuilder | Knex.QueryBuilder,
+      on?: CallbackVoid<JoinBuilder>,
+    ): this;
 
     count: CountMethod<this>;
     countDistinct: CountMethod<this>;
@@ -3806,6 +3883,28 @@ declare namespace Objection {
      */
     noWait: IdentityMethod<this>;
     /**
+     * MySQL and MariaDB index hint: `` from `movies` force index (`idx_year`) ``, after the table
+     * and its alias. In selects, updates and patches. Throws on other databases.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/find-methods#forceindex | forceIndex()}
+     */
+    forceIndex(...indexes: string[]): this;
+    forceIndex(indexes: readonly string[]): this;
+    /**
+     * MySQL and MariaDB index hint: `` from `movies` use index (`idx_year`) ``.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/find-methods#forceindex | forceIndex()}
+     */
+    useIndex(...indexes: string[]): this;
+    useIndex(indexes: readonly string[]): this;
+    /**
+     * MySQL and MariaDB index hint: `` from `movies` ignore index (`idx_year`) ``.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/find-methods#forceindex | forceIndex()}
+     */
+    ignoreIndex(...indexes: string[]): this;
+    ignoreIndex(indexes: readonly string[]): this;
+    /**
      * Prints the queries that the query runs, also those it starts. `debug(false)`
      * turns it off.
      */
@@ -3870,6 +3969,14 @@ declare namespace Objection {
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/testing-sql | Testing the SQL of a query}
      */
     toKnexQuery<T extends {} = ModelObject<M>>(): Knex.QueryBuilder<T, T[]>;
+    /**
+     * The plan of the query, as the rows of the database's `EXPLAIN`, with the values bound:
+     * `EXPLAIN` on MySQL, MariaDB and PostgreSQL, `EXPLAIN QUERY PLAN` on SQLite. A write is
+     * explained, not run.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/other-methods#explain | explain()}
+     */
+    explain(options?: ExplainOptions): Promise<Record<string, unknown>[]>;
     knex(): Knex;
     knex(knex: Knex | null | undefined): this;
     clone(): this;
@@ -4043,10 +4150,27 @@ declare namespace Objection {
   export type TransactionOrKnex = Transaction | Knex;
 
   /**
-   * The config of a transaction that runs a callback: knex's, like
-   * `{ isolationLevel: 'serializable' }`, and `attempts`.
+   * The config of a transaction that you commit or roll back yourself: knex's, like
+   * `{ isolationLevel: 'serializable' }`, and `settings`.
    */
-  export interface TransactionConfig extends Knex.TransactionConfig {
+  export interface StartTransactionConfig extends Knex.TransactionConfig {
+    /**
+     * Settings of PostgreSQL for this transaction only, like
+     * `{ 'app.tenant_id': 7, statement_timeout: '5s' }`, for row-level security and
+     * timeouts. objection sends `select set_config(name, value, true)` after `BEGIN`, with
+     * the names and the values bound, and they end with the transaction. PostgreSQL only.
+     * Not for a transaction in a transaction, which is a savepoint.
+     *
+     * Guide: {@link https://abedmurrar.github.io/objection.js/guide/transactions#settings-for-one-transaction | Settings for one transaction}
+     */
+    settings?: Record<string, string | number | boolean>;
+  }
+
+  /**
+   * The config of a transaction that runs a callback: knex's, like
+   * `{ isolationLevel: 'serializable' }`, `attempts` and `settings`.
+   */
+  export interface TransactionConfig extends StartTransactionConfig {
     /**
      * How many times to run the callback at most. After a deadlock or a
      * serialization failure (MySQL and MariaDB `ER_LOCK_DEADLOCK`, Postgres
@@ -4627,6 +4751,11 @@ declare namespace Objection {
     modelPaths: string[];
     jsonAttributes: readonly string[];
     virtualAttributes: readonly string[];
+    /**
+     * Columns that the database computes, like `GENERATED ALWAYS AS (...)` columns. They are read
+     * as usual and left out of every insert, update, patch, upsert and graph write.
+     */
+    generatedColumns: readonly string[] | null;
     uidProp: string;
     uidRefProp: string;
     dbRefProp: string;
@@ -4726,12 +4855,12 @@ declare namespace Objection {
     knexQuery(): Knex.QueryBuilder;
     /**
      * Starts a transaction to commit or roll back yourself. The config is knex's, like
-     * `{ isolationLevel: 'serializable' }`.
+     * `{ isolationLevel: 'serializable' }`, and `settings` on PostgreSQL.
      */
-    startTransaction(config?: Knex.TransactionConfig): Promise<TransactionWithHooks>;
+    startTransaction(config?: StartTransactionConfig): Promise<TransactionWithHooks>;
     startTransaction(
       knexOrTransaction: TransactionOrKnex | null | undefined,
-      config?: Knex.TransactionConfig,
+      config?: StartTransactionConfig,
     ): Promise<TransactionWithHooks>;
 
     /**
@@ -4831,6 +4960,11 @@ declare namespace Objection {
     static modelPaths: string[];
     static jsonAttributes: readonly string[];
     static virtualAttributes: readonly string[];
+    /**
+     * Columns that the database computes, like `GENERATED ALWAYS AS (...)` columns. They are read
+     * as usual and left out of every insert, update, patch, upsert and graph write.
+     */
+    static generatedColumns: readonly string[] | null;
     static uidProp: string;
     static uidRefProp: string;
     static dbRefProp: string;
@@ -4990,12 +5124,12 @@ declare namespace Objection {
     static knexQuery(): Knex.QueryBuilder;
     /**
      * Starts a transaction to commit or roll back yourself. The config is knex's, like
-     * `{ isolationLevel: 'serializable' }`.
+     * `{ isolationLevel: 'serializable' }`, and `settings` on PostgreSQL.
      */
-    static startTransaction(config?: Knex.TransactionConfig): Promise<TransactionWithHooks>;
+    static startTransaction(config?: StartTransactionConfig): Promise<TransactionWithHooks>;
     static startTransaction(
       knexOrTransaction: TransactionOrKnex | null | undefined,
-      config?: Knex.TransactionConfig,
+      config?: StartTransactionConfig,
     ): Promise<TransactionWithHooks>;
 
     /**
@@ -5180,7 +5314,7 @@ declare namespace Objection {
   export interface transaction {
     start(
       knexOrModel: Knex | AnyModelConstructor,
-      config?: Knex.TransactionConfig,
+      config?: StartTransactionConfig,
     ): Promise<TransactionWithHooks>;
 
     /**

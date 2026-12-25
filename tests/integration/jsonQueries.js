@@ -14,6 +14,13 @@ function expectArraysEqual(arr1, arr2) {
 module.exports = (session) => {
   // Tests that use postgres-only features, like `returning` or `to_jsonb()`.
   const itPostgres = session.isPostgres() ? it : () => {};
+  // SQLite tests a field against a JSON value, whose shape the SQL is written
+  // from, not against another field. See the test of the error below.
+  const itFieldOnRight = session.isSqlite() ? it.skip : it;
+  // SQLite has no JSON type, so a field that holds an object or an array is
+  // selected as its JSON text.
+  const selected = (value) =>
+    session.isSqlite() && typeof value === 'string' ? JSON.parse(value) : value;
 
   describe('JSON queries', () => {
     class ModelJson extends Model {
@@ -824,7 +831,7 @@ module.exports = (session) => {
             });
         });
 
-        it('should find subset where both sides are references', () => {
+        itFieldOnRight('should find subset where both sides are references', () => {
           return BoundModel.query()
             .whereJsonSupersetOf('jsonObject:a', 'jsonObject:b')
             .then((results) => {
@@ -972,7 +979,7 @@ module.exports = (session) => {
           },
         );
 
-        it('should not find results NOT(jsonObject.a @> jsonObject.b)', () => {
+        itFieldOnRight('should not find results NOT(jsonObject.a @> jsonObject.b)', () => {
           return BoundModel.query()
             .whereJsonNotSupersetOf('jsonObject:a', 'jsonObject:b')
             .then((results) => {
@@ -988,14 +995,17 @@ module.exports = (session) => {
             });
         });
 
-        it('should find results jsonObject.a @> jsonObject.b OR NOT(jsonObject.a @> jsonObject.b)', () => {
-          return BoundModel.query()
-            .whereJsonSupersetOf('jsonObject:a', 'jsonObject:b')
-            .orWhereJsonNotSupersetOf('jsonObject:a', 'jsonObject:b')
-            .then((results) => {
-              expectIdsEqual(results, [7]);
-            });
-        });
+        itFieldOnRight(
+          'should find results jsonObject.a @> jsonObject.b OR NOT(jsonObject.a @> jsonObject.b)',
+          () => {
+            return BoundModel.query()
+              .whereJsonSupersetOf('jsonObject:a', 'jsonObject:b')
+              .orWhereJsonNotSupersetOf('jsonObject:a', 'jsonObject:b')
+              .then((results) => {
+                expectIdsEqual(results, [7]);
+              });
+          },
+        );
 
         itPostgres(
           'should find results jsonObject.a @> jsonObject.b OR NOT(jsonObject.a @> jsonObject.b)',
@@ -1009,7 +1019,7 @@ module.exports = (session) => {
           },
         );
 
-        it('should not find results NOT(jsonObject.x @> jsonObject.y)', () => {
+        itFieldOnRight('should not find results NOT(jsonObject.x @> jsonObject.y)', () => {
           return BoundModel.query()
             .whereJsonNotSupersetOf('jsonObject:x', 'jsonObject:y')
             .then((results) => {
@@ -1084,7 +1094,7 @@ module.exports = (session) => {
             });
         });
 
-        it('should find subset where both sides are references', () => {
+        itFieldOnRight('should find subset where both sides are references', () => {
           return BoundModel.query()
             .whereJsonSubsetOf('jsonObject:a', 'jsonObject:b')
             .then((results) => {
@@ -1209,7 +1219,7 @@ module.exports = (session) => {
             });
         });
 
-        it('should find results NOT(jsonObject.a <@ jsonObject.b)', () => {
+        itFieldOnRight('should find results NOT(jsonObject.a <@ jsonObject.b)', () => {
           return BoundModel.query()
             .whereJsonNotSubsetOf('jsonObject:a', 'jsonObject:b')
             .then((results) => {
@@ -1225,14 +1235,17 @@ module.exports = (session) => {
             });
         });
 
-        it('should find results jsonObject.a <@ jsonObject.b OR NOT(jsonObject.a <@ jsonObject.b)', () => {
-          return BoundModel.query()
-            .whereJsonSubsetOf('jsonObject:a', 'jsonObject:b')
-            .orWhereJsonNotSubsetOf('jsonObject:a', 'jsonObject:b')
-            .then((results) => {
-              expectIdsEqual(results, [7]);
-            });
-        });
+        itFieldOnRight(
+          'should find results jsonObject.a <@ jsonObject.b OR NOT(jsonObject.a <@ jsonObject.b)',
+          () => {
+            return BoundModel.query()
+              .whereJsonSubsetOf('jsonObject:a', 'jsonObject:b')
+              .orWhereJsonNotSubsetOf('jsonObject:a', 'jsonObject:b')
+              .then((results) => {
+                expectIdsEqual(results, [7]);
+              });
+          },
+        );
 
         itPostgres(
           'should find results jsonObject.a <@ jsonObject.b OR NOT(jsonObject.a <@ jsonObject.b)',
@@ -1582,6 +1595,39 @@ module.exports = (session) => {
         expectIdsEqual(await BoundModel.query().whereJsonNotObject('jsonArray'), [1, 2, 3, 4]);
       });
 
+      it('nested arrays and objects on both sides', async () => {
+        await BoundModel.query().insert({
+          id: 5,
+          name: 'nested',
+          jsonObject: { a: [{ b: [1, 'x'], c: null }, 2], d: { e: true } },
+        });
+
+        const superset = (value) => BoundModel.query().whereJsonSupersetOf('jsonObject', value);
+        const subset = (value) => BoundModel.query().whereJsonSubsetOf('jsonObject', value);
+
+        expectIdsEqual(await superset({ a: [{ b: ['x'] }] }), [5]);
+        expectIdsEqual(await superset({ a: [2, { c: null }], d: { e: true } }), [5]);
+        expectIdsEqual(await superset({ a: [{ b: [2] }] }), []);
+        expectIdsEqual(await superset({ d: { e: 1 } }), []);
+        expectIdsEqual(
+          await subset({ a: [{ b: [1, 'x', 3], c: null, z: 0 }, 2, 3], d: { e: true }, f: 1 }),
+          [4, 5],
+        );
+        expectIdsEqual(await subset({ a: [{ b: [1], c: null }, 2], d: { e: true } }), [4]);
+      });
+
+      if (session.isSqlite()) {
+        it('a field expression on the right throws on SQLite', async () => {
+          const err = await BoundModel.query()
+            .whereJsonSupersetOf('jsonObject:a', 'jsonObject:b')
+            .catch((err) => err);
+
+          expect(err.message).to.equal(
+            'whereJsonSupersetOf() on SQLite takes a JSON value on the right, not the field expression "jsonObject:b".',
+          );
+        });
+      }
+
       it('whereJsonHasAny should look in keys, string items and strings', async () => {
         expectIdsEqual(await BoundModel.query().whereJsonHasAny('jsonArray', ['a']), [2]);
         expectIdsEqual(await BoundModel.query().whereJsonHasAny('jsonObject:tags', ['a']), [1, 3]);
@@ -1701,7 +1747,7 @@ module.exports = (session) => {
               .select(ref(expr).as('value'), ref(`${expr}.n`).castInt().as('n'))
               .orderBy('id');
 
-            expect(rows).to.eql([
+            expect(rows.map((row) => ({ ...row, value: selected(row.value) }))).to.eql([
               { value: { n: i }, n: i },
               { value: null, n: null },
             ]);

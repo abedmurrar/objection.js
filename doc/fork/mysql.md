@@ -278,6 +278,14 @@ A transaction is faster either way: without one, MySQL commits each update to di
 
 Graph patches and deletes of many-to-many rows filter the rows by their ids only, without a subquery that reads the join table. Such subqueries lock the join rows they read, and they deadlocked with concurrent writes of the join table, also between separate `upsertGraph()` calls at concurrency 1. Two calls that write the same rows at the same time can still deadlock, as with any other queries: run them in a transaction and retry on `ER_LOCK_DEADLOCK`.
 
+## Index hints
+
+`forceIndex()`, `useIndex()` and `ignoreIndex()` write `force index (...)`, `use index (...)` and `ignore index (...)` after the table, in selects, updates and patches, and keep objection's `` `movies`.* `` select. See [forceIndex()](/api/query-builder/find-methods.md#forceindex).
+
+```js
+await Movie.query().forceIndex('idx_year').where('releaseYear', '>', 2000);
+```
+
 ## Cursor pagination uses the index
 
 [cursorPage()](/api/query-builder/other-methods.html#cursorpage) writes the condition for the rows after the cursor as `a >= ? and (a > ? or (a = ? and id > ?))` rather than as a row value comparison `(a, id) > (?, ?)`. On a table of 100,000 rows with an index on `(score, id)`, `EXPLAIN` showed:

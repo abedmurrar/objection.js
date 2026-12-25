@@ -1,5 +1,6 @@
 import * as postgresJsonApi from './postgresJsonApi';
 import * as mysqlJsonApi from './mysqlJsonApi';
+import * as sqliteJsonApi from './sqliteJsonApi';
 import { getJsonDialect } from '../../../utils/postgresJsonPath';
 import { jsonCastsForDialect } from '../../../utils/mysqlJsonPath';
 import { ObjectionToKnexConvertingOperation } from '../ObjectionToKnexConvertingOperation';
@@ -10,6 +11,14 @@ class WhereJsonHasOperation extends ObjectionToKnexConvertingOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     const dialect = getJsonDialect(builder.unsafeKnex(), this.name as string);
     const args = this.getKnexArgs(builder);
+
+    if (dialect === 'sqlite') {
+      const [sql, bindings] = sqliteJsonApi.whereJsonHas(args[0], this.opt.operator, args[1]);
+
+      return this.opt.bool === 'or'
+        ? knexBuilder.orWhereRaw(sql, bindings as never[])
+        : knexBuilder.whereRaw(sql, bindings as never[]);
+    }
 
     let [sql, bindings] =
       dialect === 'mysql'

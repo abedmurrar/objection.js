@@ -89,13 +89,13 @@ The query is rejected before any hooks run, and `toKnexQuery()` throws, so no SQ
 
 ## JSON features throw on unsupported databases
 
-JSON field expressions and the `whereJson*` methods only work on postgres and [MySQL](./mysql.md#json-field-expressions). On other databases they now throw. Before, they generated invalid SQL.
+JSON field expressions and the `whereJson*` methods work on postgres, [MySQL](./mysql.md#json-field-expressions) and, since 5.14, [SQLite](/api/types/#on-sqlite). On other databases they now throw. Before, they generated invalid SQL.
 
 ```js
-// SQLite
+// SQL Server
 await Person.query().where(ref('contact:email'), 'ada@example.com');
-// Error: JSON field expressions are only supported on postgres and mysql.
-// Tried to use "contact:email" with dialect "sqlite3".
+// Error: JSON field expressions are only supported on postgres, mysql and sqlite.
+// Tried to use "contact:email" with dialect "mssql".
 ```
 
 On MySQL, the generated `#>` started a comment, which silently dropped the rest of the `where` clause.

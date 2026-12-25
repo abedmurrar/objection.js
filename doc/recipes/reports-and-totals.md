@@ -165,11 +165,30 @@ for (const row of catalog) {
 }
 ```
 
+A frame picks the rows that each total sees. `rows: [-1, 0]` is the row before and the current one, for a moving average:
+
+```js
+const trend = await Movie.query()
+  .select(
+    'title',
+    fn.avg(Movie.ref('runtimeMinutes')).over({ orderBy: 'releaseYear', rows: [-1, 0] }).as('average'),
+  )
+  .orderBy('releaseYear')
+  .castTo(Object);
+
+for (const row of trend) {
+  console.log(row.title, Number(row.average));
+  // Northern Lights 102
+  // Paper Moons 98.5
+  // The Long Night 111.5
+}
+```
+
 `fn.lag()` reads the row before, for the change since last month. See [window functions](/fork/expressions.html#window-functions) for all of them.
 
 ## Keeping reports fast
 
-- Index the columns that you filter and group by.
+- Index the columns that you filter and group by, and check that the database uses them: `await query.explain()` resolves to the plan. See [explain()](/api/query-builder/other-methods.md#explain).
 - Let the database add. Loading 100,000 reviews to average them in JavaScript sends and builds 100,000 models.
 - To send a long report as a file, [stream](/recipes/streaming.md) its rows.
 

@@ -197,6 +197,28 @@ await knex.raw(`
 `);
 ```
 
+A fetched studio then has `activeName`, and MySQL rejects any value for a generated column, so `$query().update()` of the studio would send it back and fail. List it in [generatedColumns](/api/model/static-properties.html#static-generatedcolumns), and objection reads it but never writes it:
+
+<!-- doc-test: skip: Studio is declared in the example schema -->
+
+```js
+class Studio extends Model {
+  static generatedColumns = ['activeName'];
+}
+```
+
+<!-- doc-test: run
+Studio.generatedColumns = ['activeName'];
+-->
+
+<!-- doc-test: only mysql -->
+
+```js
+const studio = await Studio.query().findOne({ name: 'Harbor Films' });
+studio.country = 'France';
+await studio.$query().update();
+```
+
 Either way, the name is free again after a soft delete:
 
 ```js

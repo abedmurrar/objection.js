@@ -1,6 +1,6 @@
 import { isFunction, isPlainObject } from './utils/objectUtils';
 import { isModelClass } from './utils/resolveModel';
-import { isMsSql, isMySql } from './utils/knexUtils';
+import { getDialect, isMsSql, isMySql, isPostgres } from './utils/knexUtils';
 import { afterCommit, afterRollback, installHooks, startWithHooks } from './transactionHooks';
 import type { Knex } from 'knex';
 import type { ModelClass } from './model/Model';
@@ -87,25 +87,31 @@ function runInTransaction(knex: Knex, args: unknown[]): Promise<unknown> {
   try {
     if (hasCallback) {
       const attempts = attemptsOf(config);
+      const settings = settingsOf(config);
 
-      if (attempts === undefined) {
+      if (attempts === undefined && settings === undefined) {
         return startWithHooks(
           (container) => start.call(knex, container, ...rest),
           callback as (trx: Knex.Transaction) => unknown,
         );
       }
 
-      // knex gets its own keys of the config, without `attempts`.
-      const knexRest = [withoutAttempts(config as TransactionConfig), ...rest.slice(1)];
+      // knex gets its own keys of the config, without `attempts` and
+      // `settings`.
+      const knexRest = [knexConfigOf(config as TransactionConfig), ...rest.slice(1)];
+      const run = () =>
+        startWithHooks(
+          (container) => start.call(knex, container, ...knexRest),
+          withSettings(callback as (trx: Knex.Transaction) => unknown, settings),
+        );
 
-      return runAgainOnConflict(
-        () =>
-          startWithHooks(
-            (container) => start.call(knex, container, ...knexRest),
-            callback as (trx: Knex.Transaction) => unknown,
-          ),
-        attempts,
-      );
+      return attempts === undefined ? run() : runAgainOnConflict(run, attempts);
+    }
+
+    const settings = settingsOf(config);
+
+    if (settings !== undefined) {
+      return startWithSettings(knex, knexConfigOf(config as TransactionConfig), settings);
     }
 
     // `knex.transaction(config)` resolves to the transaction.
@@ -118,9 +124,15 @@ function runInTransaction(knex: Knex, args: unknown[]): Promise<unknown> {
   }
 }
 
-// knex's config, and `attempts`: how many times objection runs the callback at
-// most when the transaction fails with a deadlock or a serialization failure.
-type TransactionConfig = Knex.TransactionConfig & { attempts?: number };
+// knex's config, `attempts`: how many times objection runs the callback at
+// most when the transaction fails with a deadlock or a serialization failure,
+// and `settings`: the settings of the database for this transaction only.
+type TransactionConfig = Knex.TransactionConfig & {
+  attempts?: number;
+  settings?: TransactionSettings;
+};
+
+type TransactionSettings = Record<string, string | number | boolean>;
 
 // The errors after which the whole transaction can run again: the database
 // rolled it back to end a deadlock, or because it couldn't be serialized.
@@ -139,9 +151,66 @@ function attemptsOf(config: unknown): number | undefined {
   return (config as TransactionConfig | null | undefined)?.attempts;
 }
 
-function withoutAttempts(config: TransactionConfig): Knex.TransactionConfig {
-  const { attempts: _attempts, ...knexConfig } = config;
+function settingsOf(config: unknown): TransactionSettings | undefined {
+  return (config as TransactionConfig | null | undefined)?.settings;
+}
+
+function knexConfigOf(config: TransactionConfig): Knex.TransactionConfig {
+  const { attempts: _attempts, settings: _settings, ...knexConfig } = config;
   return knexConfig;
+}
+
+// `settings` on PostgreSQL: `set_config(name, value, true)` for each, after
+// `BEGIN` and before the callback, in one query. `true` makes a setting last
+// until the transaction commits or rolls back, like `SET LOCAL`, so the
+// connection goes back to the pool without it. The names and the values are
+// bound, so they can't change the SQL.
+function applySettings(trx: Knex.Transaction, settings: TransactionSettings): PromiseLike<unknown> {
+  const names = Object.keys(settings);
+  const bindings: unknown[] = [];
+
+  for (const name of names) {
+    bindings.push(name, String(settings[name]));
+  }
+
+  const calls = names.map(() => 'set_config(?::text, ?::text, true)').join(', ');
+  return trx.raw(`select ${calls}`, bindings as Knex.RawBinding[]);
+}
+
+function withSettings(
+  callback: (trx: Knex.Transaction) => unknown,
+  settings: TransactionSettings | undefined,
+): (trx: Knex.Transaction) => unknown {
+  if (settings === undefined || Object.keys(settings).length === 0) {
+    return callback;
+  }
+
+  // knex calls the callback with the transaction as `this` too.
+  return async function (this: unknown, trx: Knex.Transaction) {
+    await applySettings(trx, settings);
+    return callback.call(this, trx);
+  };
+}
+
+// A transaction that you commit or roll back yourself: knex resolves to it
+// once `BEGIN` has run. A setting that fails rolls it back.
+async function startWithSettings(
+  knex: Knex,
+  config: Knex.TransactionConfig,
+  settings: TransactionSettings,
+): Promise<Knex.Transaction> {
+  const trx = installHooks(await knex.transaction(config));
+
+  if (Object.keys(settings).length > 0) {
+    try {
+      await applySettings(trx, settings);
+    } catch (err) {
+      await trx.rollback().catch(() => {});
+      throw err;
+    }
+  }
+
+  return trx;
 }
 
 // Runs `run()` again, up to `attempts` times in all, while it fails with one
@@ -188,8 +257,16 @@ function checkConfig(knex: Knex, config: unknown, hasCallback: boolean): Error |
     );
   }
 
-  const { isolationLevel, readOnly, attempts } = config as TransactionConfig;
+  const { isolationLevel, readOnly, attempts, settings } = config as TransactionConfig;
   const isNested = (knex as { isTransaction?: boolean }).isTransaction === true;
+
+  if (settings !== undefined) {
+    const settingsError = checkSettings(knex, settings, isNested);
+
+    if (settingsError !== null) {
+      return settingsError;
+    }
+  }
 
   if (attempts !== undefined) {
     if (!Number.isInteger(attempts) || attempts < 1) {
@@ -242,9 +319,48 @@ function checkConfig(knex: Knex, config: unknown, hasCallback: boolean): Error |
   return null;
 }
 
+function checkSettings(knex: Knex, settings: unknown, isNested: boolean): Error | null {
+  if (!isPlainObject(settings)) {
+    return new Error(
+      "objection.transaction: settings must be an object, like { 'app.tenant_id': 7 }",
+    );
+  }
+
+  if (!isPostgres(knex)) {
+    return new Error(
+      `objection.transaction: settings work on PostgreSQL, not ${getDialect(knex)}. MySQL and ` +
+        'MariaDB have no setting that ends with the transaction',
+    );
+  }
+
+  if (isNested) {
+    // `set_config(..., true)` in a savepoint lasts until the outer transaction
+    // ends, not the savepoint.
+    return new Error(
+      'objection.transaction: a transaction started in a transaction is a savepoint, whose ' +
+        'settings would last until the outer transaction ends. Set them when the outer ' +
+        'transaction starts',
+    );
+  }
+
+  for (const name of Object.keys(settings)) {
+    const value = (settings as Record<string, unknown>)[name];
+    const type = typeof value;
+
+    if (type !== 'string' && type !== 'boolean' && !(type === 'number' && Number.isFinite(value))) {
+      return new Error(
+        `objection.transaction: the setting ${name} must be a string, a number or a boolean, ` +
+          `not ${value === null ? 'null' : type}`,
+      );
+    }
+  }
+
+  return null;
+}
+
 transaction.start = function (
   modelClassOrKnex: ModelClass | Knex,
-  config?: Knex.TransactionConfig,
+  config?: TransactionConfig,
 ): Promise<Knex.Transaction> {
   let knex = modelClassOrKnex as Knex;
 
@@ -266,6 +382,12 @@ transaction.start = function (
     return Promise.reject(configError);
   }
 
+  const settings = settingsOf(config);
+
+  if (settings !== undefined) {
+    return startWithSettings(knex, knexConfigOf(config as TransactionConfig), settings);
+  }
+
   // Without a callback, knex resolves to the transaction once it has started.
   return knex.transaction(config).then(installHooks);
 };
@@ -274,4 +396,4 @@ transaction.afterCommit = afterCommit;
 transaction.afterRollback = afterRollback;
 
 export { transaction, runInTransaction };
-export type { TransactionConfig };
+export type { TransactionConfig, TransactionSettings };

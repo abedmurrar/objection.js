@@ -307,6 +307,43 @@ Fails right away when another transaction has locked the row. See [locking the r
 | ----------------------------------- | ---------------------------------- |
 | [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
 
+## forceIndex()
+
+```js
+queryBuilder.forceIndex(...indexes);
+queryBuilder.useIndex(...indexes);
+queryBuilder.ignoreIndex(...indexes);
+```
+
+MySQL and MariaDB index hints. They're written after the table and its alias, and the query keeps its `` `movies`.* `` select, so a join doesn't overwrite the model's `id` with the joined one. `from(raw('movies force index (idx)'))` loses that select.
+
+They work in selects, updates and patches, and in the root query of `withGraphFetched()`, not in the queries it runs for the relations. MySQL takes no index hints in single-table deletes, so a delete or an insert with one throws. On other databases they throw too: PostgreSQL has no index hints. The names are escaped as identifiers, and a name the table doesn't have is an error from the database.
+
+```js
+// select `movies`.* from `movies` force index (`idx_year`) where `releaseYear` > 2000
+await Movie.query().forceIndex('idx_year').where('releaseYear', '>', 2000);
+
+// select `m`.* from `movies` as `m` use index (`idx_year`, `PRIMARY`) inner join ...
+await Movie.query().alias('m').useIndex('idx_year', 'PRIMARY').joinRelated('reviews');
+
+// update `movies` ignore index (`idx_year`) set ...
+await Movie.query().ignoreIndex(['idx_year']).patch({ title: 'x' }).where('id', 1);
+```
+
+On MySQL 8.0.20 and later, and MariaDB 12, optimizer hints in [hintComment()](#hintcomment) like `INDEX(movies idx_year)` do the same in selects.
+
+##### Arguments
+
+| Argument | Type                     | Description                                     |
+| -------- | ------------------------ | ----------------------------------------------- |
+| indexes  | string \| string[]       | The names of the indexes, as strings or a list. |
+
+##### Return value
+
+| Type                                | Description                        |
+| ----------------------------------- | ---------------------------------- |
+| [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
+
 ## as()
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#as)
@@ -363,7 +400,7 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#fromraw)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#updatefrom)
 
-Only works on postgres. On MySQL, MariaDB and SQLite, knex 3.3 throws `Cannot read properties of undefined (reading 'apply')` when the query is built. A join in the update works on every database: `patch().join()` compiles to `update ... inner join ... set ...` on MySQL, and to a `where id in (select ...)` subquery on the others. See [knex methods](/fork/knex.md#new-methods) for an example.
+Only works on postgres, where knex has it. On MySQL, MariaDB and SQLite it throws `updateFrom() can't be used with mysql: knex doesn't have it for that database.` when the query is built. A join in the update works on every database: `patch().join()` compiles to `update ... inner join ... set ...` on MySQL, and to a `where id in (select ...)` subquery on the others. See [knex methods](/fork/knex.md#new-methods) for an example.
 
 ```js
 await Movie.query()
@@ -908,6 +945,16 @@ The array form takes [ref](/api/objection/#ref) and [raw](/api/objection/#raw) t
 await Person.query().orderBy([ref('name'), { column: ref('birthDate'), order: 'desc' }]);
 ```
 
+The third argument, or the `nulls` of an object, puts the nulls first or last, on every database:
+
+```js
+await Person.query().orderBy('birthDate', 'desc', 'last');
+// postgres: order by "birthDate" desc nulls last
+// MySQL, MariaDB, SQLite: order by (case when `birthDate` is null then 0 else 1 end) desc, `birthDate` desc
+```
+
+See [nulls first and last](/fork/knex.md#nulls-first-and-last) for what knex compiles there instead.
+
 ##### Return value
 
 | Type                                | Description                        |
@@ -1359,6 +1406,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#returning)
 
 MySQL has no `returning()`. knex leaves it out there with a warning, and the query returns what it would without it, like the number of updated rows. MariaDB with knex's `mariadb` client has it for inserts and deletes on 10.5 and newer, and for updates on 13 and newer, but not for updates and deletes with a join. See [`RETURNING` on MariaDB](/fork/mysql.md#returning-on-mariadb).
 
+On SQLite, knex 3.3 leaves `returning()` out of deletes, and the delete returned the number of rows. Since 5.13.1, `delete().returning()` returns the deleted rows there, as on Postgres. It needs SQLite 3.35 or newer.
+
 knex's options come after the columns, like `returning('*', { includeTriggerModifications: true })` for MSSQL. The columns can be a readonly array.
 
 ##### Return value
@@ -1567,7 +1616,7 @@ queryBuilder = queryBuilder.whereJsonSupersetOf(
 
 Where left hand json field reference is a superset of the right hand json value or reference.
 
-Works on postgres (`@>`) and MySQL (`JSON_CONTAINS()`), and throws on other databases. Like on postgres, an object is only contained in an object on MySQL too: `whereJsonSupersetOf('arrayColumn', { a: 1 })` doesn't find `[{ "a": 1 }]`. Below the top level MySQL's rules apply, which also find objects inside arrays. See [MySQL](/fork/mysql.md#the-wherejson-methods).
+Works on postgres (`@>`), MySQL (`JSON_CONTAINS()`) and [SQLite](/api/types/#on-sqlite), where the right side is a JSON value, and throws on other databases. Like on postgres, an object is only contained in an object on MySQL too: `whereJsonSupersetOf('arrayColumn', { a: 1 })` doesn't find `[{ "a": 1 }]`. Below the top level MySQL's rules apply, which also find objects inside arrays. See [MySQL](/fork/mysql.md#the-wherejson-methods).
 
 ##### Arguments
 
@@ -1684,7 +1733,7 @@ queryBuilder = queryBuilder.whereJsonSubsetOf(
 
 Where left hand json field reference is a subset of the right hand json value or reference.
 
-Object and array are always their own subsets. Works on postgres and MySQL, and throws on other databases.
+Object and array are always their own subsets. Works on postgres, MySQL and [SQLite](/api/types/#on-sqlite), where the right side is a JSON value, and throws on other databases.
 
 See [whereJsonSupersetOf](/api/query-builder/find-methods.html#wherejsonsupersetof)
 
@@ -1727,7 +1776,7 @@ See [whereJsonSubsetOf](/api/query-builder/find-methods.html#wherejsonsubsetof)
 queryBuilder = queryBuilder.whereJsonIsArray(fieldExpression);
 ```
 
-Where json field reference is an array. Works on postgres and MySQL, and throws on other databases.
+Where json field reference is an array. Works on postgres, MySQL and [SQLite](/api/types/#on-sqlite), and throws on other databases.
 
 ##### Arguments
 
@@ -1759,7 +1808,7 @@ See [whereJsonIsArray](/api/query-builder/find-methods.html#wherejsonisarray)
 queryBuilder = queryBuilder.whereJsonIsObject(fieldExpression);
 ```
 
-Where json field reference is an object. Works on postgres and MySQL, and throws on other databases.
+Where json field reference is an object. Works on postgres, MySQL and [SQLite](/api/types/#on-sqlite), and throws on other databases.
 
 ##### Arguments
 
@@ -1835,7 +1884,7 @@ See [whereJsonPathExists](/api/query-builder/find-methods.html#wherejsonpathexis
 queryBuilder = queryBuilder.whereJsonHasAny(fieldExpression, keys);
 ```
 
-Where any of given strings is found from json object keys, the string items of an array, or a string. Works on postgres and MySQL, and throws on other databases.
+Where any of given strings is found from json object keys, the string items of an array, or a string. Works on postgres, MySQL and [SQLite](/api/types/#on-sqlite), and throws on other databases.
 
 ::: tip
 Only the string items of arrays are matched. To check if an array contains an item of another type, use [whereJsonSupersetOf](/api/query-builder/find-methods.html#wherejsonsupersetof) with an array: `whereJsonSupersetOf('numbers', [1])`.
@@ -1864,7 +1913,7 @@ See [whereJsonHasAny](/api/query-builder/find-methods.html#wherejsonhasany)
 queryBuilder = queryBuilder.whereJsonHasAll(fieldExpression, keys);
 ```
 
-Where all of given strings are found from json object keys, the string items of an array, or a string. Works on postgres and MySQL, and throws on other databases.
+Where all of given strings are found from json object keys, the string items of an array, or a string. Works on postgres, MySQL and [SQLite](/api/types/#on-sqlite), and throws on other databases.
 
 ::: tip
 Only the string items of arrays are matched. To check if an array contains items of another type, use [whereJsonSupersetOf](/api/query-builder/find-methods.html#wherejsonsupersetof) with an array: `whereJsonSupersetOf('numbers', [1, 2])`.

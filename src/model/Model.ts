@@ -175,6 +175,9 @@ class Model {
   declare static jsonAttributes: string[] | null;
   declare static cloneObjectAttributes: boolean;
   declare static virtualAttributes: string[] | null;
+  // Columns that the database computes, like `GENERATED ALWAYS AS (...)`: read
+  // as usual, and left out of every write. See src/model/modelToJson.ts.
+  declare static generatedColumns: readonly string[] | null;
   declare static relationMappings: RelationMappings | (() => RelationMappings) | null;
   declare static modelPaths: string[];
   declare static pickJsonSchemaProperties: boolean;
@@ -983,6 +986,7 @@ Model.propRefRegex = /#ref{([^.]+)\.([^}]+)}/g;
 Model.jsonAttributes = null;
 Model.cloneObjectAttributes = true;
 Model.virtualAttributes = null;
+Model.generatedColumns = null;
 Model.relationMappings = null;
 Model.modelPaths = [];
 Model.pickJsonSchemaProperties = false;
