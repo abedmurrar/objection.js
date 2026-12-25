@@ -554,7 +554,9 @@ module.exports = (session) => {
       });
 
       // A known limit: keys that are both unique and required can't be swapped
-      // without a free value to move through.
+      // without a free value to move through. In a transaction, as the two
+      // updates are sent at once: on two connections of the pool, postgres
+      // can end them with a deadlock instead of the unique violation.
       it('should fail to swap the rows of two slots whose keys are unique and required', async () => {
         await createTables({ uniqueOwner: true, requiredOwner: true });
         await insertPeople([
@@ -562,15 +564,15 @@ module.exports = (session) => {
           { id: 2, name: 'b', ownerId: 2 },
         ]);
 
-        const error = await Person.query()
-          .upsertGraph(
+        const error = await Person.transaction((trx) =>
+          Person.query(trx).upsertGraph(
             [
               { id: 1, onePet: { id: 2 } },
               { id: 2, onePet: { id: 1 } },
             ],
             { relate: true, unrelate: true },
-          )
-          .catch((err) => err);
+          ),
+        ).catch((err) => err);
 
         expect(error).to.be.a(UniqueViolationError);
       });
