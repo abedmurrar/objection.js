@@ -403,6 +403,8 @@ Some functions have keywords in their syntax. Their helpers take the keyword as 
 | `fn.countDistinct(ref('a'), ref('b'))`                                                                               | `COUNT(DISTINCT a, b)`                                          |
 | `fn.jsonValue(ref('p'), '$.a', { returning: 'decimal(4,2)' })`                                                       | `JSON_VALUE(p, '$.a' RETURNING DECIMAL(4,2))`                   |
 
+`fn.match()` needs a `FULLTEXT` index on the same columns. See [Full-text search](/recipes/full-text-search.md#mysql-and-mariadb).
+
 ### Portability
 
 Helpers for functions that only exist on MySQL throw when used with another database. Standard functions like `fn.round()`, `fn.length()` and `fn.trim()` work everywhere, and so does `fn.grouping()`, which PostgreSQL has too, for `group by rollup (...)` (MariaDB doesn't). `fn.bitAnd()`, `fn.bitOr()` and `fn.bitXor()` stay MySQL-only: over no rows MySQL returns all ones for `BIT_AND()` and 0 for the others, where PostgreSQL returns `null`.
