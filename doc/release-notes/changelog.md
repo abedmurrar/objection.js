@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.10.0 (2026-12-25)
+
 ### Features
 
 - [withGraphJoined()](/api/query-builder/eager-methods.md#withgraphjoined) warns when it joins two to-many relations side by side, like `[directedMovies, actedIn]` or `[mentor.directedMovies, actedIn]`. The database then returns a row for each pair of their related rows, so a person with 10 of each comes back as 100 rows. The warning is a Node.js process warning with the code `OBJECTION_JOINED_TO_MANY`, emitted once for each pair of relations by a query that runs. It names the two relations and says to use `withGraphFetched()`, or to load one of them with `fetchGraph()` after the query. `node --disable-warning=OBJECTION_JOINED_TO_MANY` turns it off, and `process.on('warning')` receives it. A chain like `directedMovies.actors` and to-one relations don't warn.
