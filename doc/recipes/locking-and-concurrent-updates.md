@@ -169,7 +169,7 @@ MySQL can end one of two `takeJob()` calls with a deadlock when many workers ask
 
 The transaction only marks the job. The work itself comes after it, so that a slow job doesn't hold a lock and a connection. A worker that crashes leaves its job `running`: store when it started, and put old ones back to `waiting`.
 
-`skipLocked()` needs MySQL 8, MariaDB 10.6 or Postgres, and knex throws on SQLite.
+`skipLocked()` needs MySQL 8, MariaDB 10.6 or Postgres, and knex throws on SQLite. It works after `forShare()` too, which on MySQL compiles to `for share skip locked`.
 
 ## Retrying after a deadlock
 
