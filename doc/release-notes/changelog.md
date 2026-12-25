@@ -6,6 +6,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- `updateFrom()` on MySQL, MariaDB and SQLite, where knex doesn't have it, crashed with `Cannot read properties of undefined (reading 'apply')`. It now throws `updateFrom() can't be used with mysql: knex doesn't have it for that database.`, and so does any other knex method that a database lacks. `patch().ignore()` without `onConflict()` throws a clear error since #319.
+
 - `forShare().skipLocked()` and `forShare().noWait()` on MySQL compile to `for share skip locked` and `for share nowait`. knex 3.3 writes `lock in share mode skip locked`, which MySQL rejects as a syntax error: it takes a wait mode only after `for share`. MariaDB, which has no `for share` and takes the wait mode after `lock in share mode`, and a shared lock without a wait mode compile as before. See [forShare()](/api/query-builder/find-methods.md#forshare).
 
 - `fn.grouping()` works on PostgreSQL, which has `GROUPING()` with the same meaning, instead of throwing that it's a MySQL function. `fn.bitAnd()`, `fn.bitOr()` and `fn.bitXor()` still throw there: over no rows they return all ones or 0 on MySQL and `null` on PostgreSQL.
