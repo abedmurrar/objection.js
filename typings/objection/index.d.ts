@@ -4711,6 +4711,8 @@ declare namespace Objection {
 
     knex(): Knex;
     knex(knex: Knex): void;
+    replicas(): readonly Knex[];
+    replicas(replicas: Knex | readonly Knex[] | null): void;
     knexQuery(): Knex.QueryBuilder;
     /**
      * Starts a transaction to commit or roll back yourself. The config is knex's, like
