@@ -177,6 +177,7 @@ export default defineConfig({
           joins: 'Joins',
           modifiers: 'Modifiers',
           'reports-and-totals': 'Reports and totals',
+          'full-text-search': 'Full-text search',
           'custom-query-builder': 'Custom query builder',
         }),
         ...section('Relations', '/recipes/', {
@@ -198,6 +199,7 @@ export default defineConfig({
         ...section('JSON', '/recipes/', {
           'json-queries': 'JSON queries',
           'json-string-columns': 'JSON columns that hold strings',
+          'rows-from-json-arrays': 'Rows from JSON arrays',
           'indexing-postgresql-jsonb-columns': 'Indexing PostgreSQL JSONB columns',
         }),
         ...section('Models', '/recipes/', {
@@ -210,6 +212,7 @@ export default defineConfig({
         }),
         ...section('In an app', '/recipes/', {
           'filtering-and-sorting': 'Filtering and sorting from a request',
+          'values-and-structure': 'What is bound and what is SQL',
           'named-filters': 'Named filters',
           paging: 'Paging',
           'error-handling': 'Error handling',

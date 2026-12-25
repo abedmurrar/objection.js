@@ -368,7 +368,7 @@ This lists the people under 30 per birth month, without the ones who won Best Di
 | Locking                 | `getLock`, `releaseLock`, `isFreeLock`, `releaseAllLocks`                                                      |
 | Miscellaneous           | `uuid`, `uuidToBin`, `binToUuid`, `inet6Aton`, `anyValue`, `sleep`                                             |
 
-The full list is in [`lib/queryBuilder/functions/mysql.js`](https://github.com/abedmurrar/objection.js/blob/main/lib/queryBuilder/functions/mysql.js). Not included: spatial functions, `JSON_TABLE()`, and deprecated functions. For those, use `fn('NAME', ...args)`.
+The full list is in [`lib/queryBuilder/functions/mysql.js`](https://github.com/abedmurrar/objection.js/blob/main/lib/queryBuilder/functions/mysql.js). Not included: spatial functions and deprecated functions. For those, use `fn('NAME', ...args)`. `JSON_TABLE()` is a table, not a function: see [Rows from JSON arrays](/recipes/rows-from-json-arrays.md).
 
 ### JSON arguments
 
@@ -402,6 +402,8 @@ Some functions have keywords in their syntax. Their helpers take the keyword as 
 | `fn.groupConcat([ref('a'), ref('b')], { distinct: true, orderBy: [[ref('a'), 'desc'], ref('b')], separator: '; ' })` | `GROUP_CONCAT(DISTINCT a, b ORDER BY a DESC, b SEPARATOR '; ')` |
 | `fn.countDistinct(ref('a'), ref('b'))`                                                                               | `COUNT(DISTINCT a, b)`                                          |
 | `fn.jsonValue(ref('p'), '$.a', { returning: 'decimal(4,2)' })`                                                       | `JSON_VALUE(p, '$.a' RETURNING DECIMAL(4,2))`                   |
+
+`fn.match()` needs a `FULLTEXT` index on the same columns. See [Full-text search](/recipes/full-text-search.md#mysql-and-mariadb).
 
 ### Portability
 
