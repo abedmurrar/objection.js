@@ -42,6 +42,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | retry after a deadlock | [Retrying after a deadlock](/recipes/locking-and-concurrent-updates.md#retrying-after-a-deadlock) |
 | run a task on one server at a time | [Advisory locks](/recipes/locking-and-concurrent-updates.md#advisory-locks) |
 | hide deleted rows and restore them | [Soft deletes](/recipes/soft-deletes.md) |
+| read a row, or its relations, as they were last week, on MariaDB | [Row history on MariaDB](/recipes/row-history.md) |
 | get the changed rows back from a write | [PostgreSQL "returning" tricks](/recipes/returning-tricks.md) |
 
 ## JSON
