@@ -21,7 +21,9 @@ How to read the marks:
 
 ## In review
 
-- `[~]` **Cancelling queries with an `AbortSignal`.** `signal()` on the query builder, cancelled in the database on MySQL, MariaDB and PostgreSQL. Size: medium. Checked: measured.
+None.
+
+Shipped on 2026-12-25: cancelling queries with an `AbortSignal`, `signal()` in 5.11.0 (#303).
 
 ## Optimizations
 
