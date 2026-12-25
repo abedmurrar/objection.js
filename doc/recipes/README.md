@@ -14,6 +14,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | select or filter by a joined table | [Joins](/recipes/joins.md) |
 | reuse a filter in many queries | [Modifiers](/recipes/modifiers.md) |
 | get averages, counts, a top 3 or a running total | [Reports and totals](/recipes/reports-and-totals.md) |
+| find the rows that have a word, the best first | [Full-text search](/recipes/full-text-search.md) |
 | add my own methods to queries | [Custom query builder](/recipes/custom-query-builder.md) |
 
 ## Relations
@@ -39,6 +40,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | stop two users from overwriting each other | [A version column](/recipes/locking-and-concurrent-updates.md#a-version-column) |
 | build a job queue on a table | [A queue of jobs](/recipes/locking-and-concurrent-updates.md#a-queue-of-jobs) |
 | retry after a deadlock | [Retrying after a deadlock](/recipes/locking-and-concurrent-updates.md#retrying-after-a-deadlock) |
+| run a task on one server at a time | [Advisory locks](/recipes/locking-and-concurrent-updates.md#advisory-locks) |
 | hide deleted rows and restore them | [Soft deletes](/recipes/soft-deletes.md) |
 | get the changed rows back from a write | [PostgreSQL "returning" tricks](/recipes/returning-tricks.md) |
 
@@ -48,6 +50,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | --- | --- |
 | search and sort by a field of a JSON column | [JSON queries](/recipes/json-queries.md) |
 | store a plain string in a JSON column | [JSON columns that hold strings](/recipes/json-string-columns.md) |
+| count or join the items of a JSON array, or pass a list of ids as one value | [Rows from JSON arrays](/recipes/rows-from-json-arrays.md) |
 | make JSON queries fast on Postgres | [Indexing PostgreSQL JSONB columns](/recipes/indexing-postgresql-jsonb-columns.md) |
 
 ## Models
@@ -68,6 +71,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | I want to | Recipe |
 | --- | --- |
 | let a client filter and sort a list, safely | [Filtering and sorting from a request](/recipes/filtering-and-sorting.md) |
+| know which arguments are bound and which become SQL | [What is bound and what is SQL](/recipes/values-and-structure.md) |
 | keep each customer's rows apart in shared tables, in every query and relation | [Named filters](/recipes/named-filters.md) |
 | page a list, or scroll it without end | [Paging](/recipes/paging.md) |
 | turn database errors into responses | [Error handling](/recipes/error-handling.md) |

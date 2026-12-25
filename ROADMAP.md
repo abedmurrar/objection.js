@@ -57,7 +57,7 @@ MySQL and MariaDB first, then what works on every database:
 - `[~]` **Feature 5: index hints**, `forceIndex()`, `useIndex()` and `ignoreIndex()`, on MySQL and MariaDB. Today they need `from(raw(...))`, which loses the default `` `movies`.* `` select, so with a join the joined `id` overwrites the model's. Size: small to medium. Checked: reproduced.
 - `[~]` **Feature 6: window frames in `over()`**, like `rows between 2 preceding and current row`, with the keywords checked. `over()` takes only `partitionBy` and `orderBy` today. MySQL 8, MariaDB, PostgreSQL and SQLite. Size: small. Checked: reproduced.
 - `[~]` **Feature 7: `isDistinctFrom()` and `isNotDistinctFrom()`** on expressions, a comparison that treats `null` as a value: `<=>` on MySQL and MariaDB, `IS DISTINCT FROM` elsewhere. `whereNot('rating', 7.5)` leaves out the rows where `rating` is `null`, which is what this avoids. Size: small. Checked: reproduced.
-- `[ ]` **Feature 8: optimizer hints on writes.** knex drops `hintComment()` on `update()`, `patch()` and `delete()` (knex#6640). Add them in the fork until knex does. Size: small. Checked: reproduced.
+- `[~]` **Feature 8: optimizer hints on writes.** knex drops `hintComment()` on `update()`, `patch()` and `delete()` (knex#6640). Add them in the fork until knex does. Size: small. Checked: reproduced.
 - `[~]` **Feature 9: `explain()`**, which resolves to the plan of a query, `EXPLAIN FORMAT=TREE` or `EXPLAIN ANALYZE` on MySQL, with the values kept as bindings. Size: small. Checked: idea.
 - `[~]` **Feature 10: `joinLateral()` and `leftJoinLateral()`**, on MySQL 8.0.14+ and PostgreSQL. MariaDB has no `LATERAL`, so it throws there. `limitPerParent()` already covers the first rows of each parent. Size: medium. Checked: reproduced (raw only today).
 - `[~]` **Feature 11: settings for one transaction**, like `{ settings: { 'app.tenant_id': 7, statement_timeout: '5s' } }`, sent with `set_config(name, value, true)` after `BEGIN` on PostgreSQL, for row-level security and timeouts. PostgreSQL only: MySQL has no setting that ends with the transaction. Size: small to medium. Checked: reproduced (raw only today).
@@ -92,7 +92,7 @@ So there is no hot spot of our own left in small queries. The large gain that re
 Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sql-cache) and [Prepared statements](doc/fork/performance.md#prepared-statements). The new ones are measured before they're built:
 
 - `[ ]` **Optimization 6: an `EXPLAIN` check in CI** of the SQL of eager loading, `page()`, `cursorPage()` and `limitPerParent()` on MySQL and MariaDB, at 10, 1,000 and 10,000 keys, which fails on a full scan. From the report "ORM lessons from GitHub issues". Size: medium. Checked: idea.
-- `[ ]` **Optimization 7: whether MySQL uses a JSON index for the fork's JSON paths.** The fork binds the path with a quoted key, `JSON_EXTRACT(metadata, ?)` with `'$."tagIds"'`. Check on MySQL 8.4 that a functional index and a multi-valued index match it, also with `usePreparedStatements`, and change the SQL if they don't. Size: small. Checked: idea (needs a database).
+- `[~]` **Optimization 7: whether MySQL uses a JSON index for the fork's JSON paths.** The fork binds the path with a quoted key, `JSON_EXTRACT(metadata, ?)` with `'$."tagIds"'`. Check on MySQL 8.4 that a functional index and a multi-valued index match it, also with `usePreparedStatements`, and change the SQL if they don't. Size: small. Checked: idea (needs a database).
 - `[ ]` **Optimization 8: batch writes on SQLite.** `insertGraph()` sends one statement per row there, and eager loads use batches of 999 keys, where SQLite 3.32+ takes 32,766 values. Measure bigger batches. Size: medium. Checked: reproduced (the statements), not measured.
 - `[ ]` **Optimization 9: `*AndFetch()` with `RETURNING`** on PostgreSQL and SQLite, instead of the select after the write. Size: medium. Checked: idea.
 - `[ ]` **Optimization 10: `= ANY(?)` with one array instead of an `IN` list on PostgreSQL**, the same SQL for any number of ids. Measure it against the padded `IN` lists of the SQL cache first. Size: small to medium. Checked: idea.
@@ -110,11 +110,11 @@ Tried and dropped, so they aren't tried again:
 
 ## Docs and recipes
 
-- `[ ]` **Values and structure**: which arguments are bound and which become SQL (identifiers, operators, directions, `castTo()`, `raw()`, modifier names, relation expressions), with a `toSQL()` test for each.
+- `[~]` **Values and structure**: which arguments are bound and which become SQL (identifiers, operators, directions, `castTo()`, `raw()`, modifier names, relation expressions), with a `toSQL()` test for each.
 - `[~]` **Settings that change results**: on MySQL, `utf8mb4`, `DECIMAL` returned as strings, strict `sql_mode`, `max_prepared_stmt_count`, mysql2's local time zone and `BIGINT` past 2^53; on SQLite, `foreign_keys` (off with `sqlite3`, on with `better-sqlite3`, so cascades differ), `busy_timeout`, WAL, `Date` values bound as milliseconds, case-insensitive `whereLike()`, and `fn.now()` in whole seconds. The checks found that `whereLike()` failed on MySQL and MariaDB with utf8mb4, fixed in #338.
-- `[ ]` **Advisory locks**: `GET_LOCK()` on MySQL and MariaDB, which runs once per row in a model query and belongs to one connection, and `pg_advisory_xact_lock()` on PostgreSQL, in the locking recipe.
-- `[ ]` **Full-text search**: `fn.match()` on MySQL, `tsvector` with a GIN index on PostgreSQL, FTS5 on SQLite.
-- `[ ]` **Rows from JSON arrays** with `JSON_TABLE()` (MySQL 8.0.4+, MariaDB 10.6+, PostgreSQL 17).
+- `[~]` **Advisory locks**: `GET_LOCK()` on MySQL and MariaDB, which runs once per row in a model query and belongs to one connection, and `pg_advisory_xact_lock()` on PostgreSQL, in the locking recipe.
+- `[~]` **Full-text search**: `fn.match()` on MySQL, `tsvector` with a GIN index on PostgreSQL, FTS5 on SQLite.
+- `[~]` **Rows from JSON arrays** with `JSON_TABLE()` (MySQL 8.0.4+, MariaDB 10.6+, PostgreSQL 17).
 - `[ ]` **Totals with `WITH ROLLUP`** and grouping sets, in the reports recipe.
 - `[ ]` **PostgreSQL**: `MERGE`, `ON CONFLICT ON CONSTRAINT` and partial-index conflict targets (SQLite too), `RETURNING old.*` and `new.*` on 18, and `COPY` for bulk loads.
 - `[ ]` **MariaDB's system-versioned tables**, `FOR SYSTEM_TIME AS OF`, and what happens to the relations of such a query.

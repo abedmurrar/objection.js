@@ -1360,6 +1360,9 @@ describe('QueryBuilder', () => {
     expect(query.hasWithGraph(), false);
   });
 
+  // An argument that each operation takes: limit() and offset() take a count.
+  const argOf = (operation) => (operation === 'limit' || operation === 'offset' ? 1 : 'arg');
+
   it('has() should match defined query operations', () => {
     // A bunch of random operations to test against.
     const operations = [
@@ -1389,7 +1392,7 @@ describe('QueryBuilder', () => {
     };
 
     operations.forEach((operation) => {
-      const query = TestModel.query()[operation]('arg');
+      const query = TestModel.query()[operation](argOf(operation));
       operations.forEach((testOperation) => {
         test(query, testOperation, testOperation === operation);
       });
@@ -1402,7 +1405,7 @@ describe('QueryBuilder', () => {
 
     operations.forEach((operation) => {
       const query = TestModel.query();
-      operations.forEach((operation) => query[operation]('arg'));
+      operations.forEach((operation) => query[operation](argOf(operation)));
       chai.expect(query.has(operation), `query().has('${operation}')`).to.equal(true);
       chai
         .expect(

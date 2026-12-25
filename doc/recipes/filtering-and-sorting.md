@@ -1,6 +1,6 @@
 # Filtering and sorting from a request
 
-A list endpoint like `GET /movies?after=2020&sort=-releaseYear&include=reviews` lets the client choose what it gets. The values are safe, since objection binds them. The names aren't: a column, a sort order or a relation from the request must come from a list that you wrote. The examples use the [example schema](/guide/example-schema.md).
+A list endpoint like `GET /movies?after=2020&sort=-releaseYear&include=reviews` lets the client choose what it gets. The values are safe, since objection binds them. The names aren't: a column, a sort order or a relation from the request must come from a list that you wrote. [What is bound and what is SQL](/recipes/values-and-structure.md) lists what each kind of argument becomes. The examples use the [example schema](/guide/example-schema.md).
 
 ## A list of what's allowed
 
