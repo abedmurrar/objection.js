@@ -971,7 +971,7 @@ declare namespace Objection {
     binToUuid(bin: FnArg, swap?: FnArg): FunctionBuilder<string | null>;
     /** `DEFAULT()` (MySQL) */
     default(column: FnArg): FunctionBuilder<unknown>;
-    /** `GROUPING()` (MySQL) */
+    /** `GROUPING()` (portable) */
     grouping(...exprs: FnArg[]): FunctionBuilder<number | null>;
     /** `INET6_ATON()` (MySQL) */
     inet6Aton(address: FnArg): FunctionBuilder<Buffer | null>;

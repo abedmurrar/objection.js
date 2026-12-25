@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- `fn.grouping()` works on PostgreSQL, which has `GROUPING()` with the same meaning, instead of throwing that it's a MySQL function. `fn.bitAnd()`, `fn.bitOr()` and `fn.bitXor()` still throw there: over no rows they return all ones or 0 on MySQL and `null` on PostgreSQL.
+
 ## 5.13.0 (2026-12-25)
 
 ### Features

@@ -377,7 +377,7 @@ Some functions have keywords in their syntax. Their helpers take the keyword as 
 
 ### Portability
 
-Helpers for functions that only exist on MySQL throw when used with another database. Standard functions like `fn.round()`, `fn.length()` and `fn.trim()` work everywhere.
+Helpers for functions that only exist on MySQL throw when used with another database. Standard functions like `fn.round()`, `fn.length()` and `fn.trim()` work everywhere, and so does `fn.grouping()`, which PostgreSQL has too, for `group by rollup (...)` (MariaDB doesn't). `fn.bitAnd()`, `fn.bitOr()` and `fn.bitXor()` stay MySQL-only: over no rows MySQL returns all ones for `BIT_AND()` and 0 for the others, where PostgreSQL returns `null`.
 
 In TypeScript, the helpers check the number of arguments and type the result as `FunctionBuilder<T>`. The expression methods use that type to check values: `fn.timestampDiff('day', a, b).gt('30')` is an error. See [TypeScript](./typescript.md#typed-fn-and-ref).
 
