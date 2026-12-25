@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Plugins
+
+- [@abedmurrar/objection-optimistic-lock](/guide/plugins.md#objection-optimistic-lock), a new package in `packages/objection-optimistic-lock`: every update raises a version column, and a write that gives the version it read rejects with an `OptimisticLockError` (status 409) when the row no longer has it. It checks `$query()` writes, patches and updates with a version in their data, the rows that `upsertGraph()` patches, and `$query().delete()`, typed for TypeScript. Two writes of the same version at once on MySQL let exactly one through.
+
 ## 5.11.0 (2026-12-25)
 
 ### Features

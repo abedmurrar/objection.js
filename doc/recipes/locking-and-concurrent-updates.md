@@ -74,6 +74,8 @@ try {
 
 This only protects writes that check the version, so make every write of the table go through `saveMovie()`.
 
+The plugin [@abedmurrar/objection-optimistic-lock](/guide/plugins.md#objection-optimistic-lock) does this for every write of a model: each update raises the version, and a write that gives the version it read, like `movie.$query().patch()` or a patch with `version` in its data, rejects with an `OptimisticLockError` whose `statusCode` is 409. `upsertGraph()` checks each row that it patches.
+
 ## Locking the row
 
 When code has to read a row and decide before it writes, lock the row in a transaction. [forUpdate()](/api/query-builder/find-methods.html#forupdate) makes others who want to lock or change the row wait until the transaction ends:

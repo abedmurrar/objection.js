@@ -181,6 +181,7 @@ describe('integration tests', () => {
       require('./nonPrimaryKeyRelations')(session);
       require('./staticHooks')(session);
       require('./softDeletePlugin')(session);
+      require('./optimisticLockPlugin')(session);
       require('./namedFilters')(session);
       require('./modifiers')(session);
       require('./timeoutAndOptions')(session);

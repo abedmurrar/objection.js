@@ -69,3 +69,25 @@ git push origin main objection-soft-delete-v1.0.1
 ```
 
 The `release-soft-delete` workflow runs the tests and publishes it with provenance.
+
+## Releasing `@abedmurrar/objection-optimistic-lock`
+
+The plugin in `packages/objection-optimistic-lock` has its own version and changelog (`packages/objection-optimistic-lock/CHANGELOG.md`). Its tests run with the tests of this package.
+
+The first version is published by hand, because npm configures a trusted publisher on a package that exists:
+
+```bash
+cd packages/objection-optimistic-lock
+npm publish --access public
+```
+
+Then, on npmjs.com, add a trusted publisher to the package: GitHub Actions, repository `abedmurrar/objection.js`, workflow `release-optimistic-lock.yml`.
+
+After that, a release is: set the version in `packages/objection-optimistic-lock/package.json`, move the changelog's "Unreleased" entries under it, commit, then tag and push:
+
+```bash
+git tag objection-optimistic-lock-v1.0.1
+git push origin main objection-optimistic-lock-v1.0.1
+```
+
+The `release-optimistic-lock` workflow runs the tests and publishes it with provenance.

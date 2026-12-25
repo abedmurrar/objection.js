@@ -24,6 +24,26 @@ await Review.query().findById(1).restore();
 
 See [its README](https://github.com/abedmurrar/objection.js/tree/main/packages/objection-soft-delete#readme) for the rest, and the [soft deletes recipe](/recipes/soft-deletes.md) for how it works.
 
+### @abedmurrar/objection-optimistic-lock {#objection-optimistic-lock}
+
+[@abedmurrar/objection-optimistic-lock](https://github.com/abedmurrar/objection.js/tree/main/packages/objection-optimistic-lock): every update raises a version column. A write that gives the version it read only changes the row if the row still has it, and otherwise rejects with an `OptimisticLockError`, whose `statusCode` is 409. It checks `$query()` writes, patches with a version in their data, the rows that `upsertGraph()` patches, and `$query().delete()`. Typed for TypeScript.
+
+```js
+const optimisticLock = require('@abedmurrar/objection-optimistic-lock');
+
+class Movie extends optimisticLock()(Model) {
+  static tableName = 'movies';
+}
+
+const movie = await Movie.query().findById(1); // version 1
+await movie.$query().patch({ title: 'The Longest Night' }); // version 2
+
+// What a client sends back: rejects, as the movie now has version 2.
+await Movie.query().patchAndFetchById(1, { title: 'Night', version: 1 });
+```
+
+See [its README](https://github.com/abedmurrar/objection.js/tree/main/packages/objection-optimistic-lock#readme) for the rest, and the [locking recipe](/recipes/locking-and-concurrent-updates.md#a-version-column) for how it works.
+
 ### objection-datatables {#objection-datatables}
 
 [objection-datatables](https://github.com/abedmurrar/objection-datatables) 3: [server-side processing](https://datatables.net/manual/server-side) for DataTables 3 and 2. `dataTable(req.query)` reads the request that DataTables sends, selects, searches, orders and pages the rows, loads the requested relations, and resolves to the reply that DataTables reads. Only the columns and relation columns you list can be read, and the search stays inside the query's own filters.

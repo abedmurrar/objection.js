@@ -1,0 +1,40 @@
+{
+  "name": "@abedmurrar/objection-optimistic-lock",
+  "version": "1.0.0",
+  "description": "Optimistic locking for @abedmurrar/objection: every update raises a version column, and a write with a stale version rejects with a 409 error",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "objection": ">=5.11.0"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Abed Murrar",
+    "url": "https://github.com/abedmurrar"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/abedmurrar/objection.js.git",
+    "directory": "packages/objection-optimistic-lock"
+  },
+  "homepage": "https://abedmurrar.github.io/objection.js/guide/plugins.html#objection-optimistic-lock",
+  "bugs": "https://github.com/abedmurrar/objection.js/issues",
+  "keywords": [
+    "objection",
+    "orm",
+    "optimistic locking",
+    "version",
+    "knex",
+    "plugin"
+  ]
+}
