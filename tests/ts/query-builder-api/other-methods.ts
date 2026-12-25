@@ -166,6 +166,12 @@ import { Model, transaction } from '../../../typings/objection';
 
   builder.connection(Person.knex());
 
+  const controller = new AbortController();
+  const signalled: Person[] = await Person.query().signal(controller.signal).where('id', 1);
+  await Person.query().withGraphFetched('pets').signal(AbortSignal.timeout(1000));
+  // @ts-expect-error not an AbortSignal
+  Person.query().signal(1000);
+
   Person.query().modify('defaultSelects');
   Person.query().modify(['defaultSelects', 'orderByAge']);
   // @ts-expect-error unknown named modifier

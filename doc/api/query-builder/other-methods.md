@@ -1274,6 +1274,46 @@ const people = await Person.query()
 | ----------------------------------- | ---------------------------------- |
 | [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
 
+## signal()
+
+```js
+queryBuilder = queryBuilder.signal(abortSignal);
+```
+
+Stops the query when the [AbortSignal](https://nodejs.org/api/globals.html#class-abortsignal) is aborted, and rejects it with `signal.reason`, like `fetch()` does: an `AbortError` from `controller.abort()`, or the value given to `controller.abort(reason)`.
+
+- A signal that is already aborted rejects the query before it runs anything, its hooks included.
+- A query that runs when the signal is aborted is cancelled in the database on MySQL, MariaDB and PostgreSQL (with the `pg` driver): `KILL QUERY` or `pg_cancel_backend()`, sent on a connection of its own. The query rejects once the database has stopped it. On SQLite and the other databases the query finishes first, and then rejects.
+- The signal reaches the queries that the query starts, like [timeout()](#timeout): the queries of [insertGraph()](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph()](/api/query-builder/mutate-methods.html#upsertgraph), those of the relations of [withGraphFetched()](/api/query-builder/eager-methods.html#withgraphfetched), the fetch of the `*AndFetch()` methods, and the count of [page()](#page) and [resultSize()](#resultsize). The ones that haven't started don't run.
+- [stream()](#stream) ends its query when the signal is aborted, and the loop rejects with the reason.
+
+```js
+const controller = new AbortController();
+req.on('close', () => controller.abort());
+
+const people = await Person.query()
+  .withGraphFetched('movies.reviews')
+  .signal(controller.signal);
+```
+
+`AbortSignal.timeout(ms)` gives a signal that aborts after a time, and `AbortSignal.any([a, b])` one that aborts with the first of two.
+
+A cancelled query may have done its work already: a write that the database finished before the cancel arrived stays written. Run writes that must happen together in a [transaction](/guide/transactions.md), which rolls back when the query rejects.
+
+The connection of a cancelled query is closed, not lent again, since a cancel that arrives late could stop the next query of the connection. knex logs `Connection Error: objection cancelled a query on this connection because its AbortSignal was aborted` when its pool closes it; the `log.warn` option of the knex config takes these messages. See [Cancelling queries](/recipes/cancelling-queries.md).
+
+##### Arguments
+
+| Argument | Type        | Description                         |
+| -------- | ----------- | ----------------------------------- |
+| signal   | AbortSignal | The signal that stops the query.    |
+
+##### Return value
+
+| Type                                | Description                        |
+| ----------------------------------- | ---------------------------------- |
+| [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
+
 ## connection()
 
 Runs the query on a connection of the driver, like a client that you took from a `pg` pool. See [knex documentation](https://knexjs.org/guide/query-builder.html#connection). To run a query in a transaction, pass the transaction to `query(trx)` or use [transacting()](#transacting).

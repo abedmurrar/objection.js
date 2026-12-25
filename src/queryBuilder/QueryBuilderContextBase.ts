@@ -17,6 +17,10 @@ class QueryBuilderContextBase {
   // the others don't pay for the search.
   declare knexSettings: boolean;
 
+  // The AbortSignal of `signal()`, which the queries that share this context
+  // run under: the query that called it and the queries it starts.
+  declare signal: AbortSignal | null;
+
   constructor(builder?: QueryBuilderOperationSupport) {
     // `userContext` and `options` are only null in the copy that `clone()`
     // creates, which assigns them right away.
@@ -35,6 +39,7 @@ class QueryBuilderContextBase {
     this.aliasMap = null;
     this.tableMap = null;
     this.knexSettings = false;
+    this.signal = null;
   }
 
   static get InternalOptions(): typeof InternalOptions {
@@ -51,6 +56,7 @@ class QueryBuilderContextBase {
     ctx.aliasMap = this.aliasMap;
     ctx.tableMap = this.tableMap;
     ctx.knexSettings = this.knexSettings;
+    ctx.signal = this.signal;
 
     return ctx;
   }

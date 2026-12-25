@@ -222,6 +222,7 @@ export default defineConfig({
           streaming: 'Streaming',
           tracing: 'Tracing',
           'n-plus-one-queries': 'Finding N+1 queries',
+          'cancelling-queries': 'Cancelling queries',
         }),
       ],
 

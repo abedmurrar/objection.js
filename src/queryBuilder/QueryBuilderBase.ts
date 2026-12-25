@@ -6,6 +6,7 @@ import {
 import { isSqlite, isMsSql } from '../utils/knexUtils';
 
 import { KnexOperation } from './operations/KnexOperation';
+import { checkSignal } from './abortSignal';
 import { expression } from './expressions';
 import { MergeOperation } from './operations/MergeOperation';
 import { SelectOperation } from './operations/select/SelectOperation';
@@ -517,6 +518,13 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
 
   off(...args: unknown[]): this {
     return this.addOperation(new KnexOperation('off'), args);
+  }
+
+  // Stops the query, and the queries it starts, when the signal is aborted:
+  // see `runWithSignal()`.
+  signal(signal: AbortSignal): this {
+    this.internalContext().signal = checkSignal(signal);
+    return this;
   }
 
   timeout(...args: unknown[]): this {
