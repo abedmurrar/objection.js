@@ -21,8 +21,9 @@ import { FindOperation, callInstanceAfterFind } from './operations/FindOperation
 import { RelationFindOperation } from '../relations/RelationFindOperation';
 import { hasStaticHook } from './StaticHookArguments';
 import { isTracing, traceQuery, startStreamTrace, finishStreamTrace } from './tracing';
+import { runWithSignal } from './abortSignal';
 import { buildCachedKnexQuery } from './sqlCache';
-import type { StreamTrace } from './tracing';
+import type { StreamTrace, QueryTraceOperation } from './tracing';
 import { DeleteOperation } from './operations/DeleteOperation';
 import { UpdateOperation } from './operations/UpdateOperation';
 import { UpdateManyOperation } from './operations/UpdateManyOperation';
@@ -711,9 +712,7 @@ class QueryBuilder extends QueryBuilderBase {
       applyKnexSettings(builder, countQuery, true, true);
     }
 
-    const result = isTracing()
-      ? await traceQuery(this, 'count', countQuery, () => countQuery.then())
-      : await countQuery;
+    const result = (await executeBuiltKnexQuery(builder, 'count', countQuery)) as any;
     return result[0] && result[0].count ? parseInt(result[0].count, 10) : 0;
   }
 
@@ -742,6 +741,9 @@ class QueryBuilder extends QueryBuilderBase {
 
       // This needs to be checked before any hooks are called.
       checkForUsage(builder);
+
+      const signal = builder.internalContext().signal;
+      if (signal !== null) signal.throwIfAborted();
       addImplicitOperations(builder);
 
       // The `runBefore` hooks are read before the hooks run.
@@ -1801,10 +1803,12 @@ class ModelStream implements AsyncIterableIterator<unknown> {
   declare callAfterFind: boolean;
   declare callAfterFindDeeply: boolean | undefined;
   declare options: object | undefined;
+  declare stopAbortListener: (() => void) | null;
 
   constructor(builder: QueryBuilder, options: object | undefined) {
     this.builder = builder;
     this.options = options;
+    this.stopAbortListener = null;
     this.rows = null;
     this.started = null;
     this.models = [];
@@ -1851,6 +1855,7 @@ class ModelStream implements AsyncIterableIterator<unknown> {
       }
 
       if (this.ended || this.rows === null) {
+        this.close();
         return { value: undefined, done: true };
       }
 
@@ -1945,6 +1950,27 @@ class ModelStream implements AsyncIterableIterator<unknown> {
       this.error = error;
       wake();
     });
+
+    // An abort ends the query like `return()`, and the next model rejects with
+    // the reason, also when the rows have all been read.
+    const signal = this.builder.internalContext().signal;
+
+    if (signal !== null) {
+      const abort = () => {
+        this.error = signal.reason;
+        this.models = [];
+        this.index = 0;
+        this.close();
+        wake();
+      };
+
+      if (signal.aborted) {
+        abort();
+      } else {
+        signal.addEventListener('abort', abort, { once: true });
+        this.stopAbortListener = () => signal.removeEventListener('abort', abort);
+      }
+    }
   }
 
   async toModels(rows: unknown[]): Promise<void> {
@@ -1980,7 +2006,13 @@ class ModelStream implements AsyncIterableIterator<unknown> {
     }
   }
 
+  // Also stops listening to the signal of `signal()`, when the loop ends.
   close(): void {
+    if (this.stopAbortListener !== null) {
+      this.stopAbortListener();
+      this.stopAbortListener = null;
+    }
+
     if (this.rows !== null && !this.rows.destroyed) {
       this.rows.destroy();
     }
@@ -2047,9 +2079,7 @@ async function runKnexQuery(builder: QueryBuilder): Promise<unknown> {
     : buildKnexQuery(builder);
 
   // The knex query builder is a thenable: awaiting it runs the query.
-  let result: unknown = isTracing()
-    ? await traceQuery(builder, null, knexQuery, () => knexQuery.then())
-    : await knexQuery;
+  let result: unknown = await executeBuiltKnexQuery(builder, null, knexQuery);
 
   result = runOperationHooks(builder, 'onRawResult', result);
   if (isPromise(result)) result = await result;
@@ -2069,8 +2099,27 @@ async function runKnexQueryAfterBuildHooks(builder: QueryBuilder): Promise<unkno
 }
 
 function executeKnexQuery(builder: QueryBuilder): unknown {
-  const knexQuery = buildKnexQuery(builder);
-  return isTracing() ? traceQuery(builder, null, knexQuery, () => knexQuery.then()) : knexQuery;
+  return executeBuiltKnexQuery(builder, null, buildKnexQuery(builder));
+}
+
+// Runs a knex query of `builder`, traced if anyone listens, and under the
+// AbortSignal of `signal()`, if it has one.
+function executeBuiltKnexQuery(
+  builder: QueryBuilder,
+  operation: QueryTraceOperation | null,
+  knexQuery: KnexLike,
+): unknown {
+  const signal = builder.internalContext().signal;
+  const run =
+    signal === null
+      ? () => (knexQuery as { then(): Promise<unknown> }).then()
+      : () => runWithSignal(knexQuery, signal);
+
+  if (isTracing()) {
+    return traceQuery(builder, operation, knexQuery, run);
+  }
+
+  return signal === null ? knexQuery : run();
 }
 
 // Runs the `onAfterBuild` hooks, then builds and executes the knex query, once

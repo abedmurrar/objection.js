@@ -3798,6 +3798,15 @@ declare namespace Objection {
      */
     connection(connection: unknown): this;
     timeout: TimeoutMethod<this>;
+    /**
+     * Stops the query, and the queries it starts like those of `withGraphFetched()`
+     * and `insertGraph()`, when the signal is aborted. The query rejects with
+     * `signal.reason`. A running query is cancelled on the server on MySQL, MariaDB
+     * and PostgreSQL; elsewhere it finishes first.
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/cancelling-queries | Cancelling queries}
+     */
+    signal(signal: AbortSignal): this;
     columnInfo: ColumnInfoMethod<this>;
 
     /**
