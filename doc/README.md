@@ -67,6 +67,7 @@ features:
     link: /api/query-builder/eager-methods#withgraphjoined
   - title: Expressions without raw SQL
     details: Movie.ref('runtimeMinutes').gte(120), fn.count().filter(...), fn.case(), window functions with frames and more, all typed.
+    details: Movie.ref('runtimeMinutes').gte(120), fn.count().filter(...), fn.case(), null-safe comparisons, window functions and more, all typed.
     link: /fork/expressions
   - title: Conditions on related joins
     details: leftJoinRelated('mentees', { on }) adds conditions to the join of the related table, so the rows can be filtered by their owner's columns and every owner stays.
