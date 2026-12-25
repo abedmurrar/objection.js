@@ -54,6 +54,7 @@ export import SqlFunctionShortcut = objection.SqlFunctionShortcut;
 export import AggregateFunctionShortcut = objection.AggregateFunctionShortcut;
 export import AggregateFunctionBuilder = objection.AggregateFunctionBuilder;
 export import WindowFunctionBuilder = objection.WindowFunctionBuilder;
+export import ExplainOptions = objection.ExplainOptions;
 export import FnWindow = objection.FnWindow;
 export import CaseBuilder = objection.CaseBuilder;
 export import FnResult = objection.FnResult;

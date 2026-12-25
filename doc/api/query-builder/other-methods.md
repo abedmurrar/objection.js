@@ -36,6 +36,46 @@ const { initialize } = require('objection');
 await initialize([Person, Movie, Studio, Review, Poster, Agency]);
 ```
 
+## explain()
+
+```js
+const plan = await queryBuilder.explain(options);
+```
+
+Resolves to the plan of the query: the rows of the database's `EXPLAIN` of the query's SQL, with the values bound, on the query's connection or transaction. A write is explained, not run. With `withGraphFetched()`, the plan is that of the first query.
+
+| Database   | SQL                                           | `format`                        |
+| ---------- | --------------------------------------------- | ------------------------------- |
+| MySQL      | `EXPLAIN`, `EXPLAIN ANALYZE` (8.0.18+)        | `tree`, `json`, `traditional`   |
+| MariaDB    | `EXPLAIN`, `ANALYZE`                          | `json`                          |
+| PostgreSQL | `EXPLAIN (ANALYZE, FORMAT ...)`               | `text`, `json`, `yaml`, `xml`   |
+| SQLite     | `EXPLAIN QUERY PLAN`                          | none                            |
+
+`analyze: true` runs the query and adds what happened, like the rows read and the time. It only takes selects, because it would run a write. Other formats and options throw, and only the names in the table reach the SQL.
+
+```js
+// EXPLAIN FORMAT=TREE select `movies`.* from `movies` where `releaseYear` = ?
+// One row, whose EXPLAIN column is the plan as text, like `-> Filter: ...`.
+const [{ EXPLAIN }] = await Movie.query().where('releaseYear', 1979).explain({ format: 'tree' });
+console.log(EXPLAIN);
+
+// EXPLAIN (ANALYZE) select ... on PostgreSQL: one row per line of the plan.
+const plan = await Movie.query().where('releaseYear', 1979).explain({ analyze: true });
+console.log(plan.map((row) => row['QUERY PLAN']).join('\n'));
+```
+
+##### Arguments
+
+| Argument | Type                                          | Description                    |
+| -------- | --------------------------------------------- | ------------------------------ |
+| options  | `{ analyze?: boolean, format?: string }`      | See above. Optional.           |
+
+##### Return value
+
+| Type                                  | Description                                  |
+| ------------------------------------- | -------------------------------------------- |
+| `Promise<Record<string, unknown>[]>`  | The rows of the plan, as the database sends them. |
+
 ## for()
 
 ```js

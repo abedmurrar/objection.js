@@ -259,6 +259,22 @@ declare namespace Objection {
   }
 
   /**
+   * The options of `explain()`.
+   */
+  export interface ExplainOptions {
+    /**
+     * Runs the query and adds what happened: `EXPLAIN ANALYZE` on MySQL and PostgreSQL,
+     * `ANALYZE` on MariaDB. Only for selects. Not on SQLite.
+     */
+    analyze?: boolean;
+    /**
+     * `tree`, `json` or `traditional` on MySQL, `json` on MariaDB, `text`, `json`, `yaml` or
+     * `xml` on PostgreSQL. Not on SQLite.
+     */
+    format?: 'tree' | 'json' | 'traditional' | 'text' | 'yaml' | 'xml';
+  }
+
+  /**
    * The window of `over()`. Strings are column names.
    */
   type FnWindow = {
@@ -3900,6 +3916,14 @@ declare namespace Objection {
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/testing-sql | Testing the SQL of a query}
      */
     toKnexQuery<T extends {} = ModelObject<M>>(): Knex.QueryBuilder<T, T[]>;
+    /**
+     * The plan of the query, as the rows of the database's `EXPLAIN`, with the values bound:
+     * `EXPLAIN` on MySQL, MariaDB and PostgreSQL, `EXPLAIN QUERY PLAN` on SQLite. A write is
+     * explained, not run.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/other-methods#explain | explain()}
+     */
+    explain(options?: ExplainOptions): Promise<Record<string, unknown>[]>;
     knex(): Knex;
     knex(knex: Knex | null | undefined): this;
     clone(): this;
