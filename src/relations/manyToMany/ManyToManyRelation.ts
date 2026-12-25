@@ -24,7 +24,6 @@ import { ManyToManyUnrelateOperationBase } from './unrelate/ManyToManyUnrelateOp
 import { ManyToManyUpdateOperationBase } from './update/ManyToManyUpdateOperationBase';
 import { ManyToManyDeleteOperationBase } from './delete/ManyToManyDeleteOperationBase';
 import { ManyToManyModifyMixin } from './ManyToManyModifyMixin';
-import { ManyToManySqliteModifyMixin } from './ManyToManySqliteModifyMixin';
 import { ManyToManyMySqlModifyMixin } from './ManyToManyMySqlModifyMixin';
 
 import type {
@@ -478,25 +477,33 @@ function finalizeJoinModelClass(ctx: MappingContext): MappingContext {
 
 export { ManyToManyRelation };
 
-// The update, delete and unrelate operations of each database. SQLite and MySQL
-// can't use the correlated subquery of `ManyToManyModifyMixin`, see their
-// mixins. Deletes on MySQL only read the related table, which it allows.
+// The update, delete and unrelate operations of each database. MySQL can't use
+// the correlated subquery of `ManyToManyModifyMixin` in all cases, see its
+// mixin. Deletes on MySQL only read the related table, which it allows.
+//
+// SQLite filtered the related rows by `_rowid_`, from before SQLite had row
+// values (3.15) for a composite id. A `WITHOUT ROWID` table has no `_rowid_`,
+// so it uses the ids, like the other databases.
+const DefaultUpdateOperation = ManyToManyModifyMixin(ManyToManyUpdateOperationBase);
+
 const UpdateOperations = {
-  sqlite: ManyToManySqliteModifyMixin(ManyToManyUpdateOperationBase),
+  sqlite: DefaultUpdateOperation,
   mysql: ManyToManyMySqlModifyMixin(ManyToManyUpdateOperationBase),
-  other: ManyToManyModifyMixin(ManyToManyUpdateOperationBase),
+  other: DefaultUpdateOperation,
 };
 
+const DefaultUnrelateOperation = ManyToManyModifyMixin(ManyToManyUnrelateOperationBase);
+
 const UnrelateOperations = {
-  sqlite: ManyToManySqliteModifyMixin(ManyToManyUnrelateOperationBase),
+  sqlite: DefaultUnrelateOperation,
   mysql: ManyToManyMySqlModifyMixin(ManyToManyUnrelateOperationBase),
-  other: ManyToManyModifyMixin(ManyToManyUnrelateOperationBase),
+  other: DefaultUnrelateOperation,
 };
 
 const DefaultDeleteOperation = ManyToManyModifyMixin(ManyToManyDeleteOperationBase);
 
 const DeleteOperations = {
-  sqlite: ManyToManySqliteModifyMixin(ManyToManyDeleteOperationBase),
+  sqlite: DefaultDeleteOperation,
   mysql: DefaultDeleteOperation,
   other: DefaultDeleteOperation,
 };
