@@ -9,6 +9,7 @@ import { KnexOperation } from './operations/KnexOperation';
 import { JoinLateralOperation } from './operations/JoinLateralOperation';
 import { OrderByOperation, hasNullsOrder } from './operations/OrderByOperation';
 import { ForShareOperation } from './operations/ForShareOperation';
+import { HintCommentOperation } from './operations/HintCommentOperation';
 import { checkSignal } from './abortSignal';
 import { checkSqlTags, mergeSqlTags } from './sqlTags';
 import { expression } from './expressions';
@@ -477,7 +478,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   hintComment(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('hintComment'), args);
+    return this.addOperation(new HintCommentOperation('hintComment'), args);
   }
 
   using(...args: unknown[]): this {

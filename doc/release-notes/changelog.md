@@ -7,13 +7,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Features
 
 - `static constraintFields`, like `{ users_email_unique: 'email' }`, makes the violations of a model's unique, foreign key and check constraints a `ValidationError` on the fields, like `email: must be unique` with status 400, instead of a database error, with the database's error as its `cause`. It matches the constraint names of MySQL, MariaDB and PostgreSQL, MySQL 8's `table.name` too, and the columns that SQLite names for a unique violation. See [constraintFields](/api/model/static-properties.html#static-constraintfields).
-
-### Bug fixes
-
-- A CHECK violation on SQLite has the name of its constraint in `constraint`, as on the other databases, when the constraint has one. SQLite names it in the message, which db-errors didn't read.
-
-### Features
-
+- `hintComment()` in updates, patches, deletes and inserts: knex 3.3 writes the optimizer hints only in selects ([knex#6640](https://github.com/knex/knex/issues/6640)), so `patch().hintComment()` sent none. They now go right after the first keyword, `update /*+ SET_VAR(foreign_key_checks=OFF) */ movies set ...`, where MySQL reads them. See [hintComment()](/api/query-builder/find-methods.html#hintcomment).
 - `static generatedColumns`: columns that the database computes, like `generated always as (lower(title)) stored`. They're read as usual and left out of every insert, update, patch, upsert and graph write, where MySQL, MariaDB, PostgreSQL and SQLite reject any value for them. Before, `$query().update()` of a fetched model sent the computed value back and failed. The soft-deletes recipe uses it for its `activeName` column on MySQL. See [generatedColumns](/api/model/static-properties.html#static-generatedcolumns).
 - `forceIndex()`, `useIndex()` and `ignoreIndex()`: MySQL and MariaDB index hints, written after the table and its alias, in selects, updates and patches. The query keeps its `` `movies`.* `` select, which `from(raw(...))` lost, so a join overwrote the model's `id` with the joined one. They throw on other databases, and in deletes and inserts. See [forceIndex()](/api/query-builder/find-methods.html#forceindex).
 - Window frames in `over()`: `rows: [start, end]` and `range: [start, end]`, like `fn.avg(ref('runtimeMinutes')).over({ orderBy: 'releaseYear', rows: [-1, 0] })` for `ROWS BETWEEN 1 PRECEDING AND CURRENT ROW`. A negative number is before the current row, 0 the current row, a positive number after it, and `null` unbounded. Only integers and `null` are accepted. On postgres, MySQL 8, MariaDB and SQLite. See [window functions](/fork/expressions.html#window-functions).
@@ -25,6 +19,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- A CHECK violation on SQLite has the name of its constraint in `constraint`, as on the other databases, when the constraint has one. SQLite names it in the message, which db-errors didn't read.
 - `updateFrom()` on MySQL, MariaDB and SQLite, where knex doesn't have it, crashed with `Cannot read properties of undefined (reading 'apply')`. It now throws `updateFrom() can't be used with mysql: knex doesn't have it for that database.`, and so does any other knex method that a database lacks. `patch().ignore()` without `onConflict()` throws a clear error since #319.
 - `delete().returning()` on SQLite returned the number of deleted rows: knex 3.3 leaves `returning` out of deletes there. It now returns the deleted rows as models, as on Postgres, also for `$query().delete().returning()`. It needs SQLite 3.35 or newer.
 - `orderBy(column, direction, 'first' | 'last')`, and the `nulls` of the objects of `orderBy([...])`, sorted only by whether the value is null on MySQL, MariaDB, SQLite and SQL Server, not by the column, and `desc` put the nulls on the wrong side: values 1, null, 3, 2 came back as 1, 3, 2, null. knex 3.3 compiles `order by (v is not null) desc` there. The fork now sorts by whether the value is null, then by the column. postgres, which has `nulls first` and `nulls last`, is unchanged. See [Nulls first and last](/fork/knex.md#nulls-first-and-last).
