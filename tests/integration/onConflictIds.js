@@ -166,7 +166,12 @@ module.exports = (session) => {
           expect(first.id).to.equal(await idOf('b'));
           expect(inserts).to.have.length(1);
           expect(inserts[0].sql.match(/LAST_INSERT_ID/g)).to.have.length(1);
-          expect(inserts[0].sql).to.contain('`id` = LAST_INSERT_ID(`id`)');
+          // With the row alias of MySQL 8.0.19+, the id is qualified, as the
+          // alias may have an `id` too.
+          expect(inserts[0].sql).to.match(/`id` = LAST_INSERT_ID\((`upsert_items`\.)?`id`\)/);
+          expect(/ as `excluded` /.test(inserts[0].sql)).to.equal(
+            /LAST_INSERT_ID\(`upsert_items`\.`id`\)/.test(inserts[0].sql),
+          );
 
           // Run again, the model has its id now, and the insert doesn't need
           // LAST_INSERT_ID().
