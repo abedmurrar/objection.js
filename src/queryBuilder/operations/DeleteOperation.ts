@@ -17,7 +17,9 @@ class DeleteOperation extends QueryBuilderOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     const query = knexBuilder.delete();
 
-    if (isSqlite(builder.knex()) && builder.has(/returning/)) {
+    // The knex query has the client, which is cheaper to read than
+    // `builder.knex()` on every delete.
+    if (isSqlite(query) && builder.has(/returning/)) {
       patchCompiler(query, sqliteDeleteReturning);
     }
 
