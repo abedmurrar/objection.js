@@ -10,6 +10,7 @@ import { ValidationErrorType } from '../model/ValidationError';
 import { isObject, isFunction, isPlainObject, asArray } from '../utils/objectUtils';
 import { isPromise } from '../utils/promiseUtils/isPromise';
 import { isMySqlServerUnknown, learnMySqlServer } from '../utils/knexUtils';
+import { explainPrefix, type ExplainOptions } from './explain';
 import { readsOnly, replicaFor, sendStartedQueriesToPrimary } from './replicas';
 import { RelationExpression, DuplicateRelationError } from './RelationExpression';
 import { hasUndefinedId } from '../utils/assert';
@@ -730,6 +731,34 @@ class QueryBuilder extends QueryBuilderBase {
 
     const prebuiltQuery = prebuildQuery(builder);
     return buildKnexQuery(prebuiltQuery, knexBuilder);
+  }
+
+  // The plan of the query, as the rows of the database's `EXPLAIN`. See
+  // explain.ts.
+  async explain(options: ExplainOptions = {}): Promise<Record<string, unknown>[]> {
+    const knexQuery = this.toKnexQuery() as KnexLike & { toSQL(): unknown };
+    const compiled = knexQuery.toSQL() as Record<string, unknown> & { sql: string };
+
+    if (Array.isArray(compiled)) {
+      throw new Error("explain() can't explain a query that knex runs as several statements.");
+    }
+
+    const prefix = explainPrefix(this.knex(), options, this.isFind());
+
+    // knex runs it as a select, which resolves to the rows on MySQL and
+    // SQLite. On postgres, knex resolves a command that isn't `SELECT` to the
+    // driver's result, which has the rows.
+    knexQuery.toSQL = () => ({
+      ...compiled,
+      sql: prefix + compiled.sql,
+      method: 'select',
+      returning: undefined,
+    });
+
+    const result = (await knexQuery) as
+      | Record<string, unknown>[]
+      | { rows: Record<string, unknown>[] };
+    return Array.isArray(result) ? result : result.rows;
   }
 
   // Resolves to whatever the operations produce: models, rows, counts...
