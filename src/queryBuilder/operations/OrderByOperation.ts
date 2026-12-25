@@ -23,19 +23,20 @@ const NATIVE_NULLS = new Set(['postgresql', 'redshift', 'oracle', 'oracledb']);
 class OrderByOperation extends KnexOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     const args = this.getKnexArgs(builder);
+    const column = args[0];
 
-    if (!hasNulls(args)) {
-      return knexBuilder.orderBy(...args);
+    // Most orders have no nulls. They go to knex as `KnexOperation` sends them.
+    if (
+      (Array.isArray(column) ? !column.some(hasNulls) : !args[2]) ||
+      NATIVE_NULLS.has(getDialect(builder.knex()) as string)
+    ) {
+      return knexBuilder.orderBy.apply(knexBuilder, args as Parameters<KnexBuilder['orderBy']>);
     }
 
     const knex = builder.knex();
-
-    if (NATIVE_NULLS.has(getDialect(knex) as string)) {
-      return knexBuilder.orderBy(...args);
-    }
-
-    const [column, direction, nulls] = args;
-    const items: unknown[] = Array.isArray(column) ? column : [{ column, order: direction, nulls }];
+    const items: unknown[] = Array.isArray(column)
+      ? column
+      : [{ column, order: args[1], nulls: args[2] }];
     const order: unknown[] = [];
 
     for (const item of items) {
@@ -66,14 +67,8 @@ function isOrderItem(item: unknown): item is OrderItem {
   return item !== null && typeof item === 'object' && 'column' in item;
 }
 
-function hasNulls(args: unknown[]): boolean {
-  const [column, , nulls] = args;
-
-  if (Array.isArray(column)) {
-    return column.some((item) => isOrderItem(item) && item.nulls);
-  }
-
-  return !!nulls;
+function hasNulls(item: unknown): boolean {
+  return isOrderItem(item) && !!item.nulls;
 }
 
 export { OrderByOperation };
