@@ -6,6 +6,7 @@ import {
 import { isSqlite, isMsSql } from '../utils/knexUtils';
 
 import { KnexOperation } from './operations/KnexOperation';
+import { OrderByOperation } from './operations/OrderByOperation';
 import { checkSignal } from './abortSignal';
 import { checkSqlTags, mergeSqlTags } from './sqlTags';
 import { expression } from './expressions';
@@ -295,7 +296,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   orderBy(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orderBy'), args);
+    return this.addOperation(new OrderByOperation('orderBy'), args);
   }
 
   orderByRaw(...args: unknown[]): this {

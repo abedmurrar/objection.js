@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- `orderBy(column, direction, 'first' | 'last')`, and the `nulls` of the objects of `orderBy([...])`, sorted only by whether the value is null on MySQL, MariaDB, SQLite and SQL Server, not by the column, and `desc` put the nulls on the wrong side: values 1, null, 3, 2 came back as 1, 3, 2, null. knex 3.3 compiles `order by (v is not null) desc` there. The fork now sorts by whether the value is null, then by the column. postgres, which has `nulls first` and `nulls last`, is unchanged. See [Nulls first and last](/fork/knex.md#nulls-first-and-last).
+
 ## 5.13.0 (2026-12-25)
 
 ### Features
