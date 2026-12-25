@@ -165,6 +165,25 @@ for (const row of catalog) {
 }
 ```
 
+A frame picks the rows that each total sees. `rows: [-1, 0]` is the row before and the current one, for a moving average:
+
+```js
+const trend = await Movie.query()
+  .select(
+    'title',
+    fn.avg(Movie.ref('runtimeMinutes')).over({ orderBy: 'releaseYear', rows: [-1, 0] }).as('average'),
+  )
+  .orderBy('releaseYear')
+  .castTo(Object);
+
+for (const row of trend) {
+  console.log(row.title, Number(row.average));
+  // Northern Lights 102
+  // Paper Moons 98.5
+  // The Long Night 111.5
+}
+```
+
 `fn.lag()` reads the row before, for the change since last month. See [window functions](/fork/expressions.html#window-functions) for all of them.
 
 ## Keeping reports fast

@@ -323,6 +323,53 @@ describe('expressions', () => {
     );
   });
 
+  it('over() with rows and range frames', () => {
+    const sum = fn.sum(ref('val'));
+    const cases = [
+      [{ orderBy: 'id', rows: [-2, 0] }, 'ORDER BY `id` ROWS BETWEEN 2 PRECEDING AND CURRENT ROW'],
+      [{ rows: [null, null] }, 'ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING'],
+      [
+        { orderBy: 'id', rows: [null, 0] },
+        'ORDER BY `id` ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW',
+      ],
+      [{ orderBy: 'id', rows: [1, 3] }, 'ORDER BY `id` ROWS BETWEEN 1 FOLLOWING AND 3 FOLLOWING'],
+      [
+        { orderBy: 'year', range: [-5, null] },
+        'ORDER BY `year` RANGE BETWEEN 5 PRECEDING AND UNBOUNDED FOLLOWING',
+      ],
+    ];
+
+    for (const [window, expected] of cases) {
+      expect(expr(fn.sum(ref('val')).over(window))).to.equal(`SUM(\`val\`) OVER (${expected})`);
+    }
+
+    expect(expr(fn.sum(ref('val')).over({ partitionBy: 'grp', rows: [0, 0] }), pg)).to.equal(
+      'SUM("val") OVER (PARTITION BY "grp" ROWS BETWEEN CURRENT ROW AND CURRENT ROW)',
+    );
+
+    // The bounds are written into the SQL, so only integers and null pass.
+    for (const rows of [
+      ['1; drop table x', 0],
+      [-1.5, 0],
+      [0],
+      [0, 1, 2],
+      'rows',
+      [undefined, 0],
+      [Infinity, 0],
+    ]) {
+      expect(() => sum.over({ rows })).to.throwException(
+        /^over\(\): rows takes \[start, end\], integers or null/,
+      );
+    }
+
+    expect(() => sum.over({ range: [2, -1] })).to.throwException(
+      /^over\(\): the start of range, 2, is after its end, -1\.$/,
+    );
+    expect(() => sum.over({ rows: [0, 0], range: [0, 0] })).to.throwException(
+      /^over\(\): use rows or range, not both\.$/,
+    );
+  });
+
   it('fn.excluded()', () => {
     const merge = {
       type: fn.case().when(ref('type').eq('owner'), ref('type')).else(fn.excluded('type')),
