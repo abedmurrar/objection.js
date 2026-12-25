@@ -198,6 +198,7 @@ export default defineConfig({
         ...section('JSON', '/recipes/', {
           'json-queries': 'JSON queries',
           'json-string-columns': 'JSON columns that hold strings',
+          'rows-from-json-arrays': 'Rows from JSON arrays',
           'indexing-postgresql-jsonb-columns': 'Indexing PostgreSQL JSONB columns',
         }),
         ...section('Models', '/recipes/', {

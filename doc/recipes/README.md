@@ -48,6 +48,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | --- | --- |
 | search and sort by a field of a JSON column | [JSON queries](/recipes/json-queries.md) |
 | store a plain string in a JSON column | [JSON columns that hold strings](/recipes/json-string-columns.md) |
+| count or join the items of a JSON array, or pass a list of ids as one value | [Rows from JSON arrays](/recipes/rows-from-json-arrays.md) |
 | make JSON queries fast on Postgres | [Indexing PostgreSQL JSONB columns](/recipes/indexing-postgresql-jsonb-columns.md) |
 
 ## Models

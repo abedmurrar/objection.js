@@ -31,6 +31,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `fn.grouping()` works on PostgreSQL, which has `GROUPING()` with the same meaning, instead of throwing that it's a MySQL function. `fn.bitAnd()`, `fn.bitOr()` and `fn.bitXor()` still throw there: over no rows they return all ones or 0 on MySQL and `null` on PostgreSQL.
 - Upserts with `onConflict().merge()` and `merge([columns])` on MySQL 8.0.19 and later name the inserted row with a row alias, `insert ... values (...) as excluded on duplicate key update col = excluded.col`. knex writes `col = values(col)`, which MySQL deprecated in 8.0.20, with a warning on every upsert. MariaDB, older MySQL, and MySQL whose version isn't known yet keep `values(col)`. An object of updates and `fn.excluded()` keep it too, because MySQL rejects an update that names a column without a table, like `ref('hits')`, as ambiguous once the row has an alias. See [Upserts](/fork/knex.md#upserts).
 
+### Docs
+
+- [Rows from JSON arrays](/recipes/rows-from-json-arrays.md), a new recipe: `JSON_TABLE()` on MySQL, MariaDB and PostgreSQL 17+, `jsonb_array_elements_text()` on older PostgreSQL and `json_each()` on SQLite, to group the items of a JSON column, and a list of ids as one JSON value, which MySQL and MariaDB still look up by primary key. The function helper docs no longer suggest `fn()` for `JSON_TABLE()`, which it can't write.
+
 ## 5.13.0 (2026-12-25)
 
 ### Features
