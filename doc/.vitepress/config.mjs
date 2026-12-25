@@ -218,6 +218,7 @@ export default defineConfig({
         }),
         ...section('Speed and monitoring', '/recipes/', {
           'sql-cache': 'Caching the SQL of small queries',
+          'lookup-tables': 'Caching lookup tables',
           streaming: 'Streaming',
           tracing: 'Tracing',
           'n-plus-one-queries': 'Finding N+1 queries',

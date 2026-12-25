@@ -6,6 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Docs
 
+- New recipe, [Caching lookup tables](/recipes/lookup-tables.md): keep the rows of a small table that rarely changes in memory, read them again after a time, and clear them on the model's writes, right away and after the commit. It says what such a cache can't see: other processes, its own transaction, and other tenants' databases. Its code runs in the tests.
 - [Batch size](/fork/performance.md#batch-size) measures the `maxBatchSize` of eager loading on MySQL: outside a transaction, batches of 2,500 loaded the relation of 10,000 parents in half the time and of 5,000 in about 30% less, and in a transaction they were up to 10% slower. The default stays at 10,000 parents a query.
 
 ## 5.10.0 (2026-12-25)
