@@ -883,6 +883,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#where)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#wherelike)
 
+A case-sensitive LIKE. On MySQL and MariaDB, objection writes it with `collate utf8mb4_bin`, which works with a utf8mb4 connection, where knex's `COLLATE utf8_bin` fails. See [whereLike() on MySQL and MariaDB](/fork/knex.md#wherelike-on-mysql-and-mariadb). On SQLite, `LIKE` ignores the case of ASCII letters.
+
 ##### Return value
 
 | Type                                | Description                        |

@@ -232,3 +232,17 @@ await Person.query().orderBy('birthDate', 'desc', 'first');
 ```
 
 The `nulls` of the objects in the array form, `orderBy([{ column, order, nulls }])`, work the same.
+
+## whereLike() on MySQL and MariaDB
+
+`whereLike()` is the case-sensitive LIKE. knex 3.3 writes it on MySQL and MariaDB as `` `title` like ? COLLATE utf8_bin ``, which only a connection in utf8mb3 accepts. With utf8mb4, the default of mysql2, both servers reject it: "COLLATION 'utf8_bin' is not valid for CHARACTER SET 'utf8mb4'" ([knex#5143](https://github.com/knex/knex/issues/5143), [knex#5971](https://github.com/knex/knex/issues/5971)).
+
+objection writes the pattern converted to utf8mb4, compared in utf8mb4's binary collation, which works with any connection charset and any column charset:
+
+```js
+await Movie.query().whereLike('title', 'Star%');
+// MySQL and MariaDB: where `title` like convert(? using utf8mb4) collate utf8mb4_bin
+// postgres and SQLite, as before: where "title" like $1
+```
+
+It stays case-sensitive, and `_` still matches one character, like `é`, which takes two bytes in utf8mb4. `andWhereLike()` and `orWhereLike()` are the same, also in a `where()` group and a subquery. `whereILike()` was already right. On SQLite, `LIKE` ignores the case of ASCII letters, so `whereLike()` matches `alice` to `Alice` there.
