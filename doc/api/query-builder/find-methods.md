@@ -945,6 +945,16 @@ The array form takes [ref](/api/objection/#ref) and [raw](/api/objection/#raw) t
 await Person.query().orderBy([ref('name'), { column: ref('birthDate'), order: 'desc' }]);
 ```
 
+The third argument, or the `nulls` of an object, puts the nulls first or last, on every database:
+
+```js
+await Person.query().orderBy('birthDate', 'desc', 'last');
+// postgres: order by "birthDate" desc nulls last
+// MySQL, MariaDB, SQLite: order by (case when `birthDate` is null then 0 else 1 end) desc, `birthDate` desc
+```
+
+See [nulls first and last](/fork/knex.md#nulls-first-and-last) for what knex compiles there instead.
+
 ##### Return value
 
 | Type                                | Description                        |
