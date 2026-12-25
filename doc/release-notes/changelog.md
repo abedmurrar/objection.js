@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- `settings` in the config of a transaction, like `{ settings: { 'app.tenant_id': 7, statement_timeout: '5s' } }`, sets settings of PostgreSQL for that transaction only, for row-level security and timeouts. objection sends `select set_config(name, value, true)` after `BEGIN`, with the names and values bound, so they end with the transaction and don't reach the next user of the connection. A setting that PostgreSQL rejects rolls the transaction back. It throws on the other databases and on a savepoint. See [Settings for one transaction](/guide/transactions.html#settings-for-one-transaction).
+
 ### Fixes
 
 - `forShare().skipLocked()` and `forShare().noWait()` on MySQL compile to `for share skip locked` and `for share nowait`. knex 3.3 writes `lock in share mode skip locked`, which MySQL rejects as a syntax error: it takes a wait mode only after `for share`. MariaDB, which has no `for share` and takes the wait mode after `lock in share mode`, and a shared lock without a wait mode compile as before. See [forShare()](/api/query-builder/find-methods.md#forshare).
