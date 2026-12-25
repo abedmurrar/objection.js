@@ -975,6 +975,21 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#orderbyraw)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#union)
 
+The `where`, `groupBy()` and `having()` of the query belong to its first query, and `orderBy()`, `limit()` and `offset()` to the whole result. The query of each union is written as it is:
+
+```js
+const rows = await Review.query()
+  .select('movieId', fn.count().as('reviews'))
+  .groupBy('movieId')
+  .unionAll(Review.query().select(raw('0'), fn.count()))
+  .orderBy('movieId')
+  .castTo(Object);
+// select movieId, count(*) as reviews from reviews group by movieId
+// union all select 0, count(*) from reviews order by movieId asc
+```
+
+knex writes `group by` and `having` after the unions, where they group the last query instead (knex#913, knex#1630). Since 5.14, objection writes them with the first query, on MySQL, MariaDB, PostgreSQL and SQLite. The same goes for `unionAll()`, `intersect()` and `except()`.
+
 ##### Return value
 
 | Type                                | Description                        |
