@@ -3471,6 +3471,27 @@ declare namespace Objection {
     outerJoin: JoinMethod<this>;
     fullOuterJoin: JoinMethod<this>;
     crossJoin: CrossJoinMethod<this>;
+    /**
+     * `inner join lateral (subquery) as alias on true`: a join of a subquery that reads the
+     * columns of the rows before it, like the best reviews of each movie. MySQL 8.0.14+ and
+     * PostgreSQL. The subquery needs an alias, and the callback adds the conditions of `on`.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/join-methods#joinlateral | joinLateral()}
+     */
+    joinLateral(
+      subquery: AnyQueryBuilder | Knex.QueryBuilder,
+      on?: CallbackVoid<JoinBuilder>,
+    ): this;
+    /**
+     * `left join lateral (subquery) as alias on true`, which keeps the rows the subquery has no
+     * rows for. MySQL 8.0.14+ and PostgreSQL.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/join-methods#joinlateral | joinLateral()}
+     */
+    leftJoinLateral(
+      subquery: AnyQueryBuilder | Knex.QueryBuilder,
+      on?: CallbackVoid<JoinBuilder>,
+    ): this;
 
     count: CountMethod<this>;
     countDistinct: CountMethod<this>;

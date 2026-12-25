@@ -6,6 +6,7 @@ import {
 import { isSqlite, isMsSql } from '../utils/knexUtils';
 
 import { KnexOperation } from './operations/KnexOperation';
+import { JoinLateralOperation } from './operations/JoinLateralOperation';
 import { ForShareOperation } from './operations/ForShareOperation';
 import { checkSignal } from './abortSignal';
 import { checkSqlTags, mergeSqlTags } from './sqlTags';
@@ -116,6 +117,21 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
 
   leftJoin(...args: unknown[]): this {
     return this.addOperation(new KnexOperation('leftJoin'), args);
+  }
+
+  // MySQL 8.0.14+ and PostgreSQL, see operations/JoinLateralOperation.ts.
+  joinLateral(subquery: unknown, on?: unknown): this {
+    return this.addOperation(
+      new JoinLateralOperation('joinLateral'),
+      on === undefined ? [subquery] : [subquery, on],
+    );
+  }
+
+  leftJoinLateral(subquery: unknown, on?: unknown): this {
+    return this.addOperation(
+      new JoinLateralOperation('leftJoinLateral'),
+      on === undefined ? [subquery] : [subquery, on],
+    );
   }
 
   leftOuterJoin(...args: unknown[]): this {

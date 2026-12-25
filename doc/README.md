@@ -50,6 +50,9 @@ features:
   - title: Reads on replicas, writes on the primary
     details: "Model.replicas(replica) sends the queries that only read to read replicas and keeps writes, locking reads and transactions on the primary. usePrimary() and withPrimary(fn) read your own writes."
     link: /recipes/read-replicas
+  - title: Lateral joins
+    details: "joinLateral() and leftJoinLateral() join a subquery that reads the rows before it, like the best reviews of each movie, on MySQL 8.0.14+ and PostgreSQL."
+    link: /api/query-builder/join-methods#joinlateral
   - title: Queries that stop when nobody waits
     details: "query.signal(controller.signal) stops a query and the queries it starts when the signal is aborted, like fetch(). A running query is cancelled in the database on MySQL, MariaDB and PostgreSQL."
     link: /recipes/cancelling-queries

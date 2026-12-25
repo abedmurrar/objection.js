@@ -1,4 +1,5 @@
 import { Person } from '../fixtures/person';
+import { Animal } from '../fixtures/animal';
 import { raw } from '../../..';
 
 (async () => {
@@ -60,4 +61,12 @@ import { raw } from '../../..';
   await Person.query().innerJoin('pets', 'pets.foo', 'persons.bar');
   await Person.query().innerJoin(Person.query(), 'persons.foo', 'persons.bar');
   await Person.query().innerJoin((qb) => qb.from('pets').as('pets'), 'pets.foo', 'persons.bar');
+  await Person.query()
+    .select('persons.*', 'best.name')
+    .joinLateral(Animal.query().whereColumn('animals.ownerId', 'persons.id').limit(2).as('best'));
+  await Person.query().leftJoinLateral(Animal.query().as('a'), (join) =>
+    join.on('a.ownerId', '=', 'persons.id'),
+  );
+  // @ts-expect-error: a subquery, not a table name.
+  await Person.query().joinLateral('animals');
 })();
