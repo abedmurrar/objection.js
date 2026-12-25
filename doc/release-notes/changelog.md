@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- `static generatedColumns`: columns that the database computes, like `generated always as (lower(title)) stored`. They're read as usual and left out of every insert, update, patch, upsert and graph write, where MySQL, MariaDB, PostgreSQL and SQLite reject any value for them. Before, `$query().update()` of a fetched model sent the computed value back and failed. The soft-deletes recipe uses it for its `activeName` column on MySQL. See [generatedColumns](/api/model/static-properties.html#static-generatedcolumns).
+
 ### Fixes
 
 - `updateFrom()` on MySQL, MariaDB and SQLite, where knex doesn't have it, crashed with `Cannot read properties of undefined (reading 'apply')`. It now throws `updateFrom() can't be used with mysql: knex doesn't have it for that database.`, and so does any other knex method that a database lacks. `patch().ignore()` without `onConflict()` throws a clear error since #319.

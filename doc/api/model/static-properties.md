@@ -246,6 +246,28 @@ You can also pass options to [toJSON](/api/model/instance-methods.html#tojson) t
 const pojo = movie.toJSON({ virtuals: ['displayTitle'] });
 ```
 
+## `static` generatedColumns
+
+```js
+class Movie extends Model {
+  static generatedColumns = ['titleLower'];
+}
+```
+
+Columns that the database computes, like `titleLower varchar(255) generated always as (lower(title)) stored`. They are read like any other column, and left out of every insert, update, patch, upsert and graph write. MySQL, MariaDB, PostgreSQL and SQLite reject a value for a generated column, even the one they computed, and a fetched model sends it back: `movie.$query().update()` would write `titleLower`.
+
+They're column names, like [idColumn](#static-idcolumn), so with [columnNameMappers](#static-columnnamemappers) like `snakeCaseMappers()`, list `title_lower`. A generated column given to `patch()` or `insert()` is left out too. They're removed from the result of [$toDatabaseJson()](/api/model/instance-methods.html#todatabasejson), which is what objection writes.
+
+##### Examples
+
+```js
+const movie = await Movie.query().findById(1);
+movie.title = 'Aliens';
+
+// update `movies` set `title` = 'Aliens', ... where `id` = 1, without `titleLower`.
+await movie.$query().update();
+```
+
 ## `static` modifiers
 
 Reusable query building functions that can be used in any query using [modify](/api/query-builder/other-methods.html#modify) method and in many other places.
