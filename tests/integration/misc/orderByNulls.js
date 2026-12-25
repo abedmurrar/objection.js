@@ -88,6 +88,25 @@ module.exports = (session) => {
       expect(items.map((it) => it.id)).to.eql([2, 3, 5, 4, 1]);
     });
 
+    it('with the SQL cache, which leaves an order with nulls to the operation', async () => {
+      class CachedItem extends Item {
+        static useSqlCache = true;
+      }
+
+      for (let i = 0; i < 2; i++) {
+        expect(values(await CachedItem.query().orderBy('v', 'desc', 'first').orderBy('id'))).to.eql(
+          [null, null, 3, 2, 1],
+        );
+        expect(values(await CachedItem.query().orderBy('v', 'asc', 'last').orderBy('id'))).to.eql([
+          1,
+          2,
+          3,
+          null,
+          null,
+        ]);
+      }
+    });
+
     it('works with first() and page()', async () => {
       const first = await Item.query().orderBy('v', 'desc', 'last').first();
       const page = await Item.query().orderBy('v', 'asc', 'first').orderBy('id').page(0, 3);
