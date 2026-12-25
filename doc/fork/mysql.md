@@ -368,7 +368,7 @@ This lists the people under 30 per birth month, without the ones who won Best Di
 | Locking                 | `getLock`, `releaseLock`, `isFreeLock`, `releaseAllLocks`                                                      |
 | Miscellaneous           | `uuid`, `uuidToBin`, `binToUuid`, `inet6Aton`, `anyValue`, `sleep`                                             |
 
-The full list is in [`lib/queryBuilder/functions/mysql.js`](https://github.com/abedmurrar/objection.js/blob/main/lib/queryBuilder/functions/mysql.js). Not included: spatial functions, `JSON_TABLE()`, and deprecated functions. For those, use `fn('NAME', ...args)`.
+The full list is in [`lib/queryBuilder/functions/mysql.js`](https://github.com/abedmurrar/objection.js/blob/main/lib/queryBuilder/functions/mysql.js). Not included: spatial functions and deprecated functions. For those, use `fn('NAME', ...args)`. `JSON_TABLE()` is a table, not a function: see [Rows from JSON arrays](/recipes/rows-from-json-arrays.md).
 
 ### JSON arguments
 
