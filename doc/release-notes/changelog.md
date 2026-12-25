@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- `hintComment()` in updates, patches, deletes and inserts: knex 3.3 writes the optimizer hints only in selects ([knex#6640](https://github.com/knex/knex/issues/6640)), so `patch().hintComment()` sent none. They now go right after the first keyword, `update /*+ SET_VAR(foreign_key_checks=OFF) */ movies set ...`, where MySQL reads them. See [hintComment()](/api/query-builder/find-methods.html#hintcomment).
+
 ### Fixes
 
 - `forShare().skipLocked()` and `forShare().noWait()` on MySQL compile to `for share skip locked` and `for share nowait`. knex 3.3 writes `lock in share mode skip locked`, which MySQL rejects as a syntax error: it takes a wait mode only after `for share`. MariaDB, which has no `for share` and takes the wait mode after `lock in share mode`, and a shared lock without a wait mode compile as before. See [forShare()](/api/query-builder/find-methods.md#forshare).
