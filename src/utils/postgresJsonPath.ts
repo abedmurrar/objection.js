@@ -86,16 +86,18 @@ function toPgQuotedColumn(columnName: string): string {
  * dangerous at worst there (on MySQL `#` starts a comment). `knex` can be null,
  * when the query has no knex instance bound yet, in which case postgres is used.
  */
-function getJsonDialect(knex: unknown, expression: string): 'postgres' | 'mysql' {
+function getJsonDialect(knex: unknown, expression: string): 'postgres' | 'mysql' | 'sqlite' {
   const dialect = knex ? getDialect(knex) : null;
 
   if (dialect === null || POSTGRES_DIALECTS.includes(dialect)) {
     return 'postgres';
   } else if (MYSQL_DIALECTS.includes(dialect)) {
     return 'mysql';
+  } else if (dialect === 'sqlite3') {
+    return 'sqlite';
   } else {
     throw new Error(
-      `JSON field expressions are only supported on postgres and mysql. Tried to use "${expression}" with dialect "${dialect}".`,
+      `JSON field expressions are only supported on postgres, mysql and sqlite. Tried to use "${expression}" with dialect "${dialect}".`,
     );
   }
 }

@@ -295,6 +295,33 @@ const theLongNight = await Person.transaction(
 - Everything in the callback runs again, so keep emails and calls to other services out of it, or in `afterCommit()`.
 - Every way to run a callback takes it: `Person.transaction(knex, callback, config)`, `transaction(Person, Movie, callback, config)`, `transaction(knex, callback, config)` and `$transaction()`. `Person.startTransaction()` and `transaction.start()` reject it: a transaction that you commit yourself has no callback to run again. So does a transaction in a transaction with `attempts` above 1, since the conflict rolls back the outer transaction too.
 
+## Settings for one transaction
+
+On PostgreSQL, `settings` in the config sets settings of the database for this transaction only, like the tenant that a row-level security policy reads, or a timeout:
+
+```js
+const movies = await Movie.transaction(
+  (trx) => Movie.query(trx).where('releaseYear', '>', 1980),
+  { settings: { 'app.tenant_id': req.user.tenantId, statement_timeout: '5s' } }
+);
+```
+
+```sql
+alter table movies enable row level security;
+
+-- No rows outside a transaction that sets the tenant.
+create policy tenant_movies on movies
+  using ("tenantId" = nullif(current_setting('app.tenant_id', true), '')::int);
+```
+
+- objection sends `select set_config(name, value, true)` for the settings, in one query, after `BEGIN` and before the callback. `true` ends them with the transaction, like `SET LOCAL`, whether it commits or rolls back, so the connection goes back to the pool without them and the next transaction on it doesn't get the tenant.
+- The names and the values are bound, not written into the SQL. A value is a string, a number or a boolean, and it reaches PostgreSQL as text. A custom setting needs a dot in its name, like `app.tenant_id`.
+- A setting that PostgreSQL rejects, like `statement_timeout: 'soon'`, rolls the transaction back and rejects, before the callback runs.
+- Every way to start a transaction takes it: `Person.transaction(callback, config)`, `transaction(knex, callback, config)`, `$transaction()`, `Person.startTransaction(config)` and `transaction.start(knex, config)`, which resolve once the settings are set. With `attempts`, each attempt sets them again.
+- Not on a transaction in a transaction: it's a savepoint, and the settings would last until the outer transaction ends.
+- PostgreSQL only. MySQL and MariaDB have no setting that ends with the transaction, so it throws there and on the other databases.
+- A table owner and a superuser skip row-level security unless the table has `force row level security`, so connect as a role that the policies apply to.
+
 
 ## After commit and after rollback
 

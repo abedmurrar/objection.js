@@ -218,3 +218,17 @@ do {
 In 5.0, an offset on a delete query threw `offset() can't be used with a delete query`, and a delete with both `orderBy()` and `limit()` threw on MySQL. Both run now.
 
 `page()` and `range()` can't be used in an update or a delete: they also count the rows that the query finds, which the count of a write can't do (it was a syntax error). They throw before the query runs. Use `limit()` and `offset()`.
+
+## Nulls first and last
+
+knex 3.3 writes `nulls first` and `nulls last` only on postgres and Oracle. On MySQL, MariaDB, SQLite and SQL Server, `orderBy('v', 'desc', 'first')` compiled to `order by (v is not null) desc`: it sorted by whether the value is null and not by the column, and the direction moved the nulls to the other side. Rows with the values 1, null, 3 and 2 came back as 1, 3, 2, null.
+
+Since 5.13.1, an order with `nulls` on those databases sorts first by whether the value is null, then by the column, like the order that `limitPerParent()` builds:
+
+```js
+await Person.query().orderBy('birthDate', 'desc', 'first');
+// MySQL: order by (case when `birthDate` is null then 0 else 1 end) asc, `birthDate` desc
+// postgres, as before: order by "birthDate" desc nulls first
+```
+
+The `nulls` of the objects in the array form, `orderBy([{ column, order, nulls }])`, work the same.

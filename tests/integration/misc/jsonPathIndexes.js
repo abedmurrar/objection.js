@@ -105,4 +105,53 @@ module.exports = (session) => {
       expect(bindings).to.eql(['$."a b"', 'x']);
     });
   });
+
+  // The same on SQLite, which also matches an index on an expression only to
+  // the same expression, and can't match a bound path.
+  describe('JSON paths that match an index on SQLite', () => {
+    const knex = session.knex;
+
+    class Movie extends Model {
+      static tableName = 'json_index_movie_sqlite';
+    }
+
+    before(async function () {
+      if (!session.isSqlite()) {
+        this.skip();
+      }
+
+      await knex.schema.dropTableIfExists('json_index_movie_sqlite');
+      await knex.schema.createTable('json_index_movie_sqlite', (table) => {
+        table.integer('id').primary();
+        table.json('metadata');
+      });
+      await knex.raw(
+        "create index json_index_movie_sqlite_year on json_index_movie_sqlite (json_extract(metadata, '$.year'))",
+      );
+      const rows = [];
+      for (let id = 1; id <= 200; ++id) {
+        rows.push({ id, metadata: JSON.stringify({ year: 1900 + id }) });
+      }
+      for (let i = 0; i < rows.length; i += 100) {
+        await knex('json_index_movie_sqlite').insert(rows.slice(i, i + 100));
+      }
+    });
+
+    after(async () => {
+      if (session.isSqlite()) {
+        await knex.schema.dropTableIfExists('json_index_movie_sqlite');
+      }
+    });
+
+    it('ref() uses the index on the expression', async () => {
+      const query = Movie.query(knex).where(ref('metadata:year'), 1979);
+      const { sql, bindings } = query.toKnexQuery().toSQL().toNative();
+      const plan = await knex.raw(`explain query plan ${sql}`, bindings);
+
+      expect(plan.map((it) => it.detail).join('\n')).to.contain(
+        'USING INDEX json_index_movie_sqlite_year',
+      );
+      expect((await query).map((it) => it.id)).to.eql([79]);
+    });
+  });
 };

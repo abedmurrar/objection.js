@@ -145,7 +145,7 @@ In TypeScript, the types of the relation properties are inferred from the mappin
 
 ## `type` FieldExpression
 
-Field expressions are strings that allow you to refer to fields inside JSON columns. They work on postgres (`jsonb` columns) and MySQL (`json` columns). On other databases they throw an error. The keys are escaped, so a key can't change the SQL. See [JSON field expression keys are escaped](/fork/breaking-changes.html#security-json-field-expression-keys-are-escaped).
+Field expressions are strings that allow you to refer to fields inside JSON columns. They work on postgres (`jsonb` columns), MySQL (`json` columns) and [SQLite](#on-sqlite) (JSON in `text` columns). On other databases they throw an error. The keys are escaped, so a key can't change the SQL. See [JSON field expression keys are escaped](/fork/breaking-changes.html#security-json-field-expression-keys-are-escaped).
 
 Syntax: `<column reference>[:<json field reference>]`
 
@@ -158,7 +158,7 @@ Second part describes a path to an attribute inside the referred column. It is o
 
 Syntax supports `[<key or index>]` and `.<key or index>` flavors of reference to json keys / array indexes:
 
-e.g. on postgres both `Table.myColumn:[1][3]` and `Table.myColumn:1.3` would access correctly both of the following objects `[null, [null,null,null, "I was accessed"]]` and `{ "1": { "3" : "I was accessed" } }`. On MySQL, `[1]` only accesses an array item and `.1` only an object key.
+e.g. on postgres both `Table.myColumn:[1][3]` and `Table.myColumn:1.3` would access correctly both of the following objects `[null, [null,null,null, "I was accessed"]]` and `{ "1": { "3" : "I was accessed" } }`. On MySQL and SQLite, `[1]` only accesses an array item and `.1` only an object key.
 
 Caveats when using special characters in keys:
 
@@ -168,6 +168,15 @@ Caveats when using special characters in keys:
 4. Keys containing square brackets and quotes `objectColumn:['Double."Quote".[]']` and `objectColumn:["Sinlge.'Quote'.[]"]` Column `{ "Double.\"Quote\".[]" : "I was referred", "Sinlge.'Quote'.[]" : "Mee too!" }`
 5. Empty keys `objectColumn:[""]` or `objectColumn:['']` Column `{ "" : "I was referred" }`. Quotes that aren't followed by the closing bracket are part of the key.
 6. Keys containing dots, square brackets, single quotes and double quotes in one json key is not currently supported
+
+### On SQLite
+
+SQLite has no JSON type: the JSON is text, and its JSON functions read it. objection writes them for field expressions and the `whereJson*` methods, and they find the same rows as on postgres and MySQL. They need SQLite 3.38 or newer, where the JSON functions are built in.
+
+- `ref('data:a.b')` is `json_extract(data, '$.a.b')`. A scalar is a SQL value, so `where(ref('data:year'), 1979)` and `ref('data:year').castInt()` work as they are, and a JSON `true` is 1. A field that holds an object or an array is selected as its JSON text, like `'{"n":1}'`, as SQLite has no JSON type for the driver to parse. `castJson()` gives the JSON text of any value: `data -> '$.a'`. A path of plain keys and indexes is written into the SQL, so an index on the same expression, like `create index movies_year on movies (json_extract(metadata, '$.year'))`, is used by `where(ref('metadata:year'), 1979)`. A path with any other key is quoted and bound.
+- `patch({ 'data:a.b': value })` is `json_set(data, path, json(?))`, and `val(object)` and `val(x).castJson()` are `json(?)`, so the value is nested as JSON, not stored as a string.
+- `whereJsonSupersetOf()` and `whereJsonSubsetOf()` take a JSON value on the right, and the test is written from its shape with `json_type()`, `json_extract()` and `json_each()`. A field expression on the right, like `whereJsonSupersetOf('data:a', 'data:b')`, throws: the test would need the shape of a value that only the row has.
+- `whereJsonOverlaps()` is MySQL only, as before.
 
 There are some special methods that accept `FieldExpression` strings directly, like [whereJsonSupersetOf](/api/query-builder/find-methods.html#wherejsonsupersetof) but you can use `FieldExpressions` anywhere with [ref](/api/objection/#ref). Here's an example:
 

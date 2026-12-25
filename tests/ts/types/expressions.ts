@@ -29,6 +29,11 @@ expectType<FunctionBuilder<SqlBoolean>>()(Lesson.ref('type').eq('video'));
 expectType<FunctionBuilder<SqlBoolean>>()(Lesson.ref('type').in(['video', 'text']));
 expectType<FunctionBuilder<SqlBoolean>>()(Lesson.ref('body').eq(null));
 expectType<FunctionBuilder<SqlBoolean>>()(Lesson.ref('order').eq(Lesson.ref('moduleId')));
+expectType<FunctionBuilder<SqlBoolean>>()(Lesson.ref('body').isDistinctFrom(null));
+expectType<FunctionBuilder<SqlBoolean>>()(Lesson.ref('type').isDistinctFrom('video'));
+expectType<FunctionBuilder<SqlBoolean>>()(
+  Lesson.ref('order').isNotDistinctFrom(Lesson.ref('moduleId')),
+);
 expectType<FunctionBuilder<SqlBoolean>>()(Lesson.ref('publishedAt').gt('2026-01-01'));
 expectType<FunctionBuilder<SqlBoolean>>()(Lesson.ref('publishedAt').lt(new Date()));
 expectType<FunctionBuilder<SqlBoolean>>()(

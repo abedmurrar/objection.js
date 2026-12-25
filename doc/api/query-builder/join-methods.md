@@ -383,3 +383,44 @@ Takes the same arguments as [join](/api/query-builder/join-methods.html#join).
 | Type                                | Description                        |
 | ----------------------------------- | ---------------------------------- |
 | [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
+
+## joinLateral()
+
+```js
+queryBuilder = queryBuilder.joinLateral(subquery, on);
+queryBuilder = queryBuilder.leftJoinLateral(subquery, on);
+```
+
+Joins a subquery that reads the columns of the rows before it, with `LATERAL`, like the two best reviews of each movie. `leftJoinLateral()` keeps the rows the subquery has no rows for, with nulls. The subquery needs an alias. Without `on`, the join is `on true`. Works on MySQL 8.0.14+ and PostgreSQL. MariaDB and SQLite have no `LATERAL`, so it throws there.
+
+```js
+const best = Review.query()
+  .select('stars')
+  .whereColumn('reviews.movieId', 'movies.id')
+  .orderBy('stars', 'desc')
+  .limit(2)
+  .as('best');
+
+// select `movies`.`title`, `best`.`stars` from `movies`
+//   inner join lateral (select `stars` from `reviews` where `reviews`.`movieId` = `movies`.`id`
+//   order by `stars` desc limit ?) as `best` on true
+const rows = await Movie.query().select('movies.title', 'best.stars').joinLateral(best);
+
+// With a condition: `on best.stars > ?`.
+await Movie.query().leftJoinLateral(best, (join) => join.on('best.stars', '>', raw('?', [3])));
+```
+
+To load the first related rows of each owner as models, [limitPerParent()](/api/query-builder/find-methods.md#limitperparent) in `withGraphFetched()` works on every database.
+
+##### Arguments
+
+| Argument | Type                                                           | Description                                       |
+| -------- | -------------------------------------------------------------- | ------------------------------------------------- |
+| subquery | [QueryBuilder](/api/query-builder/) or a knex query, with `as()` | The subquery. It can read the outer query's columns. |
+| on       | function(JoinBuilder)                                          | The conditions of `on`. Optional: `on true`.       |
+
+##### Return value
+
+| Type                                | Description                        |
+| ----------------------------------- | ---------------------------------- |
+| [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |

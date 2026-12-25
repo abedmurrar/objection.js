@@ -166,6 +166,7 @@ describe('integration tests', () => {
       require('./transactionHooks')(session);
       require('./transactionIsolation')(session);
       require('./transactionRetry')(session);
+      require('./transactionSettings')(session);
       require('./queryContext')(session);
       require('./compositeKeys')(session);
       require('./compositeKeysMatrix')(session);
@@ -189,9 +190,7 @@ describe('integration tests', () => {
       require('./relationOwnerGrouping')(session);
       require('./expressions')(session);
 
-      if (session.isPostgres() || session.isMySql()) {
-        require('./jsonQueries')(session);
-      }
+      require('./jsonQueries')(session);
 
       if (session.isPostgres()) {
         require('./jsonRelations')(session);
