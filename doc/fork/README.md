@@ -25,7 +25,7 @@ Releases are published under npm's `latest` dist-tag. Prereleases, when there ar
 | MySQL      | 8.0.17 or newer (tested on 8.4 with the `mysql2` driver). MySQL 5.7 and older aren't supported                                        |
 | MariaDB    | 10.6 or newer (tested on 10.6, 11.4 and 13.1 with the `mariadb` driver, and on 10.6 with `mysql2`). See [MariaDB](./mysql.md#mariadb) |
 | PostgreSQL | Tested on 19 with the `pg` driver                                                                                                     |
-| SQLite     | 3.35 or newer for batch inserts, 3.25 or newer for window functions                                                                   |
+| SQLite     | 3.35 or newer for inserts that leave the id to the database, 3.25 or newer for window functions                                       |
 | Node.js    | 22 or newer (22, 24 and 26 are tested)                                                                                                |
 
 ## What the fork adds
