@@ -1,9 +1,9 @@
 import type { Knex } from 'knex';
 import { asArray, isObject } from '../utils/objectUtils';
 import { buildArg } from '../utils/buildUtils';
-import { isMySql } from '../utils/knexUtils';
+import { isMySql, isSqlite } from '../utils/knexUtils';
 import { toMySqlCastType, isBooleanType, toJsonSql } from '../utils/mysqlJsonPath';
-import { checkCastType } from '../utils/castType';
+import { checkCastType, isJsonType } from '../utils/castType';
 import {
   addExpressionMethods,
   type ExpressionMethods,
@@ -108,7 +108,12 @@ class ValueBuilder {
     const knex = builder.unsafeKnex();
     const mysql = isMySql(knex);
 
-    if (this._toJson && !this._cast && mysql) {
+    if (isSqlite(knex) && (this._toJson || isJsonType(this._cast))) {
+      // SQLite has no JSON type: `json(?)` checks and compacts the JSON text,
+      // which compares equal to the JSON that objection stores, and which
+      // `json_set()` nests instead of storing a string.
+      sql = `json(${sql})`;
+    } else if (this._toJson && !this._cast && mysql) {
       // MySQL compares strings and JSON values as strings, so `{}` is never
       // equal to a JSON column without the cast. Postgres casts it implicitly.
       sql = toJsonSql(sql, knex);

@@ -23,4 +23,11 @@ function checkCastType(sqlType: unknown): string {
   return sqlType;
 }
 
-export { checkCastType };
+// `json` and `jsonb`, which SQLite has no type for: `CAST(x AS json)` there
+// gives x NUMERIC affinity.
+function isJsonType(sqlType: string | undefined | null): boolean {
+  const type = sqlType?.toLowerCase();
+  return type === 'json' || type === 'jsonb';
+}
+
+export { checkCastType, isJsonType };

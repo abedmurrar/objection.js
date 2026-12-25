@@ -233,7 +233,21 @@ function convertFieldExpressionsToRaw(
         val = JSON.stringify(val);
       }
 
-      if (getJsonDialect(knex, key) === 'mysql') {
+      const dialect = getJsonDialect(knex, key);
+
+      if (dialect === 'sqlite') {
+        // `json(?)` makes the value JSON, which `json_set()` nests instead of
+        // storing a string. SQLite's path syntax is MySQL's.
+        const empty = access[0].type === 'array' ? 'json_array()' : 'json_object()';
+        const column = isFirstSet ? `COALESCE(??, ${empty})` : '??';
+        const value = isSqlValue ? '?' : 'json(?)';
+
+        convertedJson[parsed.column] = knex.raw(`json_set(${column}, ?, ${value})`, [
+          target,
+          toMySqlJsonPath(access),
+          val,
+        ] as RawBinding[]);
+      } else if (dialect === 'mysql') {
         const empty = access[0].type === 'array' ? 'JSON_ARRAY()' : 'JSON_OBJECT()';
         const column = isFirstSet ? `COALESCE(??, ${empty})` : '??';
         const value = isSqlValue ? '?' : toJsonSql('?', knex);

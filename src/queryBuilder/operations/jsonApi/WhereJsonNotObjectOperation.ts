@@ -1,5 +1,6 @@
 import * as jsonApi from './postgresJsonApi';
 import * as mysqlJsonApi from './mysqlJsonApi';
+import * as sqliteJsonApi from './sqliteJsonApi';
 import { getJsonDialect } from '../../../utils/postgresJsonPath';
 import { jsonCastsForDialect } from '../../../utils/mysqlJsonPath';
 import { ObjectionToKnexConvertingOperation } from '../ObjectionToKnexConvertingOperation';
@@ -10,6 +11,17 @@ class WhereJsonNotObjectOperation extends ObjectionToKnexConvertingOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     const dialect = getJsonDialect(builder.unsafeKnex(), this.name as string);
     const fieldExpression = this.getKnexArgs(builder)[0];
+
+    if (dialect === 'sqlite') {
+      const [sql, bindings] = sqliteJsonApi.whereJsonNotContains(
+        fieldExpression,
+        this.opt.compareValue,
+      );
+
+      return this.opt.bool === 'or'
+        ? knexBuilder.orWhereRaw(sql, bindings as never[])
+        : knexBuilder.whereRaw(sql, bindings as never[]);
+    }
 
     if (dialect === 'mysql') {
       const [rawSql, bindings] = mysqlJsonApi.whereJsonNotContains(

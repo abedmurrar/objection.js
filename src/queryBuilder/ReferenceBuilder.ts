@@ -1,10 +1,10 @@
 import type { Knex } from 'knex';
 import { parseFieldExpression, type ParsedFieldExpression } from '../utils/parseFieldExpression';
 import { isObject } from '../utils/objectUtils';
-import { isMySql, isMariaDb } from '../utils/knexUtils';
+import { isMySql, isMariaDb, isSqlite } from '../utils/knexUtils';
 import { toPgJsonPathLiteral, getJsonDialect } from '../utils/postgresJsonPath';
 import { toMySqlJsonPath, toMySqlCastType, isBooleanType, toJsonSql } from '../utils/mysqlJsonPath';
-import { checkCastType } from '../utils/castType';
+import { checkCastType, isJsonType } from '../utils/castType';
 import {
   addExpressionMethods,
   type ExpressionMethods,
@@ -200,8 +200,13 @@ class ReferenceBuilder {
     const bindings: Knex.RawBinding[] = [];
     let sql = this._createReferenceSql(builder, bindings);
 
-    sql = this._maybeCast(sql, mysql, knex);
-    sql = this._maybeToJsonb(sql, mysql, knex);
+    if (isSqlite(knex)) {
+      sql = this._sqliteCastAndJson(sql);
+    } else {
+      sql = this._maybeCast(sql, mysql, knex);
+      sql = this._maybeToJsonb(sql, mysql, knex);
+    }
+
     sql = this._maybeAlias(sql, bindings);
 
     return [sql, bindings];
@@ -215,7 +220,18 @@ class ReferenceBuilder {
       return '??';
     }
 
-    if (getJsonDialect(builder.unsafeKnex(), this._expr!) === 'mysql') {
+    const dialect = getJsonDialect(builder.unsafeKnex(), this._expr!);
+
+    if (dialect === 'sqlite') {
+      // The path syntax of SQLite is MySQL's. `json_extract()` returns SQL values
+      // for scalars, like `abc` for the JSON string `"abc"`, so they compare to
+      // values and cast, and the JSON text of objects and arrays. `->` returns
+      // the JSON text of any value, for `castJson()`.
+      bindings.push(toMySqlJsonPath(access));
+      return this._isSqliteJsonText() ? '(?? -> ?)' : 'json_extract(??, ?)';
+    }
+
+    if (dialect === 'mysql') {
       bindings.push(toMySqlJsonPath(access));
       // Casts need the unquoted value: `abc` instead of the JSON string `"abc"`.
       if (this._cast) {
@@ -260,6 +276,31 @@ class ReferenceBuilder {
     }
 
     return `CAST(${sql} AS ${type})`;
+  }
+
+  // A field read as JSON text with `->` on SQLite: for a cast to JSON, and for
+  // `castJson()` without another cast.
+  _isSqliteJsonText(): boolean {
+    return isJsonType(this._cast) || (this._toJson && !this._cast);
+  }
+
+  // Casts on SQLite, like on postgres. Any type name is valid there and gives
+  // an affinity, like INTEGER for `integer`, so `CAST()` takes them as they
+  // are, except JSON, which gives NUMERIC: a cast to JSON parses the text with
+  // `json()`, and `castJson()` makes the value JSON with `json_quote()`, like
+  // `to_jsonb()`. A field read with `->` is JSON text already.
+  _sqliteCastAndJson(sql: string): string {
+    if (this._parsedExpr!.access.length > 0 && this._isSqliteJsonText()) {
+      return sql;
+    }
+
+    if (isJsonType(this._cast)) {
+      sql = `json(${sql})`;
+    } else if (this._cast) {
+      sql = `CAST(${sql} AS ${this._cast})`;
+    }
+
+    return this._toJson ? `json_quote(${sql})` : sql;
   }
 
   _maybeToJsonb(sql: string, mysql: boolean, knex: Knex | null): string {
