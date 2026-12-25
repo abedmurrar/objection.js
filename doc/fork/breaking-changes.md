@@ -41,6 +41,17 @@ await Person.query().skipUndefined().patchAndFetchById(undefined, { name: 'x' })
 
 `findById()`, `deleteById()`, `patchAndFetchById()` and `updateAndFetchById()` now throw "undefined was passed to ..." for an undefined id, or an undefined part of a composite id, with or without `skipUndefined()`. `skipUndefined()` still leaves out the other `where` methods' conditions.
 
+## A limit that isn't a number is an error
+
+knex reads the value of `limit()` and `offset()` with `parseInt()`, and leaves out one that isn't a number with only a warning, "A valid integer must be provided to limit". `page()` and `range()` compute their limit and offset from their arguments, so they lost both:
+
+```js
+// Before: `select * from "movies"`, every row, for ?page=abc.
+await Movie.query().page(req.query.page, 20);
+```
+
+`limit()` and `offset()` now throw "limit(): the limit must be a non-negative integer, got abc." for a value that knex can't read or a negative one, and `page()` and `range()` throw for arguments that aren't counts. What knex reads stays valid: a number, or a string that starts with digits, like the `'2'` of a query string. `offset(null)` still has no offset.
+
 ## `orWhere` no longer escapes the conditions objection adds
 
 Objection adds where clauses of its own: relation owner conditions, relation `filter`/`modify`, id conditions. Before, these were flattened into the same list as your own clauses. Since `and` binds tighter than `or`, an `orWhere` could match the rows of other owners ([#2191](https://github.com/Vincit/objection.js/issues/2191), [#1909](https://github.com/Vincit/objection.js/issues/1909)):
