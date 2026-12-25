@@ -85,5 +85,6 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | see each query in my monitoring | [Tracing](/recipes/tracing.md) |
 | find queries that run once for each row of another query | [Finding N+1 queries](/recipes/n-plus-one-queries.md) |
 | stop the queries of a request whose client went away, or that ran out of time | [Cancelling queries](/recipes/cancelling-queries.md) |
+| see which request ran a slow query in the database | [Tagging queries with the request](/recipes/tagging-queries.md) |
 
 Is something missing? [Open an issue](https://github.com/abedmurrar/objection.js/issues) and say what you wanted to do.

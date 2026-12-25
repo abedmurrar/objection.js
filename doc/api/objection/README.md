@@ -609,6 +609,44 @@ await Person.query()
 await Review.query().patch({ createdAt: fn.now() }).where('id', 1);
 ```
 
+## withSqlTags
+
+```js
+const result = withSqlTags(tags, fn);
+```
+
+Runs `fn`, and adds the tags to every query that it runs as a comment in the [sqlcommenter](https://google.github.io/sqlcommenter/spec/) format, like [sqlTags()](/api/query-builder/other-methods.html#sqltags) does for one query. The tags stay with the queries after an `await`, in callbacks and in transactions: Node's [AsyncLocalStorage](https://nodejs.org/api/async_context.html#class-asynclocalstorage) carries them.
+
+```js
+const { withSqlTags } = require('objection');
+
+// With Express: `router.get('/movies/:id', tagged('show-movie', showMovie))`.
+function tagged(action, handler) {
+  return (req, res, next) =>
+    withSqlTags({ route: req.route.path, action }, () => handler(req, res, next));
+}
+// select `movies`.* from `movies` where `movies`.`id` = ? /*action='show-movie',route='%2Fmovies%2F%3Aid'*/
+```
+
+- Returns what `fn` returns. A query that `fn` returns, like `() => Person.query()`, runs when it's awaited, which is after `withSqlTags()`, so it's started inside, and the result is its promise.
+- A `withSqlTags()` inside another adds its tags to the outer ones, and wins for the keys that both have. The tags of `sqlTags()` win over both.
+- The tags are what [sqlTags()](/api/query-builder/other-methods.html#sqltags) takes. Queries that objection doesn't run, like `knex('movies')` or the `begin` and `commit` of a transaction, have no tags.
+
+See [Tagging queries with the request](/recipes/tagging-queries.md).
+
+##### Arguments
+
+| Argument | Type     | Description                                                   |
+| -------- | -------- | ------------------------------------------------------------- |
+| tags     | Object   | The tags: strings, numbers or booleans, by the name of the tag. |
+| fn       | function | The function whose queries get the tags.                      |
+
+##### Return value
+
+| Type | Description                                                       |
+| ---- | ----------------------------------------------------------------- |
+| any  | What `fn` returns, or the promise of the query that `fn` returns. |
+
 ## Expressions
 
 `ref()`, `val()`, `fn()` and `raw()` have methods that build comparisons, conditions and arithmetic, so that expressions don't need to be written as raw SQL. Each method returns a new [FunctionBuilder](/api/types/#class-functionbuilder), so they can be chained and used anywhere a `fn()` can: in `select()` with `.as()`, `where()`, `having()`, `orderBy()`, join callbacks, `patch()` and `onConflict().merge()` values, and as arguments of other functions.

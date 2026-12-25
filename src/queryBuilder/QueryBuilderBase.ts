@@ -7,6 +7,7 @@ import { isSqlite, isMsSql } from '../utils/knexUtils';
 
 import { KnexOperation } from './operations/KnexOperation';
 import { checkSignal } from './abortSignal';
+import { checkSqlTags, mergeSqlTags } from './sqlTags';
 import { expression } from './expressions';
 import { MergeOperation } from './operations/MergeOperation';
 import { SelectOperation } from './operations/select/SelectOperation';
@@ -524,6 +525,14 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   // see `runWithSignal()`.
   signal(signal: AbortSignal): this {
     this.internalContext().signal = checkSignal(signal);
+    return this;
+  }
+
+  // Adds the tags to the SQL of the query and of the queries it starts: see
+  // `tagKnexQuery()`.
+  sqlTags(tags: Record<string, unknown>): this {
+    const ctx = this.internalContext();
+    ctx.sqlTags = mergeSqlTags(ctx.sqlTags, checkSqlTags(tags, 'sqlTags()'));
     return this;
   }
 

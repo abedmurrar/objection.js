@@ -44,6 +44,9 @@ features:
   - title: Tracing built in
     details: Every query is published on Node's diagnostics_channel with its model, relation and SQL, never its values, for OpenTelemetry and APM tools. Nothing to install or configure.
     link: /recipes/tracing
+  - title: Queries that say which request ran them
+    details: "withSqlTags({ route }, handler) adds the tags to every query of a request as an SQL comment in the sqlcommenter format, so the database's process list and monitoring tools show where a slow query comes from."
+    link: /recipes/tagging-queries
   - title: Queries that stop when nobody waits
     details: "query.signal(controller.signal) stops a query and the queries it starts when the signal is aborted, like fetch(). A running query is cancelled in the database on MySQL, MariaDB and PostgreSQL."
     link: /recipes/cancelling-queries

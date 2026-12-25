@@ -1,7 +1,7 @@
 import { Person } from '../fixtures/person';
 import { UniqueViolationError } from 'db-errors';
 import { Animal } from '../fixtures/animal';
-import { Model, transaction } from '../../../typings/objection';
+import { Model, transaction, withSqlTags } from '../../../typings/objection';
 
 (async () => {
   const debugResult = Person.query().joinRelated('children').where('age', '>', '21').debug();
@@ -169,6 +169,16 @@ import { Model, transaction } from '../../../typings/objection';
   const controller = new AbortController();
   const signalled: Person[] = await Person.query().signal(controller.signal).where('id', 1);
   await Person.query().withGraphFetched('pets').signal(AbortSignal.timeout(1000));
+
+  const tagged: Person[] = await Person.query().sqlTags({ action: 'list', page: 2, admin: false });
+  const counted: number = await withSqlTags({ route: '/people' }, () =>
+    Person.query().resultSize(),
+  );
+  const people: Person[] = await withSqlTags({ route: '/people' }, () => Person.query());
+  const value: string = withSqlTags({ route: '/people' }, () => 'sync');
+  const later: Promise<number> = withSqlTags({ job: 'report' }, async () => 1);
+  // @ts-expect-error: a tag is a string, a number or a boolean.
+  Person.query().sqlTags({ user: { id: 1 } });
   // @ts-expect-error not an AbortSignal
   Person.query().signal(1000);
 
