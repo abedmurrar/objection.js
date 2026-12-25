@@ -28,7 +28,6 @@
 import { BoundedCache } from '../utils/boundedCache';
 import { HookBits } from './operations/QueryBuilderOperation';
 import { KnexOperation } from './operations/KnexOperation';
-import { OrderByOperation } from './operations/OrderByOperation';
 import { WhereCompositeOperation } from './operations/WhereCompositeOperation';
 import { WhereInCompositeOperation } from './operations/whereInComposite/WhereInCompositeOperation';
 import { WhereInCompositeSqliteOperation } from './operations/whereInComposite/WhereInCompositeSqliteOperation';
@@ -349,9 +348,7 @@ function readShape(builder: QueryBuilder): Shape | null {
 function readOperation(builder: QueryBuilder, op: QueryBuilderOperation, shape: Shape): boolean {
   const ctor = op.constructor;
 
-  // `orderBy()` with nulls first or last isn't read, so `OrderByOperation`
-  // builds the rest like knex.
-  if (ctor === KnexOperation || ctor === OrderByOperation) {
+  if (ctor === KnexOperation) {
     return readKnexOperation(op as KnexOperation, shape);
   } else if (ctor === WhereCompositeOperation) {
     return readWhereComposite(op as WhereCompositeOperation, shape);

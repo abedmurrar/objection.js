@@ -20,20 +20,20 @@ const NATIVE_NULLS = new Set(['postgresql', 'redshift', 'oracle', 'oracledb']);
 // not by the column, and the direction flips the side of the nulls. On those,
 // an order with `nulls` becomes two: first whether the value is null, then the
 // column, like the order of `limitPerParent()` (see `windowOrder.ts`).
+//
+// `orderBy()` adds this operation only for an order with `nulls`, see
+// `hasNullsOrder()`. A query with one isn't put in the SQL cache, which reads
+// only the operations it knows.
 class OrderByOperation extends KnexOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     const args = this.getKnexArgs(builder);
     const column = args[0];
+    const knex = builder.knex();
 
-    // Most orders have no nulls. They go to knex as `KnexOperation` sends them.
-    if (
-      (Array.isArray(column) ? !column.some(hasNulls) : !args[2]) ||
-      NATIVE_NULLS.has(getDialect(builder.knex()) as string)
-    ) {
+    if (NATIVE_NULLS.has(getDialect(knex) as string)) {
       return knexBuilder.orderBy.apply(knexBuilder, args as Parameters<KnexBuilder['orderBy']>);
     }
 
-    const knex = builder.knex();
     const items: unknown[] = Array.isArray(column)
       ? column
       : [{ column, order: args[1], nulls: args[2] }];
@@ -71,4 +71,11 @@ function hasNulls(item: unknown): boolean {
   return isOrderItem(item) && !!item.nulls;
 }
 
-export { OrderByOperation };
+// Whether the arguments of `orderBy()` have `nulls`: `orderBy(column, order,
+// nulls)` or an object with `nulls` in `orderBy([...])`.
+function hasNullsOrder(args: unknown[]): boolean {
+  const column = args[0];
+  return Array.isArray(column) ? column.some(hasNulls) : args.length > 2 && !!args[2];
+}
+
+export { OrderByOperation, hasNullsOrder };

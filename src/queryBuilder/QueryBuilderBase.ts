@@ -6,7 +6,7 @@ import {
 import { isSqlite, isMsSql } from '../utils/knexUtils';
 
 import { KnexOperation } from './operations/KnexOperation';
-import { OrderByOperation } from './operations/OrderByOperation';
+import { OrderByOperation, hasNullsOrder } from './operations/OrderByOperation';
 import { checkSignal } from './abortSignal';
 import { checkSqlTags, mergeSqlTags } from './sqlTags';
 import { expression } from './expressions';
@@ -295,8 +295,13 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
     return this.addOperation(new KnexOperation('groupByRaw'), args);
   }
 
+  // Only an order with `nulls` needs `OrderByOperation`. The others stay knex's,
+  // which the SQL cache reads.
   orderBy(...args: unknown[]): this {
-    return this.addOperation(new OrderByOperation('orderBy'), args);
+    return this.addOperation(
+      hasNullsOrder(args) ? new OrderByOperation('orderBy') : new KnexOperation('orderBy'),
+      args,
+    );
   }
 
   orderByRaw(...args: unknown[]): this {
