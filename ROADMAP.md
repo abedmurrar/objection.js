@@ -38,7 +38,7 @@ Fixes 1 to 9 shipped; see the changelog. The new ones, MySQL and MariaDB first:
 - `[ ]` **Fix 14: `delete().returning('*')` returns a count on SQLite**, because knex leaves `returning` out of deletes there. Emit it, as the fork does on MariaDB. Size: small. Checked: reproduced in memory.
 - `[ ]` **Fix 15: many-to-many `patch()` and `delete()` throw `no such column: _rowid_` on SQLite when the related table is `WITHOUT ROWID`.** Filter on the related model's id instead. Size: small. Checked: reproduced in memory.
 - `[ ]` **Fix 16: 20 `fn` helpers compile on SQLite and fail there with "no such function"**, like `fn.lpad()`, `fn.repeat()` and `fn.stddev()`. Throw when the query is built, as the MySQL-only helpers do on other databases. Size: small. Checked: reproduced in memory.
-- `[ ]` **Fix 17: a second `onConflict()` replaces the first without an error.** Throw instead. Size: small. Checked: reproduced.
+- `[~]` **Fix 17: a second `onConflict()` replaces the first without an error.** Throw instead. Size: small. Checked: reproduced.
 - `[ ]` **Fix 18: `patch().ignore()` and `updateFrom()` fail on MySQL with `Cannot read properties of undefined (reading 'apply')`.** Throw an error that says what isn't supported. Size: small. Checked: reproduced.
 
 To report to knex, after the fixes and with the maintainer's OK: fix 10, fix 12, fix 14, the silent second `onConflict()`, and `whereJsonObject()` comparing JSON as text on SQLite.
