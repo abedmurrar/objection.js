@@ -340,7 +340,8 @@ const FUNCTIONS: FunctionEntry[] = [
   ['yearWeek', 'YEARWEEK', 'date: FnArg, mode?: FnArg', NUM],
 
   // Aggregate functions. `fn.count()`, `fn.sum()`, `fn.avg()`, `fn.min()` and
-  // `fn.max()` already exist.
+  // `fn.max()` already exist. The `BIT_*` ones aren't portable: over no rows
+  // MySQL returns all ones for `BIT_AND()` and 0 for the others, postgres null.
   ['bitAnd', 'BIT_AND', X, DEC, { aggregate: true }],
   ['bitOr', 'BIT_OR', X, DEC, { aggregate: true }],
   ['bitXor', 'BIT_XOR', X, DEC, { aggregate: true }],
@@ -443,7 +444,7 @@ const FUNCTIONS: FunctionEntry[] = [
   ['anyValue', 'ANY_VALUE', X, ANY],
   ['binToUuid', 'BIN_TO_UUID', 'bin: FnArg, swap?: FnArg', STR],
   ['default', 'DEFAULT', 'column: FnArg', ANY],
-  ['grouping', 'GROUPING', '...exprs: FnArg[]', NUM],
+  ['grouping', 'GROUPING', '...exprs: FnArg[]', NUM, { portable: true }],
   ['inet6Aton', 'INET6_ATON', 'address: FnArg', BIN],
   ['inet6Ntoa', 'INET6_NTOA', 'address: FnArg', STR],
   ['inetAton', 'INET_ATON', 'address: FnArg', NUM],

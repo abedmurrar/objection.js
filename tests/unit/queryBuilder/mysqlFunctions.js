@@ -211,4 +211,24 @@ describe('MySQL fn helpers', () => {
       `select ROUND("a", 2), TRIM(TRAILING 'x' FROM "b") from "persons" where LENGTH("c") > 3`,
     );
   });
+
+  it('fn.grouping() should work on postgres, and the BIT_* aggregates should not', () => {
+    expect(
+      Person.query(pg)
+        .select('a', fn.grouping(ref('a')).as('total'))
+        .groupByRaw('rollup (??)', ['a'])
+        .toKnexQuery()
+        .toString(),
+    ).to.equal(`select "a", GROUPING("a") as "total" from "persons" group by rollup ("a")`);
+
+    for (const name of ['bitAnd', 'bitOr', 'bitXor']) {
+      expect(() =>
+        Person.query(pg)
+          .select(fn[name](ref('a')))
+          .toKnexQuery(),
+      ).to.throwException(
+        new RegExp(`fn\\.${name}\\(\\) is a MySQL function and can't be used with postgres`),
+      );
+    }
+  });
 });

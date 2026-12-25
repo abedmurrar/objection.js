@@ -364,7 +364,7 @@ With the reviews of the [report above](#filtered-aggregates), where each movie's
 
 ## `fn.excluded()`
 
-`fn.excluded(column)` is the value an upsert tried to insert. That's `VALUES(column)` on MySQL, and `excluded.column` on postgres and SQLite.
+`fn.excluded(column)` is the value an upsert tried to insert. That's `VALUES(column)` on MySQL, and `excluded.column` on postgres and SQLite. MySQL 8.0.19 and later have a row alias that replaces `VALUES()`, but with it, MySQL rejects a column without a table in the same update as ambiguous, so `fn.excluded()` keeps `VALUES()` and its deprecation warning. See [Upserts](./knex.md#upserts).
 
 ```js
 await MovieProducer.query()

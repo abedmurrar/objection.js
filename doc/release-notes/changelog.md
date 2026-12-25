@@ -7,6 +7,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Fixes
 
 - `orderBy(column, direction, 'first' | 'last')`, and the `nulls` of the objects of `orderBy([...])`, sorted only by whether the value is null on MySQL, MariaDB, SQLite and SQL Server, not by the column, and `desc` put the nulls on the wrong side: values 1, null, 3, 2 came back as 1, 3, 2, null. knex 3.3 compiles `order by (v is not null) desc` there. The fork now sorts by whether the value is null, then by the column. postgres, which has `nulls first` and `nulls last`, is unchanged. See [Nulls first and last](/fork/knex.md#nulls-first-and-last).
+- `fn.grouping()` works on PostgreSQL, which has `GROUPING()` with the same meaning, instead of throwing that it's a MySQL function. `fn.bitAnd()`, `fn.bitOr()` and `fn.bitXor()` still throw there: over no rows they return all ones or 0 on MySQL and `null` on PostgreSQL.
+- Upserts with `onConflict().merge()` and `merge([columns])` on MySQL 8.0.19 and later name the inserted row with a row alias, `insert ... values (...) as excluded on duplicate key update col = excluded.col`. knex writes `col = values(col)`, which MySQL deprecated in 8.0.20, with a warning on every upsert. MariaDB, older MySQL, and MySQL whose version isn't known yet keep `values(col)`. An object of updates and `fn.excluded()` keep it too, because MySQL rejects an update that names a column without a table, like `ref('hits')`, as ambiguous once the row has an alias. See [Upserts](/fork/knex.md#upserts).
 
 ## 5.13.0 (2026-12-25)
 

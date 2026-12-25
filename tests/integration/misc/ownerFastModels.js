@@ -1,12 +1,6 @@
-const v8 = require('node:v8');
 const expect = require('expect.js');
 const { Model } = require('../../../');
-
-// Whether V8 keeps `obj` in fast mode, not as a dictionary, whose properties
-// are read several times slower. A `delete` turns an object into a dictionary.
-v8.setFlagsFromString('--allow-natives-syntax');
-const hasFastProperties = new Function('obj', 'return %HasFastProperties(obj)');
-v8.setFlagsFromString('--no-allow-natives-syntax');
+const { hasFastProperties } = require('../../../testUtils/hasFastProperties');
 
 // A query whose `select()` leaves out the columns that `withGraphFetched()`
 // loads its relations by, like `select('name')` without the id, selects them

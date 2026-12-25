@@ -130,7 +130,12 @@ insert into "posters" ("movieId", "url") values (1, 'https://example.com/long-ni
 on conflict ("movieId") do update set "movieId" = excluded."movieId", "url" = excluded."url"
 returning "id", "movieId"
 
--- MySQL
+-- MySQL 8.0.19 and later
+insert into `posters` (`movieId`, `url`) values (1, 'https://example.com/long-night-2.jpg')
+as `excluded` on duplicate key update `movieId` = `excluded`.`movieId`, `url` = `excluded`.`url`,
+`id` = LAST_INSERT_ID(`posters`.`id`)
+
+-- MariaDB, and MySQL before 8.0.19
 insert into `posters` (`movieId`, `url`) values (1, 'https://example.com/long-night-2.jpg')
 on duplicate key update `movieId` = values(`movieId`), `url` = values(`url`),
 `id` = LAST_INSERT_ID(`id`)
@@ -140,6 +145,8 @@ insert into `posters` (`movieId`, `url`) values (1, 'https://example.com/long-ni
 on conflict (`movieId`) do update set `movieId` = excluded.`movieId`, `url` = excluded.`url`
 returning `id`, `movieId`
 ```
+
+On MySQL 8.0.19 and later, `merge()` and `merge([columns])` update from a row alias, `as excluded`, since 5.13.1. knex writes `values(col)`, which MySQL deprecated in 8.0.20, with a warning on every upsert. MariaDB has no row alias. The version comes from the `version` of the knex config, or from the server once knex has connected; while it isn't known, the upsert keeps `values(col)`, which works on every version. An object of updates, like `merge({ hits: ref('hits').plus(fn.excluded('hits')) })`, keeps `values(col)` too: with a row alias, MySQL rejects a column without a table, like `hits`, as ambiguous.
 
 The column in `onConflict()` needs a unique index or a primary key. Without arguments, `merge()` updates every inserted column. To only update some of them, list them, or pass an object of values:
 
