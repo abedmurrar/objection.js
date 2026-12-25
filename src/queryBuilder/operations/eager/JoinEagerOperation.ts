@@ -3,6 +3,8 @@ import { RelationJoiner } from '../../join/RelationJoiner';
 import { JoinedStaticHookArguments, hasStaticHook } from '../../StaticHookArguments';
 import { asArray } from '../../../utils/objectUtils';
 import type { Model, OperationOptions, QueryBuilder } from '../types';
+import type { TableTree } from '../../join/TableTree';
+import { warnOnce } from '../../../utils/warning';
 
 class JoinEagerOperation extends EagerOperation {
   declare joiner: RelationJoiner | null;
@@ -26,7 +28,11 @@ class JoinEagerOperation extends EagerOperation {
   }
 
   onBefore3(builder: QueryBuilder): unknown {
-    return this.configureJoiner(builder).fetchColumnInfo(builder);
+    const joiner = this.configureJoiner(builder);
+    const fetched = joiner.fetchColumnInfo(builder);
+
+    warnOnSideBySideToMany(joiner.tableTree!, builder.modelClass().name);
+    return fetched;
   }
 
   // Also configures the joiner, because a query can be built without being
@@ -151,6 +157,28 @@ class JoinEagerOperation extends EagerOperation {
 
 function usesAfterFind(modelClass: { useAfterFindInGraphs?: boolean }): boolean {
   return !!modelClass.useAfterFindInGraphs && hasStaticHook(modelClass as never, 'afterFind');
+}
+
+// Two to-many relations joined side by side multiply the rows: a person with
+// 10 pets and 10 movies comes back as 100 rows by `[pets, movies]`, and the
+// row count grows with each such relation. A warning, once for each pair of
+// paths, says to load them with `withGraphFetched()` or `fetchGraph()`
+// instead: a query that has both methods joins all of its relations. Only
+// queries that run check it, not the ones that are only built.
+function warnOnSideBySideToMany(tableTree: TableTree, modelName: string): void {
+  const paths = tableTree.findSideBySideToManyPaths();
+
+  if (paths !== null) {
+    const [a, b] = paths;
+
+    warnOnce(
+      `withGraphJoined() of ${modelName} joins the to-many relations "${a}" and "${b}" side by ` +
+        `side, so the database returns a row for each pair of their related rows: for one ` +
+        `${modelName}, 10 of each come back as 100 rows. Use withGraphFetched() for the graph, ` +
+        'or load one of them with fetchGraph() on the result, which reads each row once.',
+      'OBJECTION_JOINED_TO_MANY',
+    );
+  }
 }
 
 export { JoinEagerOperation };

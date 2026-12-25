@@ -464,6 +464,24 @@ In TypeScript, the relation expression is checked and the loaded relations are a
 
 Note that while [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) sounds more performant than [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched), both methods have very similar performance in most cases and [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) is actually much much faster in some cases where the [relationExpression](/api/types/#type-relationexpression) contains multiple many-to-many or has-many relations. The flat record list the db returns for joins can have an incredible amount of duplicate information in some cases. Transferring + parsing that data from the db to node can be very costly, even though the actual joins in the db are very fast. You shouldn't select [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) blindly just because it sounds more performant. The three rules of optimization apply here too: 1. Don't optimize 2. Don't optimize yet 3. Profile before optimizing. When you don't actually need joins, use [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched).
 
+Two to-many relations joined side by side multiply the rows. `[directedMovies, actedIn]` returns, for each person, a row for each pair of a directed movie and a movie they acted in, so a person with 10 of each comes back as 100 rows. So do `[mentor.directedMovies, actedIn]`, and `directedMovies.[actors, producers]` for each movie. A chain like `directedMovies.actors` doesn't multiply, and neither do to-one relations like `mentor` or `agency`. A query that runs such a join emits a Node.js warning, once for each pair of relations:
+
+```
+(node:4242) [OBJECTION_JOINED_TO_MANY] ObjectionWarning: withGraphJoined() of Person joins the to-many relations "directedMovies" and "actedIn" side by side, so the database returns a row for each pair of their related rows: for one Person, 10 of each come back as 100 rows. Use withGraphFetched() for the graph, or load one of them with fetchGraph() on the result, which reads each row once.
+```
+
+A query that uses `withGraphFetched()` too joins all of its relations. So when you need the join to filter by one relation, load the other one after the query with [fetchGraph](/api/model/static-methods.html#static-fetchgraph):
+
+```js
+const people = await Person.query()
+  .withGraphJoined('directedMovies')
+  .where('directedMovies.title', 'The Long Night');
+
+await Person.fetchGraph(people, 'actedIn');
+```
+
+When the rows are few and the join is what you want, turn the warning off with `node --disable-warning=OBJECTION_JOINED_TO_MANY`, or `NODE_OPTIONS=--disable-warning=OBJECTION_JOINED_TO_MANY`. A `process.on('warning')` listener receives it, with `name` `'ObjectionWarning'` and `code` `'OBJECTION_JOINED_TO_MANY'`, for example to send it to your logger.
+
 ##### Arguments
 
 | Argument           | Type                                                      | Description                                                  |

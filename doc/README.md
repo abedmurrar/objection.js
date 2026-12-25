@@ -44,6 +44,9 @@ features:
   - title: Tracing built in
     details: Every query is published on Node's diagnostics_channel with its model, relation and SQL, never its values, for OpenTelemetry and APM tools. Nothing to install or configure.
     link: /recipes/tracing
+  - title: A warning for joins that multiply rows
+    details: "withGraphJoined('[directedMovies, actedIn]') returns a row for each pair of the two relations' rows, 100 rows for 10 of each. The query emits a Node.js warning, OBJECTION_JOINED_TO_MANY, once, that names them and says how to load them."
+    link: /api/query-builder/eager-methods#withgraphjoined
   - title: Expressions without raw SQL
     details: Movie.ref('runtimeMinutes').gte(120), fn.count().filter(...), fn.case(), window functions and more, all typed.
     link: /fork/expressions

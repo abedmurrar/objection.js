@@ -59,6 +59,27 @@ class TableTree {
     return this.uidCounter++;
   }
 
+  // The paths of two joined to-many relations of which neither is below the
+  // other, like `pets` and `movies` of `[pets, movies]`, or `owner.pets` and
+  // `movies` of `[owner.pets, movies]`, or null. For each root row, the database
+  // returns a row for each pair of their related rows.
+  findSideBySideToManyPaths(): [string, string] | null {
+    const toMany = this.nodes.filter(
+      (node) => node.relation !== null && !node.relation.isOneToOne(),
+    );
+
+    // The nodes are in depth-first order, so a node comes after its ancestors.
+    for (let i = 0; i < toMany.length; ++i) {
+      for (let j = i + 1; j < toMany.length; ++j) {
+        if (!isBelow(toMany[j], toMany[i])) {
+          return [pathOf(toMany[i]), pathOf(toMany[j])];
+        }
+      }
+    }
+
+    return null;
+  }
+
   _createNodes({ expression, modelClass }: NodesArgs) {
     const rootNode = this._createRootNode({ expression, modelClass });
     this._createChildNodes({ expression, modelClass, parentNode: rootNode });
@@ -103,6 +124,27 @@ class TableTree {
       });
     });
   }
+}
+
+function isBelow(node: TableNode, ancestor: TableNode): boolean {
+  for (let parent = node.parentNode; parent !== null; parent = parent.parentNode) {
+    if (parent === ancestor) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+// The relation path of a node below the root, like `owner.pets`.
+function pathOf(node: TableNode): string {
+  const names: string[] = [];
+
+  for (let it: TableNode | null = node; it.parentNode !== null; it = it.parentNode) {
+    names.unshift(it.relationProperty!);
+  }
+
+  return names.join('.');
 }
 
 export { TableTree };
