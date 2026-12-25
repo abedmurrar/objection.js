@@ -245,6 +245,14 @@ Use it in a transaction, to read a row and then decide what to write. See [locki
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#forshare)
 
+On MySQL and MariaDB, knex writes `lock in share mode`. With [skipLocked()](#skiplocked) or [noWait()](#nowait), MySQL needs `for share` instead, and since 5.13.1 the query compiles to it there. MariaDB has no `for share` and keeps `lock in share mode`:
+
+```js
+await Movie.query().forShare().skipLocked();
+// MySQL 8: select `movies`.* from `movies` for share skip locked
+// MariaDB: select `movies`.* from `movies` lock in share mode skip locked
+```
+
 ##### Return value
 
 | Type                                | Description                        |

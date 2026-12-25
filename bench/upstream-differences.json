@@ -37,5 +37,29 @@
     "scenario": "write: upsertGraph 20 persons with pets on MySQL, 1 ms per query",
     "reason": "runs on MySQL with every client: the new rows of upsertGraph() are inserted together, instead of one query per row; the selects, updates and deletes are the same",
     "link": "doc/fork/mysql.md#batch-inserts"
+  },
+  {
+    "scenario": "execute: insert 1 row",
+    "client": "sqlite3",
+    "reason": "SQLite inserts of a row without an id read the id with returning: without it, SQLite gives the rowid, which is the id only for an integer primary key",
+    "link": "doc/api/query-builder/mutate-methods.md#insert"
+  },
+  {
+    "scenario": "write: insertGraph 50 persons with pets (validated)",
+    "client": "sqlite3",
+    "reason": "SQLite inserts of a row without an id read the id with returning: without it, SQLite gives the rowid, which is the id only for an integer primary key",
+    "link": "doc/api/query-builder/mutate-methods.md#insert"
+  },
+  {
+    "scenario": "write: upsertGraph 20 persons with pets",
+    "client": "sqlite3",
+    "reason": "SQLite inserts of a row without an id read the id with returning: without it, SQLite gives the rowid, which is the id only for an integer primary key",
+    "link": "doc/api/query-builder/mutate-methods.md#insert"
+  },
+  {
+    "scenario": "transaction: bindKnex + validated insert",
+    "client": "sqlite3",
+    "reason": "SQLite inserts of a row without an id read the id with returning: without it, SQLite gives the rowid, which is the id only for an integer primary key",
+    "link": "doc/api/query-builder/mutate-methods.md#insert"
   }
 ]
