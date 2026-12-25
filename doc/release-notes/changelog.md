@@ -7,6 +7,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Features
 
 - `static generatedColumns`: columns that the database computes, like `generated always as (lower(title)) stored`. They're read as usual and left out of every insert, update, patch, upsert and graph write, where MySQL, MariaDB, PostgreSQL and SQLite reject any value for them. Before, `$query().update()` of a fetched model sent the computed value back and failed. The soft-deletes recipe uses it for its `activeName` column on MySQL. See [generatedColumns](/api/model/static-properties.html#static-generatedcolumns).
+- `forceIndex()`, `useIndex()` and `ignoreIndex()`: MySQL and MariaDB index hints, written after the table and its alias, in selects, updates and patches. The query keeps its `` `movies`.* `` select, which `from(raw(...))` lost, so a join overwrote the model's `id` with the joined one. They throw on other databases, and in deletes and inserts. See [forceIndex()](/api/query-builder/find-methods.html#forceindex).
 
 ### Fixes
 

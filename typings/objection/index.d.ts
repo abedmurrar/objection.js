@@ -3796,6 +3796,28 @@ declare namespace Objection {
      */
     noWait: IdentityMethod<this>;
     /**
+     * MySQL and MariaDB index hint: `` from `movies` force index (`idx_year`) ``, after the table
+     * and its alias. In selects, updates and patches. Throws on other databases.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/find-methods#forceindex | forceIndex()}
+     */
+    forceIndex(...indexes: string[]): this;
+    forceIndex(indexes: readonly string[]): this;
+    /**
+     * MySQL and MariaDB index hint: `` from `movies` use index (`idx_year`) ``.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/find-methods#forceindex | forceIndex()}
+     */
+    useIndex(...indexes: string[]): this;
+    useIndex(indexes: readonly string[]): this;
+    /**
+     * MySQL and MariaDB index hint: `` from `movies` ignore index (`idx_year`) ``.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/find-methods#forceindex | forceIndex()}
+     */
+    ignoreIndex(...indexes: string[]): this;
+    ignoreIndex(indexes: readonly string[]): this;
+    /**
      * Prints the queries that the query runs, also those it starts. `debug(false)`
      * turns it off.
      */
