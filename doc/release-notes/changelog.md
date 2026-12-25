@@ -6,6 +6,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Features
 
+- `static constraintFields`, like `{ users_email_unique: 'email' }`, makes the violations of a model's unique, foreign key and check constraints a `ValidationError` on the fields, like `email: must be unique` with status 400, instead of a database error, with the database's error as its `cause`. It matches the constraint names of MySQL, MariaDB and PostgreSQL, MySQL 8's `table.name` too, and the columns that SQLite names for a unique violation. See [constraintFields](/api/model/static-properties.html#static-constraintfields).
+
+### Bug fixes
+
+- A CHECK violation on SQLite has the name of its constraint in `constraint`, as on the other databases, when the constraint has one. SQLite names it in the message, which db-errors didn't read.
+
+### Features
+
 - `static generatedColumns`: columns that the database computes, like `generated always as (lower(title)) stored`. They're read as usual and left out of every insert, update, patch, upsert and graph write, where MySQL, MariaDB, PostgreSQL and SQLite reject any value for them. Before, `$query().update()` of a fetched model sent the computed value back and failed. The soft-deletes recipe uses it for its `activeName` column on MySQL. See [generatedColumns](/api/model/static-properties.html#static-generatedcolumns).
 - `forceIndex()`, `useIndex()` and `ignoreIndex()`: MySQL and MariaDB index hints, written after the table and its alias, in selects, updates and patches. The query keeps its `` `movies`.* `` select, which `from(raw(...))` lost, so a join overwrote the model's `id` with the joined one. They throw on other databases, and in deletes and inserts. See [forceIndex()](/api/query-builder/find-methods.html#forceindex).
 

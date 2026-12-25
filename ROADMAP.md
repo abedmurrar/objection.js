@@ -63,7 +63,7 @@ MySQL and MariaDB first, then what works on every database:
 - `[ ]` **Feature 11: settings for one transaction**, like `{ settings: { 'app.tenant_id': 7, statement_timeout: '5s' } }`, sent with `set_config(name, value, true)` after `BEGIN` on PostgreSQL, for row-level security and timeouts. PostgreSQL only: MySQL has no setting that ends with the transaction. Size: small to medium. Checked: reproduced (raw only today).
 - `[ ]` **Feature 12: `whereJsonPathExists(column, path)`**, the jsonpath `@?` operator of PostgreSQL, which knex rejects. Size: small. Checked: reproduced.
 - `[ ]` **Feature 13: JSON field expressions and the `whereJson*` methods on SQLite**, with `->>`, `json_set()` and `json_each()`. They throw "only supported on postgres and mysql" today. Size: medium to large. Checked: reproduced.
-- `[ ]` **Feature 14: constraint errors as field errors.** A `UniqueViolationError` on the `users_email_unique` constraint becomes a `ValidationError` on `email`, from a map of constraint names to fields. From the report "ORM ideas from other languages" (Ecto's changesets). Size: medium. Checked: idea.
+- `[~]` **Feature 14: constraint errors as field errors.** A `UniqueViolationError` on the `users_email_unique` constraint becomes a `ValidationError` on `email`, from a map of constraint names to fields. From the report "ORM ideas from other languages" (Ecto's changesets). Size: medium. Checked: idea.
 
 Looked at on 2026-12-25 and left out, so they aren't looked at again:
 

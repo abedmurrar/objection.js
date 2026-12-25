@@ -42,8 +42,16 @@ const cases = [
     expected: { name: 'NotNullViolationError', table: 'p', column: 'name' },
   },
   {
+    // A CHECK with a name is named in the message.
     sql: "insert into `p` (`age`, `id`, `name`) values (-1, 4, 'z')",
-    text: 'CHECK constraint failed: age',
+    text: 'CHECK constraint failed: p_age_check',
+    code: 'SQLITE_CONSTRAINT_CHECK',
+    expected: { name: 'CheckViolationError', constraint: 'p_age_check' },
+  },
+  {
+    // One without a name by its expression, which isn't kept.
+    sql: "insert into `p` (`age`, `id`, `name`) values (-1, 4, 'z')",
+    text: 'CHECK constraint failed: age >= 0',
     code: 'SQLITE_CONSTRAINT_CHECK',
     expected: { name: 'CheckViolationError' },
   },
@@ -76,6 +84,7 @@ describe('wrapDbError', () => {
         expect(error.table).to.eql(expected.table);
         expect(error.columns).to.eql(expected.columns);
         expect(error.column).to.eql(expected.column);
+        expect(error.constraint).to.eql(expected.constraint);
       }
 
       expect(wrapped.nativeError).to.equal(nativeError);

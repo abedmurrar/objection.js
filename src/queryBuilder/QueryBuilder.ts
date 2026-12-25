@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream';
 import { effectiveWhereScope, hasWhereAncestor, withWhereScope } from './whereScopes';
 import { wrapDbError } from '../utils/wrapDbError';
+import { toFieldError } from '../model/constraintFields';
 
 import { raw } from './RawBuilder';
 import { createModifier } from '../utils/createModifier';
@@ -2216,7 +2217,10 @@ function handleExecuteError(builder: QueryBuilder, err: unknown): Promise<unknow
     return Promise.resolve(err.value);
   }
 
-  let promise: Promise<unknown> = Promise.reject(wrapDbError(err));
+  // A violation of one of the model's `constraintFields` is a ValidationError.
+  let promise: Promise<unknown> = Promise.reject(
+    toFieldError(builder.modelClass(), wrapDbError(err)),
+  );
 
   builder.forEachOperation(true, (op) => {
     if (op.hasOnError()) {

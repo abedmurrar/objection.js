@@ -56,6 +56,9 @@ features:
   - title: Index hints
     details: "Movie.query().forceIndex('idx_year'), useIndex() and ignoreIndex() write MySQL and MariaDB index hints after the table, in selects, updates and patches, and keep the model's own select."
     link: /api/query-builder/find-methods#forceindex
+  - title: Constraint errors as field errors
+    details: "static constraintFields = { users_email_unique: 'email' } makes a duplicate email a ValidationError on email, like the model's own validation, with the database's error as its cause."
+    link: /api/model/static-properties#static-constraintfields
   - title: Queries that stop when nobody waits
     details: "query.signal(controller.signal) stops a query and the queries it starts when the signal is aborted, like fetch(). A running query is cancelled in the database on MySQL, MariaDB and PostgreSQL."
     link: /recipes/cancelling-queries
