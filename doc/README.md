@@ -59,6 +59,9 @@ features:
   - title: The plan of a query
     details: "await query.explain({ format: 'tree' }) resolves to the rows of the database's EXPLAIN, with the values bound, on MySQL, MariaDB, PostgreSQL and SQLite. A write is explained, not run."
     link: /api/query-builder/other-methods#explain
+  - title: Lateral joins
+    details: "joinLateral() and leftJoinLateral() join a subquery that reads the rows before it, like the best reviews of each movie, on MySQL 8.0.14+ and PostgreSQL."
+    link: /api/query-builder/join-methods#joinlateral
   - title: Queries that stop when nobody waits
     details: "query.signal(controller.signal) stops a query and the queries it starts when the signal is aborted, like fetch(). A running query is cancelled in the database on MySQL, MariaDB and PostgreSQL."
     link: /recipes/cancelling-queries
