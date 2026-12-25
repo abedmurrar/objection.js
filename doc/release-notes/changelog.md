@@ -6,6 +6,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- `updateFrom()` on MySQL, MariaDB and SQLite, where knex doesn't have it, crashed with `Cannot read properties of undefined (reading 'apply')`. It now throws `updateFrom() can't be used with mysql: knex doesn't have it for that database.`, and so does any other knex method that a database lacks. `patch().ignore()` without `onConflict()` throws a clear error since #319.
+
 - `forShare().skipLocked()` and `forShare().noWait()` on MySQL compile to `for share skip locked` and `for share nowait`. knex 3.3 writes `lock in share mode skip locked`, which MySQL rejects as a syntax error: it takes a wait mode only after `for share`. MariaDB, which has no `for share` and takes the wait mode after `lock in share mode`, and a shared lock without a wait mode compile as before. See [forShare()](/api/query-builder/find-methods.md#forshare).
 - On SQLite, `insert()` of one row without an id gave the model the rowid of the row, which is the id only if the id column is an `integer primary key`. A table with another key, like a text id with a database default, got a wrong id, so `insertAndFetch()` could fetch another row and `insertGraph()` wrote the children with a wrong foreign key. Such an insert now reads the id with `returning`, as inserts of several rows already did, so it needs SQLite 3.35 or newer. An insert of a row that has its id is unchanged.
 - Many-to-many `patch()`, `update()` and `delete()` of related rows on SQLite threw `no such column: _rowid_` when the related table is `WITHOUT ROWID`. They filtered the related rows by `_rowid_`. They now filter them by the ids of the related model, as on the other databases, with row values for a composite id.

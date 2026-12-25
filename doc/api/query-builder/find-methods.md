@@ -363,7 +363,7 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#fromraw)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#updatefrom)
 
-Only works on postgres. On MySQL, MariaDB and SQLite, knex 3.3 throws `Cannot read properties of undefined (reading 'apply')` when the query is built. A join in the update works on every database: `patch().join()` compiles to `update ... inner join ... set ...` on MySQL, and to a `where id in (select ...)` subquery on the others. See [knex methods](/fork/knex.md#new-methods) for an example.
+Only works on postgres, where knex has it. On MySQL, MariaDB and SQLite it throws `updateFrom() can't be used with mysql: knex doesn't have it for that database.` when the query is built. A join in the update works on every database: `patch().join()` compiles to `update ... inner join ... set ...` on MySQL, and to a `where id in (select ...)` subquery on the others. See [knex methods](/fork/knex.md#new-methods) for an example.
 
 ```js
 await Movie.query()
