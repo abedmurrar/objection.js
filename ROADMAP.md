@@ -36,21 +36,7 @@ The goal is the fastest ORM on Node.js. Where the time of a small query goes tod
 
 So there is no hot spot of our own left in small queries. The large gain that remained was not building the same SQL again, which `static useSqlCache` (4.12.0) does for plain queries; see [the SQL cache](doc/fork/performance.md#the-sql-cache).
 
-### 5. Prepared statements for cached shapes on MySQL and MariaDB
-
-`[ ]` Size: large. Checked: measured.
-
-The SQL cache already knows which queries have a stable SQL text. Running those with the server's prepared statements (`execute()` of `mysql2` and of the `mariadb` driver) skips the server's parse and plan on each run. Measured on 2026-12-25 with `mysql2` on this machine, 10,000 runs each, two rounds:
-
-| Query | MySQL 8.4, `query()` | MySQL 8.4, `execute()` | MariaDB 10.6, `query()` | MariaDB 10.6, `execute()` |
-| --- | --- | --- | --- | --- |
-| `findById()` | 101.6 to 102.1 µs | 86.0 to 94.4 µs | 93.8 to 103.6 µs | 90.3 to 92.8 µs |
-| `IN` list of 10 ids | 122.8 to 129.6 µs | 116.5 to 122.9 µs | 127.5 to 128.5 µs | 118.9 to 122.0 µs |
-| 2 conditions, order, limit 20 | 514.5 to 520.1 µs | 509.0 to 509.6 µs | 540.9 to 542.8 µs | 524.0 to 530.7 µs |
-
-So 5% to 15% on point lookups, less on heavier queries. It's opt-in, because the binary protocol returns some types differently from the text protocol (dates, decimals, `TINYINT(1)`, numbers as strings in `LIMIT`), and each connection holds its statements up to the server's `max_prepared_stmt_count`. Before code: list every type difference with a test per type on both drivers, decide how statements are evicted, and keep knex's `query` events and timeouts working.
-
-Optimization 4, parsing JSON columns once, shipped in 5.0.0.
+Optimization 4, parsing JSON columns once, shipped in 5.0.0, and optimization 5, prepared statements for the queries of the SQL cache on MySQL and MariaDB, shipped in 5.9.0 as `static usePreparedStatements`; see [Prepared statements](doc/fork/performance.md#prepared-statements).
 
 Tried and dropped, so they aren't tried again:
 
@@ -59,6 +45,8 @@ Tried and dropped, so they aren't tried again:
 - **A cache of hook masks per class.** It cost more than it saved on queries with few operation classes.
 - **A plain-object result mode.** Measured on 2026-12-25: of the 1.04 ms that 1,000 rows took on a mocked database, 66% was `JSON.parse` of the two JSON columns, which plain objects need too. Copying the rows and creating the models was 17%, about 180 ns a row.
 - **Prebuilt query handles for `findById()` and relation loads.** Measured on 2026-12-25: a cached `findById()` takes 4.2 µs of objection's time (8.7 µs without the cache), spread so thin that the largest function is 5.5%, against about 100 µs for the query on MySQL. Prepared statements (optimization 5) save more.
+- **Fetching relations with a subquery instead of an `IN` list of keys.** Measured on 2026-12-25 on MySQL 8.4: 10% to 12% faster up to 10,000 parents, which the `IN` list fetches in one query, and slower above, where the `IN` lists run 4 at a time (20,000 parents: 90 ms against 51 ms). It also runs the parent query again inside the query of each relation.
+- **A smaller default `maxBatchSize` on MySQL.** Measured on 2026-12-25: batches of 2,500 loaded the children of 10,000 parents in half the time of one batch of 10,000, but only when each batch had its own connection. In a transaction they were about 10% slower. See [Eager loading on MySQL](doc/fork/performance.md#eager-loading-on-mysql).
 
 ## Fixes
 
@@ -118,6 +106,6 @@ Item 2, the layout of a real project (`src/`, migrations and seeds, `.env.exampl
 
 What gets picked next, across the sections, when nothing else is asked for:
 
-Optimization 5, prepared statements for cached shapes on MySQL and MariaDB.
+Nothing is planned now. The last planned item, optimization 5, shipped in 5.9.0.
 
 The examples, items 1 to 5, shipped from 5.2.5 to 2026-12-24.

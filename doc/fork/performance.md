@@ -153,6 +153,25 @@ The source is TypeScript, compiled to CommonJS by `tsc`. The compiled code does 
 
 The number of queries doesn't change: eager loading runs one query per relation in the expression for all the models, not one per model.
 
+### Batch size
+
+A relation is fetched for at most 10,000 parents a query on MySQL and MariaDB (the `maxBatchSize` graph option). A smaller batch splits a large load into more queries, which run 4 at a time. Measured on 2026-12-25 on MySQL 8.4.13 in Docker with mysql2: the children of a number of parents, 5 each, by an indexed key, with the queries alone (no models). Each cell is the median of 11 loads, as the range over 2 or 3 runs of the benchmark:
+
+| Parents | 4 at a time, batches of 500 | 2,500 | 10,000 | One at a time, batches of 500 | 2,500 | 10,000 |
+| ------: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 5.3-5.9 ms | 7.0-8.8 ms | 7.1-7.5 ms | 8.0-8.3 ms | 7.5-7.7 ms | 7.5 ms |
+| 5,000 | 18.6-20.3 ms | 22.5-25.0 ms | 32.8-35.1 ms | 41.4-42.2 ms | 35.3-35.6 ms | 32.9-33.1 ms |
+| 10,000 | 34.6-36.5 ms | 33.3-38.2 ms | 67.1-73.7 ms | 82.5-84.1 ms | 69.1-70.3 ms | 63.5-63.7 ms |
+| 30,000 | 101-120 ms | 99-141 ms | 107-146 ms | 246-247 ms | 204-205 ms | 190-194 ms |
+
+So when each query of the 4 gets its own connection of the pool, batches of 2,500 take about 30% less time for 5,000 parents and half the time for 10,000, with no clear gain at 30,000. In a transaction, which has one connection, MySQL runs the queries one at a time, and smaller batches are up to 10% slower. The default stays at 10,000, which is the fastest in a transaction and doesn't take 4 connections of the pool for one load. For large loads outside a transaction, set it on the query or the model:
+
+```js
+const people = await Person.query().withGraphFetched('actedIn', { maxBatchSize: 2500 });
+```
+
+These times need the table's statistics, which MySQL keeps for a table in use. Right after a bulk load, before `ANALYZE TABLE` or MySQL's own update of the statistics, even 1,000 parents took 34 to 39 ms 4 at a time, and batches of 500 took up to 10 times as long as one batch of 10,000.
+
 ## Graph operations in a Postgres transaction
 
 A transaction has one connection. node-postgres runs the queries of a connection one at a time, so the 4 queries that eager loading and graph writes send at once wait in pg's queue. pg 8 prints a deprecation warning when more than one waits, and pg 9 will reject them. Since 4.4.7, objection sends the queries of a Postgres transaction one at a time, which is slower because objection builds the next query only after the last one returns. With pg's pipeline mode (`connection: { ..., pipeline: true }`, pg 8.23 or later), pg sends the queries without waiting, and objection keeps sending 4 at a time.

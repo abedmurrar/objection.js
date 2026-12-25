@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Docs
+
+- [Batch size](/fork/performance.md#batch-size) measures the `maxBatchSize` of eager loading on MySQL: outside a transaction, batches of 2,500 loaded the relation of 10,000 parents in half the time and of 5,000 in about 30% less, and in a transaction they were up to 10% slower. The default stays at 10,000 parents a query.
+
 ## 5.10.0 (2026-12-25)
 
 ### Features
