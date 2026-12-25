@@ -47,8 +47,19 @@ function toDatabaseJson(model: Model, builder: QueryBuilder | undefined): ModelJ
 
   let json = toDatabaseJsonImpl(model, opt);
   json = model.$formatDatabaseJson(json);
+  json = mergeQueryProps(model, json, opt.omitFromJson, builder);
 
-  return mergeQueryProps(model, json, opt.omitFromJson, builder);
+  // The database rejects a value for a generated column, even the one it
+  // computed, and a fetched model carries that value back into its update.
+  const generated = modelClass.generatedColumns;
+
+  if (generated) {
+    for (let i = 0, l = generated.length; i < l; ++i) {
+      delete json[generated[i]];
+    }
+  }
+
+  return json;
 }
 
 function getVirtuals(opt: ToJsonOptions | undefined): boolean | string[] {

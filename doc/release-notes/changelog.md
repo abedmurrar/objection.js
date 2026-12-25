@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- `static generatedColumns`: columns that the database computes, like `generated always as (lower(title)) stored`. They're read as usual and left out of every insert, update, patch, upsert and graph write, where MySQL, MariaDB, PostgreSQL and SQLite reject any value for them. Before, `$query().update()` of a fetched model sent the computed value back and failed. The soft-deletes recipe uses it for its `activeName` column on MySQL. See [generatedColumns](/api/model/static-properties.html#static-generatedcolumns).
+
 ### Fixes
 
 - `forShare().skipLocked()` and `forShare().noWait()` on MySQL compile to `for share skip locked` and `for share nowait`. knex 3.3 writes `lock in share mode skip locked`, which MySQL rejects as a syntax error: it takes a wait mode only after `for share`. MariaDB, which has no `for share` and takes the wait mode after `lock in share mode`, and a shared lock without a wait mode compile as before. See [forShare()](/api/query-builder/find-methods.md#forshare).

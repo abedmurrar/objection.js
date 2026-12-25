@@ -4617,6 +4617,11 @@ declare namespace Objection {
     modelPaths: string[];
     jsonAttributes: readonly string[];
     virtualAttributes: readonly string[];
+    /**
+     * Columns that the database computes, like `GENERATED ALWAYS AS (...)` columns. They are read
+     * as usual and left out of every insert, update, patch, upsert and graph write.
+     */
+    generatedColumns: readonly string[] | null;
     uidProp: string;
     uidRefProp: string;
     dbRefProp: string;
@@ -4821,6 +4826,11 @@ declare namespace Objection {
     static modelPaths: string[];
     static jsonAttributes: readonly string[];
     static virtualAttributes: readonly string[];
+    /**
+     * Columns that the database computes, like `GENERATED ALWAYS AS (...)` columns. They are read
+     * as usual and left out of every insert, update, patch, upsert and graph write.
+     */
+    static generatedColumns: readonly string[] | null;
     static uidProp: string;
     static uidRefProp: string;
     static dbRefProp: string;
