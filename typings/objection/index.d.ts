@@ -261,10 +261,28 @@ declare namespace Objection {
   /**
    * The window of `over()`. Strings are column names.
    */
-  interface FnWindow {
+  type FnWindow = {
     partitionBy?: FnArg | readonly FnArg[];
     orderBy?: FnOrderBy | readonly FnOrderBy[];
-  }
+  } & (
+    | {
+        /**
+         * The frame, `[start, end]`: a negative number is that many rows before the current one,
+         * 0 the current row, a positive number after it, and `null` unbounded.
+         * `rows: [-2, 0]` is `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW`.
+         */
+        rows?: readonly [number | null, number | null];
+        range?: never;
+      }
+    | {
+        /**
+         * The frame by the value of `orderBy`, `[start, end]`, like `rows`.
+         * `range: [-5, 5]` is `RANGE BETWEEN 5 PRECEDING AND 5 FOLLOWING`.
+         */
+        range?: readonly [number | null, number | null];
+        rows?: never;
+      }
+  );
 
   /**
    * `fn.case()` and `fn.case(value)`.

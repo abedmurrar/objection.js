@@ -87,6 +87,13 @@ expectType<FunctionBuilder<number>>()(
 );
 fn.sum(Lesson.ref('order')).over({ partitionBy: [Lesson.ref('moduleId')] });
 fn.lag(Lesson.ref('order'), 1, 0).over({ orderBy: [['order', 'asc'], 'id'] });
+fn.sum(Lesson.ref('order')).over({ orderBy: 'id', rows: [-2, 0] });
+fn.sum(Lesson.ref('order')).over({ partitionBy: 'moduleId', rows: [null, null] });
+fn.avg(Lesson.ref('order')).over({ orderBy: 'order', range: [-5, 5] });
+// @ts-expect-error: rows or range, not both.
+fn.sum(Lesson.ref('order')).over({ rows: [0, 0], range: [0, 0] });
+// @ts-expect-error: the bounds are numbers or null.
+fn.sum(Lesson.ref('order')).over({ rows: ['2 preceding', 0] });
 
 // @ts-expect-error a window function needs over()
 Lesson.query().select(fn.rowNumber().as('rn'));

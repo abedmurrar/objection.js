@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- Window frames in `over()`: `rows: [start, end]` and `range: [start, end]`, like `fn.avg(ref('runtimeMinutes')).over({ orderBy: 'releaseYear', rows: [-1, 0] })` for `ROWS BETWEEN 1 PRECEDING AND CURRENT ROW`. A negative number is before the current row, 0 the current row, a positive number after it, and `null` unbounded. Only integers and `null` are accepted. On postgres, MySQL 8, MariaDB and SQLite. See [window functions](/fork/expressions.html#window-functions).
+
 ### Fixes
 
 - `forShare().skipLocked()` and `forShare().noWait()` on MySQL compile to `for share skip locked` and `for share nowait`. knex 3.3 writes `lock in share mode skip locked`, which MySQL rejects as a syntax error: it takes a wait mode only after `for share`. MariaDB, which has no `for share` and takes the wait mode after `lock in share mode`, and a shared lock without a wait mode compile as before. See [forShare()](/api/query-builder/find-methods.md#forshare).

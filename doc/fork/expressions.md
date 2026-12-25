@@ -265,6 +265,18 @@ Movie 3 has no good reviews, so `having()` leaves it out. The rows are `Review` 
 
 `over({ partitionBy, orderBy })` turns an aggregate or a window function into a window function call. Strings in `partitionBy` and `orderBy` are column names. `orderBy` takes a column, `[column, 'desc']`, or a list of them.
 
+`rows: [start, end]` or `range: [start, end]` sets the frame, the rows of the partition that the function sees. A negative number is that many rows before the current one (for `range`, that much less in the value of `orderBy`), 0 is the current row, a positive number is after it, and `null` is unbounded. They work on postgres, MySQL 8, MariaDB and SQLite. Only integers and `null` are accepted, because the bounds are written into the SQL.
+
+| Option                | SQL                                                       |
+| --------------------- | --------------------------------------------------------- |
+| `rows: [-2, 0]`       | `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW`                |
+| `rows: [null, 0]`     | `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`        |
+| `rows: [null, null]`  | `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING` |
+| `rows: [1, 3]`        | `ROWS BETWEEN 1 FOLLOWING AND 3 FOLLOWING`                |
+| `range: [-5, 5]`      | `RANGE BETWEEN 5 PRECEDING AND 5 FOLLOWING`               |
+
+Without a frame, the database's default applies: with an `orderBy`, every row up to the current one and the rows that sort the same as it.
+
 The window functions are:
 
 - `fn.rowNumber()`, `fn.rank()`, `fn.denseRank()`, `fn.percentRank()`, `fn.cumeDist()`

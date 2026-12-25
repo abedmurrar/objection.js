@@ -57,7 +57,7 @@ features:
     details: "withGraphJoined('[directedMovies, actedIn]') returns a row for each pair of the two relations' rows, 100 rows for 10 of each. The query emits a Node.js warning, OBJECTION_JOINED_TO_MANY, once, that names them and says how to load them."
     link: /api/query-builder/eager-methods#withgraphjoined
   - title: Expressions without raw SQL
-    details: Movie.ref('runtimeMinutes').gte(120), fn.count().filter(...), fn.case(), window functions and more, all typed.
+    details: Movie.ref('runtimeMinutes').gte(120), fn.count().filter(...), fn.case(), window functions with frames and more, all typed.
     link: /fork/expressions
   - title: Conditions on related joins
     details: leftJoinRelated('mentees', { on }) adds conditions to the join of the related table, so the rows can be filtered by their owner's columns and every owner stays.
