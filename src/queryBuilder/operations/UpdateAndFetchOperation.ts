@@ -1,4 +1,5 @@
 import { withWhereScope } from '../whereScopes';
+import { canFetchWithReturning } from './fetchWithReturning';
 import { DelegateOperation } from './DelegateOperation';
 import { FindByIdOperation } from './FindByIdOperation';
 import { UpdateOperation } from './UpdateOperation';
@@ -14,6 +15,10 @@ class UpdateAndFetchOperation extends DelegateOperation {
   // A query with the selects of the query, for the fetch, or `null` if it has
   // none. Set in each execution.
   declare selects: QueryBuilder | null;
+  // Whether the update returns the row with `returning *`, instead of a find
+  // query after it reading it, see `canFetchWithReturning()`. Set in each
+  // execution.
+  declare returnsRow: boolean;
 
   constructor(name: string | null, opt: OperationOptions) {
     super(name, opt);
@@ -26,6 +31,7 @@ class UpdateAndFetchOperation extends DelegateOperation {
     this.skipIdWhere = false;
     this.state = { isMerged: false };
     this.selects = null;
+    this.returnsRow = false;
   }
 
   get model(): Model {
@@ -59,7 +65,14 @@ class UpdateAndFetchOperation extends DelegateOperation {
       ? builder.emptyInstance().copyFrom(builder, selector)
       : null;
 
-    return super.onBefore3(builder, result);
+    // The update finds out here whether it has nothing to update.
+    const ret = super.onBefore3(builder, result);
+
+    // The selects of the query would need their own `returning`.
+    this.returnsRow =
+      this.selects === null && !this.delegate.hasNothingToUpdate && canFetchWithReturning(builder);
+
+    return ret;
   }
 
   onBuild(builder: QueryBuilder): void {
@@ -67,10 +80,20 @@ class UpdateAndFetchOperation extends DelegateOperation {
       builder.findById(this.id);
     }
 
+    if (this.returnsRow) {
+      builder.returning('*');
+    }
+
     super.onBuild(builder);
   }
 
   async onAfter2(builder: QueryBuilder, numUpdated: unknown): Promise<unknown> {
+    // The updated rows, as models. Not when a hook resolved the query with
+    // something else.
+    if (this.returnsRow && Array.isArray(numUpdated)) {
+      return this.mergeReturnedRow(builder, numUpdated as Model[]);
+    }
+
     const hasNothingToUpdate = this.delegate.hasNothingToUpdate;
 
     if (numUpdated == 0 && !hasNothingToUpdate) {
@@ -109,6 +132,20 @@ class UpdateAndFetchOperation extends DelegateOperation {
 
     await super.onAfter2(builder, numUpdated);
     return fetched ? this.model : undefined;
+  }
+
+  async mergeReturnedRow(builder: QueryBuilder, rows: Model[]): Promise<unknown> {
+    const returned = rows.length !== 0 ? rows[0] : undefined;
+
+    if (returned) {
+      this.model.$set(returned);
+      this.state.isMerged = true;
+    }
+
+    // The `afterUpdate` hooks get the number of updated rows, as without
+    // `returning`.
+    await super.onAfter2(builder, rows.length);
+    return returned ? this.model : undefined;
   }
 
   // The find operation of the delegate keeps its filters, e.g. the ones that
