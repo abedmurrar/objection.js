@@ -9,6 +9,7 @@ The fork can build conditions, comparisons and arithmetic without raw SQL. Every
 | Method                                                      | SQL                                                                                                                 |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `eq(value)`, `ne(value)`                                    | `(a = value)`, `(a <> value)`. `eq(null)` is `IS NULL` and `ne(null)` is `IS NOT NULL`, as in `where(column, null)` |
+| `isDistinctFrom(value)`, `isNotDistinctFrom(value)`         | Comparisons where `null` is a value. See [null-safe comparisons](#null-safe-comparisons)                             |
 | `gt(value)`, `gte(value)`, `lt(value)`, `lte(value)`        | `(a > value)`, `(a >= value)`, ...                                                                                  |
 | `in(values)`, `notIn(values)`                               | `(a IN (...))`. Takes an array or a subquery. `in([])` matches nothing                                              |
 | `like(pattern)`, `between(min, max)`                        | `(a LIKE pattern)`, `(a BETWEEN min AND max)`                                                                       |
@@ -93,6 +94,25 @@ const empty = await Review.query().where(Review.ref('body').isBlank());
 - Conditions are booleans on postgres, and `0` or `1` on MySQL and SQLite.
 - Expressions don't trigger the [where-scope grouping](./breaking-changes.md#orwhere-no-longer-escapes-the-conditions-objection-adds) unless their arguments contain raw SQL.
 - In TypeScript, values are checked against the type of the column: `Movie.ref('releaseYear').eq('2024')` is an error when `releaseYear` is a number. Dates can also be compared with strings.
+
+## Null-safe comparisons
+
+In SQL, a comparison with `null` is `null`, so `ne(7.5)` and `whereNot('rating', 7.5)` leave out the rows where `rating` is null, and `eq(ref('b'))` doesn't match two nulls. `isDistinctFrom(value)` and `isNotDistinctFrom(value)` compare `null` as a value: two nulls are equal, and `null` differs from everything else.
+
+| Method                       | MySQL and MariaDB   | SQLite       | PostgreSQL and others          |
+| ---------------------------- | ------------------- | ------------ | ------------------------------ |
+| `a.isDistinctFrom(b)`        | `(NOT (a <=> b))`   | `(a IS NOT b)` | `(a IS DISTINCT FROM b)`     |
+| `a.isNotDistinctFrom(b)`     | `(a <=> b)`         | `(a IS b)`   | `(a IS NOT DISTINCT FROM b)`   |
+
+The SQL is picked when the query is built, so the same expression works on each database.
+
+```js
+// The movies whose rating isn't 7.5, including the ones without a rating.
+await Movie.query().where(Movie.ref('rating').isDistinctFrom(7.5));
+
+// The reviews whose score didn't change, also when both are null.
+await Review.query().where(ref('score').isNotDistinctFrom(ref('previousScore')));
+```
 
 ## `fn.case()`
 

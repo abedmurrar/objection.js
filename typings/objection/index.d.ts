@@ -328,6 +328,28 @@ declare namespace Objection {
      * `<> value`. `ne(null)` is `IS NOT NULL`.
      */
     ne<S extends Typed>(this: S, value: CompareValue<S['~type']>): FunctionBuilder<SqlBoolean>;
+    /**
+     * A comparison where `null` is a value: true where the two differ, also when only one is
+     * `null`, which `ne()` and `whereNot()` leave out. `NOT (a <=> b)` on MySQL and MariaDB,
+     * `a IS NOT b` on SQLite and `a IS DISTINCT FROM b` elsewhere.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/fork/expressions#null-safe-comparisons | Null-safe comparisons}
+     */
+    isDistinctFrom<S extends Typed>(
+      this: S,
+      value: CompareValue<S['~type']>,
+    ): FunctionBuilder<SqlBoolean>;
+    /**
+     * A comparison where `null` is a value: true where the two are equal, also when both are
+     * `null`. `a <=> b` on MySQL and MariaDB, `a IS b` on SQLite and `a IS NOT DISTINCT FROM b`
+     * elsewhere.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/fork/expressions#null-safe-comparisons | Null-safe comparisons}
+     */
+    isNotDistinctFrom<S extends Typed>(
+      this: S,
+      value: CompareValue<S['~type']>,
+    ): FunctionBuilder<SqlBoolean>;
     gt<S extends Typed>(this: S, value: CompareValue<S['~type']>): FunctionBuilder<SqlBoolean>;
     gte<S extends Typed>(this: S, value: CompareValue<S['~type']>): FunctionBuilder<SqlBoolean>;
     lt<S extends Typed>(this: S, value: CompareValue<S['~type']>): FunctionBuilder<SqlBoolean>;

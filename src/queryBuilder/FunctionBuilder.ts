@@ -430,4 +430,35 @@ Object.defineProperties(FunctionBuilder.prototype, {
   },
 });
 
-export { FunctionBuilder, fn };
+// `a.isDistinctFrom(b)` and `a.isNotDistinctFrom(b)`: comparisons where `null`
+// is a value, equal to `null` and different from the rest. Each database writes
+// them its own way, so the SQL is picked once the database is known.
+class DistinctFromBuilder extends FunctionBuilder {
+  declare _distinct: boolean;
+
+  toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
+    this._sql = distinctFromSql(builder.unsafeKnex(), this._distinct);
+    return super.toKnexRaw(builder);
+  }
+}
+
+function distinctFromSql(knex: unknown, distinct: boolean): string {
+  if (isMySql(knex)) {
+    // The null-safe equality of MySQL and MariaDB, which have no `IS DISTINCT FROM`.
+    return distinct ? '(NOT (? <=> ?))' : '(? <=> ?)';
+  } else if (isSqlite(knex)) {
+    // SQLite's `IS` compares like `IS NOT DISTINCT FROM`, which it has only
+    // since 3.39.
+    return distinct ? '(? IS NOT ?)' : '(? IS ?)';
+  }
+
+  return distinct ? '(? IS DISTINCT FROM ?)' : '(? IS NOT DISTINCT FROM ?)';
+}
+
+function distinctFrom(left: unknown, right: unknown, distinct: boolean): FunctionBuilder {
+  const builder = new DistinctFromBuilder(distinctFromSql(null, distinct), [left, right]);
+  builder._distinct = distinct;
+  return builder;
+}
+
+export { FunctionBuilder, fn, distinctFrom };

@@ -323,6 +323,23 @@ describe('expressions', () => {
     );
   });
 
+  it('isDistinctFrom() and isNotDistinctFrom() for each database', () => {
+    const distinct = () => ref('a').isDistinctFrom(ref('b'));
+    const same = () => ref('a').isNotDistinctFrom(1);
+
+    expect(expr(distinct())).to.equal('(NOT (`a` <=> `b`))');
+    expect(expr(same())).to.equal('(`a` <=> 1)');
+    expect(expr(distinct(), sqlite)).to.equal('(`a` IS NOT `b`)');
+    expect(expr(same(), sqlite)).to.equal('(`a` IS 1)');
+    expect(expr(distinct(), pg)).to.equal('("a" IS DISTINCT FROM "b")');
+    expect(expr(same(), pg)).to.equal('("a" IS NOT DISTINCT FROM 1)');
+
+    // The same expression, built for two databases.
+    const both = ref('a').isDistinctFrom(null).not();
+    expect(expr(both, pg)).to.equal('(NOT ("a" IS DISTINCT FROM NULL))');
+    expect(expr(both)).to.equal('(NOT (NOT (`a` <=> NULL)))');
+  });
+
   it('fn.excluded()', () => {
     const merge = {
       type: fn.case().when(ref('type').eq('owner'), ref('type')).else(fn.excluded('type')),
