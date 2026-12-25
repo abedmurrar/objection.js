@@ -650,8 +650,7 @@ queryBuilder = queryBuilder.delete();
 
 Creates a delete query.
 
-The return value of the query will be the number of deleted rows. if you're using Postgres
-and want to get the deleted rows, _take a look at [this recipe](/recipes/returning-tricks.html)_.
+The return value of the query will be the number of deleted rows. With [returning()](/api/query-builder/find-methods.html#returning), it's the deleted rows as models instead, on Postgres, SQLite 3.35 or newer, and MariaDB with knex's `mariadb` client. See [this recipe](/recipes/returning-tricks.html).
 
 Also see [deleteById](/api/query-builder/mutate-methods.html#deletebyid).
 
