@@ -379,6 +379,8 @@ Some functions have keywords in their syntax. Their helpers take the keyword as 
 
 Helpers for functions that only exist on MySQL throw when used with another database. Standard functions like `fn.round()`, `fn.length()` and `fn.trim()` work everywhere, and so does `fn.grouping()`, which PostgreSQL has too, for `group by rollup (...)` (MariaDB doesn't). `fn.bitAnd()`, `fn.bitOr()` and `fn.bitXor()` stay MySQL-only: over no rows MySQL returns all ones for `BIT_AND()` and 0 for the others, where PostgreSQL returns `null`.
 
+SQLite lacks 20 of the portable helpers, which PostgreSQL has: `fn.ascii()`, `fn.bitLength()`, `fn.charLength()`, `fn.characterLength()`, `fn.left()`, `fn.right()`, `fn.lpad()`, `fn.rpad()`, `fn.repeat()`, `fn.reverse()`, `fn.cot()`, `fn.stddev()`, `fn.stddevPop()`, `fn.stddevSamp()`, `fn.variance()`, `fn.varPop()`, `fn.varSamp()`, `fn.greatest()`, `fn.least()` and `fn.md5()`. On SQLite they throw `fn.lpad() doesn't exist on SQLite.` when the query is built, instead of failing in the database with `no such function`. The typings mark them "portable, not on SQLite". For `greatest()` and `least()`, SQLite's `max()` and `min()` of several arguments do the same: `fn('max', a, b)`.
+
 In TypeScript, the helpers check the number of arguments and type the result as `FunctionBuilder<T>`. The expression methods use that type to check values: `fn.timestampDiff('day', a, b).gt('30')` is an error. See [TypeScript](./typescript.md#typed-fn-and-ref).
 
 ## Database errors

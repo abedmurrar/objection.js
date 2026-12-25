@@ -919,9 +919,36 @@ const MARIADB_UNSUPPORTED: Partial<Record<string, MariaDbCheck>> = {
       : null,
 };
 
+// The portable helpers that SQLite doesn't have: SQLite 3.52 rejects them with
+// `no such function`. Postgres has them. A query built for SQLite throws
+// instead of sending them.
+const SQLITE_UNSUPPORTED: ReadonlySet<string> = new Set([
+  'ascii',
+  'bitLength',
+  'charLength',
+  'characterLength',
+  'left',
+  'right',
+  'lpad',
+  'rpad',
+  'repeat',
+  'reverse',
+  'cot',
+  'stddev',
+  'stddevPop',
+  'stddevSamp',
+  'variance',
+  'varPop',
+  'varSamp',
+  'greatest',
+  'least',
+  'md5',
+]);
+
 export {
   FUNCTIONS,
   MARIADB_UNSUPPORTED,
+  SQLITE_UNSUPPORTED,
   buildOrderBy,
   INTERVAL_UNITS,
   TIMESTAMP_UNITS,
