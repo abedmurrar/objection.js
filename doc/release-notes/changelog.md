@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.11.0 (2026-12-25)
+
 ### Features
 
 - [signal()](/api/query-builder/other-methods.md#signal) stops a query when its `AbortSignal` is aborted, like `fetch()`, and rejects with `signal.reason`. A running query is cancelled in the database on MySQL, MariaDB (both drivers) and PostgreSQL with `pg`, with `KILL QUERY` or `pg_cancel_backend()`; a `sleep(2)` aborted after 200 ms rejected after 208 to 219 ms on all four, and left nothing running on the server. On SQLite the query finishes, then rejects. The signal reaches the queries that a query starts, like those of `withGraphFetched()`, `insertGraph()` and `resultSize()`, and the ones that haven't started don't run. `stream()` ends its query. The connection of a cancelled query is closed instead of being lent again. Queries without a signal run as before. New recipe: [Cancelling queries](/recipes/cancelling-queries.md).
