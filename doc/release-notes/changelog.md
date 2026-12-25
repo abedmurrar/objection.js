@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- `explain(options)` resolves to the plan of a query: the rows of `EXPLAIN` on MySQL, MariaDB and PostgreSQL, and of `EXPLAIN QUERY PLAN` on SQLite, with the values bound, on the query's connection or transaction. `{ analyze: true }` runs the query (selects only) and `{ format: 'tree' }` picks one of the database's formats. A write is explained, not run. See [explain()](/api/query-builder/other-methods.html#explain).
+
 ### Fixes
 
 - `forShare().skipLocked()` and `forShare().noWait()` on MySQL compile to `for share skip locked` and `for share nowait`. knex 3.3 writes `lock in share mode skip locked`, which MySQL rejects as a syntax error: it takes a wait mode only after `for share`. MariaDB, which has no `for share` and takes the wait mode after `lock in share mode`, and a shared lock without a wait mode compile as before. See [forShare()](/api/query-builder/find-methods.md#forshare).

@@ -169,7 +169,7 @@ for (const row of catalog) {
 
 ## Keeping reports fast
 
-- Index the columns that you filter and group by.
+- Index the columns that you filter and group by, and check that the database uses them: `await query.explain()` resolves to the plan. See [explain()](/api/query-builder/other-methods.md#explain).
 - Let the database add. Loading 100,000 reviews to average them in JavaScript sends and builds 100,000 models.
 - To send a long report as a file, [stream](/recipes/streaming.md) its rows.
 
