@@ -6,6 +6,7 @@ import {
 import { isSqlite, isMsSql } from '../utils/knexUtils';
 
 import { KnexOperation } from './operations/KnexOperation';
+import { ForShareOperation } from './operations/ForShareOperation';
 import { checkSignal } from './abortSignal';
 import { checkSqlTags, mergeSqlTags } from './sqlTags';
 import { expression } from './expressions';
@@ -50,7 +51,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   forShare(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('forShare'), lockTables(args));
+    return this.addOperation(new ForShareOperation('forShare'), lockTables(args));
   }
 
   forNoKeyUpdate(...args: unknown[]): this {
