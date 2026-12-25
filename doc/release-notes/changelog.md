@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- `fn.grouping()` works on PostgreSQL, which has `GROUPING()` with the same meaning, instead of throwing that it's a MySQL function. `fn.bitAnd()`, `fn.bitOr()` and `fn.bitXor()` still throw there: over no rows they return all ones or 0 on MySQL and `null` on PostgreSQL.
+
 ### Features
 
 - [Model.replicas()](/api/model/static-methods.md#static-replicas) gives a model class the knex instances of read replicas of its database. A query that only reads runs on a replica, and the replicas take turns. Everything else runs on the primary, the class's `knex()`: writes, the queries that a write starts, like the fetch of `insertAndFetch()` and the reads of `upsertGraph()`, reads that lock rows with `forUpdate()` and the like, transactions, and queries with a knex instance of their own. Subclasses inherit the replicas, unless they have a knex instance of their own, like classes bound with `bindKnex()`. For reads right after a write, [usePrimary()](/api/query-builder/other-methods.md#useprimary) runs a query and the queries it starts on the primary, and [withPrimary(fn)](/api/objection/#withprimary) every query of a function, also after awaits, with Node's `AsyncLocalStorage`. Classes without replicas run as before. New recipe: [Read replicas](/recipes/read-replicas.md).
