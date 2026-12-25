@@ -28,6 +28,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `fn.grouping()` works on PostgreSQL, which has `GROUPING()` with the same meaning, instead of throwing that it's a MySQL function. `fn.bitAnd()`, `fn.bitOr()` and `fn.bitXor()` still throw there: over no rows they return all ones or 0 on MySQL and `null` on PostgreSQL.
 - Upserts with `onConflict().merge()` and `merge([columns])` on MySQL 8.0.19 and later name the inserted row with a row alias, `insert ... values (...) as excluded on duplicate key update col = excluded.col`. knex writes `col = values(col)`, which MySQL deprecated in 8.0.20, with a warning on every upsert. MariaDB, older MySQL, and MySQL whose version isn't known yet keep `values(col)`. An object of updates and `fn.excluded()` keep it too, because MySQL rejects an update that names a column without a table, like `ref('hits')`, as ambiguous once the row has an alias. See [Upserts](/fork/knex.md#upserts).
 
+### Internal
+
+- A test checks the plans of the SQL of eager loading (has-many, belongs-to-one, many-to-many, composite keys and `limitPerParent()`), `page()` and `cursorPage()` on MySQL and MariaDB for 10, 1,000 and 10,000 keys, and fails when a table is read in full. See [Query plans](/fork/performance.html#query-plans).
+
+
 ## 5.13.0 (2026-12-25)
 
 ### Features
