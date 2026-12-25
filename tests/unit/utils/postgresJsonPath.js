@@ -216,20 +216,25 @@ describe('postgresJsonPath', () => {
       const native = (query) => query.toKnexQuery().toSQL().toNative();
 
       expect(native(TestModel.query(sqlite).where(ref('data:a.b').castInt(), 1))).to.eql({
-        sql: 'select `Model`.* from `Model` where CAST(json_extract(`data`, ?) AS integer) = ?',
-        bindings: ['$."a"."b"', 1],
+        sql: "select `Model`.* from `Model` where CAST(json_extract(`data`, '$.a.b') AS integer) = ?",
+        bindings: [1],
       });
       expect(native(TestModel.query(sqlite).select(ref('data:a').castJson().as('a')))).to.eql({
-        sql: 'select (`data` -> ?) as `a` from `Model`',
-        bindings: ['$."a"'],
+        sql: "select (`data` -> '$.a') as `a` from `Model`",
+        bindings: [],
+      });
+      // A key that isn't a plain identifier is quoted, and the path bound.
+      expect(native(TestModel.query(sqlite).where(ref("data:['a b']").castText(), 'x'))).to.eql({
+        sql: 'select `Model`.* from `Model` where CAST(json_extract(`data`, ?) AS text) = ?',
+        bindings: ['$."a b"', 'x'],
       });
       expect(native(TestModel.query(sqlite).patch({ 'data:a[0]': { x: 1 } }))).to.eql({
         sql: 'update `Model` set `data` = json_set(COALESCE(`data`, json_object()), ?, json(?))',
-        bindings: ['$."a"[0]', '{"x":1}'],
+        bindings: ['$.a[0]', '{"x":1}'],
       });
       expect(native(TestModel.query(sqlite).whereJsonIsArray('data:tags'))).to.eql({
         sql: "select `Model`.* from `Model` where (json_type(`data`, ?) = 'array')",
-        bindings: ['$."tags"'],
+        bindings: ['$.tags'],
       });
       expect(native(TestModel.query(sqlite).whereJsonSupersetOf('data', { tags: ['x'] }))).to.eql({
         sql:
