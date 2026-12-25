@@ -50,6 +50,9 @@ features:
   - title: Reads on replicas, writes on the primary
     details: "Model.replicas(replica) sends the queries that only read to read replicas and keeps writes, locking reads and transactions on the primary. usePrimary() and withPrimary(fn) read your own writes."
     link: /recipes/read-replicas
+  - title: JSON paths
+    details: "whereJsonPathExists('data', '$.studio.city') finds the rows with a value at a JSON path: @? on PostgreSQL, with jsonpath filters, json_contains_path() on MySQL and MariaDB, json_type() on SQLite."
+    link: /api/query-builder/find-methods#wherejsonpathexists
   - title: Queries that stop when nobody waits
     details: "query.signal(controller.signal) stops a query and the queries it starts when the signal is aborted, like fetch(). A running query is cancelled in the database on MySQL, MariaDB and PostgreSQL."
     link: /recipes/cancelling-queries

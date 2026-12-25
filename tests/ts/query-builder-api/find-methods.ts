@@ -273,6 +273,12 @@ import { Person } from '../fixtures/person';
 
   await Person.query().orWhereJsonNotObject('additionalData');
 
+  await Person.query().whereJsonPathExists('detailsJsonColumn', '$.address.city');
+  await Person.query()
+    .where('id', 1)
+    .orWhereJsonPathExists(Person.ref('detailsJsonColumn'), '$.tags[0]');
+  // @ts-expect-error: the path is one string.
+  await Person.query().whereJsonPathExists('detailsJsonColumn', ['address', 'city']);
   await Person.query().whereJsonHasAny('additionalData', 'foo');
   await Person.query().whereJsonHasAny('additionalData', ['foo', 'bar']);
 

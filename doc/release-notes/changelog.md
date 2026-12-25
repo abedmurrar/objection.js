@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- `whereJsonPathExists(column, path)` and `orWhereJsonPathExists()` find the rows whose JSON has a value at a JSON path, like `$.studio.city`, JSON `null` included: `@?` on PostgreSQL, where the path can filter, like `$.tags[*] ? (@ == "horror")`, `json_contains_path()` on MySQL and MariaDB, and `json_type()` on SQLite. The path is bound. See [whereJsonPathExists()](/api/query-builder/find-methods.html#wherejsonpathexists).
+
 ### Fixes
 
 - `forShare().skipLocked()` and `forShare().noWait()` on MySQL compile to `for share skip locked` and `for share nowait`. knex 3.3 writes `lock in share mode skip locked`, which MySQL rejects as a syntax error: it takes a wait mode only after `for share`. MariaDB, which has no `for share` and takes the wait mode after `lock in share mode`, and a shared lock without a wait mode compile as before. See [forShare()](/api/query-builder/find-methods.md#forshare).
