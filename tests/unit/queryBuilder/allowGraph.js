@@ -134,6 +134,23 @@ describe('allowGraph() with expressions that have no children', () => {
     });
   }
 
+  it('should reject another relation with the name of an allowed one', async () => {
+    for (const allowed of ['sequel', 'sequel.*', 'sequel.^', 'sequel.sequel']) {
+      for (const expr of [
+        'secret as sequel',
+        'secret as sequel.*',
+        'secret as sequel.^',
+        { sequel: { $relation: 'secret' } },
+        { sequel: { $relation: 'secret', $allRecursive: true } },
+      ]) {
+        for (const method of ['withGraphFetched', 'withGraphJoined']) {
+          const query = () => Movie.query().allowGraph(allowed)[method](expr);
+          expect((await expectRejected(query)).type).to.equal('UnallowedRelation');
+        }
+      }
+    }
+  });
+
   it('should reject the count of a query that joins them', async () => {
     for (const expr of NOT_ALLOWED) {
       const query = () => Movie.query().allowGraph('sequel').withGraphJoined(expr);

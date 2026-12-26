@@ -163,11 +163,17 @@ class RelationExpression {
     expr = RelationExpression.create(expr);
 
     if (this.node.$allRecursive) {
-      return true;
+      // `a.*` contains every relation below `a`, but not `b as a`, which is
+      // another relation with the same name.
+      return (
+        this.node.$relation === null ||
+        this.recursionDepth > 0 ||
+        this.node.$relation === expr.node.$relation
+      );
     }
 
     if (expr.node.$allRecursive) {
-      return this.node.$allRecursive;
+      return false;
     }
 
     if (this.node.$relation !== expr.node.$relation) {
@@ -175,7 +181,7 @@ class RelationExpression {
     }
 
     if (expr.maxRecursionDepth > 0) {
-      return this.node.$allRecursive || remainingLevels(this) >= remainingLevels(expr);
+      return remainingLevels(this) >= remainingLevels(expr);
     }
 
     for (const childName of expr.node.$childNames) {
