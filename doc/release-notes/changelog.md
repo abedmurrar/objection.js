@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.14.0 (2026-12-26)
+
 ### Features
 
 - On PostgreSQL, `findByIds()`, `whereInComposite()` of one column, and the queries of eager loading, relating and unrelating write a list of two or more numbers or strings as `column = any(?)` with one array, instead of `column in (?, ?, ...)` with a placeholder for each value. postgres plans both the same way, with less to parse: `findByIds()` of 100 ids took 256 µs instead of 299 µs, 1,000 ids 1,192 µs instead of 1,738 µs, and `withGraphFetched('pets')` of 1,000 owners 4,665 µs instead of 5,116 µs, on a local PostgreSQL 18. With `useSqlCache`, the array is the same SQL for any length, so it isn't padded and isn't limited to 512 values: 100 ids took 243 µs instead of 323 µs. One value stays `in (?)`, which postgres turns into `= ?`. Values of mixed types, booleans, dates and `bigint`s keep the `IN` list, and so do the other databases. A `whereIn()` that you write yourself is unchanged. See [What is faster](/fork/performance.html#what-is-faster).
