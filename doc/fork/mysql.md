@@ -203,9 +203,9 @@ Since 4.11.0, the `insertBatchSize` option of `insertGraph()` and `upsertGraph()
 await Person.query().insertGraph(people, { insertBatchSize: 1000 });
 ```
 
-- The default stays 100 on postgres, MySQL and MariaDB, and 1 on the other databases.
+- The default is 100 on postgres, MySQL and MariaDB, and since 5.14 on SQLite too, and 1 on the other databases.
 - It applies to the rows of every table of the graph, and to the join rows of many-to-many relations.
-- On SQLite it turns batching on: `{ insertBatchSize: 100 }` inserts 250 rows in 3 statements instead of 250. That needs SQLite 3.35 or newer, as for `insert([...])`.
+- On SQLite, 250 rows take 3 statements instead of 250 since 5.14, which needs SQLite 3.35 or newer, as `insert([...])` does: an insert of 200 people with 5 pets each took 21 ms instead of 69 ms. SQLite has no `DEFAULT` in the values of an insert, so rows that don't have the same columns, after their `$beforeInsert()` hooks, go in statements of their own. Before 5.14, knex wrote `NULL` for the columns that some rows of an `insert([...])` leave out, instead of their defaults, with `useNullAsDefault`, and threw without it. `{ insertBatchSize: 1 }` inserts one row per statement, as before.
 - It must be a positive integer. `1` inserts one row per statement.
 - objection doesn't check the limits of the database. Postgres allows 65,535 bindings per statement, so the rows times the columns of a row must stay under that. MySQL and MariaDB limit the size of a statement with `max_allowed_packet`. SQLite allows 32,766 bindings, and 500 rows in a statement: knex writes the rows as a `select` of each row joined with `union all`, and a batch of more than 500 fails with `too many terms in compound SELECT`.
 

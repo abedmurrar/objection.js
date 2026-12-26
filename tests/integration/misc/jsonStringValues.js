@@ -178,6 +178,19 @@ module.exports = (session) => {
       expect((await Post.query().findById(1)).meta).to.equal('123');
     });
 
+    // Merging the returned row called `onAfter1()` of the many-to-many insert
+    // a second time, which inserted the join row twice.
+    it('should insert one join row for a row inserted through a many-to-many relation', async () => {
+      const post = await Post.query().findById(3);
+      const comment = await post.$relatedQuery('linkedComments').insert({ id: 50, meta: 'x' });
+
+      expect(comment.meta).to.equal('x');
+      expect(await knex('jsv_post_comment').where({ postId: 3, commentId: 50 })).to.have.length(1);
+
+      await knex('jsv_post_comment').where('commentId', 50).delete();
+      await Comment.query().deleteById(50);
+    });
+
     if (session.isPostgres()) {
       it('should read the values that an insert returns as they were written', async () => {
         const posts = await Post.query()

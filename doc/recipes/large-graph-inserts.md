@@ -1,6 +1,6 @@
 # Inserting large graphs
 
-[insertGraph()](/api/query-builder/mutate-methods.html#insertgraph) writes the rows of each table of a graph with as few insert statements as it can: one statement for up to 100 rows on Postgres, MySQL and MariaDB, and one statement per row on SQLite. For an import of thousands of rows, the number of statements is most of the time it takes, and the `insertBatchSize` option sets it. The examples use the [example schema](/guide/example-schema.md).
+[insertGraph()](/api/query-builder/mutate-methods.html#insertgraph) writes the rows of each table of a graph with as few insert statements as it can: one statement for up to 100 rows on Postgres, MySQL, MariaDB and SQLite. For an import of thousands of rows, the number of statements is most of the time it takes, and the `insertBatchSize` option sets it. The examples use the [example schema](/guide/example-schema.md).
 
 ## An import
 
@@ -22,7 +22,7 @@ await Movie.transaction(async (trx) => {
 });
 ```
 
-With the default of 100 rows, that's 10 statements for the movies and 50 for the reviews on Postgres and MySQL. With `insertBatchSize: 500`, it's 2 and 10. On SQLite, the default is 6,000 statements, and `insertBatchSize: 500` makes it 12 too.
+With the default of 100 rows, that's 10 statements for the movies and 50 for the reviews. With `insertBatchSize: 500`, it's 2 and 10. On SQLite, a graph insert wrote one row per statement before 5.14, 6,000 statements here. Rows that don't have the same columns go in statements of their own there, see [the batch size of graph inserts](/fork/mysql.md#the-batch-size-of-graph-inserts).
 
 Run large inserts in a transaction: a failure in the middle then leaves nothing half written.
 

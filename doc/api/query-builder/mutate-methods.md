@@ -21,7 +21,11 @@ properties - see [this recipe](/recipes/returning-tricks.html) for some examples
 Batch inserts work on all databases. Postgres, SQL Server and SQLite return the
 ids of all inserted rows. On SQLite, an insert of rows without an id reads the ids with
 `returning`, which needs SQLite 3.35 or newer: without it, SQLite gives the rowid, which is the
-id only for an `integer primary key`. MySQL only
+id only for an `integer primary key`. SQLite has no `DEFAULT` in the values of an insert, so
+since 5.14, rows that don't all have the same columns are inserted in one statement for each set
+of columns, so that the columns a row leaves out get their defaults. The models come back in the
+order you gave them, each with the id of its row, but the ids follow the statements: in
+`[{ name: 'a' }, { name: 'b', age: 3 }, { name: 'c' }]`, `c` gets id 2 and `b` id 3. MySQL only
 returns the id of the first row, so objection computes the other ids. InnoDB gives the rows of
 one multi-row insert consecutive ids, `@@auto_increment_increment` apart. On MySQL:
 
