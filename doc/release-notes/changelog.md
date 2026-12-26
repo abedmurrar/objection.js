@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- A `?` in a column name or an alias stays a `?` on PostgreSQL. knex sends `$1`, `$2` and so on in place of each `?` of the SQL, also one inside a quoted name, so `select('name as n?x')` came back with the key `n$1x`, a query with a value in it failed with `could not determine data type of parameter $1`, and a column named `a?b` couldn't be inserted, patched, filtered or sorted. objection gives each `?` of a quoted name a backslash when the query runs, which knex takes away again. A `?` in a string of raw SQL is still a value, as knex documents, and knex's schema builder still makes a column `a$1b` of `a?b`. Found by the test of hostile names. See [a ? in a name on PostgreSQL](/fork/knex.md#a-in-a-name-on-postgresql).
+
 ### Docs
 
 - [Compared with other ORMs](/fork/performance.md#compared-with-other-orms) has the results of 5.14.0, from 5 rounds on MySQL 8.4 against the same versions of the other contenders as the run of 5.2.5. The fork found a row by id 9% faster than objection.js 3.1.5 and in 1.26 times knex's time, and was again the fastest ORM at finds and at eager loading.
