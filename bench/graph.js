@@ -29,6 +29,11 @@ const {
 const TABLES = ['bench_graph_toy', 'bench_graph_pet', 'bench_graph_person'];
 const INSERT_GRAPH = 'objection: insertGraph()';
 const UPSERT_GRAPH = 'objection: upsertGraph(), every row changed';
+const UPSERT_GRAPHS = 'objection: upsertGraph() of 10 persons, every row changed';
+const PATCHES = 'objection: patch() of the same 7 rows, one at a time';
+const PATCH_MANY = 'objection: patchMany() of the same 7 rows, per table';
+const PATCHES_70 = 'objection: patch() of 70 rows, one at a time';
+const PATCH_MANY_70 = 'objection: patchMany() of 70 rows, per table';
 const FETCH_GRAPH = 'objection: withGraphFetched(), 1 person';
 const FETCH_GRAPHS = 'objection: withGraphFetched(), 100 persons';
 
@@ -112,6 +117,31 @@ async function worker(lib, isFirst) {
   const storedIds = stored.map((person) => person.id);
   let changes = 0;
 
+  // The updates that an `upsertGraph()` of the rows sends, and the same ones in
+  // a statement per table.
+  const patchEach = (tables) =>
+    Person.transaction(async (trx) => {
+      for (const [modelClass, rows] of tables) {
+        for (const { id, ...row } of rows) {
+          await modelClass.query(trx).findById(id).patch(row);
+        }
+      }
+    });
+  const patchTables = (tables) =>
+    Person.transaction(async (trx) => {
+      for (const [modelClass, rows] of tables) {
+        await modelClass.query(trx).patchMany(rows);
+      }
+    });
+  const rowsOf = (persons) => {
+    const pets = persons.flatMap((person) => person.pets);
+    return [
+      [Person, persons.map(({ pets, ...row }) => row)],
+      [Pet, pets.map(({ toys, ...row }) => row)],
+      [Toy, pets.flatMap((pet) => pet.toys)],
+    ];
+  };
+
   const ops = {
     'knex: 3 inserts': () =>
       knex.transaction(async (trx) => {
@@ -139,6 +169,22 @@ async function worker(lib, isFirst) {
       Person.transaction((trx) => Person.query(trx).insertGraph(withMeta(graph()))),
     [UPSERT_GRAPH]: () =>
       Person.transaction((trx) => Person.query(trx).upsertGraph(changed(stored[0], ++changes))),
+    [UPSERT_GRAPHS]: () => {
+      const n = ++changes;
+      return Person.transaction((trx) =>
+        Person.query(trx).upsertGraph(stored.slice(0, 10).map((person) => changed(person, n))),
+      );
+    },
+    [PATCHES]: () => patchEach(rowsOf([changed(stored[0], ++changes)])),
+    [PATCH_MANY]: () => patchTables(rowsOf([changed(stored[0], ++changes)])),
+    [PATCHES_70]: () => {
+      const n = ++changes;
+      return patchEach(rowsOf(stored.slice(0, 10).map((person) => changed(person, n))));
+    },
+    [PATCH_MANY_70]: () => {
+      const n = ++changes;
+      return patchTables(rowsOf(stored.slice(0, 10).map((person) => changed(person, n))));
+    },
     [FETCH_GRAPH]: () => Person.query().findById(stored[0].id).withGraphFetched('pets.toys'),
     [FETCH_GRAPHS]: () => Person.query().findByIds(storedIds).withGraphFetched('pets.toys'),
   };
