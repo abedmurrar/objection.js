@@ -52,6 +52,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Internal
 
+- The hidden checks of the MERGE section of the upserts recipe ran only when the knex client was named `pg`. CI names it `postgres`, so they never ran there. They check the dialect now.
 - `pg-copy-streams` is a dev dependency, for the tests of the COPY recipe.
 - A test checks the plans of the SQL of eager loading (has-many, belongs-to-one, many-to-many, composite keys and `limitPerParent()`), `page()` and `cursorPage()` on MySQL and MariaDB for 10, 1,000 and 10,000 keys, and fails when a table is read in full. See [Query plans](/fork/performance.html#query-plans).
 - The doc tests drop the views a page creates, before its tables, and keep dropping MariaDB's system-versioned tables. A page that failed before dropping its view made the next pages fail on PostgreSQL, which doesn't drop a table that a view reads, and on MySQL and MariaDB, where creating the view again failed.

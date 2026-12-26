@@ -273,7 +273,7 @@ await MovieViews.transaction(async (trx) => {
 ```
 
 <!-- doc-test: run
-if (knex.client.config.client === 'pg') {
+if (knex.client.dialect === 'postgresql') {
   const assert = require('node:assert/strict');
   assert.equal(await MovieViews.query().where('day', 'like', '2026-10-%').resultSize(), 2500);
   const [row] = await MovieViews.query().where({ movieId: 7, day: '2026-10-03' });
@@ -282,7 +282,7 @@ if (knex.client.config.client === 'pg') {
 -->
 
 <!-- doc-test: run
-if (knex.client.config.client === 'pg') {
+if (knex.client.dialect === 'postgresql') {
   // Values that CSV must quote, NULL, JSON and dates come back as written.
   const assert = require('node:assert/strict');
   const values = ['a "quoted" word', 'a, b', 'two\nlines', '', 'back\\slash', '\\N', 'NULL', 'é😀'];
@@ -324,7 +324,7 @@ await MovieViews.transaction(async (trx) => {
 ```
 
 <!-- doc-test: run
-if (knex.client.config.client === 'pg') {
+if (knex.client.dialect === 'postgresql') {
   const assert = require('node:assert/strict');
   const [row] = await MovieViews.query().where({ movieId: 7, day: '2026-10-03' });
   assert.equal(row.views, 30);
@@ -420,7 +420,7 @@ await Poster.query()
 ```
 
 <!-- doc-test: run
-if (knex.client.config.client === 'pg') {
+if (knex.client.dialect === 'postgresql') {
   const assert = require('node:assert/strict');
   assert.equal((await Poster.query().findOne({ movieId: 1 })).url, 'https://example.com/long-night-2.jpg');
 }
@@ -455,7 +455,7 @@ console.log(rows.map((it) => it.action)); // ['UPDATE', 'INSERT']
 ```
 
 <!-- doc-test: run
-if (knex.client.config.client === 'pg') {
+if (knex.client.dialect === 'postgresql') {
   const assert = require('node:assert/strict');
   assert.deepEqual(rows.map((it) => [it.action, it.movieId]), [['UPDATE', 3], ['INSERT', newMovie.id]]);
 }
