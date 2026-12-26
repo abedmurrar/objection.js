@@ -72,6 +72,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | validate with Zod | [Zod](/recipes/custom-validation.md#zod) |
 | keep `snake_case` in the database and `camelCase` in the code | [Snake case to camel case conversion](/recipes/snake-case-to-camel-case-conversion.md) |
 | write a plugin in TypeScript | [TypeScript plugins](/recipes/plugins.md) |
+| keep a password hash out of every response | [Hidden columns](/recipes/hidden-columns.md) |
 
 ## In an app
 
