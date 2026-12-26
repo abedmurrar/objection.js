@@ -115,6 +115,9 @@ async function worker(lib, isFirst) {
   // The rows that `upsertGraph()` writes and `withGraphFetched()` reads.
   const stored = await Person.query().insertGraph(Array.from({ length: 100 }, graph));
   const storedIds = stored.map((person) => person.id);
+  // The statistics of the new tables say that they are empty, and MySQL then
+  // scans them for the relations of 100 persons, in some rounds and not in others.
+  await knex.raw(`analyze table ${TABLES.join(', ')}`);
   let changes = 0;
 
   // The updates that an `upsertGraph()` of the rows sends, and the same ones in
