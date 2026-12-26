@@ -3,7 +3,7 @@
 // The insert of a small graph on a real MySQL 8.4, a person with 2 pets with 2
 // toys each, in a transaction: `insertGraph()` against knex alone, once with
 // the same 3 inserts that objection sends and once with an insert per parent,
-// 5 in all, and `insertGraph()` with a JSON value of about 2 kB in each of the
+// 5 in all, and `insertGraph()` with a JSON value of 1.7 kB in each of the
 // 7 rows. Prints the medians of the rounds, in µs per graph, the statements,
 // and the functions of `insertGraph()` with the most CPU time of their own.
 //

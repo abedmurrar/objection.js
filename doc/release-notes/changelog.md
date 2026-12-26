@@ -6,7 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Internal
 
-- The manual `benchmark` workflow has a third script, `graph`, which times `insertGraph()` of a small graph on MySQL 8.4 against knex and lists its CPU time by package and by function (`bench/graph.js`), and `real-db` lists the statements that each query sends.
+- The manual `benchmark` workflow has a third script, `graph`, which times `insertGraph()` of a small graph on MySQL 8.4 against knex and lists its CPU time by package and by function (`bench/graph.js`), and `real-db` compares with mysql2 alone, and lists the statements that each query sends and its CPU time by package.
 
 ### Docs
 

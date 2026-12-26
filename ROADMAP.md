@@ -86,7 +86,7 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 
 From the comparison of 5.14.0 with other ORMs:
 
-- `[ ]` **Optimization 12: `insertGraph()` of a small graph.** A person with 2 pets with 2 toys each, in a transaction, takes 1.14 ms on a GitHub runner with MySQL 8.4, against 0.86 to 0.97 ms for knex with the same 3 inserts. objection's own functions take 130 µs of it, spread thinly: none of them takes more than 5 µs of its own. Fewer steps per insert would help more than a faster function. Size: medium. Checked: `bench/graph.js` in the benchmark workflow, with a CPU profile, 2026-12-26.
+- `[~]` **Optimization 12: `insertGraph()` of a small graph.** In review (#382): it skips the copy that validated a model without a `jsonSchema`, and the default select of a write. A person with 2 pets with 2 toys each, in a transaction, takes 1.14 ms on a GitHub runner with MySQL 8.4, against 0.86 to 0.97 ms for knex with the same 3 inserts. objection's own functions take 130 µs of it, spread thinly: none of them takes more than 5 µs of its own. Checked: `bench/graph.js` in the benchmark workflow, with a CPU profile, 2026-12-26.
 
 Tried and dropped, so they aren't tried again:
 
