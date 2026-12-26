@@ -5,8 +5,9 @@
 // the same 3 inserts that objection sends and once with an insert per parent,
 // 5 in all, and `insertGraph()` with a JSON value of 1.7 kB in each of the
 // 7 rows. Then `upsertGraph()` of a stored graph with every row changed, and
-// `withGraphFetched()` of one and of 100 of them. Prints the medians of the rounds, in µs per graph, the statements,
-// and the CPU time of objection's graph queries by package, function and step.
+// `withGraphFetched()` of one and of 100 of them. Prints the medians of the
+// rounds, in µs per run, the statements, and the CPU time of objection's graph
+// queries by package, function and step.
 //
 // MySQL doesn't wait for the disk at a commit here, as that wait is longer
 // than the rest and changes from run to run.
@@ -36,7 +37,7 @@ compareCheckouts({
   rounds: 5,
   worker,
   report(results, rounds) {
-    console.log(`Medians of ${rounds} rounds, µs per graph of 7 rows, on MySQL 8.4.\n`);
+    console.log(`Medians of ${rounds} rounds, µs per run, on MySQL 8.4.\n`);
     printTimes(results);
     printStatements(results.head[0].statements);
     for (const [op, profile] of Object.entries(results.head[0].profiles)) {
