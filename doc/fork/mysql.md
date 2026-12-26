@@ -486,7 +486,7 @@ await Person.query().findById(id).patch({ name: body.name });
 // update `persons` set `name` = `name` = 1, `isAdmin` = 1 where ...
 ```
 
-knex checks the values of `where()` and `whereRaw()`, but not those of `patch()`, `insert()`, `whereIn()`, `whereBetween()` or `having()`. Since 5.16.2, objection asks the driver once whether it writes objects as SQL. If it does, a query with an object as a value throws before it is sent: `A value of the query is an object`.
+knex checks the values of `where()` and `whereRaw()`, and writes an object in an insert or in the list of a `whereIn()` as JSON text. It passes on the objects of `patch()`, `patchMany()`, `whereBetween()`, `having()` and the bindings of `raw()`. Since 5.16.2, objection asks the driver once whether it writes objects as SQL. If it does, a query with an object as a value throws before it is sent: `A value of the query is an object`.
 
 - **JSON columns work as before**, as objection sends them as strings. List them in [jsonAttributes](/api/model/static-properties.md#static-jsonattributes), or give them the type `object` or `array` in the `jsonSchema`.
 - Dates, buffers, arrays and values with a `toSqlString()` method aren't affected.
