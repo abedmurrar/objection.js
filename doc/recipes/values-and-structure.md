@@ -59,6 +59,53 @@ for (const query of queries) {
 
 **A request can send an object where you expect a string**, as its body is JSON: `{ "title": { "title": 1, "studioId": 2 } }`. The `mysql` driver and mysql2 before 3.17.0 write an object into the SQL as `` `key` = value ``, so objection throws for it with those drivers. See [an object as a value, with older drivers](/fork/mysql.md#an-object-as-a-value-with-older-drivers). A [jsonSchema](/guide/validation.md) with `title: { type: 'string' }` rejects it on every database, before the query is built.
 
+## A number matches text on MySQL
+
+A binding can still find the wrong rows. MySQL and MariaDB compare a number with text as numbers, and text that doesn't start with a digit is `0`. So where your code expects a string, a request that sends the number `0` finds every row whose text isn't a number:
+
+<!-- doc-test: only mysql -->
+
+```js
+// The body of a request: { "title": 0 }
+const body = { title: 0 };
+
+// Every movie whose title doesn't start with a digit.
+const wrong = await Movie.query().where('title', body.title);
+```
+
+<!-- doc-test: run
+if (typeof wrong !== 'undefined') {
+  const all = await Movie.query();
+  const expected = all.filter((movie) => !/^\s*[-+.]?\d/.test(movie.title));
+  assert.ok(expected.length > 0);
+  assert.deepEqual(wrong.map((movie) => movie.id).sort(), expected.map((movie) => movie.id).sort());
+}
+-->
+
+That is dangerous for a secret, like `where('resetToken', body.token)`, as `0` matches the token of someone else. Check the type of what a request sends before the query, with the schema of the route or by hand:
+
+```js
+function findByTitle(title) {
+  if (typeof title !== 'string') {
+    throw new Error('the title must be a string');
+  }
+
+  return Movie.query().where('title', title);
+}
+```
+
+<!-- doc-test: throws: the title must be a string -->
+
+```js
+await findByTitle(0);
+```
+
+<!-- doc-test: run
+assert.deepEqual(await findByTitle('0'), []);
+-->
+
+`String(title)` works too: the text `'0'` only finds the title `0`. A `jsonSchema` checks what you insert and patch, not the values of a `where()`. The comparison with a number is slow too, as it can't use an index on the text column.
+
 ## Names are quoted
 
 A name is written into the SQL, quoted for the database. The quotes keep it a name, so it can't end the statement, but any name works, even one that you didn't mean to expose:
