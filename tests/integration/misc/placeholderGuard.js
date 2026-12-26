@@ -14,9 +14,9 @@ module.exports = (session) => {
     return;
   }
 
-  describe('a ? in a name, on MySQL drivers that format across quoted names', () => {
+  describe('MySQL drivers that put the values into the SQL with sqlstring', () => {
     // `sqlstring`'s placeholders: each run of one or two `?` takes the next
-    // value, whatever quotes it is in.
+    // value, whatever quotes it is in, and an object is written as SQL.
     function formatLikeSqlstring(sql, values) {
       let index = 0;
       return sql.replace(/\?+/g, (match) => {
@@ -25,6 +25,13 @@ module.exports = (session) => {
         }
 
         const value = values[index++];
+
+        if (match.length === 1 && Object.prototype.toString.call(value) === '[object Object]') {
+          return Object.entries(value)
+            .map(([key, item]) => `\`${key}\` = '${item}'`)
+            .join(', ');
+        }
+
         return match.length === 2
           ? `\`${String(value).replace(/`/g, '``')}\``
           : `'${String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
@@ -73,7 +80,7 @@ module.exports = (session) => {
       await session.knex.schema.dropTableIfExists('pg_item');
     });
 
-    const expectGuard = async (makeQuery) => {
+    const expectGuard = async (makeQuery, message = 'has a "?" that isn\'t a value') => {
       let error = null;
 
       try {
@@ -83,7 +90,7 @@ module.exports = (session) => {
       }
 
       expect(error).to.be.an(Error);
-      expect(error.message).to.contain('has a "?" that isn\'t a value');
+      expect(error.message).to.contain(message);
       expect(queries).to.eql([]);
     };
 
@@ -147,6 +154,116 @@ module.exports = (session) => {
       expect(alone.map((it) => it.id)).to.eql([1]);
       expect(name['n?']).to.equal('a');
       expect(queries.length).to.equal(3);
+    });
+
+    describe('objects as values', () => {
+      // The JSON body of a request can have an object where the app expects a
+      // string. `sqlstring` would write `` `name` = 1, `id` = 5 ``.
+      const fromBody = { name: 1, id: 5 };
+      const message = 'A value of the query is an object';
+
+      it('throws before a write is sent', async () => {
+        const Bound = Item.bindKnex(knex);
+
+        await expectGuard(() => Bound.query().patch({ name: fromBody }).where('id', 1), message);
+        await expectGuard(() => Bound.query().findById(1).patch({ name: fromBody }), message);
+        await expectGuard(
+          () =>
+            Bound.query().patchMany([
+              { id: 1, name: 'b' },
+              { id: 2, name: fromBody },
+            ]),
+          message,
+        );
+
+        expect(await session.knex('pg_item').select('id', 'name')).to.eql([{ id: 1, name: 'a' }]);
+      });
+
+      it('throws for the conditions that knex does not check', async () => {
+        const Bound = Item.bindKnex(knex);
+
+        await expectGuard(() => Bound.query().whereBetween('id', [fromBody, 9]), message);
+        await expectGuard(() => Bound.query().whereILike('name', fromBody), message);
+        await expectGuard(
+          () => Bound.query().select('name').groupBy('name').having('name', '=', fromBody),
+          message,
+        );
+        await expectGuard(
+          () => Bound.query().where((query) => query.whereBetween('id', [1, fromBody])),
+          message,
+        );
+        await expectGuard(() => Bound.query().whereBetween('id', [1, fromBody]).delete(), message);
+        await expectGuard(
+          () => Bound.query().whereBetween('id', [1, fromBody]).resultSize(),
+          message,
+        );
+        await expectGuard(() => Bound.query().select(raw('? + ? as x', [1, fromBody])), message);
+      });
+
+      it('runs inserts and lists, whose objects knex writes as JSON', async () => {
+        const Bound = Item.bindKnex(knex);
+        const idsOf = async (query) => (await query).map((it) => it.id);
+
+        await Bound.query().insert({ id: 2, name: fromBody });
+
+        try {
+          expect(await session.knex('pg_item').where('id', 2).first('name')).to.eql({
+            name: JSON.stringify(fromBody),
+          });
+          expect(await idsOf(Bound.query().whereIn('name', [fromBody]))).to.eql([2]);
+          expect(await idsOf(Bound.query().whereNotIn('name', [fromBody]))).to.eql([1]);
+          expect(await idsOf(Bound.query().findByIds([1, fromBody]))).to.eql([1]);
+        } finally {
+          await session.knex('pg_item').where('id', 2).delete();
+        }
+      });
+
+      it('throws in a transaction', async () => {
+        const error = await Item.transaction(knex, (trx) =>
+          Item.query(trx).patch({ name: fromBody }).where('id', 1),
+        ).then(
+          () => null,
+          (err) => err,
+        );
+
+        expect(error).to.be.an(Error);
+        expect(error.message).to.contain(message);
+        expect(queries.filter((sql) => /update/i.test(sql))).to.eql([]);
+      });
+
+      it('runs the queries with JSON columns, dates and buffers', async () => {
+        class JsonItem extends Item {
+          static jsonAttributes = ['name'];
+        }
+
+        const Bound = JsonItem.bindKnex(knex);
+        await Bound.query()
+          .patch({ name: { a: 1 } })
+          .where('id', 1);
+        const rows = await Bound.query()
+          .whereRaw('? is not null and ? is not null', [new Date(0), Buffer.from('a')])
+          .where('id', 1);
+
+        expect(rows.map((it) => it.name)).to.eql([{ a: 1 }]);
+        await session.knex('pg_item').where('id', 1).update({ name: 'a' });
+      });
+
+      it('leaves objects to a driver that writes them as strings', async () => {
+        const stringifying = Knex({ ...session.knex.client.config, client: SqlstringClient });
+        stringifying.client.connectionSettings.stringifyObjects = true;
+
+        try {
+          const query = Item.query(stringifying).patch({ name: fromBody }).where('id', 1);
+          expect(await query).to.equal(1);
+          // The object as a string, and no other column.
+          expect(await session.knex('pg_item').select('id', 'name')).to.eql([
+            { id: 1, name: '[object Object]' },
+          ]);
+        } finally {
+          await stringifying.destroy();
+          await session.knex('pg_item').where('id', 1).update({ name: 'a' });
+        }
+      });
     });
 
     it("doesn't check on a driver that skips quoted names", async () => {

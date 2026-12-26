@@ -196,6 +196,33 @@ const people = await Person.query().withGraphFetched('actedIn', { maxBatchSize: 
 
 These times need the table's statistics, which MySQL keeps for a table in use. Right after a bulk load, before `ANALYZE TABLE` or MySQL's own update of the statistics, even 1,000 parents took 34 to 39 ms 4 at a time, and batches of 500 took up to 10 times as long as one batch of 10,000.
 
+### Relations of 50 to 199 parents
+
+MySQL looks up each value of an `in (...)` list in the index to choose its plan, before it reads the rows, for lists of up to 199 values. From 200 on (`eq_range_index_dive_limit`), it uses the statistics of the table instead. `SET_VAR(eq_range_index_dive_limit = 1)` makes a query never look the values up. The query that loads the 2 related rows of each parent, out of 50,000 by an indexed key, on MySQL 8.4 in the benchmark workflow (`bench/in-lists.js`, 10 runs of 40 queries each):
+
+| Parents | As it is | Without looking the values up |
+| ------: | ---: | ---: |
+| 10 | 0.32 ms | 0.32 ms |
+| 50 | 0.63 ms | 0.52 ms |
+| 100 | 0.96 ms | 0.76 ms |
+| 199 | 1.61 ms | 1.24 ms |
+| 200 | 1.24 ms | 1.26 ms |
+| 1,000 | 4.94 ms | 4.96 ms |
+
+So a page of 50 to 199 rows loads such a relation in 17% to 23% less time. The plan was the same range of the index in every case. For a relation that is loaded often, put the hint in a modifier:
+
+```js
+class Review extends Model {
+  static modifiers = {
+    byStatistics: (query) => query.hintComment('SET_VAR(eq_range_index_dive_limit = 1)'),
+  };
+}
+
+const movies = await Movie.query().limit(100).withGraphFetched('reviews(byStatistics)');
+```
+
+Objection doesn't add it on its own. The statistics have only the average number of rows of a value, so when a few values have most of the rows, MySQL can choose a worse plan with the hint than without it. Compare the plans of both on your data first, with [explain()](/api/query-builder/other-methods.md#explain). MariaDB reads the hint as a comment, so it changes nothing there.
+
 ### Joined or fetched
 
 `withGraphFetched()` runs one query for the models and then one for each relation, and the queries of the relations of one level run at the same time, so a graph of one level takes 2 round trips. `withGraphJoined()` takes 1, but its rows repeat the columns of the parent for each related row. Measured on 2026-12-25 on MySQL 8.4.13 with mysql2, the movie schema with 1,000 movies, 50 directors, 2 studios and 3 reviews a movie, median of 300 to 500 queries, range of 3 runs:
