@@ -1,10 +1,12 @@
 # Roadmap
 
-What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Rewritten on 2026-12-25 for 5.13.0, after every item of the first roadmap shipped or was dropped. Every item of that second roadmap shipped in 5.13.0 and 5.14.0 on 2026-12-25 and 2026-12-26.
+What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Rewritten on 2026-12-25 for 5.13.0, after every item of the first roadmap shipped or was dropped. Every item of that second roadmap shipped in 5.13.0 and 5.14.0 on 2026-12-25 and 2026-12-26. The third roadmap, below, was started on 2026-12-26 after 5.14.1.
 
 What already shipped is in the [changelog](doc/release-notes/changelog.md).
 
 Where the new items come from: three checks on 2026-12-25 of the features of MySQL 8.0 to 9.x and MariaDB 10.6 to 11.x, PostgreSQL 14 to 18 and SQLite 3.33 to 3.50 against the fork (the notes "Database features missing in the fork" in the research folder), and the items still open in the reports "ORM ideas from other languages" and "ORM lessons from GitHub issues". Each check compiled the SQL of the fork with scripts and no database, except SQLite, which ran in memory. Where an item says that a server rejects some SQL, that comes from the server's manual, not from a run, unless it says so.
+
+The items of the third roadmap come from: the rows of those three checks that hadn't shipped, run again on main after 5.14.1 against SQLite in memory and MySQL 8.4 (reproduced where marked); the comparison with other ORMs of 5.14.0 in [Performance](doc/fork/performance.md#compared-with-other-orms), which shows where the fork is slower than knex or than another ORM; and this week's four knex injections through names and options (fixes 22 to 25), which ask for a sweep of every method that writes a name into the SQL. No issue was opened on Vincit/objection.js since the triage of 2026-11-18, and the knex issues opened since 2026-12-20 are the ones the fork filed and fixes 22 to 25.
 
 ## Rules for every item
 
@@ -35,6 +37,12 @@ Not reachable through objection: [knex #6629](https://github.com/knex/knex/issue
 
 To report to knex, with the maintainer's OK: `orderBy(column, direction, 'first' | 'last')` dropping the sort on the column on MySQL, MariaDB and SQLite, `forShare().skipLocked()` compiling `lock in share mode skip locked` on MySQL, `delete().returning()` giving a count on SQLite, `fullOuterJoin()` compiling on MySQL and MariaDB, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, and `whereJsonObject()` comparing JSON as text on SQLite.
 
+New fixes, from the rows of the database checks that hadn't shipped, reproduced on main after 5.14.1:
+
+- `[ ]` **Fix 26: `whereJsonObject()` on SQLite compares the JSON as text.** knex compiles `` `meta` = '{"year":2005,"lang":"fr"}' ``, so a stored object with its keys in another order doesn't match, without an error. MySQL compiles `json_contains()`, which matches. Throw on SQLite with a pointer to the methods that work, or compare key by key with `json_extract()`; decide in the pull request. Size: small. Checked: reproduced on SQLite 3.50.
+- `[ ]` **Fix 27: `whereLike()` ignores case on SQLite.** knex compiles `whereLike()` and `whereILike()` to the same `like`, and SQLite's `LIKE` ignores the case of ASCII letters, so `whereLike('name', 'a')` matches `'A'`. MySQL compiles a binary collation and doesn't. Compile `glob` with the pattern translated and escaped, or `like` with `instr()`, so that `whereLike()` is case-sensitive on every database. Size: small to medium. Checked: reproduced on SQLite and MySQL 8.4.
+- `[ ]` **Fix 28: `fn.now(precision)` drops the precision on SQLite.** It compiles `CURRENT_TIMESTAMP`, in whole seconds, while MySQL compiles `CURRENT_TIMESTAMP(3)`. Compile `strftime('%Y-%m-%d %H:%M:%f', 'now')` for a precision of 1 to 3, and throw above 3, which SQLite can't give. Size: small. Checked: reproduced on SQLite.
+
 Known and left as they are, the same as upstream:
 
 - A custom query builder method or a modifier that reads `tableRefFor()` right after the static `relatedQuery()` gets the table name, not the alias, because the alias depends on the later `for()` or on its use as a subquery. `ref(column).model(ModelClass)` resolves the alias when the query is built (documented in #264).
@@ -48,6 +56,8 @@ To decide, as it changes what upstream code gets:
 ## Features
 
 Features 1 to 14 shipped; see the changelog.
+
+- `[ ]` **Feature 15: immediate transactions on SQLite.** knex always sends `BEGIN`, a deferred transaction. One that reads and then writes fails with `SQLITE_BUSY` when another connection wrote in between, and waiting doesn't help. `BEGIN IMMEDIATE` takes the write lock at the start. An option of `transaction()`, like `{ immediate: true }`, next to `isolationLevel` and `attempts`; check first how knex lets the first statement change. Size: medium. Checked: read in knex's `sqlite-transaction.js`, not run.
 
 Looked at on 2026-12-25 and left out, so they aren't looked at again:
 
@@ -82,6 +92,11 @@ So there is no hot spot of our own left in small queries. The large gain that re
 
 Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sql-cache) and [Prepared statements](doc/fork/performance.md#prepared-statements). Optimizations 6 to 10 shipped in 5.13.0 and 5.14.0.
 
+From the comparison of 5.14.0 with other ORMs:
+
+- `[ ]` **Optimization 11: the time of a small query above knex's on a real database.** A find by id took 188.3 µs against knex's 149.4 µs, and a delete by id 162.9 µs against 127.3 µs: about 37 µs more each, while objection's own work for a find by id on a mocked database is about 9 µs. drizzle-orm deleted a row by id in 136.5 µs. Find where the other 28 µs go on MySQL: promise hops between the hooks, the connection from the pool, the driver's options, or the garbage of each query. Size: medium. Checked: measured on 2026-12-26.
+- `[ ]` **Optimization 12: `insertGraph()` of a small graph.** A person with 2 pets with 2 toys each, in a transaction, took 4.83 ms against knex's 4.31 ms, though the fork sends 3 inserts, one per table, where the knex code sends 5. The `select version()` and `select @@auto_increment_increment` it also sends run once per knex instance. So the 0.5 ms is objection's own work for 7 models: profile it. drizzle-orm took 4.54 ms and mikro-orm 4.56 ms. Size: medium. Checked: measured, statements counted on MySQL 8.4.
+
 Tried and dropped, so they aren't tried again:
 
 - **Skipping the tracing check when nobody listens.** Measured on 2026-12-02: between −0.5% and +0.1%, no gain.
@@ -93,9 +108,16 @@ Tried and dropped, so they aren't tried again:
 - **Joining the to-one relations and fetching the to-many ones.** Measured on 2026-12-25 on MySQL 8.4: slower than both `withGraphFetched()` and `withGraphJoined()`, for one row and for 100, because it still takes 2 round trips and its first query is the larger one. See [Joined or fetched](doc/fork/performance.md#joined-or-fetched).
 - **A smaller default `maxBatchSize` on MySQL.** Measured on 2026-12-25: batches of 2,500 loaded the children of 10,000 parents in half the time of one batch of 10,000, but only when each batch had its own connection. In a transaction they were about 10% slower. See [Eager loading on MySQL](doc/fork/performance.md#eager-loading-on-mysql).
 
+## Tests
+
+- `[ ]` **Tests 1: a sweep of every method that writes a name into the SQL.** This week, four knex injections came through names and options that objection passes on: the `nulls` of `orderBy()`, `:name:` bindings, `?` in names, and an empty `havingIn()` (fixes 22 to 25). A test feeds names with quotes, backticks, `?`, `$'`, `$&`, `--`, `#`, `/*` and `\` to each method that takes a column, an alias, a table or a JSON path (`select`, `where*`, `orderBy`, `groupBy`, `join*`, `ref()`, `castTo()`, JSON field expressions, `onConflict`, `returning`, `as`, `withSchema`, relation names and modifiers), on the four databases, and checks that the query either keeps the whole name quoted or throws. A method that does neither is a new fix. Size: medium. Checked: idea.
+
 ## Docs and recipes
 
 The recipes of the second roadmap shipped; see the [recipes](doc/recipes/README.md).
+
+- `[ ]` **Docs 1: dates on SQLite.** Both SQLite clients bind a JS `Date` as milliseconds, so a `datetime` column stores `1767323045000`, and `where('at', '>', new Date())` against a `CURRENT_TIMESTAMP` default compares a number with text. A section on what to store (ISO strings or numbers) and how to compare, with a test. Size: small. Checked: reproduced on SQLite.
+- `[ ]` **Docs 2: `RETURNING old.*` and `new.*` on PostgreSQL 18.** They work through `returning()` already: `patch({ title: 'New' }).returning(['old.title as oldTitle', 'new.title as newTitle'])` gives `{ oldTitle: 'Old', newTitle: 'New' }`. Without the aliases only one `title` comes back, the new one. A section in the returning tricks recipe, with a doc test on PostgreSQL 18. Size: small. Checked: run on PostgreSQL 18.6.
 
 ## Typings
 
@@ -109,4 +131,8 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-1. The `findById(null)` decision, which is the maintainer's.
+1. Tests 1, the sweep of names, as it can find security fixes.
+2. Fixes 26, 27 and 28, one pull request each, each with a patch release.
+3. Optimizations 11 and 12, each with before and after numbers on MySQL.
+4. Feature 15, after checking how knex starts a transaction.
+5. Docs 1 and 2.
