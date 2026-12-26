@@ -26,6 +26,18 @@ ln -s "$PWD/node_modules" ../objection-baseline/node_modules
 npm run bench:compare -- --baseline ../objection-baseline
 ```
 
+## On a GitHub runner
+
+The manual `benchmark` workflow (`.github/workflows/benchmark.yml`) times two branches, tags or commits against each other on a GitHub runner, in rounds that alternate between them, and puts the results on the run's summary page:
+
+```sh
+gh workflow run benchmark -f head=my-branch -f script=real-db   # base defaults to main
+gh workflow run benchmark -f head=my-branch -f script=cold -f rounds=3
+```
+
+- `real-db.js`: find by id and delete by id on MySQL 8.4 of `docker-compose.yml`, with knex alone and with objection on the same knex, also with `useSqlCache`. The difference between knex and objection is objection's time on a real database.
+- `cold.js`: objection's own time for a query on the mocked knex, in a tight loop and after a pause: spinning 200 µs, spinning 200 µs over an 8 MB buffer (cold CPU caches), and sleeping 1 ms (as for the answer of a database). The mocked scenarios above run hot, so they show less than a real database does.
+
 ## Compared with objection.js 3.1.5
 
 `npm run sql-check:upstream` installs objection.js 3.1.5 into `.upstream/` and runs `sql-check.js` against it, with the known differences in `upstream-differences.json`. Each entry names a scenario, optionally a client, the reason, and the docs that describe the change. The check fails on a difference that isn't listed, and on an entry that no longer differs. Of the 22 mocked scenarios, 15 generate the same SQL and results as 3.1.5 on postgres, MySQL and SQLite. The others differ on purpose: the expression methods the fork adds, `orWhere()` that no longer escapes a relation's conditions, and batch inserts on MySQL and SQLite.

@@ -281,6 +281,22 @@ The `nulls` of the objects in the array form, `orderBy([{ column, order, nulls }
 
 knex writes `nulls` into the SQL as it is on postgres ([knex #6627](https://github.com/knex/knex/issues/6627)): `orderBy('birthDate', 'asc', 'last, (select ...)')` sent `nulls last, (select ...)`, so an app that took the value from a request ran the request's SQL. The other databases dropped such a value without a word. Since 5.14.1, `nulls` is `'first'` or `'last'` on every database, in both forms, and anything else throws when `orderBy()` is called, before a query is built.
 
+## A ? in a name on PostgreSQL
+
+knex sends `$1`, `$2` and so on to PostgreSQL in place of each `?` of the SQL, and it does that to a `?` inside a quoted name too. A column or an alias with a `?` in it changed on the way:
+
+```js
+await Person.query().select('name as n?x');
+// before: select "name" as "n$1x" from "persons"   -> the key of each row was n$1x
+await Person.query().select('name as n?x').where('id', 1);
+// before: select "name" as "n$1x" from "persons" where "id" = $2
+//         -> could not determine data type of parameter $1
+```
+
+A column named `a?b` couldn't be inserted, patched, filtered or sorted, and a relation alias like `withGraphJoined('parent as p?x')` failed the same way. No value landed in the wrong place: the `$1` stays inside the quotes, and PostgreSQL refuses a query whose placeholders moved.
+
+Since 5.15.1, the knex client quotes a name with a `?` as `"n\?x"` for objection's queries. knex leaves a `\?` as a plain `?` when it numbers the placeholders, so PostgreSQL gets `"n?x"`. The client quotes every name with its `wrapIdentifierImpl()`, and objection replaces it on each client that its queries use, once: the client of the knex instance, and the one that knex makes for each transaction. So a query costs one more property read, and nothing reads the SQL. Once objection has used a client, knex's own queries on it, like those of the schema builder, quote names the same way; before that, `table.string('a?b')` makes a column `a$1b`. `toSQL()` shows the backslash, and `toString()` and `toNative()` the name. A name that you write in raw SQL is yours: knex throws `Expected 1 bindings, saw 2` for `whereRaw('"a?b" = ?', [1])`, and takes `"a\\?b"` there, as it does a `?` in a string, like `whereRaw("title = 'why\\?'")`. MySQL, MariaDB and SQLite keep a `?` of a name as it is; for older MySQL drivers, see [a ? in a name, with older drivers](./mysql.md#a-in-a-name-with-older-drivers).
+
 ## whereLike() on MySQL and MariaDB
 
 `whereLike()` is the case-sensitive LIKE. knex 3.3 writes it on MySQL and MariaDB as `` `title` like ? COLLATE utf8_bin ``, which only a connection in utf8mb3 accepts. With utf8mb4, the default of mysql2, both servers reject it: "COLLATION 'utf8_bin' is not valid for CHARACTER SET 'utf8mb4'" ([knex#5143](https://github.com/knex/knex/issues/5143), [knex#5971](https://github.com/knex/knex/issues/5971)).

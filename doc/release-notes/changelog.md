@@ -8,6 +8,25 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [whereLike()](/api/query-builder/find-methods.md#wherelike), `andWhereLike()` and `orWhereLike()` are case-sensitive on SQLite, as on the other databases and as knex documents them. knex wrote them as a `LIKE`, which ignores the case of ASCII letters on SQLite, so `whereLike('name', 'alice%')` also found `Alice`. objection writes a `GLOB` there, with `%` and `_` turned into `*` and `?`, and a `*`, `?` or `[` of the pattern in brackets. Use `whereILike()` to find a value in any case, as before. See [whereLike() is case-sensitive on SQLite](/fork/breaking-changes.md#wherelike-is-case-sensitive-on-sqlite).
 
+### Features
+
+- `immediate: true` in the config of a transaction starts it with `BEGIN IMMEDIATE` on SQLite, instead of knex's `BEGIN`. A transaction that read and then wrote failed with `SQLITE_BUSY` at once when another connection wrote in between; now it takes the write lock at the start, and waits for the other writer up to the driver's busy timeout. Every way to start a transaction takes it. It throws on the other databases and in a transaction in a transaction. See [Immediate transactions on SQLite](/guide/transactions.md#immediate-transactions-on-sqlite).
+
+## 5.15.1 (2026-12-26)
+
+### Fixes
+
+- A `?` in a column name or an alias stays a `?` on PostgreSQL. knex sends `$1`, `$2` and so on in place of each `?` of the SQL, also one inside a quoted name, so `select('name as n?x')` came back with the key `n$1x`, a query with a value in it failed with `could not determine data type of parameter $1`, and a column named `a?b` couldn't be inserted, patched, filtered or sorted. The knex client now quotes such a name as `"n\?x"` for objection's queries, and knex sends the `\?` as a `?`: objection replaces the client's `wrapIdentifierImpl()` once per client, so a query costs one property read. A name or a string with a `?` in raw SQL takes `\\?`, as knex documents. Found by the test of hostile names. See [a ? in a name on PostgreSQL](/fork/knex.md#a-in-a-name-on-postgresql).
+
+### Internal
+
+- `npm run release` no longer runs lint, the typings check and the unit tests on the machine that makes the release: the `release` workflow runs them all, with the integration tests, before it publishes.
+- A manual `benchmark` workflow times two branches against each other on a GitHub runner: small queries on MySQL 8.4, knex against objection (`bench/real-db.js`), and objection's time for a query hot and after a pause (`bench/cold.js`). See the [benchmarks README](https://github.com/abedmurrar/objection.js/blob/main/bench/README.md#on-a-github-runner). The docs site is built on pull requests too, without publishing it.
+
+### Docs
+
+- The [timestamps recipe](/recipes/timestamps.md#dates-on-sqlite) has a section on dates on SQLite: knex's SQLite clients store a `Date` as its milliseconds and a `CURRENT_TIMESTAMP` default as text, which SQLite sorts after every number, so `where('createdAt', '>', date)` found every row with a default. It shows how to keep milliseconds or ISO text in a column, with defaults in the same form, tested on SQLite.
+
 ## 5.15.0 (2026-12-26)
 
 ### Behaviour changes

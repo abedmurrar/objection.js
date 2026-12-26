@@ -9,9 +9,7 @@ module.exports = (session) => {
   describe('hostile aliases on a real database', () => {
     const knex = session.knex;
     // The relation expression syntax takes no space, comma or parenthesis in
-    // an alias, and throws for them. On PostgreSQL, knex numbers every `?` of
-    // the SQL, also one inside a quoted name, so `a?b` becomes `a$1b`: Fix 29
-    // of the roadmap.
+    // an alias, and throws for them.
     const NAMES = [
       'a"b',
       'a`b',
@@ -24,7 +22,7 @@ module.exports = (session) => {
       'a/*b',
       'a*/b',
       'a;b',
-    ].filter((name) => !(session.isPostgres() && name.includes('?')));
+    ];
 
     class Item extends Model {
       static tableName = 'hn_item';
