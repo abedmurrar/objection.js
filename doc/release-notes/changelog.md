@@ -20,6 +20,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- `columnInfo('email')` returned every column of the table: the argument was read as `{ table }`. It returns the info of that column now, as in knex, and its type in the typings is that of one column. The type of `columnInfo()` without a column is an object of the columns now, as it returns, instead of one column. Anything other than a column name throws.
 - A CHECK violation on SQLite has the name of its constraint in `constraint`, as on the other databases, when the constraint has one. SQLite names it in the message, which db-errors didn't read.
 - `whereLike()`, `andWhereLike()` and `orWhereLike()` failed on MySQL and MariaDB with a utf8mb4 connection, mysql2's default: knex writes `COLLATE utf8_bin`, which both servers reject there. objection writes `like convert(? using utf8mb4) collate utf8mb4_bin`, which works with any connection and column charset, stays case-sensitive, and matches one character with `_`. See [whereLike() on MySQL and MariaDB](/fork/knex.html#wherelike-on-mysql-and-mariadb).
 - The `groupBy()` and `having()` of a query with `union()`, `unionAll()`, `intersect()` or `except()` grouped the last query of the union instead of the first: knex writes them after the unions (knex#913, knex#1630), which returned wrong rows without an error, or failed with `wrap`. They're written with the first query, inside its parentheses with `wrap`, on MySQL, MariaDB, PostgreSQL and SQLite. See [Group by with unions](/fork/knex.html#group-by-with-unions).

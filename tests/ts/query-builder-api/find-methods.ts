@@ -1,3 +1,4 @@
+import type { Knex } from 'knex';
 import { raw, ref } from '../../..';
 import { Movie } from '../fixtures/movie';
 import { Person } from '../fixtures/person';
@@ -213,7 +214,11 @@ import { Person } from '../fixtures/person';
     })
     .returning('*');
 
-  const info = Person.query().columnInfo();
+  const info = await Person.query().columnInfo();
+  const emailInfo: Knex.ColumnInfo | undefined = info.email;
+  const nullable: boolean = (await Person.query().columnInfo('email')).nullable;
+  // @ts-expect-error: a column name or nothing.
+  Person.query().columnInfo(5);
 
   await Person.query().whereComposite(['id', 'name'], '=', [1, 'Jennifer']);
   await Person.query().whereComposite('id', 1);
