@@ -66,7 +66,7 @@ function checkRowCount(method: 'limit' | 'offset', value: unknown): void {
     return;
   }
 
-  if (typeof value === 'object' && method === 'offset') {
+  if (typeof value === 'object' && method === 'offset' && isRawOrQuery(value)) {
     return;
   }
 
@@ -77,6 +77,13 @@ function checkRowCount(method: 'limit' | 'offset', value: unknown): void {
       `${method}(): the ${method} must be a non-negative integer, got ${String(value)}.`,
     );
   }
+}
+
+// By the methods of objection's and knex's raws and queries, which JSON from a
+// request can't have. knex left any other object out of the query.
+function isRawOrQuery(value: object): boolean {
+  const { toKnexRaw, toKnexQuery, toSQL } = value as Record<string, unknown>;
+  return [toKnexRaw, toKnexQuery, toSQL].some((method) => typeof method === 'function');
 }
 
 // An empty list gets `EmptyHavingInOperation`, which writes its condition in

@@ -9,7 +9,9 @@ const { Model, ref, raw, fn, val } = require('../../../');
 // left out for it.
 describe('hostile values', () => {
   const PLAIN = 7;
-  const HOSTILE = [
+
+  // New ones for each query, as knex writes its client into some.
+  const hostileValues = () => [
     {},
     { a: 1 },
     { id: 1, isAdmin: true },
@@ -94,9 +96,39 @@ describe('hostile values', () => {
     'offset(v)': (Q, v) => Q.query().limit(1).offset(v),
   };
 
+  // The SQL of these depends on the type of the value, or on the keys and the
+  // items of an object: `val({})` is JSON, and SQLite compares JSON key by key.
+  // None of the texts in the value may be in their SQL.
+  const BY_TYPE = new Set([
+    'val(v)',
+    'whereLike(a, v)',
+    'whereILike(a, v)',
+    'whereJsonSupersetOf(data, v)',
+    'whereJsonObject(data, v)',
+    'whereJsonPath(data, $.a, =, v)',
+  ]);
+
+  // `1 = 0`, the condition of an empty list.
+  const FINDS_NOTHING = 'finds nothing';
+
   // The SQL with each list of placeholders as one of them. An array can be a
-  // list of values where one is expected, each of them a binding.
-  const skeleton = (sql) => sql.replace(/\?(?:, \?)+/g, '?').replace(/\(\((\?)\)\)/g, '($1)');
+  // list of values where one is expected, or a tuple in a list, and each of its
+  // items is a binding.
+  const skeleton = (sql) =>
+    sql
+      .replace(/\?(?:, \?)+/g, '?')
+      .replace(/\( ?(?:values )?\(\??\)(?:, \(\??\))*\)/g, '(?)')
+      .replace(/ = any\(\?\)/g, ' in (?)');
+
+  // The keys and the strings of a JSON value.
+  const textsOf = (value) => {
+    if (typeof value === 'string') return [value];
+    if (value === null || typeof value !== 'object') return [];
+    return [
+      ...(Array.isArray(value) ? [] : Object.keys(value)),
+      ...Object.values(value).flatMap(textsOf),
+    ];
+  };
 
   for (const client of ['mysql2', 'pg', 'sqlite3']) {
     describe(client, () => {
@@ -120,8 +152,20 @@ describe('hostile values', () => {
       const Bound = Item.bindKnex(knex);
 
       const compile = (makeQuery, value) => {
-        const compiled = makeQuery(Bound, value).toKnexQuery().toSQL();
-        return (Array.isArray(compiled) ? compiled : [compiled]).map((it) => it.sql).join(' ; ');
+        const query = makeQuery(Bound, value);
+
+        // `increment()` rejects the query, which throws when it runs.
+        if (query.isExplicitlyResolvedOrRejected()) {
+          throw new Error('rejected');
+        }
+
+        const compiled = [query.toKnexQuery().toSQL()].flat();
+
+        if (/ where 1 = \?\)?$/.test(compiled[0].sql) && compiled[0].bindings[0] === 0) {
+          return FINDS_NOTHING;
+        }
+
+        return compiled.map((it) => it.sql).join(' ; ');
       };
 
       for (const [title, makeQuery] of Object.entries(CASES)) {
@@ -137,7 +181,13 @@ describe('hostile values', () => {
 
           const changed = [];
 
-          for (const value of HOSTILE) {
+          for (const value of hostileValues()) {
+            // A string is a column there, as in `whereJsonSupersetOf('data:a', 'data:b')`.
+            if (title.startsWith('whereJsonSupersetOf') && typeof value === 'string') {
+              continue;
+            }
+
+            const texts = textsOf(value).filter((it) => it.length > 1 && !plain.includes(it));
             let sql;
 
             try {
@@ -146,7 +196,13 @@ describe('hostile values', () => {
               continue;
             }
 
-            if (skeleton(sql) !== plain) {
+            if (sql === FINDS_NOTHING) {
+              continue;
+            }
+
+            if (
+              BY_TYPE.has(title) ? texts.some((it) => sql.includes(it)) : skeleton(sql) !== plain
+            ) {
               changed.push(`${JSON.stringify(value)}: ${sql}`);
             }
           }
