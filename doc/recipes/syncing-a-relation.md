@@ -87,7 +87,13 @@ await Movie.transaction(async (trx) => {
 `upsertGraph()` sends an update for each row that changes. For rows that belong to the owner, like the reviews of a movie, `updateBatchSize` updates those that change the same columns in one statement:
 
 ```js
-await Movie.query().upsertGraph({ id: 1, reviews }, { updateBatchSize: 500 });
+const reviews = await Movie.relatedQuery('reviews').for(1).select('id', 'score');
+
+// One update for all the reviews of the movie, instead of one for each.
+await Movie.query().upsertGraph(
+  { id: 1, reviews: reviews.map(({ id, score }) => ({ id, score: score - 1 })) },
+  { updateBatchSize: 500 },
+);
 ```
 
 The rows of a many-to-many relation, like the actors above, are still updated one at a time.
