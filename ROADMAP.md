@@ -117,7 +117,7 @@ Tried and dropped, so they aren't tried again:
 - `[~]` **Rows from JSON arrays** with `JSON_TABLE()` (MySQL 8.0.4+, MariaDB 10.6+, PostgreSQL 17).
 - `[~]` **Totals with `WITH ROLLUP`** and grouping sets, in the reports recipe.
 - `[ ]` **PostgreSQL**: `MERGE`, `ON CONFLICT ON CONSTRAINT` and partial-index conflict targets (SQLite too), `RETURNING old.*` and `new.*` on 18, and `COPY` for bulk loads.
-- `[ ]` **MariaDB's system-versioned tables**, `FOR SYSTEM_TIME AS OF`, and what happens to the relations of such a query.
+- `[~]` **MariaDB's system-versioned tables**, `FOR SYSTEM_TIME AS OF`, and what happens to the relations of such a query.
 - `[~]` **Transactions that are never finished**: a `startTransaction()` without a commit or rollback holds a connection of the pool.
 - `[~]` **Soft deletes with a view**, the option Ecto's maintainers suggest, in the soft-deletes recipe.
 

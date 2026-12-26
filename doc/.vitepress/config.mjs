@@ -194,6 +194,7 @@ export default defineConfig({
           'large-graph-inserts': 'Inserting large graphs',
           'locking-and-concurrent-updates': 'Locking and concurrent updates',
           'soft-deletes': 'Soft deletes',
+          'row-history': 'Row history on MariaDB',
           'returning-tricks': 'PostgreSQL "returning" tricks',
         }),
         ...section('JSON', '/recipes/', {
