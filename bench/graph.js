@@ -4,8 +4,9 @@
 // toys each, in a transaction: `insertGraph()` against knex alone, once with
 // the same 3 inserts that objection sends and once with an insert per parent,
 // 5 in all, and `insertGraph()` with a JSON value of 1.7 kB in each of the
-// 7 rows. Prints the medians of the rounds, in µs per graph, the statements,
-// and the functions of `insertGraph()` with the most CPU time of their own.
+// 7 rows. Then `upsertGraph()` of a stored graph with every row changed, and
+// `withGraphFetched()` of one and of 100 of them. Prints the medians of the rounds, in µs per graph, the statements,
+// and the CPU time of objection's graph queries by package, function and step.
 //
 // MySQL doesn't wait for the disk at a commit here, as that wait is longer
 // than the rest and changes from run to run.
@@ -26,6 +27,9 @@ const {
 
 const TABLES = ['bench_graph_toy', 'bench_graph_pet', 'bench_graph_person'];
 const INSERT_GRAPH = 'objection: insertGraph()';
+const UPSERT_GRAPH = 'objection: upsertGraph(), every row changed';
+const FETCH_GRAPH = 'objection: withGraphFetched(), 1 person';
+const FETCH_GRAPHS = 'objection: withGraphFetched(), 100 persons';
 
 compareCheckouts({
   file: __filename,
@@ -35,7 +39,9 @@ compareCheckouts({
     console.log(`Medians of ${rounds} rounds, µs per graph of 7 rows, on MySQL 8.4.\n`);
     printTimes(results);
     printStatements(results.head[0].statements);
-    printProfile(results.head[0].profile);
+    for (const [op, profile] of Object.entries(results.head[0].profiles)) {
+      printProfile(op, profile);
+    }
   },
 });
 
@@ -100,6 +106,11 @@ async function worker(lib, isFirst) {
 
   Model.knex(knex);
 
+  // The rows that `upsertGraph()` writes and `withGraphFetched()` reads.
+  const stored = await Person.query().insertGraph(Array.from({ length: 100 }, graph));
+  const storedIds = stored.map((person) => person.id);
+  let changes = 0;
+
   const ops = {
     'knex: 3 inserts': () =>
       knex.transaction(async (trx) => {
@@ -125,15 +136,25 @@ async function worker(lib, isFirst) {
     [INSERT_GRAPH]: () => Person.transaction((trx) => Person.query(trx).insertGraph(graph())),
     'objection: insertGraph() with JSON values': () =>
       Person.transaction((trx) => Person.query(trx).insertGraph(withMeta(graph()))),
+    [UPSERT_GRAPH]: () =>
+      Person.transaction((trx) => Person.query(trx).upsertGraph(changed(stored[0], ++changes))),
+    [FETCH_GRAPH]: () => Person.query().findById(stored[0].id).withGraphFetched('pets.toys'),
+    [FETCH_GRAPHS]: () => Person.query().findByIds(storedIds).withGraphFetched('pets.toys'),
   };
 
   const times = await timeOps(ops, { warmup: 300, count: 800 });
   const statements = await statementsOf(knex, ops);
-  const profile = isFirst ? await profileOf(ops[INSERT_GRAPH], 4000) : null;
+  const profiles = {};
+
+  if (isFirst) {
+    for (const op of [INSERT_GRAPH, UPSERT_GRAPH, FETCH_GRAPH, FETCH_GRAPHS]) {
+      profiles[op] = await profileOf(ops[op], 2000);
+    }
+  }
 
   await dropTables(knex);
   await knex.destroy();
-  return { times, statements, profile };
+  return { times, statements, profiles };
 }
 
 function graph() {
@@ -145,6 +166,19 @@ function graph() {
       name: `Pet ${p}`,
       species: 'dog',
       toys: [0, 1].map((t) => ({ name: `Toy ${t}`, price: 10 + t })),
+    })),
+  };
+}
+
+// The ids of the graph `person`, with another name in each row.
+function changed(person, n) {
+  return {
+    id: person.id,
+    firstName: `Changed ${n}`,
+    pets: person.pets.map((pet) => ({
+      id: pet.id,
+      name: `Pet ${n}`,
+      toys: pet.toys.map((toy) => ({ id: toy.id, name: `Toy ${n}` })),
     })),
   };
 }
@@ -174,8 +208,8 @@ async function dropTables(knex) {
   }
 }
 
-function printProfile({ packages, functions, steps }) {
-  console.log(`\nThe CPU time of \`${INSERT_GRAPH}\`, head, µs per graph:\n`);
+function printProfile(op, { packages, functions, steps }) {
+  console.log(`\nThe CPU time of ${op}, head, µs per run:\n`);
   console.log('| package | µs |\n| --- | ---: |');
   for (const [name, time] of packages) console.log(`| ${name} | ${time.toFixed(1)} |`);
   console.log('\n| function | µs of its own |\n| --- | ---: |');
