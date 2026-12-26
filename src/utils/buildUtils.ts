@@ -1,10 +1,10 @@
 import { isObject, isFunction } from './objectUtils';
+import { hasQueryBuilderMarker } from './markers';
 
 // The objection values that are converted into knex values: raw, ref, fn and
 // value builders have `toKnexRaw`, and query builders become subqueries.
 interface BuildableArg {
   toKnexRaw?: (builder: unknown) => unknown;
-  isObjectionQueryBuilderBase?: boolean;
   subqueryOf(builder: unknown): { toKnexQuery(): unknown };
 }
 
@@ -17,7 +17,7 @@ function buildArg(arg: unknown, builder: unknown): unknown {
 
   if (isFunction(buildable.toKnexRaw)) {
     return buildable.toKnexRaw(builder);
-  } else if (buildable.isObjectionQueryBuilderBase === true) {
+  } else if (hasQueryBuilderMarker(buildable)) {
     return buildable.subqueryOf(builder).toKnexQuery();
   } else {
     return arg;
