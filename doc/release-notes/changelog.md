@@ -4,6 +4,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- [distinctOn()](/api/query-builder/find-methods.md#distincton) on PostgreSQL works with eager loading. Its columns choose the rows, but objection took them for selected ones: `Movie.query().distinctOn('studioId').withGraphFetched('actors')` returned movies without their columns, and a `distinctOn()` of the key that a relation is loaded by, next to a `select()` of other columns, loaded no related rows.
+
+### Performance
+
+- `withGraphFetched()` doesn't look for the columns that its relations are loaded by in a query without selects, which selects them all.
+
 ### Internal
 
 - The manual `benchmark` workflow has a third script, `graph`, which times `insertGraph()` of a small graph on MySQL 8.4 against knex and lists its CPU time by package and by function (`bench/graph.js`), and `real-db` compares with mysql2 alone, and lists the statements that each query sends and its CPU time by package.

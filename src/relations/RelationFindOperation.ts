@@ -326,6 +326,10 @@ class RelationFindOperation extends FindOperation {
     const relatedProp = this.relation.relatedProp;
     const addedSelects: string[] = [];
 
+    if (relatedProp.isSelectedByDefault(builder)) {
+      return;
+    }
+
     for (let c = 0, lc = relatedProp.size; c < lc; ++c) {
       const fullCol = relatedProp.ref(builder, c).fullColumn(builder);
       const prop = relatedProp.props[c];
