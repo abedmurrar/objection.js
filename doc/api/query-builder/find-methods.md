@@ -526,7 +526,7 @@ PostgreSQL only. The columns choose which rows to keep, the first one of each va
 // The newest movie of each studio, with its actors.
 const movies = await Movie.query()
   .distinctOn('studioId')
-  .orderBy(['studioId', { column: 'releaseDate', order: 'desc' }])
+  .orderBy(['studioId', { column: 'releaseYear', order: 'desc' }])
   .withGraphFetched('actors');
 ```
 
