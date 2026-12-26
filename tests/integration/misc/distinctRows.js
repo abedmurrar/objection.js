@@ -101,5 +101,61 @@ module.exports = (session) => {
         [3, []],
       ]);
     });
+
+    // The columns of distinctOn() choose the rows, and aren't selected. They
+    // were taken for the only selected ones when a graph was loaded.
+    if (session.isPostgres()) {
+      const firstPerName = (query) =>
+        query.distinctOn('distinct_rows_person.name').orderBy('distinct_rows_person.name');
+
+      it('should select all columns next to distinctOn() with withGraphFetched()', async () => {
+        const people = await firstPerName(Person.query(knex))
+          .orderBy('distinct_rows_person.id')
+          .withGraphFetched('pets');
+
+        expect(people.map((it) => [it.id, it.name, it.pets.length])).to.eql([
+          [1, 'a', 2],
+          [3, 'b', 0],
+        ]);
+      });
+
+      it('should load the relations of a distinctOn() of their key', async () => {
+        const people = await Person.query(knex)
+          .distinctOn('distinct_rows_person.id')
+          .select('distinct_rows_person.name')
+          .orderBy('distinct_rows_person.id')
+          .withGraphFetched('pets');
+
+        expect(people.map((it) => it.pets.length)).to.eql([2, 1, 0]);
+        expect(people.map((it) => Object.keys(it).sort())).to.eql([
+          ['name', 'pets'],
+          ['name', 'pets'],
+          ['name', 'pets'],
+        ]);
+      });
+
+      it('should select all columns of the related rows of a distinctOn() modifier', async () => {
+        const person = await Person.query(knex)
+          .findById(1)
+          .withGraphFetched('pets(onePerName)')
+          .modifiers({
+            onePerName: (query) => query.distinctOn('name').orderBy(['name', 'id']),
+          });
+
+        expect(person.pets.map((it) => it.toJSON())).to.eql([{ id: 1, ownerId: 1, name: 'x' }]);
+      });
+
+      it('should select all columns next to distinctOn() with withGraphJoined()', async () => {
+        const people = await firstPerName(Person.query(knex))
+          .orderBy(['distinct_rows_person.id', 'pets.id'])
+          .withGraphJoined('pets');
+
+        // One row per name, so one pet of person 1.
+        expect(people.map((it) => [it.id, it.name, it.pets.map((pet) => pet.id)])).to.eql([
+          [1, 'a', [1]],
+          [3, 'b', []],
+        ]);
+      });
+    }
   });
 };

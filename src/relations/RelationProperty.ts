@@ -188,6 +188,12 @@ class RelationProperty {
     return this._refs[index].clone().table(table);
   }
 
+  // Whether the query selects the columns because it has no selects, and so
+  // gets the default `table.*`. Saves looking for each column in the selects.
+  isSelectedByDefault(builder: RelationQueryBuilder): boolean {
+    return !builder.hasSelects() && builder.tableRefFor(this.modelClass) === builder.tableRef();
+  }
+
   // Returns an array of reference builders. `ref(builder, i)` for each i.
   refs(builder: RelationQueryBuilder): ReferenceBuilder[] {
     const refs = new Array<ReferenceBuilder>(this.size);

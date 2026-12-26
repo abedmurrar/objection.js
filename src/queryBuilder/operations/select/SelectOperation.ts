@@ -45,7 +45,8 @@ class SelectOperation extends ObjectionToKnexConvertingOperation {
 
     const ret = super.onAdd(builder, selections);
 
-    for (const selection of selections) {
+    // The columns of `distinctOn()` choose the rows and aren't selected.
+    for (const selection of this.name === 'distinctOn' ? [] : selections) {
       const selectionInstance = Selection.create(selection);
 
       if (selectionInstance) {
@@ -66,6 +67,12 @@ class SelectOperation extends ObjectionToKnexConvertingOperation {
   // and selects no columns itself. Objection dropped it (dito #557).
   get isDistinctRows(): boolean {
     return this.name === 'distinct' && this.selections.length === 0;
+  }
+
+  // Whether the query still selects all columns of its table when this is its
+  // only select operation.
+  get selectsNoColumns(): boolean {
+    return this.name === 'distinctOn' || this.isDistinctRows;
   }
 
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {

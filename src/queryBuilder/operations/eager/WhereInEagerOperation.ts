@@ -331,6 +331,10 @@ function findRelationPropsToSelect(
   for (const { relation } of relationsToFetch) {
     const ownerProp = relation.ownerProp;
 
+    if (ownerProp.isSelectedByDefault(builder)) {
+      continue;
+    }
+
     for (let c = 0, lc = ownerProp.size; c < lc; ++c) {
       const fullCol = ownerProp.ref(builder, c).fullColumn(builder);
       const prop = ownerProp.props[c];

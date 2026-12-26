@@ -863,7 +863,7 @@ class QueryBuilder extends QueryBuilderBase {
       // See `isSelectAll()` for the casts.
       if (
         (op.constructor as unknown) === SelectOperation &&
-        !(op as SelectOperation).isDistinctRows
+        !(op as SelectOperation).selectsNoColumns
       ) {
         selectionInstance = (op as SelectOperation).findSelection(this, selection);
         noSelectStatements = false;
