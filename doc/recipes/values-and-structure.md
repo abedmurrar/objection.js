@@ -10,6 +10,7 @@ A query has two parts: its values, which the database receives apart from the SQ
 | A name | `where(column, ...)`, `select()`, `orderBy(column)`, `groupBy()`, `alias()`, `raw('??', [name])`, `forceIndex(name)` | A quoted name, which can name any column |
 | An operator | `where(column, operator, value)`, `having()` | SQL, from knex's list of operators. Another one throws |
 | A sort direction | `orderBy(column, direction)` | `desc`, or `asc` for anything else |
+| The side of the nulls | `orderBy(column, direction, nulls)` | SQL, if it's `first` or `last`. Anything else throws |
 | A type | `castTo(type)` | SQL, if it's a type name. Anything else throws |
 | A window frame | `over({ rows: [start, end] })` | SQL, if the bounds are integers or `null`. Anything else throws |
 | A key of a JSON field | `ref('metadata:title')` | Escaped, so it can't end a string or add a binding |

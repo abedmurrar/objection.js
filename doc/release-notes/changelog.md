@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- The `nulls` of [orderBy()](/api/query-builder/find-methods.md#orderby), `orderBy(column, direction, nulls)` or the `nulls` of an object in the array form, is `'first'` or `'last'`, and anything else throws when `orderBy()` is called. knex writes it into the SQL as it is on PostgreSQL ([knex #6627](https://github.com/knex/knex/issues/6627)), so `orderBy('name', 'asc', 'last, (select ...)')` ran the select, and an app that took the value from a request ran the request's SQL. MySQL, MariaDB and SQLite dropped such a value without a word. See [nulls first and last](/fork/knex.md#nulls-first-and-last).
+
 ## 5.14.0 (2026-12-26)
 
 ### Features
