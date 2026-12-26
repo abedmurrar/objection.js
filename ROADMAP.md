@@ -122,6 +122,7 @@ Tried and dropped, so they aren't tried again:
 - `[~]` **Transactions that are never finished**: a `startTransaction()` without a commit or rollback holds a connection of the pool.
 - `[~]` **Soft deletes with a view**, the option Ecto's maintainers suggest, in the soft-deletes recipe.
 - `[~]` **PostgreSQL `COPY` for bulk loads**: a recipe with a helper on `pg-copy-streams`, 100,000 rows in 145 ms instead of 568 ms with `insert()` in batches of 1,000, and an upsert through a temporary table. No API: the helper is 40 lines that the page tests.
+- `[~]` **Fetched or joined**: when to use `withGraphFetched()` and when `withGraphJoined()`, with times on MySQL, MariaDB and PostgreSQL, and how `limit()` counts joined rows.
 
 ## Typings
 

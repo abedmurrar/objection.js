@@ -24,6 +24,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | --- | --- |
 | find rows by what they're related to | [Relation subqueries](/recipes/relation-subqueries.md) |
 | load only the latest 3 comments of each post | [The latest rows of each parent](/recipes/latest-rows-per-parent.md) |
+| choose between `withGraphFetched()` and `withGraphJoined()` | [Fetched or joined](/recipes/fetched-or-joined.md) |
 | load categories in categories, or nested replies | [Trees and hierarchies](/recipes/trees-and-hierarchies.md) |
 | store more columns in a join table | [Join table extra properties](/recipes/extra-properties.md) |
 | let comments belong to posts, photos or anything | [Polymorphic associations](/recipes/polymorphic-associations.md) |
