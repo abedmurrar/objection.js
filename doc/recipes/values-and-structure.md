@@ -184,10 +184,10 @@ sql(Movie.query().withGraphFetched("x'; drop table movies; --"));
 
 Take the expression of a request as text, like `withGraphFetched(String(include))`. In the object notation, `$modify` can hold the values of a `where()`, so a client that sends JSON could filter an allowed relation by a column that it can't see:
 
-<!-- doc-test: throws: Invalid relation expression -->
+<!-- doc-test: throws: unknown relation "object" -->
 
 ```js
-// The body of a request
+// The body of a request. As text, it's '[object Object]'.
 const include = { actors: { $modify: { contact: 'a guess' } } };
 
 sql(Movie.query().allowGraph('actors').withGraphFetched(String(include)));
