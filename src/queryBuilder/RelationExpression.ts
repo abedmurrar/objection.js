@@ -174,10 +174,8 @@ class RelationExpression {
       return false;
     }
 
-    const maxRecursionDepth = expr.maxRecursionDepth;
-
-    if (maxRecursionDepth > 0) {
-      return this.node.$allRecursive || this.maxRecursionDepth >= maxRecursionDepth;
+    if (expr.maxRecursionDepth > 0) {
+      return this.node.$allRecursive || remainingLevels(this) >= remainingLevels(expr);
     }
 
     for (const childName of expr.node.$childNames) {
@@ -275,6 +273,14 @@ function loadsNothing(expr: RelationExpression): boolean {
   return (
     expr.isEmpty && !expr.node.$allRecursive && expr.recursionDepth >= expr.maxRecursionDepth - 1
   );
+}
+
+// How many levels a recursive node still loads, its own included. In `a.a.^3`,
+// the second `a` of an allowed `a.^3` has two levels left, not three.
+function remainingLevels(expr: RelationExpression): number {
+  return expr.node.$recursive === true
+    ? Number.MAX_SAFE_INTEGER
+    : expr.maxRecursionDepth - expr.recursionDepth;
 }
 
 // Relation expressions can come from a query string, so the cache is bounded.
