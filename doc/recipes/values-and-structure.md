@@ -182,6 +182,19 @@ sql(Movie.query().modify('drop table movies'));
 sql(Movie.query().withGraphFetched("x'; drop table movies; --"));
 ```
 
+Take the expression of a request as text, like `withGraphFetched(String(include))`. In the object notation, `$modify` can hold the values of a `where()`, so a client that sends JSON could filter an allowed relation by a column that it can't see:
+
+<!-- doc-test: throws: Invalid relation expression -->
+
+```js
+// The body of a request
+const include = { actors: { $modify: { contact: 'a guess' } } };
+
+sql(Movie.query().allowGraph('actors').withGraphFetched(String(include)));
+```
+
+A text can only name modifiers of your models. It can name any of them, as `allowGraph()` checks the relations and not their modifiers.
+
 ## Counts
 
 `limit()`, `offset()`, `page()` and `range()` bind their numbers. A value that isn't a count throws, so a page that a request sends as `'abc'` can't remove the limit:
