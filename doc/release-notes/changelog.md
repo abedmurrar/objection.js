@@ -8,6 +8,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [join()](/api/query-builder/join-methods.md#join) and its variants throw when their conditions are empty: `{}`, `null`, or a callback that adds none, like one with an `if`. knex writes the join without an `on`, and MySQL, MariaDB and SQLite run `inner join pets` as a cross join: a find returned each row once per pet, and a patch or a delete with the join could change every row. PostgreSQL rejected it. Use `crossJoin()` to join every row with every row. A table alone, like `join(raw('pets on ...'))`, works as before.
 
+### Fixes
+
+- `trx.commit()` of a transaction from [startTransaction()](/api/model/static-methods.md#static-starttransaction) or `transaction.start()` rejects when the database fails the commit: after a lost connection, a conflict in a Galera cluster or with MySQL's Group Replication, or a deferred constraint that doesn't hold. It resolved, as knex's does, so the code went on as if its rows were saved. `Model.transaction(callback)` rejected already. The idea came from [knex #6653](https://github.com/knex/knex/pull/6653).
+- A commit that fails on SQLite no longer leaves its transaction open on the connection. The next transaction failed with "cannot start a transaction within a transaction", and what other queries wrote belonged to the open one. This holds for every transaction that objection starts.
+
 ## 5.16.2 (2026-12-26)
 
 ### Security

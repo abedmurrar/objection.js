@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { isSqlite } from './utils/knexUtils';
 
 // `afterCommit()` and `afterRollback()` of the transactions that objection
 // starts, and `transaction.afterCommit()` and `transaction.afterRollback()` for
@@ -69,9 +70,63 @@ function installHooks(trx: Knex.Transaction): Knex.Transaction {
     const context = hookable.context;
     context[ORIGINAL_TRANSACTION] = context.transaction;
     context.transaction = nestedTransaction;
+
+    if (isSqlite(trx)) {
+      rollBackFailedCommit(trx);
+    }
   }
 
   return trx;
+}
+
+// The same for a transaction without a callback, whose code calls `commit()`:
+// the promise of `commit()` rejects when the database fails the commit. The one
+// of knex resolves, and only `executionPromise` rejects, so the code went on as
+// if its rows were saved. With a callback, the promise of the transaction
+// rejects, and knex would roll back after a `commit()` that rejects.
+function installHooksOfStarted(trx: Knex.Transaction): Knex.Transaction {
+  installHooks(trx);
+  const commit = trx.commit;
+
+  trx.commit = function (this: unknown, value?: unknown) {
+    return commit
+      .call(this, value)
+      .then((response: unknown) => trx.executionPromise.then(() => response));
+  } as Knex.Transaction['commit'];
+
+  return trx;
+}
+
+interface TransactionClient {
+  query: (connection: unknown, query: unknown) => Promise<unknown>;
+}
+
+// SQLite keeps the transaction open when its commit fails, because of a
+// deferred foreign key or a locked database, and knex gave the connection back
+// to the pool like that: the next transaction couldn't start, and what other
+// queries wrote was part of the open one. Rolls back before knex learns of the
+// error, while the transaction still has its connection.
+function rollBackFailedCommit(trx: Knex.Transaction): void {
+  const client = trx.client as TransactionClient;
+  const query = client.query;
+  // Without knex's check that the transaction isn't over.
+  const queryAlways = (Object.getPrototypeOf(client) as TransactionClient).query;
+
+  client.query = (connection, sql) => {
+    const result = query.call(client, connection, sql);
+
+    // A second `commit()` fails too, when another query may already have the
+    // connection.
+    if (typeof sql !== 'string' || !/^commit\b/i.test(sql) || trx.isCompleted()) {
+      return result;
+    }
+
+    return result.catch(async (error) => {
+      // It fails when SQLite has rolled back already.
+      await queryAlways.call(client, connection, 'ROLLBACK').catch(() => {});
+      throw error;
+    });
+  };
 }
 
 function nestedTransaction(this: TransactorContext, container?: unknown, config?: unknown) {
@@ -84,7 +139,9 @@ function nestedTransaction(this: TransactorContext, container?: unknown, config?
     );
   }
 
-  return original.call(this, container, config).then(installHooks as (trx: unknown) => unknown);
+  return original
+    .call(this, container, config)
+    .then(installHooksOfStarted as (trx: unknown) => unknown);
 }
 
 // Starts a transaction with `start(container)`, where `container` is the
@@ -152,7 +209,13 @@ function watch(trx: Knex.Transaction): void {
 
   trx.commit = function (this: unknown, value?: unknown) {
     state.commitCalled = true;
-    return commit.call(this, value).then((response: unknown) => state.done.then(() => response));
+    return commit.call(this, value).then(
+      (response: unknown) => state.done.then(() => response),
+      (error: unknown) =>
+        state.done.then(() => {
+          throw error;
+        }),
+    );
   } as Knex.Transaction['commit'];
 
   trx.rollback = function (this: unknown, error?: unknown) {
@@ -289,4 +352,4 @@ function afterRollback(
   return Promise.resolve();
 }
 
-export { installHooks, startWithHooks, afterCommit, afterRollback };
+export { installHooksOfStarted, startWithHooks, afterCommit, afterRollback };
