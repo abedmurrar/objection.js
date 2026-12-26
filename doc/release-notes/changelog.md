@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Behaviour changes
+
+- [whereLike()](/api/query-builder/find-methods.md#wherelike), `andWhereLike()` and `orWhereLike()` are case-sensitive on SQLite, as on the other databases and as knex documents them. knex wrote them as a `LIKE`, which ignores the case of ASCII letters on SQLite, so `whereLike('name', 'alice%')` also found `Alice`. objection writes a `GLOB` there, with `%` and `_` turned into `*` and `?`, and a `*`, `?` or `[` of the pattern in brackets. Use `whereILike()` to find a value in any case, as before. See [whereLike() is case-sensitive on SQLite](/fork/breaking-changes.md#wherelike-is-case-sensitive-on-sqlite).
+
 ### Features
 
 - `immediate: true` in the config of a transaction starts it with `BEGIN IMMEDIATE` on SQLite, instead of knex's `BEGIN`. A transaction that read and then wrote failed with `SQLITE_BUSY` at once when another connection wrote in between; now it takes the write lock at the start, and waits for the other writer up to the driver's busy timeout. Every way to start a transaction takes it. It throws on the other databases and in a transaction in a transaction. See [Immediate transactions on SQLite](/guide/transactions.md#immediate-transactions-on-sqlite).
