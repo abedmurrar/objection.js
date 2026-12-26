@@ -40,7 +40,7 @@ function main() {
     }
   }
 
-  const ops = Object.keys(results.base[0]);
+  const ops = Object.keys(results.base[0]).filter((op) => op !== 'statements');
   console.log(`Medians of ${rounds} rounds, µs per query, on MySQL 8.4.\n`);
   console.log('| query | base | head | head - base |');
   console.log('| --- | ---: | ---: | ---: |');
@@ -51,6 +51,12 @@ function main() {
     console.log(
       `| ${op} | ${base.toFixed(1)} | ${head.toFixed(1)} | ${(head - base).toFixed(1)} |`,
     );
+  }
+
+  console.log('\nThe statements of one query of each kind, head:\n');
+  for (const op of ops) {
+    const sql = results.head[0].statements[op].map((it) => `\`${it}\``).join(', ');
+    console.log(`- ${op}: ${sql}`);
   }
 
   console.log('\nEach round, base then head:\n');
@@ -110,6 +116,19 @@ async function worker(lib, count) {
     for (let i = 0; i < 1000; i++) await op();
   }
 
+  // The statements that knex sends for each kind of query, as the client's
+  // `query` events see them.
+  const statements = {};
+
+  for (const [name, op] of Object.entries(ops)) {
+    const seen = [];
+    const listener = (query) => seen.push(query.sql);
+    knex.on('query', listener);
+    await op();
+    knex.off('query', listener);
+    statements[name] = seen;
+  }
+
   const result = {};
 
   for (const [name, op] of Object.entries(ops)) {
@@ -117,6 +136,8 @@ async function worker(lib, count) {
     for (let i = 0; i < count; i++) await op();
     result[name] = Number(process.hrtime.bigint() - start) / count / 1000;
   }
+
+  result.statements = statements;
 
   await knex.schema.dropTableIfExists(table);
   await knex.destroy();
