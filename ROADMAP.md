@@ -120,7 +120,7 @@ Tried and dropped, so they aren't tried again:
 - `[~]` **MariaDB's system-versioned tables**, `FOR SYSTEM_TIME AS OF`, and what happens to the relations of such a query.
 - `[~]` **Transactions that are never finished**: a `startTransaction()` without a commit or rollback holds a connection of the pool.
 - `[~]` **Soft deletes with a view**, the option Ecto's maintainers suggest, in the soft-deletes recipe.
-- `[ ]` **PostgreSQL `COPY` for bulk loads**, which needs the `pg-copy-streams` package to check.
+- `[~]` **PostgreSQL `COPY` for bulk loads**: a recipe with a helper on `pg-copy-streams`, 100,000 rows in 145 ms instead of 568 ms with `insert()` in batches of 1,000, and an upsert through a temporary table. No API: the helper is 40 lines that the page tests.
 
 ## Typings
 
