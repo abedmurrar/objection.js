@@ -58,7 +58,15 @@ function postgresAnyValues(
   columns: unknown,
   values: unknown,
 ): unknown[] | null {
-  if (!Array.isArray(values) || isCompositeKey(columns) || !isPostgres(builder.knex())) {
+  // A list of fewer than two values stays `in`, see `isAnyArray()`. It's the
+  // list of most queries, like the `where` of `$relatedQuery()`, so it's
+  // checked before anything else.
+  if (
+    !Array.isArray(values) ||
+    values.length < 2 ||
+    isCompositeKey(columns) ||
+    !isPostgres(builder.knex())
+  ) {
     return null;
   }
 
