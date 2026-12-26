@@ -3,7 +3,8 @@
 // The insert of a small graph on a real MySQL 8.4, a person with 2 pets with 2
 // toys each, in a transaction: `insertGraph()` against knex alone, once with
 // the same 3 inserts that objection sends and once with an insert per parent,
-// 5 in all. Prints the medians of the rounds, in µs per graph, the statements,
+// 5 in all, and `insertGraph()` with a JSON value of about 2 kB in each of the
+// 7 rows. Prints the medians of the rounds, in µs per graph, the statements,
 // and the functions of `insertGraph()` with the most CPU time of their own.
 //
 // MySQL doesn't wait for the disk at a commit here, as that wait is longer
@@ -51,26 +52,31 @@ async function worker(lib, isFirst) {
     t.string('firstName', 100);
     t.string('lastName', 100);
     t.integer('age');
+    t.json('meta');
   });
   await knex.schema.createTable(petTable, (t) => {
     t.increments('id');
     t.integer('ownerId').unsigned().index();
     t.string('name', 100);
     t.string('species', 50);
+    t.json('meta');
   });
   await knex.schema.createTable(toyTable, (t) => {
     t.increments('id');
     t.integer('petId').unsigned().index();
     t.string('name', 100);
     t.integer('price');
+    t.json('meta');
   });
 
   class Toy extends Model {
     static tableName = toyTable;
+    static jsonAttributes = ['meta'];
   }
 
   class Pet extends Model {
     static tableName = petTable;
+    static jsonAttributes = ['meta'];
     static relationMappings = {
       toys: {
         relation: Model.HasManyRelation,
@@ -82,6 +88,7 @@ async function worker(lib, isFirst) {
 
   class Person extends Model {
     static tableName = personTable;
+    static jsonAttributes = ['meta'];
     static relationMappings = {
       pets: {
         relation: Model.HasManyRelation,
@@ -116,6 +123,8 @@ async function worker(lib, isFirst) {
         }
       }),
     [INSERT_GRAPH]: () => Person.transaction((trx) => Person.query(trx).insertGraph(graph())),
+    'objection: insertGraph() with JSON values': () =>
+      Person.transaction((trx) => Person.query(trx).insertGraph(withMeta(graph()))),
   };
 
   const times = await timeOps(ops, { warmup: 300, count: 800 });
@@ -138,6 +147,25 @@ function graph() {
       toys: [0, 1].map((t) => ({ name: `Toy ${t}`, price: 10 + t })),
     })),
   };
+}
+
+// Gives each row of the graph a JSON value of its own.
+function withMeta(person) {
+  const rows = [person, ...person.pets, ...person.pets.flatMap((pet) => pet.toys)];
+
+  for (const row of rows) {
+    row.meta = {
+      tags: ['a', 'b', 'c'],
+      items: Array.from({ length: 20 }, (_, i) => ({
+        id: i,
+        name: `Item ${i}`,
+        size: { width: i, height: i * 2 },
+        labels: ['new', 'sale'],
+      })),
+    };
+  }
+
+  return person;
 }
 
 async function dropTables(knex) {
