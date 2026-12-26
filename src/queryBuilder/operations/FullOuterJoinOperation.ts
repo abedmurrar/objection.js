@@ -1,4 +1,4 @@
-import { KnexOperation } from './KnexOperation';
+import { JoinOperation } from './JoinOperation';
 import { isMariaDb, isMySql } from '../../utils/knexUtils';
 import type { KnexBuilder, QueryBuilder } from './types';
 
@@ -6,7 +6,7 @@ import type { KnexBuilder, QueryBuilder } from './types';
 // MariaDB have no `FULL OUTER JOIN`, and knex compiles it for them anyway, so
 // the query failed with a bare "error in your SQL syntax" when it ran. It
 // throws when it's built there instead, with the way to write it.
-class FullOuterJoinOperation extends KnexOperation {
+class FullOuterJoinOperation extends JoinOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     const knex = builder.knex();
 
