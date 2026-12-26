@@ -13,7 +13,6 @@
 //
 //   node bench/graph.js --base <checkout> --head <checkout> [--rounds 5]
 
-const { Session } = require('node:inspector/promises');
 const {
   compareCheckouts,
   printTimes,
@@ -21,6 +20,7 @@ const {
   timeOps,
   statementsOf,
   mysqlKnex,
+  profileOf,
 } = require('./checkouts');
 
 const TABLES = ['bench_graph_toy', 'bench_graph_pet', 'bench_graph_person'];
@@ -38,7 +38,7 @@ compareCheckouts({
   },
 });
 
-async function worker(lib) {
+async function worker(lib, isFirst) {
   const { Model } = require(lib);
   const knex = mysqlKnex(lib);
   const [toyTable, petTable, personTable] = TABLES;
@@ -120,7 +120,7 @@ async function worker(lib) {
 
   const times = await timeOps(ops, { warmup: 300, count: 800 });
   const statements = await statementsOf(knex, ops);
-  const profile = await profileOf(ops[INSERT_GRAPH], 800);
+  const profile = isFirst ? await profileOf(ops[INSERT_GRAPH], 800) : null;
 
   await dropTables(knex);
   await knex.destroy();
@@ -144,56 +144,6 @@ async function dropTables(knex) {
   for (const table of TABLES) {
     await knex.schema.dropTableIfExists(table);
   }
-}
-
-// The functions with the most CPU time of their own in `count` runs of `op`,
-// in µs per run, and the total by package.
-async function profileOf(op, count) {
-  const session = new Session();
-  session.connect();
-  await session.post('Profiler.enable');
-  await session.post('Profiler.setSamplingInterval', { interval: 100 });
-  await session.post('Profiler.start');
-  for (let i = 0; i < count; i++) await op();
-  const { profile } = await session.post('Profiler.stop');
-  session.disconnect();
-
-  const nodes = new Map(profile.nodes.map((node) => [node.id, node.callFrame]));
-  const functions = {};
-  const packages = {};
-
-  profile.samples.forEach((id, i) => {
-    const { functionName, url, lineNumber } = nodes.get(id);
-    const time = profile.timeDeltas[i] / count;
-    const name = `${functionName || '(anonymous)'} ${shortPath(url)}:${lineNumber + 1}`;
-    functions[name] = (functions[name] || 0) + time;
-    const owner = packageOf(functionName, url);
-    packages[owner] = (packages[owner] || 0) + time;
-  });
-
-  const top = (times, length) =>
-    Object.entries(times)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, length);
-  return { packages: top(packages, 12), functions: top(functions, 30) };
-}
-
-function shortPath(url) {
-  return url.replace(/^.*\/node_modules\//, '').replace(/^.*\/lib\//, 'lib/');
-}
-
-function packageOf(functionName, url) {
-  const inPackage = /\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(url);
-
-  if (inPackage) {
-    return inPackage[1];
-  }
-
-  if (url === '') {
-    return /^\(.*\)$/.test(functionName) ? functionName : 'V8 and Node.js built-ins';
-  }
-
-  return url.startsWith('node:') ? 'node' : url.includes('/lib/') ? 'objection' : 'the benchmark';
 }
 
 function printProfile({ packages, functions }) {

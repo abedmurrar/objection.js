@@ -7,15 +7,17 @@
 // `cold.js` and `graph.js`.
 
 const { execFileSync } = require('node:child_process');
+const { Session } = require('node:inspector/promises');
 const path = require('node:path');
 
-// `worker(lib)` measures the checkout in the folder `lib` and resolves to its
-// results, `report({ base, head }, rounds)` prints those of every round.
+// `worker(lib, isFirst)` measures the checkout in the folder `lib` and resolves
+// to its results, where `isFirst` is true for the first run of the head, for what
+// is needed once, like a profile. `report({ base, head }, rounds)` prints those of every round.
 function compareCheckouts({ file, rounds, worker, report }) {
   const args = parseArgs(process.argv.slice(2));
 
   if (args.worker) {
-    worker(args.lib).then(
+    worker(args.lib, args.first === true).then(
       (result) => process.stdout.write(JSON.stringify(result)),
       (err) => {
         console.error(err);
@@ -31,7 +33,8 @@ function compareCheckouts({ file, rounds, worker, report }) {
   for (let round = 0; round < count; round++) {
     for (const name of ['base', 'head']) {
       const lib = path.resolve(args[name]);
-      const out = execFileSync(process.execPath, [file, '--worker', '--lib', lib], {
+      const first = round === 0 && name === 'head' ? ['--first'] : [];
+      const out = execFileSync(process.execPath, [file, '--worker', '--lib', lib, ...first], {
         encoding: 'utf8',
         maxBuffer: 64 << 20,
         stdio: ['ignore', 'pipe', 'inherit'],
@@ -111,6 +114,62 @@ async function statementsOf(knex, ops) {
   return statements;
 }
 
+// The functions with the most CPU time of their own in `count` runs of `op`,
+// in µs per run, and the total by package. The idle time is in it, which is
+// mostly the wait for the database, and the profiler's own calls aren't.
+async function profileOf(op, count) {
+  const session = new Session();
+  session.connect();
+  await session.post('Profiler.enable');
+  await session.post('Profiler.setSamplingInterval', { interval: 100 });
+  await session.post('Profiler.start');
+  for (let i = 0; i < count; i++) await op();
+  const { profile } = await session.post('Profiler.stop');
+  session.disconnect();
+
+  const nodes = new Map(profile.nodes.map((node) => [node.id, node.callFrame]));
+  const functions = {};
+  const packages = {};
+
+  profile.samples.forEach((id, i) => {
+    const { functionName, url, lineNumber } = nodes.get(id);
+
+    if (url === 'node:inspector') {
+      return;
+    }
+
+    const time = profile.timeDeltas[i] / count;
+    const name = `${functionName || '(anonymous)'} ${shortPath(url)}:${lineNumber + 1}`;
+    functions[name] = (functions[name] || 0) + time;
+    const owner = packageOf(functionName, url);
+    packages[owner] = (packages[owner] || 0) + time;
+  });
+
+  const top = (times, length) =>
+    Object.entries(times)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, length);
+  return { packages: top(packages, 12), functions: top(functions, 30) };
+}
+
+function shortPath(url) {
+  return url.replace(/^.*\/node_modules\//, '').replace(/^.*\/lib\//, 'lib/');
+}
+
+function packageOf(functionName, url) {
+  const inPackage = /\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(url);
+
+  if (inPackage) {
+    return inPackage[1];
+  }
+
+  if (url === '') {
+    return /^\(.*\)$/.test(functionName) ? functionName : 'V8 and Node.js built-ins';
+  }
+
+  return url.startsWith('node:') ? 'node' : url.includes('/lib/') ? 'objection' : 'the benchmark';
+}
+
 // knex of the checkout, on the MySQL 8.4 of docker-compose.yml, with the
 // database of setup-test-db.js.
 function mysqlKnex(lib) {
@@ -145,5 +204,6 @@ module.exports = {
   timeOps,
   statementsOf,
   mysqlKnex,
+  profileOf,
   median,
 };

@@ -49,7 +49,10 @@ async function worker(lib) {
   CachedPerson.knex(knex);
 
   const ops = {
+    'knex: delete by id': () => knex('persons').where('id', 0).delete(),
     'deleteById()': () => Person.query().deleteById(0),
+    'deleteById(), useSqlCache': () => CachedPerson.query().deleteById(0),
+    'knex: find by id': () => knex('persons').where('id', 1).first(),
     'findById()': () => Person.query().findById(1),
     'findById(), useSqlCache': () => CachedPerson.query().findById(1),
     "where('age', '>', 30)": () => Person.query().where('age', '>', 30),
