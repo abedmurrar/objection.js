@@ -29,7 +29,7 @@ The `release` workflow then publishes with a short-lived token that npm issues f
 ## Making a release
 
 1. Make sure `main` has everything that should be released, and that CI is green on it.
-2. Prepare the release. This checks lint, types and unit tests, bumps the version in `package.json`, dates the changelog, and makes a commit and a tag. It doesn't push anything.
+2. Prepare the release. This bumps the version in `package.json`, dates the changelog, and makes a commit and a tag. It doesn't push anything, and it runs no checks: the `release` workflow runs lint, every test and the typings check before it publishes, and publishes nothing when they fail.
 
    ```sh
    npm run release -- 4.0.0-alpha.0   # an exact version
