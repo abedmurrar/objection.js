@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Behaviour changes
+
+- [join()](/api/query-builder/join-methods.md#join) and its variants throw when their conditions are empty: `{}`, `null`, or a callback that adds none, like one with an `if`. knex writes the join without an `on`, and MySQL, MariaDB and SQLite run `inner join pets` as a cross join: a find returned each row once per pet, and a patch or a delete with the join could change every row. PostgreSQL rejected it. Use `crossJoin()` to join every row with every row. A table alone, like `join(raw('pets on ...'))`, works as before.
+
 ## 5.16.2 (2026-12-26)
 
 ### Security
@@ -13,10 +17,6 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `allowGraph('children.^3')` allows three levels in every spelling. A request for `children.children.children.^3` got five, because the levels before the `^` weren't counted.
 - A JSON value that has the name of one of objection's own markers, like `{ "$isObjectionModel": true }`, isn't taken for a model, a query builder or a knex `raw()` any more. A request could store one in a JSON column that has no schema, as text with MySQL and PostgreSQL. From then on, `toJSON()` threw "value.$toJson is not a function" for every result with that row, so one row could break a list for everyone. Writing such an object threw too, and validating one threw a `TypeError` or left its property out of the validation.
 - With the `mysql` driver or mysql2 before 3.17.0, an object as a value of a query throws instead of becoming SQL. Those drivers write `{ name: 1, isAdmin: 1 }` as `` `name` = 1, `isAdmin` = 1 ``, and the JSON body of a request can have an object where an app expects a string: with it, `patch({ name: body.name })` of a model without a `jsonSchema` also set `isAdmin`. knex checks the values of `where()` and `whereRaw()`, and writes the objects of inserts and `whereIn()` lists as JSON text, but it passes on those of `patch()`, `patchMany()`, `whereBetween()`, `having()` and `raw()`. JSON columns, dates, buffers and arrays work as before, and newer drivers and the other databases aren't affected. See [an object as a value, with older drivers](/fork/mysql.md#an-object-as-a-value-with-older-drivers), also for queries that you run with knex itself.
-
-### Behaviour changes
-
-- [join()](/api/query-builder/join-methods.md#join) and its variants throw when their conditions are empty: `{}`, `null`, or a callback that adds none, like one with an `if`. knex writes the join without an `on`, and MySQL, MariaDB and SQLite run `inner join pets` as a cross join: a find returned each row once per pet, and a patch or a delete with the join could change every row. PostgreSQL rejected it. Use `crossJoin()` to join every row with every row. A table alone, like `join(raw('pets on ...'))`, works as before.
 
 ### Fixes
 
