@@ -1,6 +1,6 @@
 const Knex = require('knex');
 const expect = require('expect.js');
-const { Model, ref } = require('../../../');
+const { Model, raw, ref } = require('../../../');
 
 describe('model classes as tables', () => {
   let Person;
@@ -46,6 +46,57 @@ describe('model classes as tables', () => {
 
       expect(sql.toString()).to.equal(knexSql.toString());
     }
+  });
+
+  // knex writes these joins without an `on`, and MySQL, MariaDB and SQLite run
+  // `inner join pets` as a cross join.
+  it('join methods should throw when the conditions are empty', () => {
+    const methods = [
+      'join',
+      'innerJoin',
+      'leftJoin',
+      'leftOuterJoin',
+      'rightJoin',
+      'rightOuterJoin',
+      'outerJoin',
+    ];
+
+    for (const client of ['pg', 'mysql2', 'better-sqlite3']) {
+      const knex = Knex({ client, useNullAsDefault: true });
+
+      for (const method of client === 'mysql2' ? methods : [...methods, 'fullOuterJoin']) {
+        const message = `${method}(): the join has no conditions, so it would join every row with every row. Add one, or use crossJoin().`;
+
+        for (const conditions of [{}, null, () => {}, (join) => join.type('left')]) {
+          const queries = [
+            Person.query(knex)[method]('pets', conditions),
+            Person.query(knex)[method](Pet, conditions).patch({ name: 'a' }),
+            Person.query(knex)[method](Pet, conditions).delete(),
+            Person.query(knex).whereIn('id', Person.query()[method](Pet, conditions).select('id')),
+          ];
+
+          for (const query of queries) {
+            expect(() => query.toKnexQuery().toSQL()).to.throwException((err) => {
+              expect(err.message).to.equal(message);
+            });
+          }
+        }
+      }
+    }
+  });
+
+  it('join methods should take a table without conditions, whose raw SQL can have them', () => {
+    const sql = (query) => query.toKnexQuery().toString();
+
+    expect(sql(Person.query().join(raw('pets on pets.owner_id = persons.id')))).to.equal(
+      'select "persons".* from "persons" inner join pets on pets.owner_id = persons.id',
+    );
+    expect(sql(Person.query().leftJoin(raw('pets'), raw('true')))).to.equal(
+      'select "persons".* from "persons" left join pets on true',
+    );
+    expect(sql(Person.query().join('pets', (join) => join.using('id')))).to.equal(
+      'select "persons".* from "persons" inner join "pets" using ("id")',
+    );
   });
 
   it('crossJoin should accept a model class', () => {
