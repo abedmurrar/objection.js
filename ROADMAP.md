@@ -39,7 +39,7 @@ To report to knex, with the maintainer's OK: `orderBy(column, direction, 'first'
 
 New fixes, from the rows of the database checks that hadn't shipped, reproduced on main after 5.14.1:
 
-- `[ ]` **Fix 26: `whereJsonObject()` on SQLite compares the JSON as text.** knex compiles `` `meta` = '{"year":2005,"lang":"fr"}' ``, so a stored object with its keys in another order doesn't match, without an error. MySQL compiles `json_contains()`, which matches. Throw on SQLite with a pointer to the methods that work, or compare key by key with `json_extract()`; decide in the pull request. Size: small. Checked: reproduced on SQLite 3.50.
+- `[~]` **Fix 26: `whereJsonObject()` on SQLite compares the JSON as text.** In review: it compares by value there, as postgres does with `jsonb`, so every row that matched before still matches. knex compiles `` `meta` = '{"year":2005,"lang":"fr"}' ``, so a stored object with its keys in another order doesn't match, without an error. MySQL compiles `json_contains()`, which matches. Throw on SQLite with a pointer to the methods that work, or compare key by key with `json_extract()`; decide in the pull request. Size: small. Checked: reproduced on SQLite 3.50.
 - `[ ]` **Fix 27: `whereLike()` ignores case on SQLite.** knex compiles `whereLike()` and `whereILike()` to the same `like`, and SQLite's `LIKE` ignores the case of ASCII letters, so `whereLike('name', 'a')` matches `'A'`. MySQL compiles a binary collation and doesn't. Compile `glob` with the pattern translated and escaped, or `like` with `instr()`, so that `whereLike()` is case-sensitive on every database. Size: small to medium. Checked: reproduced on SQLite and MySQL 8.4.
 - `[ ]` **Fix 28: `fn.now(precision)` drops the precision on SQLite.** It compiles `CURRENT_TIMESTAMP`, in whole seconds, while MySQL compiles `CURRENT_TIMESTAMP(3)`. Compile `strftime('%Y-%m-%d %H:%M:%f', 'now')` for a precision of 1 to 3, and throw above 3, which SQLite can't give. Size: small. Checked: reproduced on SQLite.
 
@@ -52,6 +52,8 @@ Known and left as they are, the same as upstream:
 - Deleting related rows of a many-to-many relation leaves the join rows to the cascades of the database.
 
 To decide, as it changes what upstream code gets:
+
+- `[ ]` **`whereJsonObject()` on MySQL and MariaDB finds objects with more keys.** knex compiles `json_contains(column, value)`, so `whereJsonObject('meta', { year: 2005 })` finds `{"year":2005,"lang":"fr"}`, which postgres and SQLite don't. `column = cast(? as json)` compares by value on MySQL and MariaDB, like the others, but code that relies on the containment would find fewer rows. Size: small. Checked: run on MySQL 8.4, PostgreSQL 18.6 and SQLite on 2026-12-26.
 
 - `[~]` **`findById(null)` and `deleteById(null)` run `where id = NULL`**, which matches no row, so `findById(null)` resolves to `undefined` without a word. `undefined` throws already. Throwing for `null` too would catch an id that a request left out, but code that relies on `undefined` would break. Size: small. Checked: reproduced on MySQL 8.4. Decided on 2026-12-26: it throws, in a minor release with a Behaviour changes entry.
 

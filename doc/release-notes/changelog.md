@@ -8,6 +8,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `immediate: true` in the config of a transaction starts it with `BEGIN IMMEDIATE` on SQLite, instead of knex's `BEGIN`. A transaction that read and then wrote failed with `SQLITE_BUSY` at once when another connection wrote in between; now it takes the write lock at the start, and waits for the other writer up to the driver's busy timeout. Every way to start a transaction takes it. It throws on the other databases and in a transaction in a transaction. See [Immediate transactions on SQLite](/guide/transactions.md#immediate-transactions-on-sqlite).
 
+### Fixes
+
+- [whereJsonObject()](/api/query-builder/find-methods.md#wherejsonobject) on SQLite compares the JSON by value, as postgres does: the same keys in any order, and arrays with the same items in the same order. knex compared it as text, so `whereJsonObject('meta', { lang: 'fr', year: 2005 })` didn't find `{"year":2005,"lang":"fr"}`, without an error. `whereNotJsonObject()` found every row, and now finds the other values. Every row that matched before still matches. MySQL and MariaDB are knex's `json_contains()`, which also finds objects with more keys. See [On SQLite](/api/types/#on-sqlite).
+
 ## 5.15.1 (2026-12-26)
 
 ### Fixes

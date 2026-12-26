@@ -321,8 +321,99 @@ function whereJsonHas(
   );
 }
 
+// postgres' `node = value` of jsonb: an object has the same keys, in any
+// order, with equal values, an array the same number of items, each equal to
+// the item at its index, and a scalar is the same scalar, a number by value.
+function equals(node: JsonNode, value: unknown): SqlPart {
+  if (Array.isArray(value)) {
+    const tests = [
+      wrap('', typeOf(node), " = 'array'"),
+      wrap('json_array_length(', join([node.root, node.path], ', '), ') = ?'),
+    ];
+    tests[1].bindings = [...tests[1].bindings, value.length];
+
+    value.forEach((item, index) => {
+      const path = wrap(
+        '(',
+        join([node.path, { sql: '?', bindings: [`[${index}]`] }], ' || '),
+        ')',
+      );
+      tests.push(equals({ ...node, path }, item));
+    });
+
+    return wrap('(', join(tests, ' and '), ')');
+  } else if (isPlainObject(value)) {
+    const object = value as Record<string, unknown>;
+    const keys = Object.keys(object);
+    const tests = [
+      wrap('', typeOf(node), " = 'object'"),
+      wrap('(select count(*) from json_each(', join([node.root, node.path], ', '), ')) = ?'),
+    ];
+    tests[1].bindings = [...tests[1].bindings, keys.length];
+
+    for (const key of keys) {
+      const path = wrap(
+        '(',
+        join([node.path, { sql: '?', bindings: [keyPath(key)] }], ' || '),
+        ')',
+      );
+      tests.push(equals({ ...node, path }, object[key]));
+    }
+
+    return wrap('(', join(tests, ' and '), ')');
+  }
+
+  return wrap('(', isScalar(node, value), ')');
+}
+
+// knex's `whereJsonObject(column, value)` and `whereNotJsonObject()`. knex
+// compares the JSON as text on SQLite, `meta = '{"year":2005,"lang":"fr"}'`,
+// so the same object with its keys in another order didn't match. This
+// compares it by value, as postgres does. The value is read as knex reads it:
+// an object as its JSON, and a string as the JSON in it. null when knex's own
+// SQL is kept: for a column that isn't a name and a value that isn't JSON.
+function whereJsonEquals(column: unknown, jsonValue: unknown, not: boolean): RawArgs | null {
+  if (!isString(column)) {
+    return null;
+  }
+
+  let value: unknown;
+
+  try {
+    if (isString(jsonValue)) {
+      value = JSON.parse(jsonValue.replace(/\n|\t/g, ''));
+    } else if (
+      isObject(jsonValue) &&
+      typeof (jsonValue as { toSQL?: unknown }).toSQL !== 'function'
+    ) {
+      value = JSON.parse(JSON.stringify(jsonValue));
+    } else {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+
+  const node = {
+    root: { sql: '??', bindings: [column] },
+    path: { sql: '?', bindings: ['$'] },
+    depth: 0,
+  };
+  const condition = equals(node, value);
+
+  // Like on postgres, a NULL column is neither equal nor unequal.
+  return toRawArgs(
+    not
+      ? join(
+          [wrap('', node.root, ' is not null'), wrap('not coalesce(', condition, ', false)')],
+          ' and ',
+        )
+      : condition,
+  );
+}
+
 function toRawArgs(part: SqlPart): RawArgs {
   return [part.sql, part.bindings];
 }
 
-export { whereJsonContains, whereJsonNotContains, whereJsonHas };
+export { whereJsonContains, whereJsonNotContains, whereJsonHas, whereJsonEquals };

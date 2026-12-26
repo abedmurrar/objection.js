@@ -75,7 +75,7 @@ features:
     details: "{ immediate: true } in the config of a transaction sends BEGIN IMMEDIATE on SQLite, so a transaction that reads and then writes waits for another writer instead of failing with SQLITE_BUSY."
     link: /guide/transactions#immediate-transactions-on-sqlite
   - title: JSON on SQLite
-    details: "Field expressions like ref('data:a.b'), their patches and the whereJson* methods work on SQLite with its JSON functions, and find the same rows as on postgres and MySQL."
+    details: "Field expressions like ref('data:a.b'), their patches and the whereJson* methods work on SQLite with its JSON functions, and find the same rows as on postgres and MySQL. whereJsonObject() compares by value there, not as text."
     link: /api/types/#on-sqlite
   - title: Queries that stop when nobody waits
     details: "query.signal(controller.signal) stops a query and the queries it starts when the signal is aborted, like fetch(). A running query is cancelled in the database on MySQL, MariaDB and PostgreSQL."
