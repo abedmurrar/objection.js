@@ -20,6 +20,7 @@ const INSERT_MISSING = 'insertMissing';
 const FETCH_STRATEGY = 'fetchStrategy';
 const ALLOW_REFS = 'allowRefs';
 const INSERT_BATCH_SIZE = 'insertBatchSize';
+const UPDATE_BATCH_SIZE = 'updateBatchSize';
 const STRICT = 'strict';
 
 const FetchStrategy = {
@@ -59,6 +60,7 @@ const UPSERT_OPTION_NAMES = [
   FETCH_STRATEGY,
   ALLOW_REFS,
   INSERT_BATCH_SIZE,
+  UPDATE_BATCH_SIZE,
   STRICT,
 ] as const;
 const INSERT_OPTION_NAMES: readonly UpsertGraphOptionName[] = [
@@ -102,12 +104,17 @@ function assertOptionValues(options: GraphOptionsInput): void {
     }
   }
 
-  const batchSize = options[INSERT_BATCH_SIZE];
+  for (const optionName of [INSERT_BATCH_SIZE, UPDATE_BATCH_SIZE]) {
+    const batchSize = options[optionName];
 
-  if (batchSize !== undefined && !(Number.isSafeInteger(batchSize) && (batchSize as number) > 0)) {
-    throw new Error(
-      `expected ${INSERT_BATCH_SIZE} option value "${batchSize}" to be a positive integer`,
-    );
+    if (
+      batchSize !== undefined &&
+      !(Number.isSafeInteger(batchSize) && (batchSize as number) > 0)
+    ) {
+      throw new Error(
+        `expected ${optionName} option value "${batchSize}" to be a positive integer`,
+      );
+    }
   }
 }
 
@@ -343,6 +350,13 @@ class GraphOptions {
   // `undefined` for the default of the database, see `GraphAction`.
   insertBatchSize(): number | undefined {
     return this.options[INSERT_BATCH_SIZE] as number | undefined;
+  }
+
+  // How many rows of a table one update statement of the graph writes, see
+  // `GraphPatchAction`. 1 by default: a batch updates the rows in the order of
+  // the database, which can break a unique key that the graph's order keeps.
+  updateBatchSize(): number {
+    return (this.options[UPDATE_BATCH_SIZE] as number | undefined) ?? 1;
   }
 
   allowRefs(): boolean {

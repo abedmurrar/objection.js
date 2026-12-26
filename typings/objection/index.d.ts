@@ -3023,6 +3023,12 @@ declare namespace Objection {
      */
     insertBatchSize?: number;
     /**
+     * How many rows of a table one update statement writes. The default is 1. A
+     * batch updates rows in the order of the database, not of the graph, which
+     * matters for unique keys whose values move between rows.
+     */
+    updateBatchSize?: number;
+    /**
      * Which existing rows the graph fetches before it's compared with them:
      * `'OnlyNeeded'` (the default) fetches the columns that the graph has,
      * `'OnlyIdentifiers'` only the ids and the relation columns, and
