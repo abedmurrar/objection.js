@@ -8,6 +8,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [Compared with other ORMs](/fork/performance.md#compared-with-other-orms) has the results of 5.14.0, from 5 rounds on MySQL 8.4 against the same versions of the other contenders as the run of 5.2.5. The fork found a row by id 9% faster than objection.js 3.1.5 and in 1.26 times knex's time, and was again the fastest ORM at finds and at eager loading.
 
+### Internal
+
+- A test gives 21 hostile names and options, with quotes, backticks, `?`, `$'`, `$&`, comment markers and backslashes, to 68 query builder methods on MySQL, PostgreSQL and SQLite, and checks that each query throws or keeps the whole string inside its quotes. Another runs such aliases through `select()`, `withGraphJoined()` and `joinRelated()` on every database. On 5.14.0 it fails for the `nulls` of `orderBy()` and for `:name:` bindings, the injections fixed in 5.14.1.
+
 ## 5.14.1 (2026-12-26)
 
 ### Security
