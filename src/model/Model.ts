@@ -24,6 +24,7 @@ import {
   formatJsonAttributes,
 } from './modelJsonAttributes';
 import { columnNameToPropertyName, propertyNameToColumnName } from './modelColPropMap';
+import type { ConstraintFields } from './constraintFields';
 
 import { raw } from '../queryBuilder/RawBuilder';
 import { ref } from '../queryBuilder/ReferenceBuilder';
@@ -178,6 +179,9 @@ class Model {
   // Columns that the database computes, like `GENERATED ALWAYS AS (...)`: read
   // as usual, and left out of every write. See src/model/modelToJson.ts.
   declare static generatedColumns: readonly string[] | null;
+  // Constraints whose violations are ValidationErrors on fields, like
+  // `{ users_email_unique: 'email' }`. See src/model/constraintFields.ts.
+  declare static constraintFields: ConstraintFields | null;
   declare static relationMappings: RelationMappings | (() => RelationMappings) | null;
   declare static modelPaths: string[];
   declare static pickJsonSchemaProperties: boolean;
@@ -987,6 +991,7 @@ Model.jsonAttributes = null;
 Model.cloneObjectAttributes = true;
 Model.virtualAttributes = null;
 Model.generatedColumns = null;
+Model.constraintFields = null;
 Model.relationMappings = null;
 Model.modelPaths = [];
 Model.pickJsonSchemaProperties = false;

@@ -24,7 +24,7 @@ features:
     details: 13% to 19% less of objection's own work per query than objection.js 3.1.5, toJSON() 44% less, validation 55% less, a validated insert in a new transaction 91% less. Same SQL, same results. An opt-in SQL cache for plain queries like findById(), and prepared statements for them on MySQL and MariaDB.
     link: /fork/performance
   - title: MySQL and MariaDB, not just postgres
-    details: JSON field expressions, the whereJson* methods, batch inserts (with INSERT ... RETURNING on MariaDB where the ids can't be computed), returning() on MariaDB deletes and updates, graph inserts with a batch size you choose (insertBatchSize), and an fn.* helper for every MySQL 8.4 function. MariaDB 10.6, 11.4 and 13.1 are tested in CI.
+    details: JSON field expressions, the whereJson* methods, batch inserts (with INSERT ... RETURNING on MariaDB where the ids can't be computed), returning() on MariaDB deletes and updates, graph inserts with a batch size you choose (insertBatchSize), whereLike() that works on a utf8mb4 connection, and an fn.* helper for every MySQL 8.4 function. MariaDB 10.6, 11.4 and 13.1 are tested in CI.
     link: /fork/mysql
   - title: Large results without the memory
     details: for await (const person of Person.query().stream()) yields the models one at a time as the database sends the rows, so memory stays flat however many rows a query finds.
@@ -50,12 +50,18 @@ features:
   - title: Reads on replicas, writes on the primary
     details: "Model.replicas(replica) sends the queries that only read to read replicas and keeps writes, locking reads and transactions on the primary. usePrimary() and withPrimary(fn) read your own writes."
     link: /recipes/read-replicas
+  - title: JSON paths
+    details: "whereJsonPathExists('data', '$.studio.city') finds the rows with a value at a JSON path: @? on PostgreSQL, with jsonpath filters, json_contains_path() on MySQL and MariaDB, json_type() on SQLite."
+    link: /api/query-builder/find-methods#wherejsonpathexists
   - title: Generated columns that stay out of writes
     details: "static generatedColumns = ['titleLower'] lists the columns the database computes. They're read as usual and never sent by an insert, update, patch or graph write, which MySQL, MariaDB, PostgreSQL and SQLite reject."
     link: /api/model/static-properties#static-generatedcolumns
   - title: Index hints
     details: "Movie.query().forceIndex('idx_year'), useIndex() and ignoreIndex() write MySQL and MariaDB index hints after the table, in selects, updates and patches, and keep the model's own select."
     link: /api/query-builder/find-methods#forceindex
+  - title: Constraint errors as field errors
+    details: "static constraintFields = { users_email_unique: 'email' } makes a duplicate email a ValidationError on email, like the model's own validation, with the database's error as its cause."
+    link: /api/model/static-properties#static-constraintfields
   - title: The plan of a query
     details: "await query.explain({ format: 'tree' }) resolves to the rows of the database's EXPLAIN, with the values bound, on MySQL, MariaDB, PostgreSQL and SQLite. A write is explained, not run."
     link: /api/query-builder/other-methods#explain
@@ -134,6 +140,6 @@ What you don't get:
 - **A query language of its own.** SQL is the query language. You don't have to write SQL strings: the query builder is [knex](https://knexjs.org), and the [raw](/api/objection/#raw) helper is there for anything it can't express.
 - **A database schema generated from the models.** That gets in the way as soon as things aren't trivial, so the schema is left to you. knex has a great [migration tool](https://knexjs.org/guide/migrations.html) for this job.
 
-Looking for how to do something? [Find a recipe](/recipes/): upserts, soft deletes, [locking and advisory locks](/recipes/locking-and-concurrent-updates.md), reports, trees, [full-text search](/recipes/full-text-search.md), [rows from JSON arrays](/recipes/rows-from-json-arrays.md), [what is bound and what is SQL](/recipes/values-and-structure.md) and more, with code that is tested on every database.
+Looking for how to do something? [Find a recipe](/recipes/): upserts, soft deletes, [locking and advisory locks](/recipes/locking-and-concurrent-updates.md), reports, trees, [full-text search](/recipes/full-text-search.md), [rows from JSON arrays](/recipes/rows-from-json-arrays.md), [what is bound and what is SQL](/recipes/values-and-structure.md), [the settings that change results](/recipes/database-settings.md) and more, with code that is tested on every database.
 
 The best way to get started is the [example project](https://github.com/abedmurrar/objection.js/tree/main/examples/movies), a movie database API on Express 5 and MySQL. There's also a [TypeScript version](https://github.com/abedmurrar/objection.js/tree/main/examples/fastify-ts), on Fastify and PostgreSQL.

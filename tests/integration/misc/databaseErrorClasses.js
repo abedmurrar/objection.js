@@ -108,10 +108,8 @@ module.exports = (session) => {
 
       expect(err).to.be.a(CheckViolationError);
 
-      // SQLite names no constraint, and MySQL no table.
-      if (!session.isSqlite()) {
-        expect(err.constraint).to.equal('dbe_owner_age_check');
-      }
+      // MySQL names no table.
+      expect(err.constraint).to.equal('dbe_owner_age_check');
 
       if (session.isPostgres() || session.isMariaDb()) {
         expect(err.table).to.equal('dbeOwner');
