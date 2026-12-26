@@ -134,6 +134,15 @@ describe('allowGraph() with expressions that have no children', () => {
     });
   }
 
+  it('should reject the count of a query that joins them', async () => {
+    for (const expr of NOT_ALLOWED) {
+      const query = () => Movie.query().allowGraph('sequel').withGraphJoined(expr);
+
+      expect((await expectRejected(() => query().resultSize())).type).to.equal('UnallowedRelation');
+      expect((await expectRejected(() => query().page(0, 10))).type).to.equal('UnallowedRelation');
+    }
+  });
+
   for (const [allowed, expr] of [
     ['*', '*'],
     ['*', 'secret.sequel'],

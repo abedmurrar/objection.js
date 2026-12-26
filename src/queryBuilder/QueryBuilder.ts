@@ -692,6 +692,11 @@ class QueryBuilder extends QueryBuilderBase {
     const joinEagerOp = builder.findOperation(JoinEagerOperation) as JoinEagerOperation | null;
 
     if (joinEagerOp !== null) {
+      // The count joins the relations too, so it needs `allowGraph()` as well.
+      if (builder._explicitRejectValue !== null) {
+        throw builder._explicitRejectValue;
+      }
+
       // `withGraphJoined()` needs the columns of the tables for its selects.
       await joinEagerOp.onBefore3(builder);
     }

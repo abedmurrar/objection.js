@@ -12,7 +12,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Fixes
 
 - `hasWithGraph()` returns `true` and `graphExpressionObject()` returns the expression after `withGraphFetched('*')`. They said that there was none.
-- A query whose relations `allowGraph()` rejects isn't built. With `withGraphJoined()`, it asked the database for the columns of the tables first, and an error of an expression that can't be built could hide the `UnallowedRelation` one.
+- A query whose relations `allowGraph()` rejects isn't built. With `withGraphJoined()`, it asked the database for the columns of the tables first, and an error of an expression that can't be built could hide the `UnallowedRelation` one. `resultSize()` of such a query rejects too, instead of joining the relations to count.
 
 ## 5.16.1 (2026-12-26)
 
