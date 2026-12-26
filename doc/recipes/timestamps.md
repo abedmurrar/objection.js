@@ -113,6 +113,109 @@ console.log(fetched.status); // draft
 
 A default is for a column that the insert leaves out. Passing `null` writes `null`, or fails when the column doesn't allow it.
 
+## Dates on SQLite
+
+SQLite has no date type. Both of knex's SQLite clients store a `Date` as its milliseconds, an integer like `1767323045000`, while a `CURRENT_TIMESTAMP` default, like `defaultTo(knex.fn.now())` in a migration, stores text in UTC, like `'2026-12-26 11:47:26'`. SQLite sorts every number before every text, so a column with both compares the wrong way, without an error:
+
+<!-- doc-test: only sqlite -->
+
+```js
+// The reviews of the example schema got createdAt from the default: text.
+await Review.query().insert({ movieId: 1, score: 7, body: 'Fine.' }); // createdAt is a number
+const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+// where `createdAt` > 1767409645000: every row whose createdAt is text
+const fromTheFuture = await Review.query().where('createdAt', '>', tomorrow);
+```
+
+<!-- doc-test: run
+const assert = require('node:assert/strict');
+if (knex.client.config.client === 'sqlite3') {
+  assert.ok(fromTheFuture.length > 0);
+  assert.ok(fromTheFuture.every((it) => typeof it.createdAt === 'string'));
+}
+-->
+
+Pick one form for each date column, and give its default the same form. MySQL, MariaDB and PostgreSQL have date types, and the drivers turn a `Date` into one, so none of this applies there.
+
+### Milliseconds
+
+This is what a `Date` becomes. Compare with a `Date`, and read the numbers back with `new Date(value)`. The default is `unixepoch('subsec')` times 1000, on SQLite 3.42 or newer:
+
+<!-- doc-test: only sqlite -->
+
+```js
+await knex.schema.createTable('screenings', (table) => {
+  table.increments('id').primary();
+  table.bigInteger('startsAt').defaultTo(knex.raw("(cast(unixepoch('subsec') * 1000 as integer))"));
+});
+
+class Screening extends Model {
+  static tableName = 'screenings';
+}
+
+await Screening.query().insert({ startsAt: new Date('2027-03-01T20:00:00Z') });
+await Screening.query().insert({}); // now, in milliseconds
+const upcoming = await Screening.query().where('startsAt', '>', new Date('2027-01-01T00:00:00Z'));
+```
+
+<!-- doc-test: run
+if (knex.client.config.client === 'sqlite3') {
+  assert.deepEqual(upcoming.map((it) => it.startsAt), [Date.parse('2027-03-01T20:00:00Z')]);
+}
+-->
+
+### ISO text
+
+Text like `'2026-12-26T11:47:26.123Z'` sorts in time order and is easy to read in the database. Write `toISOString()` in the model and in the queries, as a `where()` value doesn't go through the model. The default is `strftime()` in the same form. Don't mix it with `CURRENT_TIMESTAMP`'s `'2026-12-26 11:47:26'`, whose space sorts before the `T`:
+
+<!-- doc-test: only sqlite -->
+
+```js
+await knex.schema.createTable('premieres', (table) => {
+  table.increments('id').primary();
+  table.string('heldAt').defaultTo(knex.raw("(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"));
+});
+
+class Premiere extends Model {
+  static tableName = 'premieres';
+
+  $formatDatabaseJson(json) {
+    json = super.$formatDatabaseJson(json);
+
+    if (json.heldAt instanceof Date) {
+      json.heldAt = json.heldAt.toISOString();
+    }
+
+    return json;
+  }
+
+  $parseDatabaseJson(json) {
+    json = super.$parseDatabaseJson(json);
+
+    if (typeof json.heldAt === 'string') {
+      json.heldAt = new Date(json.heldAt);
+    }
+
+    return json;
+  }
+}
+
+await Premiere.query().insert({ heldAt: new Date('2027-05-14T18:00:00Z') });
+const after = await Premiere.query().where('heldAt', '>', new Date('2027-01-01T00:00:00Z').toISOString());
+console.log(after[0].heldAt); // a Date: 2027-05-14T18:00:00.000Z
+```
+
+<!-- doc-test: run
+if (knex.client.config.client === 'sqlite3') {
+  assert.equal(after.length, 1);
+  assert.ok(after[0].heldAt instanceof Date);
+  assert.equal(after[0].heldAt.toISOString(), '2027-05-14T18:00:00.000Z');
+}
+-->
+
+[fn.now()](/api/objection/#fn) gives `CURRENT_TIMESTAMP`'s text on SQLite, so it belongs with neither form.
+
 ## Related recipes
 
 - [Custom validation](/recipes/custom-validation.md)

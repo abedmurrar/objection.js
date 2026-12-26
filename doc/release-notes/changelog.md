@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Docs
+
+- The [timestamps recipe](/recipes/timestamps.md#dates-on-sqlite) has a section on dates on SQLite: knex's SQLite clients store a `Date` as its milliseconds and a `CURRENT_TIMESTAMP` default as text, which SQLite sorts after every number, so `where('createdAt', '>', date)` found every row with a default. It shows how to keep milliseconds or ISO text in a column, with defaults in the same form, tested on SQLite.
+
 ## 5.15.0 (2026-12-26)
 
 ### Behaviour changes
