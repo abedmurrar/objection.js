@@ -58,6 +58,8 @@ try {
 }
 ```
 
+A transaction that is neither committed nor rolled back keeps its connection and its locks: see [Transactions that are never finished](#transactions-that-are-never-finished).
+
 There's also a third way to use transactions, which is described in detail [later](#binding-models-to-a-transaction).
 
 ## Using a transaction
@@ -395,6 +397,34 @@ Outside a transaction, the insert has already been written: `transaction.afterCo
 ::: tip
 With a transaction from `knex.transaction(callback)`, the callbacks still run after the commit, but the promise of `knex.transaction()` doesn't wait for them. `trx.commit()` and `trx.rollback()` do.
 :::
+
+## Transactions that are never finished
+
+A transaction holds a connection of the pool from its start to its commit or rollback, and its row locks too. `Person.transaction(callback)` always ends it: it commits when the callback resolves, and rolls back when it throws. A transaction from `Person.startTransaction()` ends only when the code calls `trx.commit()` or `trx.rollback()`, so a path that returns or throws before them leaves it open:
+
+- **The pool runs out.** Each open transaction keeps one connection. When all of them are taken, every other query waits, and fails after `acquireConnectionTimeout` (60 seconds by default) with `KnexTimeoutError: Knex: Timeout acquiring a connection. The pool is probably full.` On SQLite, knex's pool has one connection, so one open transaction stops every other query of the app.
+- **Other writers wait.** The rows it changed stay locked. On MySQL and MariaDB, another transaction that writes them fails after `innodb_lock_wait_timeout`, 50 seconds by default, with "Lock wait timeout exceeded". PostgreSQL waits as long as it takes, unless `lock_timeout` is set. On SQLite, another process can still read, and its writes fail after its busy timeout.
+- **A query without `trx` waits for itself.** A query inside the callback that leaves out `trx` runs on another connection of the pool. With one connection left, it waits for the one its own transaction holds, and fails with the same `KnexTimeoutError`. Pass `trx` to every query, or [bind the models](#binding-models-to-a-transaction).
+
+So with `startTransaction()`, end the transaction in a `finally`. `trx.isCompleted()` tells whether it's already over:
+
+```js
+const trx = await Person.startTransaction();
+
+try {
+  await Person.query(trx).findById(1).patch({ name: 'Ada' });
+  await trx.commit();
+} finally {
+  if (!trx.isCompleted()) {
+    await trx.rollback();
+  }
+}
+```
+
+To find transactions that stay open:
+
+- MySQL and MariaDB list them in `information_schema.innodb_trx`, with `trx_started`, the number of locked rows, and the connection id in `trx_mysql_thread_id`.
+- On PostgreSQL, their connections have the state `idle in transaction` in `pg_stat_activity`. `idle_in_transaction_session_timeout` makes the server end them after a while. The app still counts the connection as taken until it calls `trx.rollback()`, which then frees it: the queries of the ended transaction fail with "Client has encountered a connection error and is not queryable", and the rest of the pool's queries time out. The `finally` above rolls it back.
 
 ## Locks and deadlocks
 
