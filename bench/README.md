@@ -84,6 +84,16 @@ GitHub's runners don't have the hardware counters `perf` needs, so CI counts wit
 
 When `count.js` finds a scenario slower and it isn't clear why, the `count-functions` workflow (`.github/workflows/count-functions.yml`) counts the instructions per operation of each function in two branches, tags or commits, and lists the functions whose counts differ most. Run it from the Actions tab, or with `gh workflow run count-functions -f head=<branch> -f filter='<scenarios>'` (`base` is `main` unless given); the report is on the run's summary page. It runs `bench/count-functions.js`, which runs the processes of `count.js` under valgrind's callgrind, with Node's map of the code V8 compiles (`--perf-basic-prof`) to name the JavaScript functions. A function keeps the tier V8 compiled it to (`~` interpreted, `^` baseline, `+` Maglev, `*` TurboFan), so a function that V8 optimizes on one side and not the other shows as such, and a second table adds up the tiers. A first table adds up the JavaScript of each file and the parts of V8: its compilers, its garbage collector and its builtins. An interpreted function's own count is only its entry into the interpreter: its bytecode runs in V8's bytecode handlers, which are counted as such.
 
+When most of a difference is V8 collecting garbage, the change may keep the objects of a query alive for longer. V8's own figures show it in seconds, without counting. Run the worker in both checkouts, and compare the number of scavenges and the sum of their `promoted` bytes:
+
+```sh
+node --single-threaded --hash-seed=1 --random-seed=1 --initial-old-space-size=512 \
+  --no-allocation-site-pretenuring --expose-gc --trace-gc --trace-gc-nvp \
+  bench/count-worker.js bench/scenarios/mock.js 'graph: withGraphJoined [pets.toys] x100' <checkout> 150 300 | grep gc=s
+```
+
+In #388, a closure around the callback of `join()` counted 18% more instructions in that scenario, of which its own code was 607. It promoted 65 MB instead of 6 MB. Checking the join after knex added it, without the closure, counted the same as `main`.
+
 When most of a difference is V8 compiling (the `V8 compiling` areas), the change usually moved a compilation across the end of the warmup rather than adding work: V8 optimizes a function once it has run an amount of the function's bytecode, so a hot function that grows is optimized later, and one compile that falls in the measured iterations counts on every operation. Which functions are compiled after the warmup shows without counting, and the same as in CI, as the processes are single-threaded: run the worker with `count.js`'s flags, the warmup and iterations that `count-functions` printed, and V8's traces, in both checkouts, and compare the `completed compiling` lines after the `testing` scavenge, which ends the warmup:
 
 ```sh

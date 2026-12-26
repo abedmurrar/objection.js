@@ -270,6 +270,8 @@ await Person.query().join(Movie, (join) =>
 // inner join "movies" on "movies"."directorId" = "people"."id" and "movies"."releaseYear" = 2024
 ```
 
+Conditions that turn out empty, like `{}` or a callback that adds none, throw when the query is built, in `join()` and its variants. knex writes such a join without an `on`, which MySQL, MariaDB and SQLite run as a cross join of every row with every row. Use [crossJoin()](#crossjoin) for that.
+
 See [`Model.ref()` in join callbacks](/fork/joins.md#model-ref-in-join-callbacks) and [`onJsonPathEquals()` in join callbacks](/fork/joins.md#onjsonpathequals-in-join-callbacks).
 
 ##### Return value
