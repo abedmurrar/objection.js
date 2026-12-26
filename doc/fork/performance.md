@@ -139,16 +139,18 @@ knex and kysely, which are query builders and don't create models, are faster th
 
 ### Next to knex on a real database
 
-What objection adds to a query of knex on MySQL 8.4, on the same knex instance and pool, from `bench/real-db.js` in the [benchmark workflow](https://github.com/abedmurrar/objection.js/blob/main/bench/README.md#on-a-github-runner) (2026-12-26, medians of 5 rounds on a GitHub runner):
+What objection adds to a query of knex on MySQL 8.4, on the same knex instance and pool, from `bench/real-db.js` in the [benchmark workflow](https://github.com/abedmurrar/objection.js/blob/main/bench/README.md#on-a-github-runner) (2026-12-26, medians of 5 rounds). GitHub's runners differ, so these are two runs on two of them, not a range of one:
 
-| Query | knex | objection | objection, `useSqlCache` |
-| --- | ---: | ---: | ---: |
-| Find by id | 176.6 µs | 194.2 µs | 178.1 µs |
-| Delete by id, no such row | 147.5 µs | 169.2 µs | 162.5 µs |
+| Query | mysql2 alone | knex | objection | objection, `useSqlCache` |
+| --- | ---: | ---: | ---: | ---: |
+| Find by id, first runner | | 176.6 µs | 194.2 µs | 178.1 µs |
+| Find by id, second runner | 201.9 µs | 245.7 µs | 271.2 µs | 259.6 µs |
+| Delete by id, first runner | | 147.5 µs | 169.2 µs | 162.5 µs |
+| Delete by id, second runner | 182.8 µs | 219.3 µs | 245.7 µs | 237.2 µs |
 
-The rounds of one query differ by up to 20 µs, so a difference of a few µs says nothing. With [the SQL cache](#the-sql-cache), a find by id takes about as long as knex's. A delete by id still takes about 15 µs more. Both send the same statement, except that objection writes the table's name before `id`, so that time is spent in Node.js and not in MySQL.
+So objection adds 18 to 26 µs to a small query of knex, and 2 to 18 µs with [the SQL cache](#the-sql-cache). knex itself adds 37 to 44 µs to mysql2. The statements are the same, except that objection writes the table's name before `id` and knex's `first()` adds a `limit`, so this is time in Node.js and not in MySQL.
 
-The mocked scenarios above show less than that, since they run in a tight loop. After a wait of 1 ms, as for the answer of a database, the same code takes about twice as long (`bench/cold.js`): 12.2 µs instead of 6.0 µs for `deleteById()`, and 29.5 µs instead of 14.3 µs for `findById()`.
+The mocked scenarios above show less than that, since they run in a tight loop. After a wait of 1 ms, as for the answer of a database, the same code takes about twice as long (`bench/cold.js`): 12.3 µs instead of 5.8 µs for `deleteById()`, and 29.9 µs instead of 14.5 µs for `findById()`.
 
 An `insertGraph()` of a person with 2 pets with 2 toys each, in a transaction, took 1.14 ms, against 0.86 to 0.97 ms for knex with the same 3 inserts, and 1.16 ms for knex with an insert per parent, 5 in all (`bench/graph.js`, with MySQL not waiting for the disk at a commit). A CPU profile gives objection's own functions 130 µs of it, knex's 116 µs and mysql2's 39 µs.
 
