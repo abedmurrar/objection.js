@@ -14,12 +14,15 @@ module.exports = (session) => {
       static jsonAttributes = ['meta'];
     }
 
-    const defineModels = (MovieBase = BaseModel) => {
+    const defineModels = (
+      MovieBase = BaseModel,
+      { ShownMoviesRelation = Model.ManyToManyRelation, StudioBase = BaseModel } = {},
+    ) => {
       class Movie extends MovieBase {
         static tableName = 'update_batches_movie';
       }
 
-      class Studio extends BaseModel {
+      class Studio extends StudioBase {
         static tableName = 'update_batches_studio';
 
         static get relationMappings() {
@@ -28,6 +31,22 @@ module.exports = (session) => {
               relation: Model.HasManyRelation,
               modelClass: Movie,
               join: { from: 'update_batches_studio.id', to: 'update_batches_movie.studioId' },
+            },
+
+            // The movies that the studio shows, of any studio.
+            shownMovies: {
+              relation: ShownMoviesRelation,
+              modelClass: Movie,
+              modify: (query) => query.where('update_batches_movie.position', '<', 100),
+              join: {
+                from: 'update_batches_studio.id',
+                through: {
+                  from: 'update_batches_showing.studioId',
+                  to: 'update_batches_showing.movieId',
+                  extra: ['screen'],
+                },
+                to: 'update_batches_movie.id',
+              },
             },
           };
         }
@@ -50,8 +69,15 @@ module.exports = (session) => {
 
     before(async () => {
       await knex.schema
+        .dropTableIfExists('update_batches_showing')
         .dropTableIfExists('update_batches_movie')
         .dropTableIfExists('update_batches_studio')
+        .createTable('update_batches_showing', (table) => {
+          table.integer('studioId').notNullable();
+          table.integer('movieId').notNullable();
+          table.integer('screen');
+          table.primary(['studioId', 'movieId']);
+        })
         .createTable('update_batches_studio', (table) => {
           table.increments('id').primary();
           table.string('name');
@@ -71,11 +97,13 @@ module.exports = (session) => {
     after(async () => {
       knex.removeListener('query', onQuery);
       await knex.schema
+        .dropTableIfExists('update_batches_showing')
         .dropTableIfExists('update_batches_movie')
         .dropTableIfExists('update_batches_studio');
     });
 
     const reset = async () => {
+      await knex('update_batches_showing').delete();
       await knex('update_batches_movie').delete();
       await knex('update_batches_studio').delete();
       await knex('update_batches_studio').insert([
@@ -92,6 +120,15 @@ module.exports = (session) => {
           meta: JSON.stringify({ tags: [id] }),
         })),
       );
+      // Studio 1 shows the movies 1 to 4, and studio 2 the movies 4 and 5.
+      await knex('update_batches_showing').insert(
+        [1, 2, 3, 4, 5].map((movieId) => ({
+          studioId: movieId === 5 ? 2 : 1,
+          movieId,
+          screen: movieId,
+        })),
+      );
+      await knex('update_batches_showing').insert({ studioId: 2, movieId: 4, screen: 9 });
       updates = [];
     };
 
@@ -207,6 +244,157 @@ module.exports = (session) => {
 
       expect(updates).to.have.length(1);
       expect((await movies()).map((it) => it.studioId)).to.eql([2, 2, 1, 1, 2]);
+    });
+
+    describe('the rows of a many-to-many relation', () => {
+      const showings = () =>
+        knex('update_batches_showing').orderBy(['studioId', 'movieId']).select('*');
+      const shownGraph = () => ({
+        id: 1,
+        shownMovies: [1, 2, 3, 4].map((id) => ({ id, title: `New ${id}` })),
+      });
+      const shownMovies = () => [
+        ...[1, 2, 3, 4].map((id) => row(id, { title: `New ${id}` })),
+        fifth,
+      ];
+
+      it('should update the rows in one statement, and leave the join rows', async () => {
+        const { Studio } = defineModels();
+        const showingsBefore = await showings();
+        const batched = await Studio.query(knex).upsertGraph(shownGraph(), {
+          updateBatchSize: 100,
+        });
+
+        expect(updates).to.have.length(1);
+        expect(await movies()).to.eql(shownMovies());
+        expect(await showings()).to.eql(showingsBefore);
+
+        await reset();
+        const single = await Studio.query(knex).upsertGraph(shownGraph());
+
+        expect(updates).to.have.length(4);
+        expect(await movies()).to.eql(shownMovies());
+        expect(batched.toJSON()).to.eql(single.toJSON());
+      });
+
+      it('should update them with the rows of the same table in other relations', async () => {
+        const { Studio } = defineModels();
+
+        await Studio.query(knex).upsertGraph(
+          {
+            id: 2,
+            movies: [{ id: 5, title: 'New 5' }],
+            shownMovies: [{ id: 4, title: 'New 4' }],
+          },
+          { updateBatchSize: 100, noDelete: true },
+        );
+
+        expect(updates).to.have.length(1);
+        expect(await movies()).to.eql([
+          row(1),
+          row(2),
+          row(3),
+          row(4, { title: 'New 4' }),
+          { ...fifth, title: 'New 5' },
+        ]);
+      });
+
+      it('should relate rows and update them in one statement', async () => {
+        const { Studio } = defineModels();
+
+        await Studio.query(knex).upsertGraph(
+          { id: 2, shownMovies: [1, 2, 4, 5].map((id) => ({ id, title: `New ${id}` })) },
+          { updateBatchSize: 100, relate: true },
+        );
+
+        expect(updates).to.have.length(1);
+        expect((await movies()).map((it) => it.title)).to.eql([
+          'New 1',
+          'New 2',
+          'Movie 3',
+          'New 4',
+          'New 5',
+        ]);
+        expect((await showings()).filter((it) => it.studioId === 2).map((it) => it.movieId)).to.eql(
+          [1, 2, 4, 5],
+        );
+      });
+
+      it('should update a row with join table extras by itself', async () => {
+        const { Studio } = defineModels();
+
+        await Studio.query(knex).upsertGraph(
+          {
+            id: 1,
+            shownMovies: [
+              { id: 1, title: 'New 1', screen: 11 },
+              { id: 2, title: 'New 2' },
+              { id: 3, title: 'New 3' },
+              { id: 4, title: 'New 4' },
+            ],
+          },
+          { updateBatchSize: 100 },
+        );
+
+        // The movie 1 and its join row, and the movies 2 to 4.
+        expect(updates).to.have.length(3);
+        expect(await movies()).to.eql(shownMovies());
+        expect((await showings()).map((it) => it.screen)).to.eql([11, 2, 3, 4, 9, 5]);
+      });
+
+      it('should update a row in two places of the graph by itself', async () => {
+        const { Studio } = defineModels();
+
+        await Studio.query(knex).upsertGraph(
+          [
+            { id: 1, shownMovies: [1, 2, 3, 4].map((id) => ({ id, title: `New ${id}` })) },
+            { id: 2, shownMovies: [{ id: 4, position: 40 }, { id: 5 }] },
+          ],
+          { updateBatchSize: 100 },
+        );
+
+        expect(await movies()).to.eql([
+          ...[1, 2, 3].map((id) => row(id, { title: `New ${id}` })),
+          row(4, { title: 'New 4', position: 40 }),
+          fifth,
+        ]);
+        // The movies 1 to 3, and one for each place of the movie 4.
+        expect(updates).to.have.length(3);
+      });
+
+      it('should update each row by itself when its update query is overridden', async () => {
+        const calls = [];
+
+        class CustomRelation extends Model.ManyToManyRelation {
+          patch(...args) {
+            calls.push('patch');
+            return super.patch(...args);
+          }
+        }
+
+        class CustomStudio extends BaseModel {
+          $relatedQuery(...args) {
+            calls.push('$relatedQuery');
+            return super.$relatedQuery(...args);
+          }
+        }
+
+        for (const [name, options] of Object.entries({
+          patch: { ShownMoviesRelation: CustomRelation },
+          $relatedQuery: { StudioBase: CustomStudio },
+        })) {
+          await reset();
+          calls.length = 0;
+
+          await defineModels(BaseModel, options)
+            .Studio.query(knex)
+            .upsertGraph(shownGraph(), { updateBatchSize: 100 });
+
+          expect(updates).to.have.length(4);
+          expect(calls).to.eql([name, name, name, name]);
+          expect(await movies()).to.eql(shownMovies());
+        }
+      });
     });
 
     it('should update a row with a SQL value by itself', async () => {

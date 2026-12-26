@@ -84,7 +84,7 @@ await Movie.transaction(async (trx) => {
 
 ## Many changed rows
 
-`upsertGraph()` sends an update for each row that changes. For rows that belong to the owner, like the reviews of a movie, `updateBatchSize` updates those that change the same columns in one statement:
+`upsertGraph()` sends an update for each row that changes. `updateBatchSize` updates the rows of a table that change the same columns in one statement:
 
 ```js
 const reviews = await Movie.relatedQuery('reviews').for(1).select('id', 'score');
@@ -96,7 +96,7 @@ await Movie.query().upsertGraph(
 );
 ```
 
-The rows of a many-to-many relation, like the actors above, are still updated one at a time.
+The rows of a many-to-many relation, like the actors above, are updated together too, unless the graph gives them a value for the join table, like `characterName`: such an actor gets an update of its own, next to the one of its join row.
 
 Leave it out when a unique key covers values that move between the rows, like the position in a list, and when the model has update hooks, which make it update one row at a time anyway. See [the batch size of graph updates](/fork/mysql.md#the-batch-size-of-graph-updates).
 

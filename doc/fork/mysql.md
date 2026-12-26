@@ -227,7 +227,9 @@ The statement is the one of [patchMany()](/api/query-builder/mutate-methods.md#p
   - its model has a `$beforeUpdate()`, `$afterUpdate()`, `beforeUpdate()` or `afterUpdate()` hook, which run for each row,
   - its model or its query builder overrides `$query()`, `patch()`, `update()` or `findById()`, as the [optimistic lock plugin](/recipes/locking-and-concurrent-updates.md) does to check the version of each row,
   - it has a SQL value, like `raw()` or `ref()`,
-  - it's the row of a `HasOneRelation`, `BelongsToOneRelation` or `ManyToManyRelation`, or is in two places of the graph,
+  - it's the row of a `HasOneRelation` or a `BelongsToOneRelation`,
+  - it's the row of a `ManyToManyRelation` or `HasOneThroughRelation` and the graph gives it a value for a column of the join table (`extra`),
+  - it's in two places of the graph, like an actor of two of its movies,
   - the query has `returning('*')`.
 - Each row is validated as before, and the rows of the shared statements before any row of the step is written.
 

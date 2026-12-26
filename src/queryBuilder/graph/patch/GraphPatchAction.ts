@@ -72,6 +72,23 @@ function hasDefaultUpdateQuery(obj: GraphNode['obj']): boolean {
   );
 }
 
+// Whether the update of a row through its ManyToManyRelation is only an update
+// of the row by its id. The graph found the row through the relation, so its
+// update skips the filters and the modifier of the relation, see
+// `skipRelationFilter`. The extras are written to the join row.
+function isUpdatedByIdOnly(node: GraphNode): boolean {
+  const Model = getModel();
+  const relation = node.parentEdge!.relation;
+  const defaultRelation = Model.ManyToManyRelation.prototype;
+
+  return (
+    !relation.joinTableExtras.some(({ aliasProp }) => aliasProp in node.obj) &&
+    relation.patch === defaultRelation.patch &&
+    relation.update === defaultRelation.update &&
+    node.parentNode!.obj.$relatedQuery === Model.prototype.$relatedQuery
+  );
+}
+
 function hasQueryProps(obj: GraphNode['obj']): boolean {
   return !!obj.$$queryProps || Object.keys(obj).some((prop) => isQueryProp(obj[prop]));
 }
@@ -193,9 +210,11 @@ class GraphPatchAction extends GraphAction {
     const relation = node.parentEdge?.relation;
 
     return (
-      // The rows of other relations are updated through the relation, which
-      // may have a modifier or extras in the join table.
-      (!relation || !!relation.isObjectionHasManyRelation) &&
+      // The row of a BelongsToOneRelation is updated through the relation, with
+      // its modifier.
+      (!relation ||
+        !!relation.isObjectionHasManyRelation ||
+        (!!relation.isObjectionManyToManyRelation && isUpdatedByIdOnly(node))) &&
       // Its key may be unique, so the order of the updates matters.
       !isSlotNode(node) &&
       !node.isReference &&
@@ -230,7 +249,10 @@ class GraphPatchAction extends GraphAction {
 
     for (const { node } of updates) {
       // The current models get the new values, as from the patch of `$query()`.
-      this.currentGraph.nodeForNode(node)?.obj.$set(node.obj);
+      // The patch of `$relatedQuery()` doesn't change them.
+      if (!node.parentEdge?.relation.isObjectionManyToManyRelation) {
+        this.currentGraph.nodeForNode(node)?.obj.$set(node.obj);
+      }
     }
 
     return result;
