@@ -127,12 +127,14 @@ function dialectsOf(knex) {
   return ['postgres'];
 }
 
-async function listTables(knex) {
+// The tables, or with `type` 'view' the views, of the database.
+async function listTables(knex, type = 'table') {
   const [dialect] = dialectsOf(knex);
 
   if (dialect === 'sqlite') {
     const rows = await knex.raw(
-      "select name from sqlite_master where type = 'table' and name not like 'sqlite_%'",
+      "select name from sqlite_master where type = ? and name not like 'sqlite_%'",
+      [type],
     );
     return rows.map((it) => it.name);
   }
@@ -140,12 +142,16 @@ async function listTables(knex) {
   if (dialect === 'mysql') {
     const rows = await knex('information_schema.tables')
       .select('table_name as name')
-      .whereRaw('table_schema = database()');
+      .whereRaw('table_schema = database()')
+      // MariaDB's system-versioned tables are 'SYSTEM VERSIONED', not 'BASE TABLE'.
+      .where('table_type', type === 'view' ? '=' : '<>', 'VIEW');
     return rows.map((it) => it.name ?? it.NAME);
   }
 
   const { rows } = await knex.raw(
-    'select tablename as name from pg_tables where schemaname = current_schema()',
+    type === 'view'
+      ? 'select viewname as name from pg_views where schemaname = current_schema()'
+      : 'select tablename as name from pg_tables where schemaname = current_schema()',
   );
   return rows.map((it) => it.name);
 }
@@ -190,6 +196,7 @@ async function runPage(knex, file) {
   }
 
   const tablesBefore = new Set(await listTables(knex));
+  const viewsBefore = new Set(await listTables(knex, 'view'));
   const knexBefore = objection.Model.knex();
   const replicasBefore = objection.Model.replicas();
   const movies = freshMovies();
@@ -277,6 +284,14 @@ async function runPage(knex, file) {
 
     objection.Model.knex(knexBefore);
     objection.Model.replicas(replicasBefore.slice());
+    // The views first: PostgreSQL doesn't drop a table that a view reads,
+    // so a page that fails before it drops its view would fail the next ones.
+    for (const view of await listTables(knex, 'view')) {
+      if (!viewsBefore.has(view)) {
+        await knex.schema.dropViewIfExists(view);
+      }
+    }
+
     const created = (await listTables(knex)).filter((it) => !tablesBefore.has(it));
     await dropTables(knex, created);
     await movies.down(knex);
