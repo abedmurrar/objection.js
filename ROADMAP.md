@@ -40,8 +40,9 @@ Fixes 1 to 9 shipped; see the changelog. The new ones, MySQL and MariaDB first:
 - `[~]` **Fix 16: 20 `fn` helpers compile on SQLite and fail there with "no such function"**, like `fn.lpad()`, `fn.repeat()` and `fn.stddev()`. Throw when the query is built, as the MySQL-only helpers do on other databases. Size: small. Checked: reproduced in memory.
 - `[~]` **Fix 17: a second `onConflict()` replaces the first without an error.** Throw instead. Size: small. Checked: reproduced.
 - `[~]` **Fix 18: `patch().ignore()` and `updateFrom()` fail on MySQL with `Cannot read properties of undefined (reading 'apply')`.** Throw an error that says what isn't supported. Size: small. Checked: reproduced.
+- `[~]` **Fix 20: `columnInfo('email')` returns every column**, as the argument is read as `{ table }`, and the typings type `columnInfo()` as one column. Return the info of that column, as knex does. Size: small. Checked: reproduced.
 
-To report to knex, after the fixes and with the maintainer's OK: fix 10, fix 12, fix 14, the silent second `onConflict()`, and `whereJsonObject()` comparing JSON as text on SQLite.
+To report to knex, after the fixes and with the maintainer's OK: fix 10, fix 12, fix 14, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, and `whereJsonObject()` comparing JSON as text on SQLite.
 
 Known and left as they are, the same as upstream:
 

@@ -962,13 +962,34 @@ class QueryBuilder extends QueryBuilderBase {
     ]);
   }
 
-  columnInfo({ table = null }: { table?: string | null } = {}): KnexLike {
+  // `columnInfo()` gives the info of every column of the model's table, and
+  // `columnInfo('email')` of that column, as in knex. `{ table }` reads another
+  // table, which objection uses itself, like `fetchTableMetadata()`. The
+  // argument was always read as `{ table }`, so `columnInfo('email')` gave
+  // every column.
+  columnInfo(arg: string | { table?: string | null } = {}): KnexLike {
+    let column: string | undefined;
+    let table: string | null = null;
+
+    if (typeof arg === 'string') {
+      column = arg;
+    } else if (arg !== null && typeof arg === 'object') {
+      table = arg.table ?? null;
+    } else {
+      throw new Error(
+        `columnInfo() takes a column name or nothing, like columnInfo('email'), not ${typeof arg}.`,
+      );
+    }
+
     table = table || this.tableName();
 
     const knex = this.knex();
     const tableParts = table.split('.');
     // knex's types make `columnInfo()` a promise, but it's the query builder.
-    const columnInfoQuery: KnexLike = knex(tableParts.at(-1)!).columnInfo();
+    const columnInfoQuery: KnexLike =
+      column === undefined
+        ? knex(tableParts.at(-1)!).columnInfo()
+        : knex(tableParts.at(-1)!).columnInfo(column);
     const schema = this.internalOptions().schema;
 
     if (schema) {

@@ -2826,7 +2826,8 @@ declare namespace Objection {
   export class QueryBuilderBase {}
 
   interface ColumnInfoMethod<QB extends AnyQueryBuilder> {
-    (): Promise<Knex.ColumnInfo>;
+    (): Promise<Record<string, Knex.ColumnInfo>>;
+    (column: string): Promise<Knex.ColumnInfo>;
   }
 
   interface TableRefForMethod {
