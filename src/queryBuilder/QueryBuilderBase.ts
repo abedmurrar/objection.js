@@ -6,6 +6,7 @@ import {
 import { isSqlite, isMsSql } from '../utils/knexUtils';
 
 import { KnexOperation } from './operations/KnexOperation';
+import { FullOuterJoinOperation } from './operations/FullOuterJoinOperation';
 import { WhereLikeOperation } from './operations/WhereLikeOperation';
 import { UnionOperation } from './operations/UnionOperation';
 import { JoinLateralOperation } from './operations/JoinLateralOperation';
@@ -193,7 +194,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   fullOuterJoin(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('fullOuterJoin'), args);
+    return this.addOperation(new FullOuterJoinOperation('fullOuterJoin'), args);
   }
 
   crossJoin(...args: unknown[]): this {

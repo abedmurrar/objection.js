@@ -263,3 +263,7 @@ await Movie.query().whereLike('title', 'Star%');
 ```
 
 It stays case-sensitive, and `_` still matches one character, like `é`, which takes two bytes in utf8mb4. `andWhereLike()` and `orWhereLike()` are the same, also in a `where()` group and a subquery. `whereILike()` was already right. On SQLite, `LIKE` ignores the case of ASCII letters, so `whereLike()` matches `alice` to `Alice` there.
+
+## Full outer joins on MySQL and MariaDB
+
+MySQL and MariaDB have no `FULL OUTER JOIN`, and knex compiles `fullOuterJoin()` for them anyway, so the query failed with a bare "error in your SQL syntax" when it ran. Since 5.14, `fullOuterJoin()` and `fullOuterJoinRelated()` throw there when the query is built, with what to write instead: a union of a left join and a right join that keeps only the rows without a match on the left. [fullOuterJoin()](/api/query-builder/join-methods.md#fullouterjoin) shows it. PostgreSQL and SQLite 3.39+ get the full outer join as before.

@@ -244,7 +244,7 @@ Right outer join version of the [joinRelated](/api/query-builder/join-methods.ht
 
 ## fullOuterJoinRelated()
 
-Full outer join version of the [joinRelated](/api/query-builder/join-methods.html#joinrelated) method. MySQL doesn't support full outer joins.
+Full outer join version of the [joinRelated](/api/query-builder/join-methods.html#joinrelated) method. MySQL and MariaDB have no full outer joins, so since 5.14 it throws there when the query is built, like [fullOuterJoin()](/api/query-builder/join-methods.html#fullouterjoin), instead of failing with a syntax error when it runs. See there for a union that does the same.
 
 ## join()
 
@@ -364,7 +364,19 @@ knex builds a bare `outer join`, which postgres, MySQL and SQLite reject. Use [l
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#fullouterjoin)
 
-Takes the same arguments as [join](/api/query-builder/join-methods.html#join). MySQL doesn't support full outer joins.
+Takes the same arguments as [join](/api/query-builder/join-methods.html#join). PostgreSQL and SQLite 3.39+ have full outer joins. MySQL and MariaDB don't, so since 5.14 it throws there when the query is built, instead of failing with a syntax error when it runs. A union of a left join and a right join gives the same rows, when the right join keeps only the rows that have no match on the left:
+
+```js
+const select = (query) => query.select('persons.name as person', 'pets.name as pet');
+
+const rows = await select(Person.query().leftJoin('pets', 'pets.ownerId', 'persons.id')).union(
+  select(
+    Person.query().rightJoin('pets', 'pets.ownerId', 'persons.id').whereNull('persons.id'),
+  ),
+);
+```
+
+`union()` leaves out duplicate rows. Use `unionAll()` when the rows of the left join can repeat, like two people with the same name and no pets.
 
 ##### Return value
 
