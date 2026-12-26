@@ -117,6 +117,10 @@ async function statementsOf(knex, ops) {
 // The functions with the most CPU time of their own in `count` runs of `op`,
 // in µs per run, and the total by package. The idle time is in it, which is
 // mostly the wait for the database, and the profiler's own calls aren't.
+// `steps` has objection's functions with the time of everything they call, once
+// for a function that calls itself. What runs after an `await` is a call of its
+// own, so an async function has only its part up to the first one, plus the
+// parts that V8 lists under its name.
 async function profileOf(op, count) {
   const session = new Session();
   session.connect();
@@ -130,6 +134,14 @@ async function profileOf(op, count) {
   const nodes = new Map(profile.nodes.map((node) => [node.id, node.callFrame]));
   const functions = {};
   const packages = {};
+  const steps = {};
+  const parents = new Map();
+
+  for (const node of profile.nodes) {
+    for (const child of node.children || []) {
+      parents.set(child, node.id);
+    }
+  }
 
   profile.samples.forEach((id, i) => {
     const { functionName, url, lineNumber } = nodes.get(id);
@@ -143,13 +155,29 @@ async function profileOf(op, count) {
     functions[name] = (functions[name] || 0) + time;
     const owner = packageOf(functionName, url);
     packages[owner] = (packages[owner] || 0) + time;
+
+    const seen = new Set();
+
+    for (let at = id; at !== undefined; at = parents.get(at)) {
+      const frame = nodes.get(at);
+
+      if (packageOf(frame.functionName, frame.url) === 'objection') {
+        seen.add(
+          `${frame.functionName || '(anonymous)'} ${shortPath(frame.url)}:${frame.lineNumber + 1}`,
+        );
+      }
+    }
+
+    for (const step of seen) {
+      steps[step] = (steps[step] || 0) + time;
+    }
   });
 
   const top = (times, length) =>
     Object.entries(times)
       .sort((a, b) => b[1] - a[1])
       .slice(0, length);
-  return { packages: top(packages, 12), functions: top(functions, 30) };
+  return { packages: top(packages, 12), functions: top(functions, 30), steps: top(steps, 60) };
 }
 
 function shortPath(url) {

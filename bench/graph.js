@@ -120,7 +120,7 @@ async function worker(lib, isFirst) {
 
   const times = await timeOps(ops, { warmup: 300, count: 800 });
   const statements = await statementsOf(knex, ops);
-  const profile = isFirst ? await profileOf(ops[INSERT_GRAPH], 800) : null;
+  const profile = isFirst ? await profileOf(ops[INSERT_GRAPH], 4000) : null;
 
   await dropTables(knex);
   await knex.destroy();
@@ -146,10 +146,12 @@ async function dropTables(knex) {
   }
 }
 
-function printProfile({ packages, functions }) {
+function printProfile({ packages, functions, steps }) {
   console.log(`\nThe CPU time of \`${INSERT_GRAPH}\`, head, µs per graph:\n`);
   console.log('| package | µs |\n| --- | ---: |');
   for (const [name, time] of packages) console.log(`| ${name} | ${time.toFixed(1)} |`);
   console.log('\n| function | µs of its own |\n| --- | ---: |');
   for (const [name, time] of functions) console.log(`| ${name} | ${time.toFixed(1)} |`);
+  console.log("\n| objection's function | µs with what it calls |\n| --- | ---: |");
+  for (const [name, time] of steps) console.log(`| ${name} | ${time.toFixed(1)} |`);
 }
