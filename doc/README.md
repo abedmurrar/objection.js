@@ -71,6 +71,9 @@ features:
   - title: Settings for one transaction
     details: "{ settings: { 'app.tenant_id': 7 } } in the config of a transaction sets PostgreSQL settings for that transaction only, for row-level security and timeouts. They're bound, and end with the transaction."
     link: /guide/transactions#settings-for-one-transaction
+  - title: Immediate transactions on SQLite
+    details: "{ immediate: true } in the config of a transaction sends BEGIN IMMEDIATE on SQLite, so a transaction that reads and then writes waits for another writer instead of failing with SQLITE_BUSY."
+    link: /guide/transactions#immediate-transactions-on-sqlite
   - title: JSON on SQLite
     details: "Field expressions like ref('data:a.b'), their patches and the whereJson* methods work on SQLite with its JSON functions, and find the same rows as on postgres and MySQL."
     link: /api/types/#on-sqlite

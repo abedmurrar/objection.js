@@ -324,6 +324,26 @@ create policy tenant_movies on movies
 - PostgreSQL only. MySQL and MariaDB have no setting that ends with the transaction, so it throws there and on the other databases.
 - A table owner and a superuser skip row-level security unless the table has `force row level security`, so connect as a role that the policies apply to.
 
+## Immediate transactions on SQLite
+
+knex starts a transaction on SQLite with `BEGIN`, which takes the write lock at the first write, not at the start. A transaction that reads and then writes fails with `SQLITE_BUSY` at its write when another connection wrote in between, at once: waiting can't help, since what it read is out of date. `immediate: true` starts it with `BEGIN IMMEDIATE`, which takes the write lock at the start, so the other writer waits for it, or it waits for the other writer:
+
+```js
+const movie = await Movie.transaction(
+  async (trx) => {
+    const movie = await Movie.query(trx).findById(1);
+    return movie.$query(trx).patchAndFetch({ releaseYear: movie.releaseYear + 1 });
+  },
+  { immediate: true }
+);
+```
+
+- A transaction waits for the lock up to the driver's busy timeout: 1 second by default with `sqlite3`, and 5 seconds with `better-sqlite3`, whose waits also block the Node.js process. After that, `BEGIN IMMEDIATE` fails with `SQLITE_BUSY` before the callback runs.
+- Readers aren't blocked in WAL mode (`PRAGMA journal_mode = WAL`). In the default rollback journal mode, readers can't read while a transaction writes its changes to the file, at the commit.
+- Every way to start a transaction takes it: `Person.transaction(callback, config)`, `transaction(knex, callback, config)`, `$transaction()`, `Person.startTransaction(config)` and `transaction.start(knex, config)`, and `attempts` with it.
+- Not on a transaction in a transaction: it's a savepoint, which can't take the lock earlier than the transaction it's in.
+- SQLite only, so it throws on the other databases. There a transaction waits for the rows that another one writes, and [forUpdate()](/api/query-builder/find-methods.md#forupdate) locks the rows that it reads. `immediate: false` is the default on every database.
+
 
 ## After commit and after rollback
 

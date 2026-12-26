@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- `immediate: true` in the config of a transaction starts it with `BEGIN IMMEDIATE` on SQLite, instead of knex's `BEGIN`. A transaction that read and then wrote failed with `SQLITE_BUSY` at once when another connection wrote in between; now it takes the write lock at the start, and waits for the other writer up to the driver's busy timeout. Every way to start a transaction takes it. It throws on the other databases and in a transaction in a transaction. See [Immediate transactions on SQLite](/guide/transactions.md#immediate-transactions-on-sqlite).
+
 ## 5.15.1 (2026-12-26)
 
 ### Fixes

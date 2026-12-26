@@ -59,7 +59,7 @@ To decide, as it changes what upstream code gets:
 
 Features 1 to 14 shipped; see the changelog.
 
-- `[ ]` **Feature 15: immediate transactions on SQLite.** knex always sends `BEGIN`, a deferred transaction. One that reads and then writes fails with `SQLITE_BUSY` when another connection wrote in between, and waiting doesn't help. `BEGIN IMMEDIATE` takes the write lock at the start. An option of `transaction()`, like `{ immediate: true }`, next to `isolationLevel` and `attempts`; check first how knex lets the first statement change. Size: medium. Checked: read in knex's `sqlite-transaction.js`, not run.
+- `[~]` **Feature 15: immediate transactions on SQLite.** In review: `{ immediate: true }`. knex always sends `BEGIN`, a deferred transaction. One that reads and then writes fails with `SQLITE_BUSY` when another connection wrote in between, and waiting doesn't help. `BEGIN IMMEDIATE` takes the write lock at the start. An option of `transaction()`, like `{ immediate: true }`, next to `isolationLevel` and `attempts`; check first how knex lets the first statement change. Size: medium. Checked: read in knex's `sqlite-transaction.js`, not run.
 
 Looked at on 2026-12-25 and left out, so they aren't looked at again:
 
