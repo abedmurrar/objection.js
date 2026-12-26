@@ -412,6 +412,17 @@ module.exports = (session) => {
         { cached: true },
       );
 
+      if (session.isPostgres()) {
+        // On postgres, the values are one array, `= any(?)`, and a list of any
+        // length runs the SQL of the same shape.
+        expect(queries.at(-1).bindings).to.eql([ids(10)]);
+        compiles = 0;
+        await Item.query(knex).findByIds(ids(11)).select('id').orderBy('id');
+        expect(compiles).to.equal(0);
+        expect(queries.at(-1).bindings).to.eql([ids(11)]);
+        return;
+      }
+
       // The last value is repeated up to the padded length.
       expect(queries.at(-1).bindings).to.eql(ids(10));
       await Item.query(knex).findByIds(ids(9));
@@ -464,13 +475,14 @@ module.exports = (session) => {
     });
 
     it('a whereInComposite() that the padding does not apply to should not be cached', async () => {
-      // More than 512 values.
+      // More than 512 values. On postgres they're one array, `= any(?)`, of
+      // any length, which is cached.
       await expectRuns(
         async (n) => plain(await Item.query(knex).findByIds(ids(n)).select('id').orderBy('id')),
         [[513, [{ id: 1 }, { id: 2 }, { id: 3 }]]],
-        { cached: false },
+        { cached: session.isPostgres() },
       );
-      expect(queries.at(-1).bindings).to.have.length(513);
+      expect(queries.at(-1).bindings).to.eql(session.isPostgres() ? [ids(513)] : ids(513));
 
       // Values of more than one type.
       await expectRuns(
@@ -501,7 +513,8 @@ module.exports = (session) => {
 
     it('a whereIn() of a model without useSqlCache should not be padded', async () => {
       await Uncached.query(knex).findByIds(ids(9));
-      expect(queries.at(-1).bindings).to.eql(ids(9));
+      // On postgres, the values are one array, `= any(?)`.
+      expect(queries.at(-1).bindings).to.eql(session.isPostgres() ? [ids(9)] : ids(9));
     });
 
     it('should emit the query events with the SQL and the new values', async () => {

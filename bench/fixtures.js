@@ -309,11 +309,13 @@ function columnInfo(table) {
   return info;
 }
 
+// `parentIds` are the bindings of the query: the ids of an `in (?, ?, ...)`
+// list, or the one array of `= any(?)` on postgres.
 function childRows(parentIds, perParent, create) {
   const rows = [];
   let id = 1;
 
-  for (const parentId of parentIds) {
+  for (const parentId of parentIds.flat()) {
     if (typeof parentId !== 'number') {
       continue;
     }

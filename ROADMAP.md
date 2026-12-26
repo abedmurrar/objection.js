@@ -40,16 +40,21 @@ Fixes 1 to 9 shipped; see the changelog. The new ones, MySQL and MariaDB first:
 - `[~]` **Fix 16: 20 `fn` helpers compile on SQLite and fail there with "no such function"**, like `fn.lpad()`, `fn.repeat()` and `fn.stddev()`. Throw when the query is built, as the MySQL-only helpers do on other databases. Size: small. Checked: reproduced in memory.
 - `[~]` **Fix 17: a second `onConflict()` replaces the first without an error.** Throw instead. Size: small. Checked: reproduced.
 - `[~]` **Fix 18: `patch().ignore()` and `updateFrom()` fail on MySQL with `Cannot read properties of undefined (reading 'apply')`.** Throw an error that says what isn't supported. Size: small. Checked: reproduced.
+- `[~]` **Fix 19: `fullOuterJoin()` and `fullOuterJoinRelated()` fail on MySQL and MariaDB with a bare syntax error**, as they have no `FULL OUTER JOIN`. Throw when the query is built, with the union that gives the same rows. Size: small. Checked: reproduced on MySQL 8.4 and MariaDB 10.6.
 - `[~]` **Fix 20: `columnInfo('email')` returns every column**, as the argument is read as `{ table }`, and the typings type `columnInfo()` as one column. Return the info of that column, as knex does. Size: small. Checked: reproduced.
 - `[~]` **Fix 21: `withGraphJoined()` returns the `INVISIBLE` columns of MySQL and MariaDB**, like a password hash, which `select *` leaves out, as it selects the columns that knex's `columnInfo()` lists. Leave them out of the table metadata. Size: small. Checked: reproduced on MySQL 8.4 and MariaDB 10.6.
 
-To report to knex, after the fixes and with the maintainer's OK: fix 10, fix 12, fix 14, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, and `whereJsonObject()` comparing JSON as text on SQLite.
+To report to knex, after the fixes and with the maintainer's OK: fix 10, fix 12, fix 14, fix 19, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, and `whereJsonObject()` comparing JSON as text on SQLite.
 
 Known and left as they are, the same as upstream:
 
 - A custom query builder method or a modifier that reads `tableRefFor()` right after the static `relatedQuery()` gets the table name, not the alias, because the alias depends on the later `for()` or on its use as a subquery. `ref(column).model(ModelClass)` resolves the alias when the query is built (documented in #264).
 - `upsertGraph()` counts as a find query, so `$afterFind` runs on its results.
 - Deleting related rows of a many-to-many relation leaves the join rows to the cascades of the database.
+
+To decide, as it changes what upstream code gets:
+
+- `[ ]` **`findById(null)` and `deleteById(null)` run `where id = NULL`**, which matches no row, so `findById(null)` resolves to `undefined` without a word. `undefined` throws already. Throwing for `null` too would catch an id that a request left out, but code that relies on `undefined` would break. Size: small. Checked: reproduced on MySQL 8.4.
 
 ## Features
 
@@ -78,6 +83,13 @@ Looked at on 2026-12-25 and left out, so they aren't looked at again:
 - **`LOAD DATA LOCAL INFILE`, PostgreSQL's `LISTEN`**: settings of the driver and the server, and a connection of their own, not queries of a model.
 - **`VALUES ROW(...)`, MariaDB's `SET STATEMENT ... FOR`, `INTERSECT ALL`, recursive `SEARCH` and `CYCLE`, `FETCH FIRST ... WITH TIES`, `uuidv7()` helpers, SQLite's JSONB storage**: rare, or other methods already do the same.
 
+Looked at on 2026-12-26 and left out:
+
+- **A recipe for processing every row in batches.** [Cursor pagination](doc/recipes/paging.md#cursor-pagination) and [`examples/jobs`](examples/jobs), which walks 200,000 movies and carries on after a crash, cover it.
+- **A page of what objection never does silently.** `undefined` in `where()`, `whereIn()`, `findById()` and `deleteById()` throws, an empty `patch()` throws, and unknown operators throw. [Values and structure](doc/recipes/values-and-structure.md) covers the rest.
+- **Throwing for a sort direction other than `asc` or `desc`.** knex sorts ascending for anything but `desc`, which the values and structure recipe documents. Nothing of the direction reaches the SQL.
+- **`fn.*` helpers reading a string as a column.** Their arguments are bindings, and `ref()` names a column, as [the MySQL page](doc/fork/mysql.md#fn-helpers-for-mysql-functions) says.
+
 ## Optimizations
 
 The goal is the fastest ORM on Node.js. Where the time of a small query goes today, from a CPU profile of `findById()` against a mocked database on 4.9.8:
@@ -95,9 +107,9 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 
 - `[~]` **Optimization 6: an `EXPLAIN` check in CI** of the SQL of eager loading, `page()`, `cursorPage()` and `limitPerParent()` on MySQL and MariaDB, at 10, 1,000 and 10,000 keys, which fails on a full scan. From the report "ORM lessons from GitHub issues". Size: medium. Checked: idea.
 - `[~]` **Optimization 7: whether MySQL uses a JSON index for the fork's JSON paths.** The fork binds the path with a quoted key, `JSON_EXTRACT(metadata, ?)` with `'$."tagIds"'`. Check on MySQL 8.4 that a functional index and a multi-valued index match it, also with `usePreparedStatements`, and change the SQL if they don't. Size: small. Checked: idea (needs a database).
-- `[ ]` **Optimization 8: batch writes on SQLite.** `insertGraph()` sends one statement per row there, and eager loads use batches of 999 keys, where SQLite 3.32+ takes 32,766 values. Measure bigger batches. Size: medium. Checked: reproduced (the statements), not measured.
+- `[~]` **Optimization 8: batch writes on SQLite.** `insertGraph()` inserts 100 rows a statement there: 200 people with 5 pets each took 21 ms instead of 69 ms. Rows with different columns go in statements of their own, which also fixes `insert([...])` writing `NULL` for the columns some rows leave out. Eager loads take 10,000 keys a query with SQLite 3.32+, 5% faster for 5,000 owners. Size: medium. Checked: measured.
 - `[~]` **Optimization 9: `*AndFetch()` with `RETURNING`** on PostgreSQL, instead of the select after the write: 306 to 182 µs for `patchAndFetchById()`, 317 to 156 µs for `insertAndFetch()`. Not SQLite, where a write to a file takes about 6.5 ms either way. Size: medium. Checked: measured.
-- `[ ]` **Optimization 10: `= ANY(?)` with one array instead of an `IN` list on PostgreSQL**, the same SQL for any number of ids. Measure it against the padded `IN` lists of the SQL cache first. Size: small to medium. Checked: idea.
+- `[~]` **Optimization 10: `= ANY(?)` with one array instead of an `IN` list on PostgreSQL**, for two or more numbers or strings: `findByIds()` of 100 ids 299 to 256 µs, 1,000 ids 1,738 to 1,192 µs, and with the SQL cache 323 to 243 µs for 100. One value stays `in (?)`, which was 3% faster. Size: small to medium. Checked: measured.
 
 Tried and dropped, so they aren't tried again:
 
