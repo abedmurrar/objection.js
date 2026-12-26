@@ -1,6 +1,6 @@
 # Upserts and bulk writes
 
-Insert a row or update the one that's there, upsert many rows with one statement, count something without reading it first, import thousands of rows, and change many rows with one query. The examples use the [example schema](/guide/example-schema.md), and one more table that counts the views of each movie per day:
+Insert a row or update the one that's there, upsert many rows with one statement, count something without reading it first, import thousands of rows, change many rows with one query, and on PostgreSQL and SQLite, upsert on a unique index with a condition or `MERGE` a list. The examples use the [example schema](/guide/example-schema.md), and one more table that counts the views of each movie per day:
 
 ```js
 await knex.schema.createTable('movie_views', (table) => {
@@ -201,6 +201,108 @@ await Movie.query()
   .onConflict('id')
   .merge(['releaseYear']);
 ```
+
+## Conflicts on part of a table
+
+A unique index can cover only some rows, like the handles of the people that aren't deleted. PostgreSQL and SQLite then look for an index with the same condition, and `onConflict('handle')` alone fails: "there is no unique or exclusion constraint matching the ON CONFLICT specification" on PostgreSQL, "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint" on SQLite. Give `onConflict()` a `raw()` with the column and the condition:
+
+<!-- doc-test: only postgres sqlite -->
+
+```js
+await knex.schema.alterTable('people', (table) => {
+  table.string('handle');
+  table.timestamp('deletedAt').nullable();
+});
+
+await knex.raw('create unique index ?? on ?? (??) where ?? is null', [
+  'people_live_handle',
+  'people',
+  'handle',
+  'deletedAt',
+]);
+```
+
+<!-- doc-test: only postgres sqlite -->
+
+```js
+// A deleted account had the handle before.
+await Person.query().findById(6).patch({ handle: 'sam', deletedAt: new Date() });
+await Person.query().findById(2).patch({ handle: 'sam' });
+
+await Person.query()
+  .insert({ name: 'Sam R. Reed', handle: 'sam' })
+  .onConflict(raw('(??) where ?? is null', ['handle', 'deletedAt']))
+  .merge(['name']);
+```
+
+<!-- doc-test: run
+if (['postgresql', 'sqlite3'].includes(knex.client.dialect)) {
+  const assert = require('node:assert/strict');
+  assert.equal((await Person.query().findById(2)).name, 'Sam R. Reed');
+  assert.equal((await Person.query().findById(6)).name, 'Theo Grant');
+  assert.equal(await Person.query().where('handle', 'sam').resultSize(), 2);
+}
+-->
+
+Only Sam's row is updated: the deleted account isn't in the index. MySQL and MariaDB have no indexes with a condition.
+
+On PostgreSQL, a constraint can also be named, with `on constraint`. knex names the constraint of `table.integer('movieId').unique()` on `posters` `posters_movieid_unique`:
+
+<!-- doc-test: only postgres -->
+
+```js
+await Poster.query()
+  .insert({ movieId: 1, url: 'https://example.com/long-night-2.jpg' })
+  .onConflict(raw('on constraint ??', ['posters_movieid_unique']))
+  .merge(['url']);
+// insert into "posters" ... on conflict on constraint "posters_movieid_unique" do update set "url" = excluded."url"
+```
+
+<!-- doc-test: run
+if (knex.client.config.client === 'pg') {
+  const assert = require('node:assert/strict');
+  assert.equal((await Poster.query().findOne({ movieId: 1 })).url, 'https://example.com/long-night-2.jpg');
+}
+-->
+
+## MERGE on PostgreSQL
+
+`MERGE` compares the rows of a source with the table, and decides for each one: update it, insert it, or delete it, each with its own condition. Postgres has it since 15, and `returning` with `merge_action()` since 17. knex has no builder for it, so it's a raw query:
+
+A feed of posters: the first one is the same as the stored one, the second one changed, and the third one is for a movie that has none yet:
+
+<!-- doc-test: only postgres -->
+
+```js
+const newMovie = await Movie.query().insert({ title: 'Quiet Hours' });
+
+const { rows } = await knex.raw(
+  `merge into posters as p
+  using (values (?::int, ?), (?::int, ?), (?::int, ?)) as v("movieId", url)
+  on p."movieId" = v."movieId"
+  when matched and p.url <> v.url then update set url = v.url
+  when not matched then insert ("movieId", url) values (v."movieId", v.url)
+  returning merge_action() as action, p.*`,
+  [
+    2, 'https://example.com/northern-lights-2.jpg',
+    3, 'https://example.com/paper-moons-3.jpg',
+    newMovie.id, 'https://example.com/quiet-hours.jpg',
+  ],
+);
+
+console.log(rows.map((it) => it.action)); // ['UPDATE', 'INSERT']
+```
+
+<!-- doc-test: run
+if (knex.client.config.client === 'pg') {
+  const assert = require('node:assert/strict');
+  assert.deepEqual(rows.map((it) => [it.action, it.movieId]), [['UPDATE', 3], ['INSERT', newMovie.id]]);
+}
+-->
+
+The unchanged poster isn't written, and isn't returned. A `when not matched by source then delete` would also delete the posters that aren't in the feed.
+
+For insert-or-update from requests that can run at the same time, keep `onConflict().merge()`. Two transactions that `MERGE` the same new key both get to the insert, and the second one fails with a unique violation (`UniqueViolationError`, code `23505`). With `on conflict do update`, the second one waits for the first and updates its row.
 
 ## What the returned model has
 
