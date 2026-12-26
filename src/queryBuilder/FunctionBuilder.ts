@@ -259,14 +259,18 @@ class ExcludedBuilder extends FunctionBuilder {
   }
 }
 
-// `CURRENT_TIMESTAMP(precision)`, or `CURRENT_TIMESTAMP` on SQLite, which has
-// no precision and rejects one.
+// `CURRENT_TIMESTAMP(precision)`. SQLite's `CURRENT_TIMESTAMP` has whole
+// seconds and takes no precision, and `strftime()` gives at most 3 fractional
+// digits, with `%f`. There `fn.now()` stays `CURRENT_TIMESTAMP`, and a
+// precision that is given is kept up to 3 and throws above.
 class NowBuilder extends FunctionBuilder {
   declare _precision: number;
+  declare _given: boolean;
 
-  constructor(precision: number) {
+  constructor(precision: number, given: boolean) {
     super('', []);
     this._precision = precision;
+    this._given = given;
   }
 
   toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
@@ -275,11 +279,25 @@ class NowBuilder extends FunctionBuilder {
     // makes sure `precision` is a number. There's no chance of SQL
     // injection here.
     this._sql = isSqlite(builder.unsafeKnex())
-      ? 'CURRENT_TIMESTAMP'
+      ? sqliteNow(this._given ? this._precision : 0)
       : `CURRENT_TIMESTAMP(${this._precision})`;
 
     return super.toKnexRaw(builder);
   }
+}
+
+function sqliteNow(precision: number): string {
+  if (precision <= 0) {
+    return 'CURRENT_TIMESTAMP';
+  } else if (precision > 3) {
+    throw new Error(
+      `fn.now(${precision}): SQLite keeps at most 3 fractional digits of a time. Use fn.now(3), or fn.now() for whole seconds.`,
+    );
+  }
+
+  // `YYYY-MM-DD HH:MM:SS.SSS`, cut after `precision` digits.
+  const time = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
+  return precision === 3 ? time : `substr(${time}, 1, ${20 + precision})`;
 }
 
 function buildOver({ partitionBy, orderBy, rows, range }: OverOptions): [string, unknown[]] {
@@ -371,11 +389,9 @@ fn.now = (precision: unknown): FunctionBuilder => {
   precision = parseInt(asSingle(precision) as string, 10);
 
   // A number, from `parseInt()`.
-  if (isNaN(precision as number) || !isNumber(precision)) {
-    precision = 6;
-  }
+  const given = !isNaN(precision as number) && isNumber(precision);
 
-  return new NowBuilder(precision as number);
+  return new NowBuilder(given ? (precision as number) : 6, given);
 };
 
 fn.case = (...args: unknown[]): CaseBuilder => new CaseBuilder(args.length !== 0, args[0]);

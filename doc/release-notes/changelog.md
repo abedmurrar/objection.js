@@ -7,6 +7,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Behaviour changes
 
 - [whereLike()](/api/query-builder/find-methods.md#wherelike), `andWhereLike()` and `orWhereLike()` are case-sensitive on SQLite, as on the other databases and as knex documents them. knex wrote them as a `LIKE`, which ignores the case of ASCII letters on SQLite, so `whereLike('name', 'alice%')` also found `Alice`. objection writes a `GLOB` there, with `%` and `_` turned into `*` and `?`, and a `*`, `?` or `[` of the pattern in brackets. Use `whereILike()` to find a value in any case, as before. See [whereLike() is case-sensitive on SQLite](/fork/breaking-changes.md#wherelike-is-case-sensitive-on-sqlite).
+- `fn.now(precision)` keeps a precision of 1 to 3 on SQLite, from `strftime('%Y-%m-%d %H:%M:%f', 'now')`, like `'2026-11-12 09:30:00.123'`, and throws for 4 to 6, which SQLite can't give. SQLite dropped any precision before and gave whole seconds, so `fn.now(3)` lost its milliseconds without a word. `fn.now()` without a precision is `CURRENT_TIMESTAMP` there, to the second, as before. See [fn.now() with more than 3 digits throws on SQLite](/fork/breaking-changes.md#fn-now-with-more-than-3-digits-throws-on-sqlite).
 
 ### Features
 

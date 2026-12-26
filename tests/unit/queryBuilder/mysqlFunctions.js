@@ -44,12 +44,23 @@ describe('MySQL fn helpers', () => {
     expect(expr(fn.count(ref('id')))).to.equal('COUNT(`id`)');
   });
 
-  it('fn.now() should leave out the precision on SQLite, which has none', () => {
+  it('fn.now() should keep a given precision up to 3 on SQLite', () => {
     const sqlite = Knex({ client: 'sqlite3', useNullAsDefault: true });
     const now = fn.now(3);
+    const time = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
 
     expect(sql(fn.now(), sqlite)).to.equal('select CURRENT_TIMESTAMP as `v` from `persons`');
-    expect(sql(now, sqlite)).to.equal('select CURRENT_TIMESTAMP as `v` from `persons`');
+    expect(sql(fn.now(0), sqlite)).to.equal('select CURRENT_TIMESTAMP as `v` from `persons`');
+    expect(sql(fn.now('1'), sqlite)).to.equal(
+      `select substr(${time}, 1, 21) as \`v\` from \`persons\``,
+    );
+    expect(sql(fn.now(2), sqlite)).to.equal(
+      `select substr(${time}, 1, 22) as \`v\` from \`persons\``,
+    );
+    expect(sql(now, sqlite)).to.equal(`select ${time} as \`v\` from \`persons\``);
+    expect(() => sql(fn.now(6), sqlite)).to.throwError(
+      /fn\.now\(6\): SQLite keeps at most 3 fractional digits/,
+    );
     // The same builder on another database.
     expect(expr(now)).to.equal('CURRENT_TIMESTAMP(3)');
     expect(sql(fn.now(), pg)).to.equal('select CURRENT_TIMESTAMP(6) as "v" from "persons"');
