@@ -57,6 +57,8 @@ for (const query of queries) {
 }
 -->
 
+**A request can send an object where you expect a string**, as its body is JSON: `{ "title": { "title": 1, "studioId": 2 } }`. The `mysql` driver and mysql2 before 3.17.0 write an object into the SQL as `` `key` = value ``, so objection throws for it with those drivers. See [an object as a value, with older drivers](/fork/mysql.md#an-object-as-a-value-with-older-drivers). A [jsonSchema](/guide/validation.md) with `title: { type: 'string' }` rejects it on every database, before the query is built.
+
 ## Names are quoted
 
 A name is written into the SQL, quoted for the database. The quotes keep it a name, so it can't end the statement, but any name works, even one that you didn't mean to expose:

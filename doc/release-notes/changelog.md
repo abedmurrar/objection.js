@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- With the `mysql` driver or mysql2 before 3.17.0, an object as a value of a query throws instead of becoming SQL. Those drivers write `{ name: 1, isAdmin: 1 }` as `` `name` = 1, `isAdmin` = 1 ``, and the JSON body of a request can have an object where an app expects a string: with it, `patch({ name: body.name })` of a model without a `jsonSchema` also set `isAdmin`, and `whereIn('token', [body.token])` matched rows with other tokens. knex checks only the values of `where()` and `whereRaw()`. JSON columns, dates, buffers and arrays work as before, and newer drivers and the other databases aren't affected. See [an object as a value, with older drivers](/fork/mysql.md#an-object-as-a-value-with-older-drivers), also for queries that you run with knex itself.
+
 ## 5.16.1 (2026-12-26)
 
 ### Fixes

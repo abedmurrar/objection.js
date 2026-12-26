@@ -475,6 +475,24 @@ await Person.query()
 
 Since 5.14.1, objection asks the driver once whether it formats across quoted names. If it does, objection checks the SQL of each query before it is sent, and throws when a value would land inside a quoted name, a string or a comment. A `?` that comes after the last value stays as it is, as the driver leaves it, so `whereRaw("name <> 'x?y'")` still runs. Leave `?` out of names, or use mysql2 3.17.0 or newer, which skips quoted names and isn't checked. The mariadb driver, postgres and SQLite aren't affected; on PostgreSQL, knex changed such a name instead, see [a ? in a name on PostgreSQL](./knex.md#a-in-a-name-on-postgresql). `toKnexQuery().toString()` still shows the value inside the name, as knex's own interpolation does the same.
 
+## An object as a value, with older drivers
+
+The JSON body of a request can have an object where your code expects a string. The `mysql` driver and mysql2 before 3.17.0 write an object into the SQL as `` `key` = value ``, so its keys become columns:
+
+```js
+// The body of the request is { "name": { "name": 1, "isAdmin": 1 } }.
+await Person.query().findById(id).patch({ name: body.name });
+// mysql2 3.16 and the mysql driver sent:
+// update `persons` set `name` = `name` = 1, `isAdmin` = 1 where ...
+```
+
+knex checks the values of `where()` and `whereRaw()`, but not those of `patch()`, `insert()`, `whereIn()`, `whereBetween()` or `having()`. Since 5.16.2, objection asks the driver once whether it writes objects as SQL. If it does, a query with an object as a value throws before it is sent: `A value of the query is an object`.
+
+- **JSON columns work as before**, as objection sends them as strings. List them in [jsonAttributes](/api/model/static-properties.md#static-jsonattributes), or give them the type `object` or `array` in the `jsonSchema`.
+- Dates, buffers, arrays and values with a `toSqlString()` method aren't affected.
+- mysql2 3.17.0 and newer, the mariadb driver, postgres and SQLite don't write objects as SQL, and aren't checked. mysql2 stores the text `[object Object]` instead, so check the types of a request's values with a [jsonSchema](/guide/validation.md) on every database.
+- **Queries that you run with knex itself aren't checked.** Set `stringifyObjects: true` in the `connection` of the knex config, and the older drivers write objects as strings there too.
+
 ## INVISIBLE columns
 
 MySQL 8.0.23+ and MariaDB 10.3+ have `INVISIBLE` columns, which `select *` leaves out. A column is often made invisible to keep it out of the rows, like a password hash:
