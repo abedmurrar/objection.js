@@ -30,7 +30,6 @@ const TABLES = ['bench_graph_toy', 'bench_graph_pet', 'bench_graph_person'];
 const INSERT_GRAPH = 'objection: insertGraph()';
 const UPSERT_GRAPH = 'objection: upsertGraph(), every row changed';
 const UPSERT_GRAPHS = 'objection: upsertGraph() of 10 persons, every row changed';
-const UPSERT_GRAPHS_BATCHED = 'objection: the same upsertGraph() with updateBatchSize: 500';
 const PATCHES = 'objection: patch() of the same 7 rows, one at a time';
 const PATCH_MANY = 'objection: patchMany() of the same 7 rows, per table';
 const PATCHES_70 = 'objection: patch() of 70 rows, one at a time';
@@ -174,15 +173,6 @@ async function worker(lib, isFirst) {
       const n = ++changes;
       return Person.transaction((trx) =>
         Person.query(trx).upsertGraph(stored.slice(0, 10).map((person) => changed(person, n))),
-      );
-    },
-    [UPSERT_GRAPHS_BATCHED]: () => {
-      const n = ++changes;
-      return Person.transaction((trx) =>
-        Person.query(trx).upsertGraph(
-          stored.slice(0, 10).map((person) => changed(person, n)),
-          { updateBatchSize: 500 },
-        ),
       );
     },
     [PATCHES]: () => patchEach(rowsOf([changed(stored[0], ++changes)])),
