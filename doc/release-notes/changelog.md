@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.16.1 (2026-12-26)
+
 ### Fixes
 
 - [distinctOn()](/api/query-builder/find-methods.md#distincton) on PostgreSQL works with eager loading. Its columns choose the rows, but objection took them for selected ones: `Movie.query().distinctOn('studioId').withGraphFetched('actors')` returned movies without their columns, and a `distinctOn()` of the key that a relation is loaded by, next to a `select()` of other columns, loaded no related rows.
