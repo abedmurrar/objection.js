@@ -1,0 +1,157 @@
+const Knex = require('knex');
+const expect = require('expect.js');
+const { Model, RelationExpression, ValidationError } = require('../../../');
+const knexMocker = require('../../../testUtils/mockKnex');
+
+// `allowGraph()` is what keeps the relations that a request asks for to the
+// ones it may load. `*`, and a recursive node at the root, have no children,
+// so they were taken for an empty expression and weren't checked.
+describe('allowGraph() with expressions that have no children', () => {
+  let queries;
+  let Movie;
+
+  beforeEach(() => {
+    queries = [];
+
+    const mockKnex = knexMocker(Knex({ client: 'mysql2' }), function (mock, oldImpl, args) {
+      queries.push(this.toString());
+      const promise = Promise.resolve([]);
+      return promise.then.apply(promise, args);
+    });
+
+    Movie = class Movie extends Model {
+      static tableName = 'movies';
+
+      static get relationMappings() {
+        const relation = {
+          relation: Model.BelongsToOneRelation,
+          modelClass: Movie,
+          join: { from: 'movies.otherId', to: 'movies.id' },
+        };
+
+        return { sequel: relation, secret: relation };
+      }
+    };
+
+    Movie.knex(mockKnex);
+  });
+
+  const nodes = (childNames) => ({
+    $name: null,
+    $relation: null,
+    $modify: [],
+    $recursive: false,
+    $allRecursive: false,
+    $childNames: childNames,
+  });
+
+  const NOT_ALLOWED = [
+    '*',
+    ' * ',
+    { $allRecursive: true },
+    { $allRecursive: true, $childNames: [] },
+    { $relation: 'secret', $recursive: 2 },
+    { $relation: 'secret', $recursive: true },
+    { $relation: 'sequel', $recursive: true, $childNames: [] },
+    'secret',
+    'sequel.*',
+    'sequel.^',
+    'sequel.secret',
+    { sequel: { $allRecursive: true } },
+    { sequel: { $relation: 'secret' } },
+    { sequel: { $recursive: 2 } },
+  ];
+
+  // The JSON of a request with the marker of a parsed expression.
+  const MARKED = [
+    { isObjectionRelationExpression: true, node: { ...nodes([]), $allRecursive: true } },
+    { isObjectionRelationExpression: true, numChildren: 0, node: nodes(['secret']) },
+    {
+      isObjectionRelationExpression: true,
+      node: {
+        ...nodes(['sequel']),
+        // An empty string has no children for the check, and `secret` after it.
+        sequel: {
+          ...nodes(''),
+          $name: 'sequel',
+          $relation: 'sequel',
+          secret: { ...nodes([]), $name: 'secret', $relation: 'secret' },
+        },
+      },
+    },
+  ];
+
+  async function expectRejected(query) {
+    let error;
+
+    try {
+      await query();
+    } catch (err) {
+      error = err;
+    }
+
+    expect(error).to.be.a(ValidationError);
+    expect(queries).to.eql([]);
+    return error;
+  }
+
+  for (const method of ['withGraphFetched', 'withGraphJoined']) {
+    describe(method, () => {
+      for (const expr of NOT_ALLOWED) {
+        it(`should reject ${JSON.stringify(expr)}`, async () => {
+          for (const query of [
+            () => Movie.query().allowGraph('sequel')[method](expr),
+            () => Movie.query()[method](expr).allowGraph('sequel'),
+            () => Movie.query().allowGraph('sequel')[method]('sequel')[method](expr),
+            () => Movie.query().allowGraph('')[method](expr),
+          ]) {
+            expect((await expectRejected(query)).type).to.equal('UnallowedRelation');
+          }
+        });
+      }
+
+      for (const expr of MARKED) {
+        it(`should reject ${JSON.stringify(expr)}`, async () => {
+          await expectRejected(() => Movie.query().allowGraph('sequel')[method](expr));
+          await expectRejected(() =>
+            Movie.query().allowGraph('sequel')[method]('sequel')[method](expr),
+          );
+        });
+      }
+    });
+  }
+
+  for (const [allowed, expr] of [
+    ['*', '*'],
+    ['*', 'secret.sequel'],
+    ['*', { $relation: 'secret', $recursive: 2 }],
+    ['sequel.*', 'sequel.*'],
+    ['sequel.^', 'sequel.^3'],
+    ['sequel', 'sequel'],
+    ['sequel', RelationExpression.create('sequel')],
+    ['sequel', ''],
+    ['sequel', {}],
+    ['', ''],
+  ]) {
+    it(`allowGraph(${JSON.stringify(allowed)}) should allow ${JSON.stringify(expr)}`, async () => {
+      await Movie.query().allowGraph(allowed).withGraphFetched(expr);
+      expect(queries).to.have.length(1);
+    });
+  }
+
+  it('hasWithGraph() and graphExpressionObject() should see them', () => {
+    for (const expr of ['*', { $relation: 'secret', $recursive: 2 }, 'secret']) {
+      const query = Movie.query().withGraphFetched(expr);
+
+      expect(query.hasWithGraph()).to.equal(true);
+      expect(query.graphExpressionObject()).to.be.an('object');
+    }
+
+    for (const expr of ['', {}, { $relation: 'secret', $recursive: 1 }]) {
+      const query = Movie.query().withGraphFetched(expr);
+
+      expect(query.hasWithGraph()).to.equal(false);
+      expect(query.graphExpressionObject()).to.equal(null);
+    }
+  });
+});

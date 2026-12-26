@@ -89,7 +89,12 @@ class RelationExpression {
   // RelationExpression instance.
   static create(expr?: unknown): RelationExpression {
     if (isObject(expr)) {
-      if ((expr as RelationExpression).isObjectionRelationExpression) {
+      // The method too: the JSON of a request can hold the marker, and its nodes
+      // would then be used without the checks of `checkObjectNode()`.
+      if (
+        (expr as RelationExpression).isObjectionRelationExpression &&
+        isFunction((expr as RelationExpression).toPojo)
+      ) {
         return expr as RelationExpression;
       } else {
         checkObjectNode(expr as Record<string, unknown>, '');
@@ -262,6 +267,14 @@ class RelationExpression {
   toJSON() {
     return this.toPojo();
   }
+}
+
+// Whether an expression loads no relations. `isEmpty` isn't enough to know it:
+// `*`, and a recursive node at the root, have no children and load relations.
+function loadsNothing(expr: RelationExpression): boolean {
+  return (
+    expr.isEmpty && !expr.node.$allRecursive && expr.recursionDepth >= expr.maxRecursionDepth - 1
+  );
 }
 
 // Relation expressions can come from a query string, so the cache is bounded.
@@ -620,6 +633,7 @@ export {
   RelationExpression,
   RelationExpressionParseError,
   DuplicateRelationError,
+  loadsNothing,
   type RelationNode,
   type ModelClassWithRelations,
 };

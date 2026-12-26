@@ -166,12 +166,23 @@ for (const params of [{ sort: 'password' }, { after: 'soon' }]) {
   }
 }
 
-try {
-  await listMovies({ include: 'director.mentor' });
-} catch (err) {
-  console.log(err.type); // UnallowedRelation
+// `*` is every relation, and the relations of those.
+for (const include of ['director.mentor', '*']) {
+  try {
+    await listMovies({ include });
+  } catch (err) {
+    console.log(err.type); // UnallowedRelation
+  }
 }
 ```
+
+<!-- doc-test: run
+for (const include of ['director.mentor', '*']) {
+  await require('node:assert/strict').rejects(async () => listMovies({ include }), {
+    type: 'UnallowedRelation',
+  });
+}
+-->
 
 ## Differences between databases
 

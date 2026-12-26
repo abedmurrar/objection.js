@@ -14,7 +14,7 @@ import { isPromise } from '../utils/promiseUtils/isPromise';
 import { isMySqlServerUnknown, learnMySqlServer } from '../utils/knexUtils';
 import { explainPrefix, type ExplainOptions } from './explain';
 import { readsOnly, replicaFor, sendStartedQueriesToPrimary } from './replicas';
-import { RelationExpression, DuplicateRelationError } from './RelationExpression';
+import { RelationExpression, DuplicateRelationError, loadsNothing } from './RelationExpression';
 import { missingIdValue } from '../utils/assert';
 
 import { Selection } from './operations/select/Selection';
@@ -380,7 +380,7 @@ class QueryBuilder extends QueryBuilderBase {
   graphExpressionObject(): unknown {
     const eagerOp = this.findOperation(EagerOperation);
 
-    if (eagerOp && !eagerOp.expression.isEmpty) {
+    if (eagerOp && !loadsNothing(eagerOp.expression)) {
       return eagerOp.expression.toPojo();
     } else {
       return null;
@@ -467,7 +467,7 @@ class QueryBuilder extends QueryBuilderBase {
 
   hasWithGraph(): boolean {
     const eagerOp = this.operationsSummary().eagerOperation;
-    return eagerOp !== null && !eagerOp.expression.isEmpty;
+    return eagerOp !== null && !loadsNothing(eagerOp.expression);
   }
 
   operationsSummary(): QueryOperationsSummary {
@@ -1708,7 +1708,7 @@ function checkEager(builder: QueryBuilder): void {
   const expr = eagerOp.expression;
   const allowedExpr = builder.allowedGraphExpression();
 
-  if (expr.numChildren > 0 && allowedExpr && !allowedExpr.isSubExpression(expr)) {
+  if (allowedExpr && !loadsNothing(expr) && !allowedExpr.isSubExpression(expr)) {
     const modelClass = builder.modelClass();
 
     builder.reject(
