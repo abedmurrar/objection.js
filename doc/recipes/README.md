@@ -15,6 +15,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | reuse a filter in many queries | [Modifiers](/recipes/modifiers.md) |
 | get averages, counts, a top 3 or a running total | [Reports and totals](/recipes/reports-and-totals.md) |
 | find the rows that have a word, the best first | [Full-text search](/recipes/full-text-search.md) |
+| add a row with the total of the groups | [Totals with WITH ROLLUP](/recipes/reports-and-totals.md#totals-with-with-rollup) |
 | add my own methods to queries | [Custom query builder](/recipes/custom-query-builder.md) |
 
 ## Relations
@@ -42,6 +43,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | retry after a deadlock | [Retrying after a deadlock](/recipes/locking-and-concurrent-updates.md#retrying-after-a-deadlock) |
 | run a task on one server at a time | [Advisory locks](/recipes/locking-and-concurrent-updates.md#advisory-locks) |
 | hide deleted rows and restore them | [Soft deletes](/recipes/soft-deletes.md) |
+| read a row, or its relations, as they were last week, on MariaDB | [Row history on MariaDB](/recipes/row-history.md) |
 | get the changed rows back from a write | [PostgreSQL "returning" tricks](/recipes/returning-tricks.md) |
 
 ## JSON
@@ -78,6 +80,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | give each customer a database | [Multitenancy using multiple databases](/recipes/multitenancy-using-multiple-databases.md) |
 | test a query without a database | [The SQL of a query](/recipes/testing-sql.md#the-sql-of-a-query) |
 | test against a real database, and roll each test back | [Testing against a real database](/recipes/testing-sql.md#against-a-real-database) |
+| know which database and driver settings change what a query returns | [Settings that change results](/recipes/database-settings.md) |
 
 ## Speed and monitoring
 

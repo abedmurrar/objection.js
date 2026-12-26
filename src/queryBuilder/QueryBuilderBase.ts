@@ -6,6 +6,8 @@ import {
 import { isSqlite, isMsSql } from '../utils/knexUtils';
 
 import { KnexOperation } from './operations/KnexOperation';
+import { WhereLikeOperation } from './operations/WhereLikeOperation';
+import { UnionOperation } from './operations/UnionOperation';
 import { JoinLateralOperation } from './operations/JoinLateralOperation';
 import { OrderByOperation, hasNullsOrder } from './operations/OrderByOperation';
 import { ForShareOperation } from './operations/ForShareOperation';
@@ -320,15 +322,15 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   whereLike(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('whereLike'), args);
+    return this.addOperation(new WhereLikeOperation('whereLike'), args);
   }
 
   andWhereLike(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('andWhereLike'), args);
+    return this.addOperation(new WhereLikeOperation('andWhereLike'), args);
   }
 
   orWhereLike(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orWhereLike'), args);
+    return this.addOperation(new WhereLikeOperation('orWhereLike'), args);
   }
 
   whereILike(...args: unknown[]): this {
@@ -365,19 +367,19 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   union(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('union'), args);
+    return this.addOperation(new UnionOperation('union'), args);
   }
 
   unionAll(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('unionAll'), args);
+    return this.addOperation(new UnionOperation('unionAll'), args);
   }
 
   intersect(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('intersect'), args);
+    return this.addOperation(new UnionOperation('intersect'), args);
   }
 
   except(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('except'), args);
+    return this.addOperation(new UnionOperation('except'), args);
   }
 
   having(...args: unknown[]): this {

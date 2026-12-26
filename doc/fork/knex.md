@@ -219,6 +219,23 @@ In 5.0, an offset on a delete query threw `offset() can't be used with a delete 
 
 `page()` and `range()` can't be used in an update or a delete: they also count the rows that the query finds, which the count of a write can't do (it was a syntax error). They throw before the query runs. Use `limit()` and `offset()`.
 
+## Group by with unions
+
+knex writes the `group by` and `having` of a query after its unions, where they belong to the last query of the union: `select x, count(*) from a union all select y, z from b group by x`. The first query isn't grouped, and the last one is grouped by a column of the first, which returns wrong rows without an error, or fails ([knex#913](https://github.com/knex/knex/issues/913), [knex#1630](https://github.com/knex/knex/issues/1630)). With `wrap`, they end up after the parentheses, which is a syntax error.
+
+Since 5.14, a query with a union and a `group by` or a `having` writes them with its first query, before the unions, and inside its parentheses with `wrap`. The order, limit and offset stay after the unions, where they apply to the whole result:
+
+```js
+await Review.query()
+  .select('movieId', fn.count().as('reviews'))
+  .groupBy('movieId')
+  .unionAll(Review.query().select(raw('0'), fn.count()));
+// select `movieId`, count(*) as `reviews` from `reviews` group by `movieId`
+// union all select 0, count(*) from `reviews`
+```
+
+It's the same for `unionAll()`, `intersect()` and `except()`, on MySQL, MariaDB, PostgreSQL and SQLite. A union without a group or a having is written as knex writes it.
+
 ## Nulls first and last
 
 knex 3.3 writes `nulls first` and `nulls last` only on postgres and Oracle. On MySQL, MariaDB, SQLite and SQL Server, `orderBy('v', 'desc', 'first')` compiled to `order by (v is not null) desc`: it sorted by whether the value is null and not by the column, and the direction moved the nulls to the other side. Rows with the values 1, null, 3 and 2 came back as 1, 3, 2, null.
@@ -232,3 +249,17 @@ await Person.query().orderBy('birthDate', 'desc', 'first');
 ```
 
 The `nulls` of the objects in the array form, `orderBy([{ column, order, nulls }])`, work the same.
+
+## whereLike() on MySQL and MariaDB
+
+`whereLike()` is the case-sensitive LIKE. knex 3.3 writes it on MySQL and MariaDB as `` `title` like ? COLLATE utf8_bin ``, which only a connection in utf8mb3 accepts. With utf8mb4, the default of mysql2, both servers reject it: "COLLATION 'utf8_bin' is not valid for CHARACTER SET 'utf8mb4'" ([knex#5143](https://github.com/knex/knex/issues/5143), [knex#5971](https://github.com/knex/knex/issues/5971)).
+
+objection writes the pattern converted to utf8mb4, compared in utf8mb4's binary collation, which works with any connection charset and any column charset:
+
+```js
+await Movie.query().whereLike('title', 'Star%');
+// MySQL and MariaDB: where `title` like convert(? using utf8mb4) collate utf8mb4_bin
+// postgres and SQLite, as before: where "title" like $1
+```
+
+It stays case-sensitive, and `_` still matches one character, like `é`, which takes two bytes in utf8mb4. `andWhereLike()` and `orWhereLike()` are the same, also in a `where()` group and a subquery. `whereILike()` was already right. On SQLite, `LIKE` ignores the case of ASCII letters, so `whereLike()` matches `alice` to `Alice` there.

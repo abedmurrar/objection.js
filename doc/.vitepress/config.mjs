@@ -194,6 +194,7 @@ export default defineConfig({
           'large-graph-inserts': 'Inserting large graphs',
           'locking-and-concurrent-updates': 'Locking and concurrent updates',
           'soft-deletes': 'Soft deletes',
+          'row-history': 'Row history on MariaDB',
           'returning-tricks': 'PostgreSQL "returning" tricks',
         }),
         ...section('JSON', '/recipes/', {
@@ -218,6 +219,7 @@ export default defineConfig({
           'error-handling': 'Error handling',
           'multitenancy-using-multiple-databases': 'Multitenancy using multiple databases',
           'testing-sql': 'Testing',
+          'database-settings': 'Settings that change results',
         }),
         ...section('Speed and monitoring', '/recipes/', {
           'sql-cache': 'Caching the SQL of small queries',
