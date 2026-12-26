@@ -10,6 +10,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Internal
 
+- `npm run release` no longer runs lint, the typings check and the unit tests on the machine that makes the release: the `release` workflow runs them all, with the integration tests, before it publishes.
 - A manual `benchmark` workflow times two branches against each other on a GitHub runner: small queries on MySQL 8.4, knex against objection (`bench/real-db.js`), and objection's time for a query hot and after a pause (`bench/cold.js`). See the [benchmarks README](https://github.com/abedmurrar/objection.js/blob/main/bench/README.md#on-a-github-runner). The docs site is built on pull requests too, without publishing it.
 
 ### Docs
