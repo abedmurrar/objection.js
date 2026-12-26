@@ -268,6 +268,43 @@ movie.title = 'Aliens';
 await movie.$query().update();
 ```
 
+## `static` constraintFields
+
+```js
+class User extends Model {
+  static constraintFields = {
+    users_email_unique: 'email',
+    users_org_handle_unique: { fields: ['orgId', 'handle'], message: 'is taken in this organization' },
+    users_age_check: 'age',
+    users_orgid_foreign: 'orgId',
+  };
+}
+```
+
+Constraints of the database whose violations a query of the model rejects with as a [ValidationError](/api/types/#class-validationerror) on fields, like the errors of the model's own validation, instead of a database error. An API can then answer every invalid input the same way: a duplicate email is `email: must be unique`, with status 400.
+
+The keys are the names of unique, foreign key and check constraints. The values are a property name, an array of them, or `{ fields, message }`. The default messages are `must be unique`, `must reference an existing row` and `is not allowed`, with the keyword `unique`, `foreignKey` or `check` and the constraint in `params`, in the format of the errors of Ajv. The ValidationError comes from [createValidationError()](/api/model/static-methods.html#static-createvalidationerror), with `type` `ModelValidation`, and has the database's error as its `cause`. A constraint that isn't in the map, and a model without one, keep the database error.
+
+- **MySQL and MariaDB** name the constraint of every kind. MySQL 8 names a duplicate key with its table, `users.users_email_unique`, which matches `users_email_unique` too.
+- **PostgreSQL** names the constraint of every kind.
+- **SQLite** names the columns of a unique violation, not its index, so the entry whose properties are those columns matches: give the properties of the index in its entry. It names a check constraint that has a name, and no foreign key, so a foreign key violation stays a `ForeignKeyViolationError` there.
+
+Name the constraints in the migration to know their names on every database, like `table.unique(['email'], { indexName: 'users_email_unique' })`, `table.check('?? >= 0', ['age'], 'users_age_check')` and `.references('id').inTable('orgs').withKeyName('users_orgid_foreign')`.
+
+It works in every query of the model, graph writes and transactions included. In a graph write, each model's own map is used for its rows.
+
+##### Examples
+
+```js
+try {
+  await User.query().insert({ email: 'ada@example.com' });
+} catch (err) {
+  // ValidationError: email: must be unique
+  err.data; // { email: [{ message: 'must be unique', keyword: 'unique', params: { constraint: 'users_email_unique' } }] }
+  err.cause; // the UniqueViolationError of the database
+}
+```
+
 ## `static` modifiers
 
 Reusable query building functions that can be used in any query using [modify](/api/query-builder/other-methods.html#modify) method and in many other places.

@@ -6,6 +6,7 @@ import {
 import { isSqlite, isMsSql } from '../utils/knexUtils';
 
 import { KnexOperation } from './operations/KnexOperation';
+import { WhereLikeOperation } from './operations/WhereLikeOperation';
 import { JoinLateralOperation } from './operations/JoinLateralOperation';
 import { OrderByOperation, hasNullsOrder } from './operations/OrderByOperation';
 import { ForShareOperation } from './operations/ForShareOperation';
@@ -24,6 +25,7 @@ import { WhereInCompositeOperation } from './operations/whereInComposite/WhereIn
 import { WhereInCompositeSqliteOperation } from './operations/whereInComposite/WhereInCompositeSqliteOperation';
 import { WhereInCompositeMsSqlOperation } from './operations/whereInComposite/WhereInCompositeMsSqlOperation';
 import { WhereJsonHasOperation } from './operations/jsonApi/WhereJsonHasOperation';
+import { WhereJsonPathExistsOperation } from './operations/jsonApi/WhereJsonPathExistsOperation';
 import { WhereJsonNotObjectOperation } from './operations/jsonApi/WhereJsonNotObjectOperation';
 import type { KnexInstance } from './operations/types';
 
@@ -319,15 +321,15 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   whereLike(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('whereLike'), args);
+    return this.addOperation(new WhereLikeOperation('whereLike'), args);
   }
 
   andWhereLike(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('andWhereLike'), args);
+    return this.addOperation(new WhereLikeOperation('andWhereLike'), args);
   }
 
   orWhereLike(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orWhereLike'), args);
+    return this.addOperation(new WhereLikeOperation('orWhereLike'), args);
   }
 
   whereILike(...args: unknown[]): this {
@@ -843,6 +845,21 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
         compareValue: {},
       }),
       args,
+    );
+  }
+
+  // See operations/jsonApi/WhereJsonPathExistsOperation.ts.
+  whereJsonPathExists(column: unknown, path: unknown): this {
+    return this.addOperation(
+      new WhereJsonPathExistsOperation('whereJsonPathExists', { bool: 'and' }),
+      [column, path],
+    );
+  }
+
+  orWhereJsonPathExists(column: unknown, path: unknown): this {
+    return this.addOperation(
+      new WhereJsonPathExistsOperation('orWhereJsonPathExists', { bool: 'or' }),
+      [column, path],
     );
   }
 

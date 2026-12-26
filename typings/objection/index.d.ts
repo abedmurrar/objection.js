@@ -3442,6 +3442,16 @@ declare namespace Objection {
     whereJsonNotOverlaps: WhereJsonMethod<this>;
     andWhereJsonNotOverlaps: WhereJsonMethod<this>;
     orWhereJsonNotOverlaps: WhereJsonMethod<this>;
+    /**
+     * The rows whose JSON in the column has a value at the path, like `$.address.city` or
+     * `$.tags[0]`, even JSON `null`: `@?` on PostgreSQL, where the path can also filter, like
+     * `$.tags[*] ? (@ == "horror")`, `json_contains_path()` on MySQL and MariaDB, and
+     * `json_type()` on SQLite. The path is bound.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/find-methods#wherejsonpathexists | whereJsonPathExists()}
+     */
+    whereJsonPathExists(column: ColumnRef, path: string): this;
+    orWhereJsonPathExists(column: ColumnRef, path: string): this;
     whereJsonHasAny: WhereJsonExpressionMethod<this>;
     orWhereJsonHasAny: WhereJsonExpressionMethod<this>;
     whereJsonHasAll: WhereJsonExpressionMethod<this>;
@@ -4140,6 +4150,15 @@ declare namespace Objection {
   export type TransactionOrKnex = Transaction | Knex;
 
   /**
+   * `Model.constraintFields`: the name of a constraint, and the property or properties that its
+   * violation is a ValidationError on, with the message of the error.
+   */
+  export type ConstraintFields = Record<
+    string,
+    string | readonly string[] | { fields: string | readonly string[]; message?: string }
+  >;
+
+  /**
    * The config of a transaction that you commit or roll back yourself: knex's, like
    * `{ isolationLevel: 'serializable' }`, and `settings`.
    */
@@ -4746,6 +4765,15 @@ declare namespace Objection {
      * as usual and left out of every insert, update, patch, upsert and graph write.
      */
     generatedColumns: readonly string[] | null;
+    /**
+     * Constraints of the database whose violations are ValidationErrors on fields, like
+     * `{ users_email_unique: 'email' }`: a unique, foreign key or check constraint's name, and
+     * the property, the properties or `{ fields, message }` that the error is on. The
+     * ValidationError has the database's error as its `cause`.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/model/static-properties#static-constraintfields | constraintFields}
+     */
+    constraintFields: ConstraintFields | null;
     uidProp: string;
     uidRefProp: string;
     dbRefProp: string;
@@ -4955,6 +4983,15 @@ declare namespace Objection {
      * as usual and left out of every insert, update, patch, upsert and graph write.
      */
     static generatedColumns: readonly string[] | null;
+    /**
+     * Constraints of the database whose violations are ValidationErrors on fields, like
+     * `{ users_email_unique: 'email' }`: a unique, foreign key or check constraint's name, and
+     * the property, the properties or `{ fields, message }` that the error is on. The
+     * ValidationError has the database's error as its `cause`.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/model/static-properties#static-constraintfields | constraintFields}
+     */
+    static constraintFields: ConstraintFields | null;
     static uidProp: string;
     static uidRefProp: string;
     static dbRefProp: string;

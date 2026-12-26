@@ -78,6 +78,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | give each customer a database | [Multitenancy using multiple databases](/recipes/multitenancy-using-multiple-databases.md) |
 | test a query without a database | [The SQL of a query](/recipes/testing-sql.md#the-sql-of-a-query) |
 | test against a real database, and roll each test back | [Testing against a real database](/recipes/testing-sql.md#against-a-real-database) |
+| know which database and driver settings change what a query returns | [Settings that change results](/recipes/database-settings.md) |
 
 ## Speed and monitoring
 
