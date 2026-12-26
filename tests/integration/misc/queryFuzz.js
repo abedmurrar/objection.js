@@ -35,28 +35,36 @@ module.exports = (session) => {
         await knex.schema.dropTableIfExists('fzRows');
         await knex.schema.createTable('fzRows', (table) => {
           table.increments('id').primary();
-          table.integer('a').notNullable();
-          table.string('b', 8).notNullable();
-          table.datetime('c', { precision: 6 }).notNullable();
+          table.integer('a');
+          table.string('b', 8);
+          table.datetime('c', { precision: 6 });
         });
       });
 
       after(() => knex.schema.dropTableIfExists('fzRows'));
 
       const rowArb = fc.record({
-        a: fc.integer({ min: 0, max: 3 }),
-        b: fc.constantFrom('x', 'y', 'z'),
+        a: fc.option(fc.integer({ min: 0, max: 3 }), { freq: 2 }),
+        b: fc.option(fc.constantFrom('x', 'y', 'z'), { freq: 2 }),
         // Microseconds within two milliseconds, so that many rows tie at the
         // millisecond.
-        c: fc.integer({ min: 0, max: 1999 }),
+        c: fc.option(fc.integer({ min: 0, max: 1999 }), { freq: 4 }),
       });
 
       const orderArb = fc.uniqueArray(
-        fc.record({ column: fc.constantFrom('a', 'b', 'c'), desc: fc.boolean() }),
+        fc.record({
+          column: fc.constantFrom('a', 'b', 'c'),
+          desc: fc.boolean(),
+          nulls: fc.constantFrom(undefined, undefined, 'first', 'last'),
+        }),
         { minLength: 0, maxLength: 3, selector: (it) => it.column },
       );
 
       const timestamp = (micros) => {
+        if (micros === null) {
+          return null;
+        }
+
         const ms = String(Math.floor(micros / 1000)).padStart(3, '0');
         const rest = String(micros % 1000).padStart(3, '0');
         return hasMicroseconds ? `2026-01-01 00:00:00.${ms}${rest}` : `2026-01-01 00:00:00.${ms}`;
@@ -78,8 +86,10 @@ module.exports = (session) => {
               const build = () => {
                 let qb = BoundRow.query();
 
-                for (const { column, desc } of order) {
-                  qb = qb.orderBy(column, desc ? 'desc' : 'asc');
+                for (const { column, desc, nulls } of order) {
+                  qb = nulls
+                    ? qb.orderBy(column, desc ? 'desc' : 'asc', nulls)
+                    : qb.orderBy(column, desc ? 'desc' : 'asc');
                 }
 
                 return qb;
