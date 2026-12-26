@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import { isPlainObject } from '../utils/objectUtils';
 import { buildArg } from '../utils/buildUtils';
+import { toPositionalBindings } from '../utils/namedBindings';
 import {
   addExpressionMethods,
   type ExpressionMethods,
@@ -36,12 +37,14 @@ class RawBuilder {
     let sql = this._sql;
 
     if (this._args.length === 1 && isPlainObject(this._args[0])) {
-      args = buildObject(this._args[0] as Record<string, unknown>, builder);
+      const values = buildObject(this._args[0] as Record<string, unknown>, builder);
 
       if (this._as) {
-        args.__alias__ = this._as;
+        values.__alias__ = this._as;
         sql += ' as :__alias__:';
       }
+
+      [sql, args] = toPositionalBindings(sql, values) as [string, Knex.RawBinding[]];
     } else {
       args = buildArray(this._args, builder);
 

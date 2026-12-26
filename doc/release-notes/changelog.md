@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- A `:name:` binding of [raw()](/api/objection/#raw) or of a `*Raw` method, like `whereRaw(':col: = 1', { col })`, keeps the name inside its quotes when it has `$'`, `` $` `` or `$&` in it. knex put the quoted name into the SQL with `String.replace()`, which reads those patterns ([knex #6636](https://github.com/knex/knex/issues/6636)): on MySQL and SQLite the closing quote was lost, and the rest of a name from a request ran as SQL. On postgres the name changed, and a `:name` value that is raw SQL with `$&` changed everywhere. objection turns named bindings into `??` and `?` now, with the same SQL for every other name and value. See [named bindings](/fork/knex.md#named-bindings-of-raw-sql).
+
 ## 5.14.0 (2026-12-26)
 
 ### Features
