@@ -460,6 +460,21 @@ What breaks or changes, checked with knex 3.3.0 and mysql2 3.24:
 - **`connection` and `connectionPool` can't be used together.** knex throws: `'connectionPool' and 'connection' are mutually exclusive`.
 - **knex 3.3.0 or newer is required.**
 
+## A `?` in a name, with older drivers
+
+knex leaves a `?` of a name inside its quotes ([knex #6632](https://github.com/knex/knex/issues/6632)). The `mysql` driver and mysql2 before 3.17.0 put the values into the SQL themselves, with `sqlstring`, which takes every `?` for a value, also inside a quoted name. The first value then lands in the name, and a value from a request is SQL:
+
+```js
+// The alias and the value both come from a request.
+await Person.query()
+  .select('name as n?x')
+  .where('name', '` , (select password from users limit 1) as leaked from persons # ');
+// mysql2 3.16 and the mysql driver sent:
+// select `name` as `n'` , (select password from users limit 1) as leaked from persons # 'x` ...
+```
+
+Since 5.14.1, objection asks the driver once whether it formats across quoted names. If it does, objection checks the SQL of each query before it is sent, and throws when it has a `?` that isn't one of its values. Leave `?` out of names, or use mysql2 3.17.0 or newer, which skips quoted names and isn't checked. The mariadb driver, postgres and SQLite aren't affected. `toKnexQuery().toString()` still shows the value inside the name, as knex's own interpolation does the same.
+
 ## INVISIBLE columns
 
 MySQL 8.0.23+ and MariaDB 10.3+ have `INVISIBLE` columns, which `select *` leaves out. A column is often made invisible to keep it out of the rows, like a password hash:

@@ -1,3 +1,4 @@
+import { guardPlaceholders } from './placeholderGuard';
 import type { Readable } from 'node:stream';
 import { effectiveWhereScope, hasWhereAncestor, withWhereScope } from './whereScopes';
 import { wrapDbError } from '../utils/wrapDbError';
@@ -1760,6 +1761,7 @@ class StreamRowsOperation extends QueryBuilderOperation {
 
     const knexQuery = buildKnexQuery(builder);
     tagKnexQuery(builder, knexQuery);
+    guardPlaceholders(knexQuery);
     const trace = isTracing() ? startStreamTrace(builder, knexQuery) : null;
     return new StreamedRows(
       builder,
@@ -2211,6 +2213,7 @@ function executeBuiltKnexQuery(
   knexQuery: KnexLike,
 ): unknown {
   tagKnexQuery(builder, knexQuery);
+  guardPlaceholders(knexQuery);
 
   const signal = builder.internalContext().signal;
   const run =

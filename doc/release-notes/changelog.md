@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- With the `mysql` driver or mysql2 before 3.17.0, a `?` in a name, like the alias of `select('name as n?x')`, no longer takes the first value of the query into the SQL. knex leaves the `?` inside the quoted name ([knex #6632](https://github.com/knex/knex/issues/6632)), and those drivers put the values into the SQL with `sqlstring`, which doesn't skip quoted names: with the alias and a `where()` value from a request, the query read other tables. objection asks the driver once whether it formats across quoted names, and on those drivers checks the SQL of each query before it is sent and throws for a `?` that isn't a value. mysql2 3.17.0 and newer, the mariadb driver, postgres and SQLite aren't checked. See [a ? in a name](/fork/mysql.md#a-in-a-name-with-older-drivers).
+
 ## 5.14.0 (2026-12-26)
 
 ### Features
