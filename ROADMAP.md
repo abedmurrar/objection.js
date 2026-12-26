@@ -118,8 +118,7 @@ Tried and dropped, so they aren't tried again:
 
 The recipes of the second roadmap shipped; see the [recipes](doc/recipes/README.md).
 
-- `[ ]` **Docs 1: dates on SQLite.** Both SQLite clients bind a JS `Date` as milliseconds, so a `datetime` column stores `1767323045000`, and `where('at', '>', new Date())` against a `CURRENT_TIMESTAMP` default compares a number with text. A section on what to store (ISO strings or numbers) and how to compare, with a test. Size: small. Checked: reproduced on SQLite.
-- `[ ]` **Docs 2: `RETURNING old.*` and `new.*` on PostgreSQL 18.** They work through `returning()` already: `patch({ title: 'New' }).returning(['old.title as oldTitle', 'new.title as newTitle'])` gives `{ oldTitle: 'Old', newTitle: 'New' }`. Without the aliases only one `title` comes back, the new one. A section in the returning tricks recipe, with a doc test on PostgreSQL 18. Size: small. Checked: run on PostgreSQL 18.6.
+Docs 1, dates on SQLite, shipped: the [timestamps recipe](doc/recipes/timestamps.md#dates-on-sqlite) shows how SQLite stores a `Date` and a `CURRENT_TIMESTAMP` default, and the two forms to pick from. Docs 2, `RETURNING old.*` and `new.*` on PostgreSQL 18, was in the [returning tricks recipe](doc/recipes/returning-tricks.md#old-and-new-values) already, with a test.
 
 ## Typings
 
@@ -137,4 +136,3 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 2. Fixes 26 to 29, one pull request each, each with a patch release.
 3. Optimizations 11 and 12, each with before and after numbers on MySQL.
 4. Feature 15, after checking how knex starts a transaction.
-5. Docs 1 and 2.
