@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- `immediate: true` in the config of a transaction starts it with `BEGIN IMMEDIATE` on SQLite, instead of knex's `BEGIN`. A transaction that read and then wrote failed with `SQLITE_BUSY` at once when another connection wrote in between; now it takes the write lock at the start, and waits for the other writer up to the driver's busy timeout. Every way to start a transaction takes it. It throws on the other databases and in a transaction in a transaction. See [Immediate transactions on SQLite](/guide/transactions.md#immediate-transactions-on-sqlite).
+
 ### Docs
 
 - The [timestamps recipe](/recipes/timestamps.md#dates-on-sqlite) has a section on dates on SQLite: knex's SQLite clients store a `Date` as its milliseconds and a `CURRENT_TIMESTAMP` default as text, which SQLite sorts after every number, so `where('createdAt', '>', date)` found every row with a default. It shows how to keep milliseconds or ISO text in a column, with defaults in the same form, tested on SQLite.
