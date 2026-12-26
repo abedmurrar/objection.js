@@ -214,13 +214,13 @@ await Person.query().insertGraph(people, { insertBatchSize: 1000 });
 `upsertGraph()` sends an update statement for each row that changes. The `updateBatchSize` option sets how many rows of a table one statement updates, on every database:
 
 ```js
-// 40 reviews of the movie get a new rating: 1 update instead of 40.
+// 40 reviews of the movie get a new score: 1 update instead of 40.
 await Movie.query().upsertGraph({ id: 1, reviews }, { updateBatchSize: 500 });
 ```
 
-The statement is the one of [patchMany()](/api/query-builder/mutate-methods.md#patchmany): ``update `reviews` set `rating` = case `id` when ? then ? when ? then ? else `rating` end where `reviews`.`id` in (?, ?)``.
+The statement is the one of [patchMany()](/api/query-builder/mutate-methods.md#patchmany): ``update `reviews` set `score` = case `id` when ? then ? when ? then ? else `score` end where `reviews`.`id` in (?, ?)``.
 
-- The rows that get values for the same columns share a statement: reviews that change their `rating` and reviews that change their `text` go in two.
+- The rows that get values for the same columns share a statement: reviews that change their `score` and reviews that change their `body` go in two.
 - **The database chooses the order in which a statement updates its rows.** That matters for a unique key whose values move between rows, like the position in a list with `unique (listId, position)` when all of them move up by one: MySQL, MariaDB, PostgreSQL and SQLite check the key after each row, and the statement fails with a `UniqueViolationError` if a row gets a value that another row still has. With an update per row, in a transaction, the rows are updated in the order of the graph, so you can choose an order that works. That's why the default is 1.
 - A row is still updated by itself, whatever the option says, when a shared statement could do something else than its own update:
   - its model has a `$beforeUpdate()`, `$afterUpdate()`, `beforeUpdate()` or `afterUpdate()` hook, which run for each row,
