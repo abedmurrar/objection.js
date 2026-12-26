@@ -12,6 +12,7 @@ import { FullOuterJoinOperation } from './operations/FullOuterJoinOperation';
 import { WhereLikeOperation } from './operations/WhereLikeOperation';
 import { UnionOperation } from './operations/UnionOperation';
 import { JoinLateralOperation } from './operations/JoinLateralOperation';
+import { JoinOperation } from './operations/JoinOperation';
 import { OrderByOperation, hasNullsOrder } from './operations/OrderByOperation';
 import { ForShareOperation } from './operations/ForShareOperation';
 import { HintCommentOperation } from './operations/HintCommentOperation';
@@ -159,7 +160,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   join(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('join'), args);
+    return this.addOperation(new JoinOperation('join'), args);
   }
 
   joinRaw(...args: unknown[]): this {
@@ -167,11 +168,11 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   innerJoin(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('innerJoin'), args);
+    return this.addOperation(new JoinOperation('innerJoin'), args);
   }
 
   leftJoin(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('leftJoin'), args);
+    return this.addOperation(new JoinOperation('leftJoin'), args);
   }
 
   // MySQL 8.0.14+ and PostgreSQL, see operations/JoinLateralOperation.ts.
@@ -190,19 +191,19 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   leftOuterJoin(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('leftOuterJoin'), args);
+    return this.addOperation(new JoinOperation('leftOuterJoin'), args);
   }
 
   rightJoin(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('rightJoin'), args);
+    return this.addOperation(new JoinOperation('rightJoin'), args);
   }
 
   rightOuterJoin(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('rightOuterJoin'), args);
+    return this.addOperation(new JoinOperation('rightOuterJoin'), args);
   }
 
   outerJoin(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('outerJoin'), args);
+    return this.addOperation(new JoinOperation('outerJoin'), args);
   }
 
   fullOuterJoin(...args: unknown[]): this {
