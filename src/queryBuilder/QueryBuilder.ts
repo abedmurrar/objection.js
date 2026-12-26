@@ -14,7 +14,7 @@ import { isPromise } from '../utils/promiseUtils/isPromise';
 import { isMySqlServerUnknown, learnMySqlServer } from '../utils/knexUtils';
 import { explainPrefix, type ExplainOptions } from './explain';
 import { readsOnly, replicaFor, sendStartedQueriesToPrimary } from './replicas';
-import { RelationExpression, DuplicateRelationError } from './RelationExpression';
+import { RelationExpression, DuplicateRelationError, loadsNothing } from './RelationExpression';
 import { missingIdValue } from '../utils/assert';
 
 import { Selection } from './operations/select/Selection';
@@ -380,7 +380,7 @@ class QueryBuilder extends QueryBuilderBase {
   graphExpressionObject(): unknown {
     const eagerOp = this.findOperation(EagerOperation);
 
-    if (eagerOp && !eagerOp.expression.isEmpty) {
+    if (eagerOp && !loadsNothing(eagerOp.expression)) {
       return eagerOp.expression.toPojo();
     } else {
       return null;
@@ -467,7 +467,7 @@ class QueryBuilder extends QueryBuilderBase {
 
   hasWithGraph(): boolean {
     const eagerOp = this.operationsSummary().eagerOperation;
-    return eagerOp !== null && !eagerOp.expression.isEmpty;
+    return eagerOp !== null && !loadsNothing(eagerOp.expression);
   }
 
   operationsSummary(): QueryOperationsSummary {
@@ -692,6 +692,11 @@ class QueryBuilder extends QueryBuilderBase {
     const joinEagerOp = builder.findOperation(JoinEagerOperation) as JoinEagerOperation | null;
 
     if (joinEagerOp !== null) {
+      // The count joins the relations too, so it needs `allowGraph()` as well.
+      if (builder._explicitRejectValue !== null) {
+        throw builder._explicitRejectValue;
+      }
+
       // `withGraphJoined()` needs the columns of the tables for its selects.
       await joinEagerOp.onBefore3(builder);
     }
@@ -1708,7 +1713,7 @@ function checkEager(builder: QueryBuilder): void {
   const expr = eagerOp.expression;
   const allowedExpr = builder.allowedGraphExpression();
 
-  if (expr.numChildren > 0 && allowedExpr && !allowedExpr.isSubExpression(expr)) {
+  if (allowedExpr && !loadsNothing(expr) && !allowedExpr.isSubExpression(expr)) {
     const modelClass = builder.modelClass();
 
     builder.reject(
@@ -2127,6 +2132,13 @@ function checkForUsage(builder: QueryBuilder): void {
 }
 
 function doExecute(builder: QueryBuilder): unknown {
+  // The relations of a rejected query aren't looked up. Those that
+  // `allowGraph()` rejects can be ones that fail to build, whose error would
+  // hide the reason.
+  if (builder._explicitRejectValue !== null && builder.hasWithGraph()) {
+    return Promise.reject(builder._explicitRejectValue);
+  }
+
   builder._replicaKnex = replicaFor(builder);
 
   // The SQL is built before knex connects. A mysql or mysql2 client finds out

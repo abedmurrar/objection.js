@@ -6,11 +6,15 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Security
 
+- [allowGraph()](/api/query-builder/eager-methods.md#allowgraph) checks `*` and other expressions without a relation name at the root. They were taken for an empty expression, so `Movie.query().allowGraph('actors').withGraphFetched('*')` loaded every relation, and the relations of those, without an end where they lead back. If you pass a relation expression from a request to `withGraphFetched()` or `withGraphJoined()` and rely on `allowGraph()`, update. The object notation had two more ways around it, `{ $allRecursive: true }` and `{ $relation: 'secret', $recursive: 2 }`, and so did an object with the marker of a parsed expression.
+- `allowGraph('children.^3')` allows three levels in every spelling. A request for `children.children.children.^3` got five, because the levels before the `^` weren't counted.
 - With the `mysql` driver or mysql2 before 3.17.0, an object as a value of a query throws instead of becoming SQL. Those drivers write `{ name: 1, isAdmin: 1 }` as `` `name` = 1, `isAdmin` = 1 ``, and the JSON body of a request can have an object where an app expects a string: with it, `patch({ name: body.name })` of a model without a `jsonSchema` also set `isAdmin`. knex checks the values of `where()` and `whereRaw()`, and writes the objects of inserts and `whereIn()` lists as JSON text, but it passes on those of `patch()`, `patchMany()`, `whereBetween()`, `having()` and `raw()`. JSON columns, dates, buffers and arrays work as before, and newer drivers and the other databases aren't affected. See [an object as a value, with older drivers](/fork/mysql.md#an-object-as-a-value-with-older-drivers), also for queries that you run with knex itself.
 
 ### Fixes
 
 - [cursorPage()](/api/query-builder/other-methods.md#cursorpage) returns the rows whose sort column is `null`. Where nulls sort last, with `desc` on MySQL, MariaDB and SQLite and with `asc` on PostgreSQL, those rows were on no page, without an error: the next page asks for `column <= value`, which is never true for null. Elsewhere it threw when the last row of a page had the null. The `nulls` of `orderBy('rating', 'desc', 'last')` work too. They were ignored for the next page, which skipped or repeated rows. A page that ends where the nulls start or end takes a second query, and so does the last page when nulls sort last.
+- `hasWithGraph()` returns `true` and `graphExpressionObject()` returns the expression after `withGraphFetched('*')`. They said that there was none.
+- A query whose relations `allowGraph()` rejects isn't built. With `withGraphJoined()`, it asked the database for the columns of the tables first, and an error of an expression that can't be built could hide the `UnallowedRelation` one. `resultSize()` of such a query rejects too, instead of joining the relations to count.
 
 ### Docs
 
