@@ -62,6 +62,9 @@ module.exports = (session) => {
         table.string('k2', 16).notNullable();
         table.string('group_name').notNullable();
         table.integer('score').notNullable();
+        // Null in every third row.
+        table.integer('rating');
+        table.string('note', 16);
         table.dateTime('created_at').notNullable();
         table.primary(['k1', 'k2']);
       });
@@ -84,6 +87,8 @@ module.exports = (session) => {
           k2,
           group_name: `g${i % 3}`,
           score: i % 5,
+          rating: i % 3 === 0 ? null : i % 4,
+          note: i % 7 < 3 ? null : `n${i % 2}`,
           created_at: new Date(Date.UTC(2026, 0, 1 + (i % 7))),
         });
         tags.push({ item_k1: k1, item_k2: k2, label: `tag ${i}` });
@@ -137,6 +142,26 @@ module.exports = (session) => {
       ],
       ['a date column', (qb) => qb.orderBy('created_at', 'desc')],
       ['part of the id, descending', (qb) => qb.orderBy('k2', 'desc')],
+      ['a column with nulls, ascending', (qb) => qb.orderBy('rating')],
+      ['a column with nulls, descending', (qb) => qb.orderBy('rating', 'desc')],
+      ['a column with nulls first, ascending', (qb) => qb.orderBy('rating', 'asc', 'first')],
+      ['a column with nulls last, ascending', (qb) => qb.orderBy('rating', 'asc', 'last')],
+      ['a column with nulls first, descending', (qb) => qb.orderBy('rating', 'desc', 'first')],
+      ['a column with nulls last, descending', (qb) => qb.orderBy('rating', 'desc', 'last')],
+      ['two columns with nulls', (qb) => qb.orderBy('rating', 'desc').orderBy('note')],
+      [
+        'two columns with nulls, the second descending',
+        (qb) => qb.orderBy('rating').orderBy('note', 'desc'),
+      ],
+      [
+        'an array of columns with nulls',
+        (qb) =>
+          qb.orderBy([
+            { column: 'group_name' },
+            { column: 'note', order: 'asc', nulls: 'last' },
+            { column: 'rating', order: 'desc', nulls: 'first' },
+          ]),
+      ],
     ];
 
     for (const [name, order] of orders) {
@@ -161,6 +186,70 @@ module.exports = (session) => {
 
       const empty = await BoundItem.query().where('score', '>', 100).cursorPage(10);
       expect(empty).to.eql({ results: [], next: null });
+    });
+
+    describe('rows whose sort column is null', () => {
+      const nullsOf = (page) => page.results.filter((it) => it.rating === null).length;
+
+      it('should read them with a second query, for the page that they start on', async () => {
+        const build = () => BoundItem.query().orderBy('rating', 'desc', 'last');
+        const rated = (await BoundItem.query().whereNotNull('rating')).length;
+        const first = await build().cursorPage(rated - 2);
+
+        queries.length = 0;
+        const second = await build().cursorPage(5, first.next);
+
+        expect(second.results).to.have.length(5);
+        expect(nullsOf(second)).to.equal(3);
+        expect(queries).to.have.length(2);
+
+        queries.length = 0;
+        const third = await build().cursorPage(100, second.next);
+
+        expect(third.results).to.have.length(ROWS - rated - 3);
+        expect(third.next).to.equal(null);
+        expect(queries).to.have.length(1);
+      });
+
+      it('should read the other rows with a second query when the nulls are first', async () => {
+        const build = () => BoundItem.query().orderBy('rating', 'asc', 'first');
+        const unrated = (await BoundItem.query().whereNull('rating')).length;
+        const first = await build().cursorPage(unrated - 2);
+
+        queries.length = 0;
+        const second = await build().cursorPage(5, first.next);
+
+        expect(second.results).to.have.length(5);
+        expect(nullsOf(second)).to.equal(2);
+        expect(queries).to.have.length(2);
+
+        queries.length = 0;
+        await build().cursorPage(5, second.next);
+
+        expect(queries).to.have.length(1);
+      });
+
+      it('should keep the conditions of the query in the second query', async () => {
+        const build = () =>
+          BoundItem.query().where('score', 0).orWhere('score', 4).orderBy('rating', 'desc', 'last');
+        const full = (await build().orderBy('k1').orderBy('k2')).map(key);
+        const { keys } = await walk(build, 4);
+
+        expect(keys).to.eql(full);
+      });
+
+      it('should load the relations of the rows of both queries at once', async () => {
+        const build = () =>
+          BoundItem.query().withGraphFetched('tags').orderBy('rating', 'desc', 'last');
+        const rated = (await BoundItem.query().whereNotNull('rating')).length;
+        const first = await build().cursorPage(rated - 2);
+
+        queries.length = 0;
+        const second = await build().cursorPage(5, first.next);
+
+        expect(second.results.map((it) => it.tags.length)).to.eql([1, 1, 1, 1, 1]);
+        expect(queries).to.have.length(3);
+      });
     });
 
     it('should keep the conditions of the query, also with orWhere()', async () => {
@@ -211,7 +300,7 @@ module.exports = (session) => {
         ['with too few values', Buffer.from('[1]').toString('base64url')],
         ['with an object value', Buffer.from('["g0",{"a":1},"k00"]').toString('base64url')],
         ['with an array value', Buffer.from('["g0",[1],"k00"]').toString('base64url')],
-        ['with a null value', Buffer.from('["g0",null,"k00"]').toString('base64url')],
+        ['with a null for an id column', Buffer.from('["g0",null,"k00"]').toString('base64url')],
         [
           'with an invalid date',
           Buffer.from('["g0",{"$date":"nope"},"k00"]').toString('base64url'),

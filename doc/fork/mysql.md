@@ -318,6 +318,8 @@ await Movie.query().forceIndex('idx_year').where('releaseYear', '>', 2000);
 
 The page at row 50,000 took 0.99 ms with `cursorPage()` and 31 ms with `page()` on MySQL 8.4, 0.60 ms and 69 ms on MariaDB 10.6, and 0.68 ms and 45 ms on MariaDB 11.4. For the speed, index the sort columns followed by the id columns, in the order of `orderBy()`.
 
+MySQL and MariaDB put the rows without a value first with `asc` and last with `desc`. They are a range of the index of their own, `a is null`, which the page that reaches them reads with a second query.
+
 ## `fn` helpers for MySQL functions
 
 `fn` has a helper for every MySQL 8.4 built-in function (about 230 of them), with camel-case names. For example, `fn.dateFormat()` calls `DATE_FORMAT()` and `fn.jsonArrayAgg()` calls `JSON_ARRAYAGG()`. Arguments are bindings, so strings are values. Pass columns with `ref()` or `Model.ref()`.
