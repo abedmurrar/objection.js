@@ -27,21 +27,19 @@ How to read the marks:
 
 ## In review
 
-- `[~]` Fix 30, an object as a value with older MySQL drivers (#387).
 - `[~]` Fix 31, a join whose conditions are empty (#388).
-- `[~]` Fix 32, `cursorPage()` and rows whose sort column is null (#390).
-- `[~]` Fix 33, a JSON value that passes for a model (#391).
 - `[~]` Optimization 13, the updates of `upsertGraph()` in batches (#385).
+- `[~]` Tests 2, a sweep of the methods that take a value (#392).
 
 Shipped on 2026-12-25: cancelling queries with an `AbortSignal`, `signal()` in 5.11.0 (#303), `@abedmurrar/objection-optimistic-lock` 1.0.0, an optimistic locking plugin (#305), SQL comment tags, `withSqlTags()` and `sqlTags()` in 5.12.0 (#307), and read replicas, `Model.replicas()`, `usePrimary()` and `withPrimary()` in 5.13.0 (#309).
 
 ## Fixes
 
-Fixes 1 to 29 shipped; see the changelog. Fixes 22 to 25 came from the knex issues opened since the last check that pass through objection, and shipped in 5.14.1 (#365 to #368): the `nulls` of `orderBy()`, named bindings of raw SQL, empty `havingIn()` lists, and a `?` in a name with older MySQL drivers. Fixes 26 to 28 came from the rows of the database checks that hadn't shipped, and shipped in 5.16.0 (#375 to #377): `whereJsonObject()`, `whereLike()` and `fn.now(precision)` on SQLite. Fix 29, a `?` in a name on PostgreSQL, was found by Tests 1 and shipped in 5.15.1 (#374); [knex #6632](https://github.com/knex/knex/issues/6632) is knex's open issue about a `?` in a name.
+Fixes 1 to 30 and 32 to 34 shipped; see the changelog. Fixes 22 to 25 came from the knex issues opened since the last check that pass through objection, and shipped in 5.14.1 (#365 to #368): the `nulls` of `orderBy()`, named bindings of raw SQL, empty `havingIn()` lists, and a `?` in a name with older MySQL drivers. Fixes 26 to 28 came from the rows of the database checks that hadn't shipped, and shipped in 5.16.0 (#375 to #377): `whereJsonObject()`, `whereLike()` and `fn.now(precision)` on SQLite. Fix 29, a `?` in a name on PostgreSQL, was found by Tests 1 and shipped in 5.15.1 (#374); [knex #6632](https://github.com/knex/knex/issues/6632) is knex's open issue about a `?` in a name. Shipped in 5.16.2: fix 30, an object as a value with older MySQL drivers (#387), fix 32, the rows without a value in `cursorPage()` (#390), fix 33, JSON values that passed for models (#391), and fix 34, relation expressions that got past `allowGraph()` (#394 and #396): two found by reading the code, and an alias of another relation by a test with random requests.
 
 Not reachable through objection: [knex #6629](https://github.com/knex/knex/issues/6629), the directions of knex's `rowNumber()` and `rank()`, which objection's builder doesn't have; the fork's `over()` takes only `asc` and `desc`.
 
-To report to knex, with the maintainer's OK: `orderBy(column, direction, 'first' | 'last')` dropping the sort on the column on MySQL, MariaDB and SQLite, `forShare().skipLocked()` compiling `lock in share mode skip locked` on MySQL, `delete().returning()` giving a count on SQLite, `fullOuterJoin()` compiling on MySQL and MariaDB, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, `whereJsonObject()` comparing JSON as text on SQLite, a `?` in a name becoming `$1` on PostgreSQL, and an object as a value in `insert()`, `update()`, `whereIn()` and others with MySQL drivers that write it as SQL.
+To report to knex, with the maintainer's OK: `orderBy(column, direction, 'first' | 'last')` dropping the sort on the column on MySQL, MariaDB and SQLite, `forShare().skipLocked()` compiling `lock in share mode skip locked` on MySQL, `delete().returning()` giving a count on SQLite, `fullOuterJoin()` compiling on MySQL and MariaDB, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, `whereJsonObject()` comparing JSON as text on SQLite, a `?` in a name becoming `$1` on PostgreSQL, and an object as a value in `update()`, `whereBetween()`, `having()` and raw bindings with MySQL drivers that write it as SQL. knex writes the objects of `insert()` and `whereIn()` as JSON text.
 
 Known and left as they are, the same as upstream:
 
@@ -53,10 +51,7 @@ Decided on 2026-12-26: `whereJsonObject()` on MySQL and MariaDB keeps finding ob
 
 Planned:
 
-- `[~]` **Fix 30: an object as a value with older MySQL drivers (security).** The `mysql` driver, and mysql2 before 3.17.0, write an object value as `` `key` = value ``, SQL instead of a value, so a JSON body with an object where the code expects a string changes the condition. knex only checks `where()` and `whereRaw()`. In #387.
 - `[~]` **Fix 31: a join whose conditions are empty.** `join('reviews', {})`, or a callback that adds no condition, is a cross join on MySQL, MariaDB and SQLite, and a patch or a delete with it can change every row. It throws, in a minor release. In #388.
-- `[~]` **Fix 32: `cursorPage()` skips the rows whose sort column is null.** A page after a cursor asks for `column <= value`, which is never true for null. Where nulls sort last, with `desc` on MySQL, MariaDB and SQLite and with `asc` on PostgreSQL, the rows with a null were on no page, without an error. In #390.
-- `[~]` **Fix 33: a JSON value that passes for a model (security).** `{ "$isObjectionModel": true }` in a JSON column made `toJSON()` throw for every result with the row, and a request could store it as text. Found while preparing Tests 2. In #391.
 
 ## Features
 
@@ -117,17 +112,15 @@ Tried and dropped, so they aren't tried again:
 
 ## Tests
 
-Tests 1, a sweep of every method that writes a name into the SQL, shipped in 5.15.0 (`tests/unit/queryBuilder/hostileNames.js` and `tests/integration/misc/hostileNames.js`).
+Tests 3, random relation expressions of a request against `allowGraph()`, shipped in 5.16.2 (`tests/unit/queryBuilder/allowGraphFuzz.js`), and found a way past it in its first run. Tests 1, a sweep of every method that writes a name into the SQL, shipped in 5.15.0 (`tests/unit/queryBuilder/hostileNames.js` and `tests/integration/misc/hostileNames.js`).
 
-- `[ ]` **Tests 2: the same sweep for values.** Every method that takes a value gets an object, an array, a nested array, an invalid date, `NaN` and a function, on each driver. Each either throws, or binds the value as a value. Fix 30 found that knex checks two methods out of dozens. Size: small to medium. Checked: idea.
+- `[~]` **Tests 2: the same sweep for values.** Every method that takes a value gets an object, an array, a nested array, an invalid date, `NaN` and a function, on each driver. Each either throws, or binds the value as a value. Fix 30 found that knex checks two methods out of dozens. Size: small to medium. Checked: idea.
 
 ## Docs and recipes
 
 The recipes of the second roadmap shipped; see the [recipes](doc/recipes/README.md).
 
-Docs 1, dates on SQLite, shipped: the [timestamps recipe](doc/recipes/timestamps.md#dates-on-sqlite) shows how SQLite stores a `Date` and a `CURRENT_TIMESTAMP` default, and the two forms to pick from. Docs 2, `RETURNING old.*` and `new.*` on PostgreSQL 18, was in the [returning tricks recipe](doc/recipes/returning-tricks.md#old-and-new-values) already, with a test.
-
-- `[ ]` **Docs 3: a number compared with a text column on MySQL (security).** MySQL and MariaDB turn the text into a number, so `where('resetToken', 0)` finds every token that doesn't start with a digit. A JSON body can send `0` where the code expects a string. The [values and structure](doc/recipes/values-and-structure.md) recipe shows the check of the type, with a test on MySQL. Size: small. Checked: idea.
+Docs 1, dates on SQLite, shipped: the [timestamps recipe](doc/recipes/timestamps.md#dates-on-sqlite) shows how SQLite stores a `Date` and a `CURRENT_TIMESTAMP` default, and the two forms to pick from. Docs 2, `RETURNING old.*` and `new.*` on PostgreSQL 18, was in the [returning tricks recipe](doc/recipes/returning-tricks.md#old-and-new-values) already, with a test. Docs 3, [a number compared with a text column on MySQL](doc/recipes/values-and-structure.md#a-number-matches-text-on-mysql), shipped on 2026-12-27 (#395).
 
 ## Typings
 
@@ -141,7 +134,5 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-1. Fixes 30 and 33, security fixes, in a patch release.
-2. Fixes 31 and 32 and Optimization 13, in a minor release.
-3. Tests 2.
-4. Docs 3.
+1. Fix 31 and Optimization 13, in a minor release.
+2. Tests 2.
