@@ -2,6 +2,7 @@ import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { callStaticBeforeHook, callStaticAfterHook } from '../StaticHookArguments';
 import { isPromise, after, afterReturn, handleRejections } from '../../utils/promiseUtils';
 import { isObject } from '../../utils/objectUtils';
+import { hasModelMarker } from '../../utils/markers';
 import type { Model, QueryBuilder } from './types';
 
 class FindOperation extends QueryBuilderOperation {
@@ -81,7 +82,7 @@ function callAfterFindArray(ctx: unknown, results: unknown[], deep: boolean | un
 function firstWithAfterFindHook(results: unknown[]): number {
   const first = results[0] as Model;
 
-  if (!first.$isObjectionModel) {
+  if (!hasModelMarker(first)) {
     return 0;
   }
 
@@ -104,7 +105,7 @@ function callAfterFindForOne(
   result: unknown,
   deep: boolean | undefined,
 ): unknown {
-  if (!isObject(model) || !(model as Model).$isObjectionModel) {
+  if (!isObject(model) || !hasModelMarker(model)) {
     return result;
   }
 
@@ -154,8 +155,8 @@ function callAfterFindForRelations(ctx: unknown, model: Model, results: unknown[
 
 function isRelation(value: unknown): boolean {
   return (
-    (isObject(value) && (value as Model).$isObjectionModel) ||
-    (isNonEmptyObjectArray(value) && (value as Model[])[0].$isObjectionModel)
+    (isObject(value) && hasModelMarker(value)) ||
+    (isNonEmptyObjectArray(value) && hasModelMarker((value as Model[])[0]))
   );
 }
 
