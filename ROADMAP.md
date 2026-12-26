@@ -82,11 +82,7 @@ The goal is the fastest ORM on Node.js. Where the time of a small query goes tod
 
 So there is no hot spot of our own left in small queries. The large gain that remained was not building the same SQL again, which `static useSqlCache` (4.12.0) does for plain queries; see [the SQL cache](doc/fork/performance.md#the-sql-cache).
 
-Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sql-cache) and [Prepared statements](doc/fork/performance.md#prepared-statements). Optimizations 6 to 10 shipped in 5.13.0 and 5.14.0.
-
-From the comparison of 5.14.0 with other ORMs:
-
-- `[~]` **Optimization 12: `insertGraph()` of a small graph.** In review (#382): it skips the copy that validated a model without a `jsonSchema`, and the default select of a write. A person with 2 pets with 2 toys each, in a transaction, takes 1.14 ms on a GitHub runner with MySQL 8.4, against 0.86 to 0.97 ms for knex with the same 3 inserts. objection's own functions take 130 µs of it, spread thinly: none of them takes more than 5 µs of its own. Checked: `bench/graph.js` in the benchmark workflow, with a CPU profile, 2026-12-26.
+Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sql-cache) and [Prepared statements](doc/fork/performance.md#prepared-statements). Optimizations 6 to 10 shipped in 5.13.0 and 5.14.0, and Optimization 12, the copies of a graph write that nothing used, in 5.16.1 (#382).
 
 Tried and dropped, so they aren't tried again:
 
@@ -122,5 +118,4 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-1. Optimization 12, with before and after numbers from the benchmark workflow.
-2. `whereJsonObject()` on MySQL and MariaDB, once it's decided.
+1. `whereJsonObject()` on MySQL and MariaDB, once it's decided.
