@@ -13,15 +13,28 @@ module.exports = (session) => {
     class Movie extends Model {
       static tableName = 'marked_movies';
       static jsonAttributes = ['meta'];
+
+      static get relationMappings() {
+        return {
+          sequel: {
+            relation: Model.BelongsToOneRelation,
+            modelClass: Movie,
+            join: { from: 'marked_movies.sequelId', to: 'marked_movies.id' },
+          },
+        };
+      }
     }
 
     before(async () => {
       await knex.schema.dropTableIfExists('marked_movies');
       await knex.schema.createTable('marked_movies', (table) => {
         table.integer('id').primary();
+        table.integer('sequelId');
         table.json('meta');
       });
     });
+
+    beforeEach(() => Movie.query(knex).delete());
 
     after(() => knex.schema.dropTableIfExists('marked_movies'));
 
@@ -40,5 +53,25 @@ module.exports = (session) => {
         marked,
       );
     });
+
+    // `withGraphJoined()` calls the `$afterFind()` hooks of all the models of
+    // the graph at once, so it looks for models in the values.
+    for (const method of ['withGraphJoined', 'withGraphFetched']) {
+      it(`should find them with ${method}()`, async () => {
+        const hidden = { ...marked, $objectionModelClass: {}, $afterFind: 'x' };
+
+        await Movie.query(knex).insert({ id: 1, sequelId: 2, meta: [hidden, marked] });
+        await Movie.query(knex).insert({ id: 2, meta: { ...hidden, nested: [marked] } });
+
+        const movie = await Movie.query(knex)[method]('sequel').findById(1);
+
+        expect(movie.toJSON()).to.eql({
+          id: 1,
+          sequelId: 2,
+          meta: [hidden, marked],
+          sequel: { id: 2, sequelId: null, meta: { ...hidden, nested: [marked] } },
+        });
+      });
+    }
   });
 };
