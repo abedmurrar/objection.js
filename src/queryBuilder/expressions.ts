@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 import type { RelationModelClass } from '../relations/Relation';
 import type { FunctionBuilder } from './FunctionBuilder';
 import type * as FunctionBuilderModule from './FunctionBuilder';
+import { hasQueryBuilderMarker } from '../utils/markers';
 import { isObject } from '../utils/objectUtils';
 
 // Comparison, logic and arithmetic methods for `ref()`, `val()`, `fn()` and
@@ -59,7 +60,6 @@ type ExpressionMethod = (this: ExpressionMethods, ...args: never[]) => FunctionB
 
 // A query: an objection query builder or a knex one.
 interface Subquery {
-  isObjectionQueryBuilderBase?: boolean;
   toSQL?: unknown;
 }
 
@@ -185,8 +185,7 @@ function createLogic(first: ExpressionMethods, rest: unknown[], operator: string
 function isSubquery(value: unknown) {
   return (
     isObject(value) &&
-    ((value as Subquery).isObjectionQueryBuilderBase ||
-      typeof (value as Subquery).toSQL === 'function')
+    (hasQueryBuilderMarker(value) || typeof (value as Subquery).toSQL === 'function')
   );
 }
 

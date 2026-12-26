@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- A JSON value that has the name of one of objection's own markers, like `{ "$isObjectionModel": true }`, isn't taken for a model or a query builder any more. A request could store one in a JSON column that has no schema, as text with MySQL and PostgreSQL. From then on, `toJSON()` threw "value.$toJson is not a function" for every result with that row, so one row could break a list for everyone. Writing such an object threw too, and so did validating one, instead of a `ValidationError`.
+
 ## 5.16.1 (2026-12-26)
 
 ### Fixes

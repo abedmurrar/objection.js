@@ -3,6 +3,7 @@ import type { Model, ModelClass, ModelJson, ModelOptions } from './Model';
 import type { ValidatorArgs } from './Validator';
 import { omitQueryProps } from './modelQueryProps';
 import { AjvValidator } from './AjvValidator';
+import { hasModelMarker } from '../utils/markers';
 
 function validate(
   model: Model,
@@ -13,7 +14,7 @@ function validate(
 
   const inputJson = json;
   const keptRelations: string[] = [];
-  const validatingModelInstance = inputJson && inputJson.$isObjectionModel;
+  const validatingModelInstance = hasModelMarker(inputJson);
 
   if (options.skipValidation) {
     return json;
