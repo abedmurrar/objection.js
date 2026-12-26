@@ -473,7 +473,7 @@ await Person.query()
 // select `name` as `n'` , (select password from users limit 1) as leaked from persons # 'x` ...
 ```
 
-Since 5.14.1, objection asks the driver once whether it formats across quoted names. If it does, objection checks the SQL of each query before it is sent, and throws when it has a `?` that isn't one of its values. Leave `?` out of names, or use mysql2 3.17.0 or newer, which skips quoted names and isn't checked. The mariadb driver, postgres and SQLite aren't affected. `toKnexQuery().toString()` still shows the value inside the name, as knex's own interpolation does the same.
+Since 5.14.1, objection asks the driver once whether it formats across quoted names. If it does, objection checks the SQL of each query before it is sent, and throws when a value would land inside a quoted name, a string or a comment. A `?` that comes after the last value stays as it is, as the driver leaves it, so `whereRaw("name <> 'x?y'")` still runs. Leave `?` out of names, or use mysql2 3.17.0 or newer, which skips quoted names and isn't checked. The mariadb driver, postgres and SQLite aren't affected. `toKnexQuery().toString()` still shows the value inside the name, as knex's own interpolation does the same.
 
 ## INVISIBLE columns
 

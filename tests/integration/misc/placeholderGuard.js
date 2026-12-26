@@ -100,6 +100,10 @@ module.exports = (session) => {
       );
     });
 
+    it('throws for a ? in a string of raw SQL that comes before a value', async () => {
+      await expectGuard(() => Item.bindKnex(knex).query().whereRaw("name <> 'x?y'").where('id', 1));
+    });
+
     it('checks first(), count queries, writes and streams too', async () => {
       const Bound = Item.bindKnex(knex);
 
@@ -129,6 +133,20 @@ module.exports = (session) => {
       expect(rows.map((it) => it.id)).to.eql([1]);
       expect(Number(count.n)).to.equal(1);
       expect(queries.length).to.equal(2);
+    });
+
+    it('runs a ? in a string of raw SQL with no value left to take', async () => {
+      const Bound = Item.bindKnex(knex);
+      // The driver stops at the last value, so a ? after it stays as it is.
+      const after = await Bound.query().where('id', 1).whereRaw("name <> 'x?y'");
+      const alone = await Bound.query().whereRaw("name <> 'x?y'");
+      // No value at all: `first()` would add one, `limit ?`.
+      const [name] = await Bound.query().select('name as n?');
+
+      expect(after.map((it) => it.id)).to.eql([1]);
+      expect(alone.map((it) => it.id)).to.eql([1]);
+      expect(name['n?']).to.equal('a');
+      expect(queries.length).to.equal(3);
     });
 
     it("doesn't check on a driver that skips quoted names", async () => {
