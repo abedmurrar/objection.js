@@ -29,7 +29,14 @@ Shipped on 2026-12-25: cancelling queries with an `AbortSignal`, `signal()` in 5
 
 ## Fixes
 
-Fixes 1 to 21 shipped; see the changelog.
+Fixes 1 to 21 shipped; see the changelog. The new ones come from the knex issues opened since the last check, which pass through objection, reproduced through objection's API on knex 3.3.0 on 2026-12-26. Security first:
+
+- `[ ]` **Fix 22: `orderBy(column, direction, nulls)` writes `nulls` into the SQL on PostgreSQL** ([knex #6627](https://github.com/knex/knex/issues/6627)). `orderBy('sku', 'asc', 'last, (select 1)')` sends `nulls last, (select 1)`: an app that takes the option from a request runs the request's SQL. MySQL, MariaDB and SQLite drop such a value without a word. Accept only `first` and `last` on every database, and throw for anything else, also in the object form of `orderBy()`. Size: small. Checked: reproduced on PostgreSQL 18.
+- `[ ]` **Fix 23: a `$` pattern in a `:name:` binding of `raw()` takes the name out of its quotes** ([knex #6636](https://github.com/knex/knex/issues/6636)). knex replaces the binding with `String.replace()`, which reads `$'` and `` $` `` in the quoted name: `raw(':col:', { col: 'sku$`' })` loses the closing quote on MySQL and SQLite and changes the name on PostgreSQL. Turn named bindings into positional `??` and `?` bindings in objection before knex sees them, as positional bindings aren't affected. Size: small. Checked: reproduced on all three.
+- `[ ]` **Fix 24: an empty `havingIn()` list lands in `WHERE`** ([knex #6603](https://github.com/knex/knex/issues/6603)). `.having(raw('count(*)'), '>', 1).orHavingIn('sku', [])` sends `where 1 = 0` and returns no group instead of the groups of the first condition. Write the always-false (or, for `havingNotIn()`, always-true) condition in `HAVING`. Size: small. Checked: reproduced on all three.
+- `[ ]` **Fix 25: a `?` inside an identifier** ([knex #6632](https://github.com/knex/knex/issues/6632)). knex leaves it in the quoted name, so `toKnexQuery().toString()` puts the first binding inside the name, and the `mysql` driver, which formats the SQL itself, does the same when the query runs: SQL injection when the name and the first value come from a request. mysql2, PostgreSQL and SQLite only fail on the unknown column. Design first: where objection can refuse such a name without a cost for every query. Size: medium. Checked: reproduced in the SQL on all three; the `mysql` driver case from the report.
+
+Not reachable through objection: [knex #6629](https://github.com/knex/knex/issues/6629), the directions of knex's `rowNumber()` and `rank()`, which objection's builder doesn't have; the fork's `over()` takes only `asc` and `desc`.
 
 To report to knex, with the maintainer's OK: `orderBy(column, direction, 'first' | 'last')` dropping the sort on the column on MySQL, MariaDB and SQLite, `forShare().skipLocked()` compiling `lock in share mode skip locked` on MySQL, `delete().returning()` giving a count on SQLite, `fullOuterJoin()` compiling on MySQL and MariaDB, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, and `whereJsonObject()` comparing JSON as text on SQLite.
 
@@ -107,4 +114,6 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-Nothing is planned yet. The next items come from a new check, and the one decision above, `findById(null)`, is the maintainer's.
+1. Fixes 22, 23 and 24, one pull request each, each with a patch release.
+2. Fix 25, after its design.
+3. The `findById(null)` decision, which is the maintainer's.
