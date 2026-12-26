@@ -1,11 +1,16 @@
 import { InsertOperation } from './InsertOperation';
 import { DelegateOperation } from './DelegateOperation';
+import { canFetchWithReturning } from './fetchWithReturning';
 import { keyByProps } from '../../model/modelUtils';
 import { asArray } from '../../utils/objectUtils';
 import type { Model, OperationOptions, QueryBuilder } from './types';
 
 class InsertAndFetchOperation extends DelegateOperation {
   declare delegate: InsertOperation;
+  // Whether the insert returns the rows with `returning *`, instead of a find
+  // query after it reading them, see `canFetchWithReturning()`. Set in each
+  // execution.
+  declare returnsRows: boolean;
 
   constructor(name: string | null, opt: OperationOptions) {
     super(name, opt);
@@ -13,15 +18,37 @@ class InsertAndFetchOperation extends DelegateOperation {
     if (!this.delegate.is(InsertOperation)) {
       throw new Error('Invalid delegate');
     }
+
+    this.returnsRows = false;
   }
 
   get models(): Model[] {
     return this.delegate.models;
   }
 
+  onBefore3(builder: QueryBuilder, result: unknown): unknown {
+    // With `onConflict()`, the find query reads the stored row of an ignored
+    // model that has an id, which `returning` doesn't return.
+    this.returnsRows = !builder.has('onConflict') && canFetchWithReturning(builder);
+    return super.onBefore3(builder, result);
+  }
+
+  onBuild(builder: QueryBuilder): void {
+    if (this.returnsRows) {
+      // `InsertOperation` merges the returned rows into the models.
+      builder.returning('*');
+    }
+
+    super.onBuild(builder);
+  }
+
   async onAfter2(builder: QueryBuilder, inserted: unknown): Promise<unknown> {
     const modelClass = builder.modelClass();
     const insertedModels = await super.onAfter2(builder, inserted);
+
+    if (this.returnsRows) {
+      return insertedModels;
+    }
 
     // Models without identifiers can't be fetched. This happens when a row
     // with a database generated identifier is ignored by `onConflict()`.

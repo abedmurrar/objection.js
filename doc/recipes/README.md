@@ -15,6 +15,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | reuse a filter in many queries | [Modifiers](/recipes/modifiers.md) |
 | get averages, counts, a top 3 or a running total | [Reports and totals](/recipes/reports-and-totals.md) |
 | find the rows that have a word, the best first | [Full-text search](/recipes/full-text-search.md) |
+| add a row with the total of the groups | [Totals with WITH ROLLUP](/recipes/reports-and-totals.md#totals-with-with-rollup) |
 | add my own methods to queries | [Custom query builder](/recipes/custom-query-builder.md) |
 
 ## Relations
@@ -35,14 +36,19 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | insert a row, or update it if it exists | [Upserts and bulk writes](/recipes/upserts-and-bulk-writes.md) |
 | insert or update many rows with one statement | [Many rows in one statement](/recipes/upserts-and-bulk-writes.md#many-rows-in-one-statement) |
 | count views or likes without losing any | [Counters](/recipes/upserts-and-bulk-writes.md#counters) |
+| upsert when the unique index has a condition, like `where deletedAt is null` | [Conflicts on part of a table](/recipes/upserts-and-bulk-writes.md#conflicts-on-part-of-a-table) |
+| update, insert or delete rows from a list in one statement, on PostgreSQL | [MERGE on PostgreSQL](/recipes/upserts-and-bulk-writes.md#merge-on-postgresql) |
 | import thousands of rows | [Importing many rows](/recipes/upserts-and-bulk-writes.md#importing-many-rows), or [large graphs](/recipes/large-graph-inserts.md) with their relations |
+| load a hundred thousand rows fast on PostgreSQL | [Bulk loads with COPY](/recipes/upserts-and-bulk-writes.md#bulk-loads-with-copy-on-postgresql) |
 | save a form with a list, like tags or a cast | [Syncing a relation](/recipes/syncing-a-relation.md) |
 | stop two users from overwriting each other | [A version column](/recipes/locking-and-concurrent-updates.md#a-version-column) |
 | build a job queue on a table | [A queue of jobs](/recipes/locking-and-concurrent-updates.md#a-queue-of-jobs) |
 | retry after a deadlock | [Retrying after a deadlock](/recipes/locking-and-concurrent-updates.md#retrying-after-a-deadlock) |
 | run a task on one server at a time | [Advisory locks](/recipes/locking-and-concurrent-updates.md#advisory-locks) |
 | hide deleted rows and restore them | [Soft deletes](/recipes/soft-deletes.md) |
+| read a row, or its relations, as they were last week, on MariaDB | [Row history on MariaDB](/recipes/row-history.md) |
 | get the changed rows back from a write | [PostgreSQL "returning" tricks](/recipes/returning-tricks.md) |
+| get the values before and after an update, on PostgreSQL 18 | [Old and new values](/recipes/returning-tricks.md#old-and-new-values) |
 
 ## JSON
 

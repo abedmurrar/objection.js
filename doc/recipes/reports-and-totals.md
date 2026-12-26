@@ -1,6 +1,6 @@
 # Reports and totals
 
-Averages per movie, counts by category, the best of each group and running totals, with the numbers computed by the database. The examples use the [example schema](/guide/example-schema.md).
+Averages per movie, counts by category, the best of each group, running totals and a total row, with the numbers computed by the database. The examples use the [example schema](/guide/example-schema.md).
 
 They all end with `castTo(Object)`, which returns plain rows instead of models: a row of a report isn't a movie. Postgres and MySQL return some totals as strings, to keep digits that a JavaScript number would lose, so convert the ones you calculate with, using `Number()`.
 
@@ -185,6 +185,97 @@ for (const row of trend) {
 ```
 
 `fn.lag()` reads the row before, for the change since last month. See [window functions](/fork/expressions.html#window-functions) for all of them.
+
+## Totals with WITH ROLLUP
+
+`WITH ROLLUP` adds a row with the total of all the groups to a grouped query, where the grouped column is `NULL`. On MySQL and MariaDB:
+
+<!-- doc-test: only mysql -->
+
+```js
+const perMovie = await Review.query()
+  .select('movieId', fn.count().as('reviews'))
+  .groupByRaw('?? with rollup', ['movieId'])
+  .castTo(Object);
+
+console.log(perMovie.map((row) => `${row.movieId}: ${row.reviews}`)); // [ '1: 2', '2: 1', '3: 1', 'null: 4' ]
+```
+
+<!-- doc-test: run
+const assert = require('node:assert/strict');
+const totals = (rows) => rows.map((row) => `${row.movieId}:${Number(row.reviews)}`).sort();
+if (typeof perMovie !== 'undefined') {
+  assert.deepEqual(totals(perMovie), ['1:2', '2:1', '3:1', 'null:4']);
+}
+-->
+
+- **A group whose value is `NULL`** looks like the total. On MySQL, `fn.grouping(ref('movieId'))` is 1 on the total row and 0 on the others. MariaDB doesn't have `GROUPING()`: group by `coalesce(??, 'none')` there, so that only the total has `NULL`.
+- **Sorting.** MySQL takes an `orderBy()` with the rollup. MariaDB throws "Incorrect usage of CUBE/ROLLUP and ORDER BY", so sort in an outer query:
+
+<!-- doc-test: only mysql -->
+
+```js
+const sorted = await Review.query()
+  .from(
+    Review.query()
+      .select('movieId', fn.count().as('reviews'))
+      .groupByRaw('?? with rollup', ['movieId'])
+      .as('totals'),
+  )
+  .select('totals.*')
+  .orderByRaw('?? is null, ?? desc', ['movieId', 'movieId'])
+  .castTo(Object);
+
+console.log(sorted.map((row) => row.movieId)); // [ 3, 2, 1, null ]
+```
+
+<!-- doc-test: run
+if (typeof sorted !== 'undefined') {
+  assert.deepEqual(sorted.map((row) => row.movieId), [3, 2, 1, null]);
+}
+-->
+
+- A `limit()` applies after the rollup: the total is the last row, so `limit(2)` leaves it out.
+
+PostgreSQL writes it `group by rollup (...)`. It also has `grouping sets`, several groupings in one query, and `cube`, every combination of the columns. `fn.grouping()` works there too:
+
+<!-- doc-test: only postgres -->
+
+```js
+const rolledUp = await Review.query()
+  .select('movieId', fn.count().as('reviews'), fn.grouping(ref('movieId')).as('isTotal'))
+  .groupByRaw('rollup (??)', ['movieId'])
+  .orderByRaw('?? nulls last', ['movieId'])
+  .castTo(Object);
+
+// The reviews of each movie, the reviews of each score, and all of them.
+const bySets = await Review.query()
+  .select('movieId', 'score', fn.count().as('reviews'))
+  .groupByRaw('grouping sets ((??), (??), ())', ['movieId', 'score'])
+  .castTo(Object);
+```
+
+<!-- doc-test: run
+if (typeof rolledUp !== 'undefined') {
+  assert.deepEqual(totals(rolledUp), ['1:2', '2:1', '3:1', 'null:4']);
+  assert.deepEqual(rolledUp.map((row) => Number(row.isTotal)), [0, 0, 0, 1]);
+  assert.equal(bySets.length, 3 + 4 + 1);
+}
+-->
+
+SQLite has none of them. A `unionAll()` with a query of the total does the same, and works on every database. The `groupBy()` belongs to the first query, as [objection writes it since 5.14](/fork/knex.md#group-by-with-unions):
+
+```js
+const withTotal = await Review.query()
+  .select('movieId', fn.count().as('reviews'))
+  .groupBy('movieId')
+  .unionAll(Review.query().select(raw('null'), fn.count()))
+  .castTo(Object);
+```
+
+<!-- doc-test: run
+assert.deepEqual(totals(withTotal), ['1:2', '2:1', '3:1', 'null:4']);
+-->
 
 ## Keeping reports fast
 

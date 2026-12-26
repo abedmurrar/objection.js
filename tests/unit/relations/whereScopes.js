@@ -261,9 +261,10 @@ describe('where scopes', () => {
         'delete from "persons" where "persons"."id" = 1 and ("a" = 1 or "b" = 2)',
       ]));
 
+    // On postgres, the update reads the row back with `returning *`.
     it('patchAndFetchById()', () =>
       expectQueries(aOrB(Person.query().patchAndFetchById(1, { name: 'x' })), [
-        `update "persons" set "name" = 'x' where "persons"."id" = 1 and ("a" = 1 or "b" = 2)`,
+        `update "persons" set "name" = 'x' where "persons"."id" = 1 and ("a" = 1 or "b" = 2) returning *`,
       ]));
 
     // 5.0: findById() and findByIds() keep their id condition in its own

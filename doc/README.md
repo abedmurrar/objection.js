@@ -21,7 +21,7 @@ features:
     details: Relations are inferred from relationMappings, results only contain the relations a query fetched, and relation expressions (strings or objects, with typed $modify functions), modifiers and Model.ref() columns are checked at compile time.
     link: /fork/typescript
   - title: Fast
-    details: 13% to 19% less of objection's own work per query than objection.js 3.1.5, toJSON() 44% less, validation 55% less, a validated insert in a new transaction 91% less. Same SQL, same results. An opt-in SQL cache for plain queries like findById(), and prepared statements for them on MySQL and MariaDB.
+    details: 13% to 19% less of objection's own work per query than objection.js 3.1.5, toJSON() 44% less, validation 55% less, a validated insert in a new transaction 91% less. Same SQL, same results. On PostgreSQL, patchAndFetchById() and insertAndFetch() in one statement, about half the time. An opt-in SQL cache for plain queries like findById(), and prepared statements for them on MySQL and MariaDB.
     link: /fork/performance
   - title: MySQL and MariaDB, not just postgres
     details: JSON field expressions, the whereJson* methods, batch inserts (with INSERT ... RETURNING on MariaDB where the ids can't be computed), returning() on MariaDB deletes and updates, graph inserts with a batch size you choose (insertBatchSize), whereLike() that works on a utf8mb4 connection, and an fn.* helper for every MySQL 8.4 function. MariaDB 10.6, 11.4 and 13.1 are tested in CI.
@@ -99,7 +99,7 @@ features:
     details: "insertSelect(['title', 'releaseYear'], query) runs insert into movies (title, releaseYear) select ..., with the columns escaped and the values bound, and resolves to the number of inserted rows."
     link: /api/query-builder/mutate-methods#insertselect
   - title: Safer queries
-    details: Escaped JSON field keys (an SQL injection in objection.js 3.1.5), orWhere() that can't match other owners' rows, a for() that is no longer ignored, strict graph writes that throw instead of skipping models, and patches with joins that only change the rows the joins match.
+    details: Escaped JSON field keys (an SQL injection in objection.js 3.1.5), orWhere() that can't match other owners' rows, a for() that is no longer ignored, strict graph writes that throw instead of skipping models, patches with joins that only change the rows the joins match, and a groupBy() before a union() that groups the first query instead of the last.
     link: /fork/breaking-changes
   - title: Plugins for soft deletes, optimistic locking and DataTables
     details: "@abedmurrar/objection-soft-delete makes delete() set deletedAt, and leaves the deleted rows out of every find, also in relations and graphs. @abedmurrar/objection-optimistic-lock rejects a write with a stale version with a 409 error, so two people can't overwrite each other's changes. objection-datatables answers the server-side requests of DataTables 3 with one call. The community plugins are checked against this package too."
@@ -140,6 +140,6 @@ What you don't get:
 - **A query language of its own.** SQL is the query language. You don't have to write SQL strings: the query builder is [knex](https://knexjs.org), and the [raw](/api/objection/#raw) helper is there for anything it can't express.
 - **A database schema generated from the models.** That gets in the way as soon as things aren't trivial, so the schema is left to you. knex has a great [migration tool](https://knexjs.org/guide/migrations.html) for this job.
 
-Looking for how to do something? [Find a recipe](/recipes/): upserts, soft deletes, [locking and advisory locks](/recipes/locking-and-concurrent-updates.md), reports, trees, [full-text search](/recipes/full-text-search.md), [rows from JSON arrays](/recipes/rows-from-json-arrays.md), [what is bound and what is SQL](/recipes/values-and-structure.md), [the settings that change results](/recipes/database-settings.md) and more, with code that is tested on every database.
+Looking for how to do something? [Find a recipe](/recipes/): upserts, soft deletes, [locking and advisory locks](/recipes/locking-and-concurrent-updates.md), reports and [totals with WITH ROLLUP](/recipes/reports-and-totals.md#totals-with-with-rollup), trees, [full-text search](/recipes/full-text-search.md), [rows from JSON arrays](/recipes/rows-from-json-arrays.md), [what is bound and what is SQL](/recipes/values-and-structure.md), [the settings that change results](/recipes/database-settings.md) and more, with code that is tested on every database.
 
 The best way to get started is the [example project](https://github.com/abedmurrar/objection.js/tree/main/examples/movies), a movie database API on Express 5 and MySQL. There's also a [TypeScript version](https://github.com/abedmurrar/objection.js/tree/main/examples/fastify-ts), on Fastify and PostgreSQL.
