@@ -46,8 +46,8 @@ module.exports = (session) => {
       const movies = await Movie.query(knex).orderBy('id');
       const sent = JSON.parse(JSON.stringify(movies));
 
-      expect(sent[0]).to.eql({ id: 1, meta: marked });
-      expect(sent[1]).to.eql({ id: 2, meta: [marked] });
+      expect(sent[0]).to.eql({ id: 1, sequelId: null, meta: marked });
+      expect(sent[1]).to.eql({ id: 2, sequelId: null, meta: [marked] });
       // An object or its text, by whether the driver parses JSON columns.
       expect(typeof sent[2].meta === 'string' ? JSON.parse(sent[2].meta) : sent[2].meta).to.eql(
         marked,
