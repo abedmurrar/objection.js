@@ -407,7 +407,7 @@ await Review.query().patch({
 });
 ```
 
-You can also use named placeholders. `:someName:` for identifiers (column names, aliases etc.) and `:someName` for values.
+You can also use named placeholders. `:someName:` for identifiers (column names, aliases etc.) and `:someName` for values. The `*Raw` methods of the query builder, like `whereRaw()` and `orderByRaw()`, take them too. objection turns them into `??` and `?` before knex sees them: since 5.14.1, a name with `$'` or `` $` `` in it stays inside its quotes, see [named bindings](/fork/knex.md#named-bindings-of-raw-sql).
 
 ```js
 await Review.query()

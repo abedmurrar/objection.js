@@ -7,6 +7,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Security
 
 - The `nulls` of [orderBy()](/api/query-builder/find-methods.md#orderby), `orderBy(column, direction, nulls)` or the `nulls` of an object in the array form, is `'first'` or `'last'`, and anything else throws when `orderBy()` is called. knex writes it into the SQL as it is on PostgreSQL ([knex #6627](https://github.com/knex/knex/issues/6627)), so `orderBy('name', 'asc', 'last, (select ...)')` ran the select, and an app that took the value from a request ran the request's SQL. MySQL, MariaDB and SQLite dropped such a value without a word. See [nulls first and last](/fork/knex.md#nulls-first-and-last).
+- A `:name:` binding of [raw()](/api/objection/#raw) or of a `*Raw` method, like `whereRaw(':col: = 1', { col })`, keeps the name inside its quotes when it has `$'`, `` $` `` or `$&` in it. knex put the quoted name into the SQL with `String.replace()`, which reads those patterns ([knex #6636](https://github.com/knex/knex/issues/6636)): on MySQL and SQLite the closing quote was lost, and the rest of a name from a request ran as SQL. On postgres the name changed, and a `:name` value that is raw SQL with `$&` changed everywhere. objection turns named bindings into `??` and `?` now, with the same SQL for every other name and value. See [named bindings](/fork/knex.md#named-bindings-of-raw-sql).
 
 ## 5.14.0 (2026-12-26)
 

@@ -7,7 +7,7 @@ A query has two parts: its values, which the database receives apart from the SQ
 | A value | `where('title', value)`, `whereIn('id', ids)`, `patch({ title })`, `val(value)`, `insert()` | A binding |
 | A value in raw SQL | `raw('title = ?', [value])` | A binding |
 | A count | `limit(n)`, `offset(n)`, `page(page, size)` | A binding. A value that isn't a count throws |
-| A name | `where(column, ...)`, `select()`, `orderBy(column)`, `groupBy()`, `alias()`, `raw('??', [name])`, `forceIndex(name)` | A quoted name, which can name any column |
+| A name | `where(column, ...)`, `select()`, `orderBy(column)`, `groupBy()`, `alias()`, `raw('??', [name])`, `raw(':name:', { name })`, `forceIndex(name)` | A quoted name, which can name any column |
 | An operator | `where(column, operator, value)`, `having()` | SQL, from knex's list of operators. Another one throws |
 | A sort direction | `orderBy(column, direction)` | `desc`, or `asc` for anything else |
 | The side of the nulls | `orderBy(column, direction, nulls)` | SQL, if it's `first` or `last`. Anything else throws |
