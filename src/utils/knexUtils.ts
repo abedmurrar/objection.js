@@ -57,6 +57,22 @@ function isPostgres(knex: unknown): boolean {
   return getDialect(knex) === 'postgresql';
 }
 
+// Whether the database puts the nulls of an ascending order last, and those of a
+// descending one first. The others do it the other way around, CockroachDB
+// among them, whose knex client has the dialect of PostgreSQL.
+function sortsNullsLast(knex: unknown): boolean {
+  switch (getDialect(knex)) {
+    case 'postgresql':
+      return (knex as KnexLike).client!.driverName !== 'cockroachdb';
+    case 'redshift':
+    case 'oracle':
+    case 'oracledb':
+      return true;
+    default:
+      return false;
+  }
+}
+
 function isOracle(knex: unknown): boolean {
   const dialect = getDialect(knex);
   return dialect === 'oracledb';
@@ -511,6 +527,7 @@ export {
   isSqlite,
   isMsSql,
   isOracle,
+  sortsNullsLast,
   maxBoundValues,
   isKnexQueryBuilder,
   isKnexJoinBuilder,
