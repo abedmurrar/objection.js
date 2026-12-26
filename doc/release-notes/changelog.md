@@ -15,6 +15,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `hasWithGraph()` returns `true` and `graphExpressionObject()` returns the expression after `withGraphFetched('*')`. They said that there was none.
 - A query whose relations `allowGraph()` rejects isn't built. With `withGraphJoined()`, it asked the database for the columns of the tables first, and an error of an expression that can't be built could hide the `UnallowedRelation` one. `resultSize()` of such a query rejects too, instead of joining the relations to count.
+- [cursorPage()](/api/query-builder/other-methods.md#cursorpage) returns the rows whose sort column is `null`. Where nulls sort last, with `desc` on MySQL, MariaDB and SQLite and with `asc` on PostgreSQL, those rows were on no page, without an error: the next page asks for `column <= value`, which is never true for null. Elsewhere it threw when the last row of a page had the null. The `nulls` of `orderBy('rating', 'desc', 'last')` work too. They were ignored for the next page, which skipped or repeated rows. A page that ends where the nulls start or end takes a second query, and so does the last page when nulls sort last.
 
 ## 5.16.1 (2026-12-26)
 
