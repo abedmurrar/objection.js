@@ -105,6 +105,24 @@ module.exports = (session) => {
       }
     });
 
+    if (session.isSqlite()) {
+      // The example of the insert() docs: the ids follow the statements, one
+      // for each set of columns, not the order of the array.
+      it('should give the ids in the order of the statements', async () => {
+        const [a, b, c] = await Person.query().insert([
+          { name: 'a' },
+          { name: 'b', age: 3 },
+          { name: 'c' },
+        ]);
+
+        expect([a.name, b.name, c.name]).to.eql(['a', 'b', 'c']);
+        expect(c.id).to.equal(a.id + 1);
+        expect(b.id).to.equal(a.id + 2);
+        expect((await Person.query().findById(b.id)).name).to.equal('b');
+        expect((await Person.query().findById(c.id)).name).to.equal('c');
+      });
+    }
+
     // A batch insert on MySQL and MariaDB rejects rows of which only some have
     // an id.
     if (session.isPostgres() || session.isSqlite()) {
