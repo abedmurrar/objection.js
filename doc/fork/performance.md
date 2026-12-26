@@ -186,6 +186,22 @@ These times need the table's statistics, which MySQL keeps for a table in use. R
 
 So joining saves a round trip for one row, about 20% here, and fetching is faster for lists, where the joined rows grow. Joining the to-one relations and fetching the to-many ones after the query was slower than both (541-610 µs for one movie, 2,054-2,078 µs for 100), because it still takes 2 round trips and its first query is the larger one.
 
+### Query plans
+
+`tests/integration/misc/queryPlans.js` runs `EXPLAIN` on the statements that objection writes for eager loading, `page()` and `cursorPage()` on MySQL and MariaDB, for 10, 1,000 and 10,000 keys, on tables 5 times larger than the largest key list. It fails when a table, or a whole index, is read in full. Every relation finds its rows by an index:
+
+| Statement | MySQL 8.4 | MariaDB 10.6 |
+| --- | --- | --- |
+| has-many, `parentId in (...)` | a range of the index on `parentId` | the same up to 1,000 keys; above, a join of the key list to the index |
+| belongs-to-one, many-to-many | a range of the primary key | the same |
+| composite key, `(a, b) in ((...), ...)` | a range of the index on `(a, b)` | the same up to 1,000 keys; above, a join of the key list to the index |
+| `limitPerParent()` | the window query reads a range of the index, then its rows | the same |
+| `page()`, `cursorPage()` | a range of the index of the `where` | the same |
+
+Above 1,000 values, MariaDB turns an IN list into a table of the values, joined to the index (`in_predicate_conversion_threshold`). The plans need the table's statistics: see the note on `ANALYZE TABLE` above.
+
+To check that the test finds a regression, a build that wrote `(parentId + 0) in (...)`, which hides the column from its index, failed 12 of its 18 tests on both servers.
+
 ## Graph operations in a Postgres transaction
 
 A transaction has one connection. node-postgres runs the queries of a connection one at a time, so the 4 queries that eager loading and graph writes send at once wait in pg's queue. pg 8 prints a deprecation warning when more than one waits, and pg 9 will reject them. Since 4.4.7, objection sends the queries of a Postgres transaction one at a time, which is slower because objection builds the next query only after the last one returns. With pg's pipeline mode (`connection: { ..., pipeline: true }`, pg 8.23 or later), pg sends the queries without waiting, and objection keeps sending 4 at a time.
