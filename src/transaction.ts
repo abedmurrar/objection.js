@@ -1,6 +1,6 @@
 import { isFunction, isPlainObject } from './utils/objectUtils';
 import { isModelClass } from './utils/resolveModel';
-import { getDialect, isMsSql, isMySql, isPostgres } from './utils/knexUtils';
+import { getDialect, isMsSql, isMySql, isPostgres, isSqlite } from './utils/knexUtils';
 import { afterCommit, afterRollback, installHooks, startWithHooks } from './transactionHooks';
 import type { Knex } from 'knex';
 import type { ModelClass } from './model/Model';
@@ -88,30 +88,29 @@ function runInTransaction(knex: Knex, args: unknown[]): Promise<unknown> {
     if (hasCallback) {
       const attempts = attemptsOf(config);
       const settings = settingsOf(config);
+      const immediate = immediateOf(config);
 
-      if (attempts === undefined && settings === undefined) {
+      if (attempts === undefined && settings === undefined && immediate === undefined) {
         return startWithHooks(
           (container) => start.call(knex, container, ...rest),
           callback as (trx: Knex.Transaction) => unknown,
         );
       }
 
-      // knex gets its own keys of the config, without `attempts` and
-      // `settings`.
+      // knex gets its own keys of the config, without `attempts`, `settings`
+      // and `immediate`.
       const knexRest = [knexConfigOf(config as TransactionConfig), ...rest.slice(1)];
       const run = () =>
         startWithHooks(
-          (container) => start.call(knex, container, ...knexRest),
+          (container) => beginImmediately(start.call(knex, container, ...knexRest), immediate),
           withSettings(callback as (trx: Knex.Transaction) => unknown, settings),
         );
 
       return attempts === undefined ? run() : runAgainOnConflict(run, attempts);
     }
 
-    const settings = settingsOf(config);
-
-    if (settings !== undefined) {
-      return startWithSettings(knex, knexConfigOf(config as TransactionConfig), settings);
+    if (settingsOf(config) !== undefined || immediateOf(config) !== undefined) {
+      return startWithoutCallback(knex, config as TransactionConfig);
     }
 
     // `knex.transaction(config)` resolves to the transaction.
@@ -130,6 +129,7 @@ function runInTransaction(knex: Knex, args: unknown[]): Promise<unknown> {
 type TransactionConfig = Knex.TransactionConfig & {
   attempts?: number;
   settings?: TransactionSettings;
+  immediate?: boolean;
 };
 
 type TransactionSettings = Record<string, string | number | boolean>;
@@ -155,9 +155,39 @@ function settingsOf(config: unknown): TransactionSettings | undefined {
   return (config as TransactionConfig | null | undefined)?.settings;
 }
 
+function immediateOf(config: unknown): boolean | undefined {
+  return (config as TransactionConfig | null | undefined)?.immediate;
+}
+
 function knexConfigOf(config: TransactionConfig): Knex.TransactionConfig {
-  const { attempts: _attempts, settings: _settings, ...knexConfig } = config;
+  const { attempts: _attempts, settings: _settings, immediate: _immediate, ...knexConfig } = config;
   return knexConfig;
+}
+
+// `immediate: true` on SQLite: the transaction starts with `BEGIN IMMEDIATE`,
+// which takes the write lock at once, instead of knex's `BEGIN`, which takes it
+// at the first write. A deferred transaction that reads and then writes fails
+// with SQLITE_BUSY when another connection wrote in between, at once, as
+// waiting can't help it. `BEGIN IMMEDIATE` waits for the other writer instead,
+// up to the driver's busy timeout.
+//
+// knex has no option for it. Its `Transaction` sends `BEGIN` from `begin()`,
+// which it calls from a promise callback after its constructor returns, so the
+// method of this transaction can be replaced on the object that knex returns,
+// before it runs. A nested transaction is a savepoint and never calls it.
+function beginImmediately<T>(trx: T, immediate: boolean | undefined): T {
+  if (immediate === true) {
+    (trx as unknown as KnexTransactionInternals).begin = function (conn) {
+      return this.query(conn, 'BEGIN IMMEDIATE;');
+    };
+  }
+
+  return trx;
+}
+
+interface KnexTransactionInternals {
+  begin(this: KnexTransactionInternals, conn: unknown): Promise<unknown>;
+  query(conn: unknown, sql: string): Promise<unknown>;
 }
 
 // `settings` on PostgreSQL: `set_config(name, value, true)` for each, after
@@ -192,16 +222,31 @@ function withSettings(
   };
 }
 
-// A transaction that you commit or roll back yourself: knex resolves to it
-// once `BEGIN` has run. A setting that fails rolls it back.
-async function startWithSettings(
+// A transaction that you commit or roll back yourself, with `settings` or
+// `immediate`: it resolves to the transaction once `BEGIN` has run. A setting
+// that fails rolls it back.
+async function startWithoutCallback(
   knex: Knex,
-  config: Knex.TransactionConfig,
-  settings: TransactionSettings,
+  config: TransactionConfig,
 ): Promise<Knex.Transaction> {
-  const trx = installHooks(await knex.transaction(config));
+  const settings = settingsOf(config);
+  // What `knex.transaction(config)` does, with the container that resolves to
+  // the transaction given here, so that `beginImmediately()` gets knex's
+  // `Transaction` object. A container that returns no promise leaves the
+  // commit and the rollback to the caller.
+  const started = await new Promise<Knex.Transaction>((resolve, reject) => {
+    const trx = beginImmediately(
+      knex.transaction((it: Knex.Transaction) => {
+        resolve(it);
+      }, knexConfigOf(config)),
+      immediateOf(config),
+    );
 
-  if (Object.keys(settings).length > 0) {
+    Promise.resolve(trx).catch(reject);
+  });
+  const trx = installHooks(started);
+
+  if (settings !== undefined && Object.keys(settings).length > 0) {
     try {
       await applySettings(trx, settings);
     } catch (err) {
@@ -257,8 +302,16 @@ function checkConfig(knex: Knex, config: unknown, hasCallback: boolean): Error |
     );
   }
 
-  const { isolationLevel, readOnly, attempts, settings } = config as TransactionConfig;
+  const { isolationLevel, readOnly, attempts, settings, immediate } = config as TransactionConfig;
   const isNested = (knex as { isTransaction?: boolean }).isTransaction === true;
+
+  if (immediate !== undefined) {
+    const immediateError = checkImmediate(knex, immediate, isNested);
+
+    if (immediateError !== null) {
+      return immediateError;
+    }
+  }
 
   if (settings !== undefined) {
     const settingsError = checkSettings(knex, settings, isNested);
@@ -313,6 +366,34 @@ function checkConfig(knex: Knex, config: unknown, hasCallback: boolean): Error |
     return new Error(
       "objection.transaction: on MySQL and MariaDB a transaction can't take both isolationLevel " +
         'and readOnly, as knex 3.3 sends them without the comma that they need. Use one of them',
+    );
+  }
+
+  return null;
+}
+
+function checkImmediate(knex: Knex, immediate: unknown, isNested: boolean): Error | null {
+  if (typeof immediate !== 'boolean') {
+    return new Error(
+      `objection.transaction: immediate must be true or false, not ${immediate === null ? 'null' : typeof immediate}`,
+    );
+  }
+
+  if (!immediate) {
+    return null;
+  }
+
+  if (!isSqlite(knex)) {
+    return new Error(
+      `objection.transaction: immediate works on SQLite, not ${getDialect(knex)}. There a ` +
+        'transaction takes the locks of the rows it writes, and forUpdate() locks the rows it reads',
+    );
+  }
+
+  if (isNested) {
+    return new Error(
+      'objection.transaction: a transaction started in a transaction is a savepoint, which ' +
+        "can't start immediately. Set immediate on the outer transaction",
     );
   }
 
@@ -382,10 +463,8 @@ transaction.start = function (
     return Promise.reject(configError);
   }
 
-  const settings = settingsOf(config);
-
-  if (settings !== undefined) {
-    return startWithSettings(knex, knexConfigOf(config as TransactionConfig), settings);
+  if (settingsOf(config) !== undefined || immediateOf(config) !== undefined) {
+    return startWithoutCallback(knex, config as TransactionConfig);
   }
 
   // Without a callback, knex resolves to the transaction once it has started.

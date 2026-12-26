@@ -43,7 +43,7 @@ New fixes, from the rows of the database checks that hadn't shipped, reproduced 
 - `[ ]` **Fix 27: `whereLike()` ignores case on SQLite.** knex compiles `whereLike()` and `whereILike()` to the same `like`, and SQLite's `LIKE` ignores the case of ASCII letters, so `whereLike('name', 'a')` matches `'A'`. MySQL compiles a binary collation and doesn't. Compile `glob` with the pattern translated and escaped, or `like` with `instr()`, so that `whereLike()` is case-sensitive on every database. Size: small to medium. Checked: reproduced on SQLite and MySQL 8.4.
 - `[ ]` **Fix 28: `fn.now(precision)` drops the precision on SQLite.** It compiles `CURRENT_TIMESTAMP`, in whole seconds, while MySQL compiles `CURRENT_TIMESTAMP(3)`. Compile `strftime('%Y-%m-%d %H:%M:%f', 'now')` for a precision of 1 to 3, and throw above 3, which SQLite can't give. Size: small. Checked: reproduced on SQLite.
 
-- `[ ]` **Fix 29: a `?` in a name becomes `$1` on PostgreSQL.** knex numbers every `?` of the SQL before it sends it, also one inside a quoted name, so `select('name as a?b')` gives the key `a$1b`, and with a `where` the query fails with `could not determine data type of parameter $1`. The schema builder does the same, so `table.string('a?b')` makes a column `a$1b`. It fails safely: the `$1` stays inside the quotes, and a shifted placeholder makes PostgreSQL refuse the query, so no value lands in the wrong place. Leave the `?` of a name alone when knex numbers the placeholders, and report it to knex. Size: small to medium. Checked: reproduced on PostgreSQL 18.6 with knex 3.3.0, found by Tests 1.
+- `[~]` **Fix 29: a `?` in a name becomes `$1` on PostgreSQL.** In review: the knex client quotes a name with a `?` as `"a\?b"`, which knex sends as `"a?b"`. knex numbers every `?` of the SQL before it sends it, also one inside a quoted name, so `select('name as a?b')` gives the key `a$1b`, and with a `where` the query fails with `could not determine data type of parameter $1`. The schema builder does the same, so `table.string('a?b')` makes a column `a$1b`. It fails safely: the `$1` stays inside the quotes, and a shifted placeholder makes PostgreSQL refuse the query, so no value lands in the wrong place. Leave the `?` of a name alone when knex numbers the placeholders, and report it to knex. Size: small to medium. Checked: reproduced on PostgreSQL 18.6 with knex 3.3.0, found by Tests 1.
 
 Known and left as they are, the same as upstream:
 
@@ -61,7 +61,7 @@ To decide, as it changes what upstream code gets:
 
 Features 1 to 14 shipped; see the changelog.
 
-- `[ ]` **Feature 15: immediate transactions on SQLite.** knex always sends `BEGIN`, a deferred transaction. One that reads and then writes fails with `SQLITE_BUSY` when another connection wrote in between, and waiting doesn't help. `BEGIN IMMEDIATE` takes the write lock at the start. An option of `transaction()`, like `{ immediate: true }`, next to `isolationLevel` and `attempts`; check first how knex lets the first statement change. Size: medium. Checked: read in knex's `sqlite-transaction.js`, not run.
+- `[~]` **Feature 15: immediate transactions on SQLite.** In review: `{ immediate: true }`. knex always sends `BEGIN`, a deferred transaction. One that reads and then writes fails with `SQLITE_BUSY` when another connection wrote in between, and waiting doesn't help. `BEGIN IMMEDIATE` takes the write lock at the start. An option of `transaction()`, like `{ immediate: true }`, next to `isolationLevel` and `attempts`; check first how knex lets the first statement change. Size: medium. Checked: read in knex's `sqlite-transaction.js`, not run.
 
 Looked at on 2026-12-25 and left out, so they aren't looked at again:
 
@@ -120,8 +120,7 @@ Tried and dropped, so they aren't tried again:
 
 The recipes of the second roadmap shipped; see the [recipes](doc/recipes/README.md).
 
-- `[ ]` **Docs 1: dates on SQLite.** Both SQLite clients bind a JS `Date` as milliseconds, so a `datetime` column stores `1767323045000`, and `where('at', '>', new Date())` against a `CURRENT_TIMESTAMP` default compares a number with text. A section on what to store (ISO strings or numbers) and how to compare, with a test. Size: small. Checked: reproduced on SQLite.
-- `[ ]` **Docs 2: `RETURNING old.*` and `new.*` on PostgreSQL 18.** They work through `returning()` already: `patch({ title: 'New' }).returning(['old.title as oldTitle', 'new.title as newTitle'])` gives `{ oldTitle: 'Old', newTitle: 'New' }`. Without the aliases only one `title` comes back, the new one. A section in the returning tricks recipe, with a doc test on PostgreSQL 18. Size: small. Checked: run on PostgreSQL 18.6.
+Docs 1, dates on SQLite, shipped: the [timestamps recipe](doc/recipes/timestamps.md#dates-on-sqlite) shows how SQLite stores a `Date` and a `CURRENT_TIMESTAMP` default, and the two forms to pick from. Docs 2, `RETURNING old.*` and `new.*` on PostgreSQL 18, was in the [returning tricks recipe](doc/recipes/returning-tricks.md#old-and-new-values) already, with a test.
 
 ## Typings
 
@@ -139,4 +138,3 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 2. Fixes 26 to 29, one pull request each, each with a patch release.
 3. Optimizations 11 and 12, each with before and after numbers on MySQL.
 4. Feature 15, after checking how knex starts a transaction.
-5. Docs 1 and 2.

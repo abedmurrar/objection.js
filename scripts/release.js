@@ -75,20 +75,9 @@ function main() {
     fail(`the "## Unreleased" section of ${changelog.changelogPath} is empty.`);
   }
 
-  console.log('Checking lint, types and unit tests. The integration tests run in CI.');
-  const checks = [
-    ['npm', ['run', 'lint']],
-    ['npm', ['run', 'test:typings']],
-    ['npx', ['mocha', '--recursive', 'tests/unit', '--exclude', 'tests/unit/relations/files/**']],
-  ];
-
-  for (const [cmd, cmdArgs] of checks) {
-    try {
-      run(cmd, cmdArgs, { stdio: 'inherit' });
-    } catch (err) {
-      fail(`"${cmd} ${cmdArgs.join(' ')}" failed.`);
-    }
-  }
+  // No checks run here: the `release` workflow runs `npm test` (lint, every
+  // test and the typings check) before it publishes, and doesn't publish when
+  // they fail.
 
   const from = currentVersion();
   const versionArgs = ['version', target, '--no-git-tag-version', '--preid', preid(from)];

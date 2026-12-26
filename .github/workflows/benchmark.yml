@@ -1,0 +1,90 @@
+name: benchmark
+
+# Times two branches, tags or commits against each other with one of the
+# benchmarks that the speed check of `checks` doesn't run, on a GitHub runner:
+#
+# - real-db: small queries on MySQL 8.4, knex alone against objection
+#   (bench/real-db.js);
+# - cold: objection's own time for a query on the mocked knex, hot and after
+#   a pause, as after the answer of a database (bench/cold.js).
+#
+# Run it from the Actions tab, or:
+#
+#   gh workflow run benchmark -f head=my-branch -f script=real-db
+#
+# The results are on the run's summary page.
+
+on:
+  workflow_dispatch:
+    inputs:
+      head:
+        description: The branch, tag or commit to time
+        required: true
+      base:
+        description: The branch, tag or commit to compare it with
+        default: main
+      script:
+        description: The benchmark
+        type: choice
+        options: [real-db, cold]
+        default: real-db
+      rounds:
+        description: Rounds, each running base and then head
+        default: '5'
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the two checkouts
+        env:
+          HEAD_REF: ${{ inputs.head }}
+          BASE_REF: ${{ inputs.base }}
+        run: |
+          # A branch is origin/<branch> in this checkout; a tag or commit is itself.
+          resolve() { git rev-parse --verify --quiet "origin/$1^{commit}" || git rev-parse --verify "$1^{commit}"; }
+          git worktree add --detach "$RUNNER_TEMP/h" "$(resolve "$HEAD_REF")"
+          git worktree add --detach "$RUNNER_TEMP/b" "$(resolve "$BASE_REF")"
+          for dir in "$RUNNER_TEMP/h" "$RUNNER_TEMP/b"; do
+            ln -s "$PWD/node_modules" "$dir/node_modules"
+            (cd "$dir" && npm run build)
+          done
+
+      - name: Start MySQL
+        if: inputs.script == 'real-db'
+        run: |
+          docker compose up -d --wait mysql
+          DATABASES=mysql node setup-test-db.js
+
+      - name: Run the benchmark
+        # bash with pipefail, so that a failure isn't hidden by tee.
+        shell: bash
+        env:
+          HEAD_REF: ${{ inputs.head }}
+          BASE_REF: ${{ inputs.base }}
+          SCRIPT: ${{ inputs.script }}
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          {
+            echo "## $SCRIPT"
+            echo
+            echo "Base: \`$BASE_REF\` ($(git -C "$RUNNER_TEMP/b" rev-parse --short HEAD)). Head: \`$HEAD_REF\` ($(git -C "$RUNNER_TEMP/h" rev-parse --short HEAD)). Node.js $(node --version), $(nproc) CPUs."
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          node "bench/$SCRIPT.js" --base "$RUNNER_TEMP/b" --head "$RUNNER_TEMP/h" --rounds "$ROUNDS" | tee -a "$GITHUB_STEP_SUMMARY"
