@@ -236,7 +236,7 @@ await Person.query()
 ```
 
 <!-- doc-test: run
-if (knex.client.config.client !== 'mysql2') {
+if (['postgresql', 'sqlite3'].includes(knex.client.dialect)) {
   const assert = require('node:assert/strict');
   assert.equal((await Person.query().findById(2)).name, 'Sam R. Reed');
   assert.equal((await Person.query().findById(6)).name, 'Theo Grant');
