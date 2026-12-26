@@ -137,6 +137,21 @@ Among the ORMs, the fork was the fastest at finding rows and at eager loading, w
 
 knex and kysely, which are query builders and don't create models, are faster than every ORM at the small queries. The fork builds on knex, so knex's own work per query is part of every query: a find by id took 39 µs more than knex (1.26 times knex, against 1.30 times in the run of 5.2.5) and 76 µs more than kysely. kysely also uses mysql2's connection pool, but that explains only a part of its lead over knex (kysely took 25% less time at a find by id in this run): in the run of 4.11.0, with mysql2's pool, the fork found a row by id 10% faster, and rows of 100 and 1000 no faster. See [mysql2's own connection pool](./mysql.md#mysql2-s-own-connection-pool). Times on a database depend on the machine and on what else runs on it; run the benchmark on your own setup before relying on these numbers.
 
+### Next to knex on a real database
+
+What objection adds to a query of knex on MySQL 8.4, on the same knex instance and pool, from `bench/real-db.js` in the [benchmark workflow](https://github.com/abedmurrar/objection.js/blob/main/bench/README.md#on-a-github-runner) (2026-12-26, medians of 5 rounds on a GitHub runner):
+
+| Query | knex | objection | objection, `useSqlCache` |
+| --- | ---: | ---: | ---: |
+| Find by id | 176.6 µs | 194.2 µs | 178.1 µs |
+| Delete by id, no such row | 147.5 µs | 169.2 µs | 162.5 µs |
+
+The rounds of one query differ by up to 20 µs, so a difference of a few µs says nothing. With [the SQL cache](#the-sql-cache), a find by id takes about as long as knex's. A delete by id still takes about 15 µs more. Both send the same statement, except that objection writes the table's name before `id`, so that time is spent in Node.js and not in MySQL.
+
+The mocked scenarios above show less than that, since they run in a tight loop. After a wait of 1 ms, as for the answer of a database, the same code takes about twice as long (`bench/cold.js`): 12.2 µs instead of 6.0 µs for `deleteById()`, and 29.5 µs instead of 14.3 µs for `findById()`.
+
+An `insertGraph()` of a person with 2 pets with 2 toys each, in a transaction, took 1.14 ms, against 0.86 to 0.97 ms for knex with the same 3 inserts, and 1.16 ms for knex with an insert per parent, 5 in all (`bench/graph.js`, with MySQL not waiting for the disk at a commit). A CPU profile gives objection's own functions 130 µs of it, knex's 116 µs and mysql2's 39 µs.
+
 ## The TypeScript build
 
 The source is TypeScript, compiled to CommonJS by `tsc`. The compiled code does the same work as the JavaScript it replaced, and it's as fast. Against the last JavaScript build, 7 rounds of every benchmark scenario, the largest differences were within noise:
