@@ -14,7 +14,7 @@ import { isMySqlServerUnknown, learnMySqlServer } from '../utils/knexUtils';
 import { explainPrefix, type ExplainOptions } from './explain';
 import { readsOnly, replicaFor, sendStartedQueriesToPrimary } from './replicas';
 import { RelationExpression, DuplicateRelationError } from './RelationExpression';
-import { hasUndefinedId } from '../utils/assert';
+import { missingIdValue } from '../utils/assert';
 
 import { Selection } from './operations/select/Selection';
 
@@ -1426,8 +1426,12 @@ class QueryBuilder extends QueryBuilderBase {
     // The error is kept and thrown when the query is executed or built, before
     // any hook, like the errors of `for()`. A `runBefore()` that checked it was
     // a fifth operation class in the query, which made it twice as slow.
-    if (this._forError === null && hasUndefinedId(id)) {
-      this._forError = new Error('undefined was passed to deleteById');
+    if (this._forError === null) {
+      const missing = missingIdValue(id);
+
+      if (missing !== null) {
+        this._forError = new Error(`${missing} was passed to deleteById`);
+      }
     }
 
     return this.findById(id).delete();
