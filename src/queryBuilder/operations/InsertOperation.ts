@@ -50,11 +50,20 @@ function mergesWhileReading(builder: QueryBuilder): boolean {
   );
 }
 
+// Calls the `onAfter1()` of `InsertOperation` itself: `op.onAfter1()` would
+// be the one of a subclass, like a many-to-many insert, whose work would run
+// twice, which inserted the join row twice.
 function mergeWhileReading(
   op: InsertOperation,
   args: { builder: QueryBuilder; ret: unknown },
 ): Model[] | PromiseLike<Model[]> {
-  return op.onAfter1(args.builder, args.ret);
+  return InsertOperation.prototype.onAfter1.call(op, args.builder, args.ret);
+}
+
+// The models of a SQLite insert that have the same columns, and their rows.
+interface ColumnGroup {
+  models: Model[];
+  rows: Record<string, unknown>[];
 }
 
 class InsertOperation extends QueryBuilderOperation {
@@ -77,6 +86,14 @@ class InsertOperation extends QueryBuilderOperation {
   // Whether a MariaDB insert reads its rows back with a `returning` clause, for
   // the ids that the insert id can't give. See `prepareMySqlInsertIds()`.
   declare returnsRows: boolean;
+  // The rows of a SQLite insert, grouped by their columns, when they don't all
+  // have the same ones. Each group is a statement, see `onAfterBuild()`.
+  declare columnGroups: ColumnGroup[] | null;
+  // The group of the statement being built.
+  declare columnGroup: ColumnGroup | null;
+  // The rows of a SQLite insert whose rows all have the same columns, which
+  // `onAfterBuild()` made, for `onBuildKnex()`.
+  declare databaseRows: Record<string, unknown>[] | null;
 
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
@@ -89,6 +106,9 @@ class InsertOperation extends QueryBuilderOperation {
     this.mergeIdColumn = null;
     this.insertIdProperty = null;
     this.returnsRows = false;
+    this.columnGroups = null;
+    this.columnGroup = null;
+    this.databaseRows = null;
   }
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
@@ -290,11 +310,73 @@ class InsertOperation extends QueryBuilderOperation {
       }
     }
 
-    return knexBuilder.insert(this.models.map((model) => model.$toDatabaseJson(builder)));
+    const rows =
+      this.columnGroup?.rows ??
+      this.databaseRows ??
+      this.models.map((model) => model.$toDatabaseJson(builder));
+
+    return knexBuilder.insert(rows);
+  }
+
+  // SQLite has no `DEFAULT` in the values of an insert, so knex writes `NULL`
+  // for a column that some of the rows leave out, with `useNullAsDefault`, and
+  // throws without it. A column with a default then got `NULL` instead, or the
+  // insert failed on `not null`. The rows are grouped by their columns here,
+  // after the `$beforeInsert()` hooks, and each group is a statement of its
+  // own, see `queryBatches()`.
+  onAfterBuild(builder: QueryBuilder): void {
+    this.columnGroups = null;
+    this.databaseRows = null;
+
+    if (this.models.length < 2 || !isSqlite(builder.knex())) {
+      return;
+    }
+
+    const groups = new Map<string, ColumnGroup>();
+
+    for (const model of this.models) {
+      const row = model.$toDatabaseJson(builder) as Record<string, unknown>;
+      const columns = Object.keys(row)
+        .filter((column) => row[column] !== undefined)
+        .join('\u0001');
+      const group = groups.get(columns);
+
+      if (group === undefined) {
+        groups.set(columns, { models: [model], rows: [row] });
+      } else {
+        group.models.push(model);
+        group.rows.push(row);
+      }
+    }
+
+    if (groups.size > 1) {
+      this.columnGroups = [...groups.values()];
+    } else {
+      this.databaseRows = groups.values().next().value!.rows;
+    }
+  }
+
+  queryBatches(): Iterable<unknown> | null {
+    return this.columnGroups === null ? null : this.insertColumnGroups(this.columnGroups);
+  }
+
+  *insertColumnGroups(groups: ColumnGroup[]): Generator<ColumnGroup> {
+    try {
+      for (const group of groups) {
+        this.columnGroup = group;
+        yield group;
+      }
+    } finally {
+      this.columnGroup = null;
+    }
   }
 
   // The subclasses may be async.
   onAfter1(builder: QueryBuilder, ret: unknown): Model[] | PromiseLike<Model[]> {
+    if (this.columnGroups !== null) {
+      return this.mergeColumnGroups(builder, ret, this.columnGroups);
+    }
+
     if (!Array.isArray(ret) || !ret.length || ret === this.models) {
       // Early exit if there is nothing to do.
       return this.models;
@@ -335,6 +417,32 @@ class InsertOperation extends QueryBuilderOperation {
     }
 
     return this.models;
+  }
+
+  // The returned rows of the statements of `columnGroups` follow each other,
+  // so they are merged into the models in the order of the groups. The models
+  // are returned in the order they were given.
+  mergeColumnGroups(
+    builder: QueryBuilder,
+    ret: unknown,
+    groups: ColumnGroup[],
+  ): Model[] | PromiseLike<Model[]> {
+    const models = this.models;
+    const restore = (): Model[] => {
+      this.models = models;
+      return models;
+    };
+
+    this.columnGroups = null;
+    this.models = groups.flatMap((group) => group.models);
+
+    try {
+      // Not `this.onAfter1()`, which would run the work of a subclass twice.
+      return after(InsertOperation.prototype.onAfter1.call(this, builder, ret), restore);
+    } catch (err) {
+      restore();
+      throw err;
+    }
   }
 
   // MySQL and SQLite return the ids of the inserted rows instead of the rows.
@@ -416,6 +524,9 @@ class InsertOperation extends QueryBuilderOperation {
     clone.mergeIdColumn = this.mergeIdColumn;
     clone.insertIdProperty = this.insertIdProperty;
     clone.returnsRows = this.returnsRows;
+    clone.columnGroups = null;
+    clone.columnGroup = null;
+    clone.databaseRows = null;
 
     return clone;
   }
