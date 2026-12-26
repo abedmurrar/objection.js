@@ -1,6 +1,6 @@
 # Roadmap
 
-What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Rewritten on 2026-12-25 for 5.13.0, after every item of the first roadmap shipped or was dropped.
+What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Rewritten on 2026-12-25 for 5.13.0, after every item of the first roadmap shipped or was dropped. Every item of that second roadmap shipped in 5.13.0 and 5.14.0 on 2026-12-25 and 2026-12-26.
 
 What already shipped is in the [changelog](doc/release-notes/changelog.md).
 
@@ -23,28 +23,15 @@ How to read the marks:
 
 ## In review
 
-- `[~]` **`fn.grouping()` on PostgreSQL** (#310). It threw that it's a MySQL function. Size: small. Checked: reproduced.
+Nothing.
 
 Shipped on 2026-12-25: cancelling queries with an `AbortSignal`, `signal()` in 5.11.0 (#303), `@abedmurrar/objection-optimistic-lock` 1.0.0, an optimistic locking plugin (#305), SQL comment tags, `withSqlTags()` and `sqlTags()` in 5.12.0 (#307), and read replicas, `Model.replicas()`, `usePrimary()` and `withPrimary()` in 5.13.0 (#309).
 
 ## Fixes
 
-Fixes 1 to 9 shipped; see the changelog. The new ones, MySQL and MariaDB first:
+Fixes 1 to 21 shipped; see the changelog.
 
-- `[~]` **Fix 10: `orderBy(column, direction, 'first' | 'last')` drops the sort on the column on MySQL, MariaDB and SQLite.** knex compiles only `order by (v is not null) desc`, so `orderBy('v', 'desc', 'first')` returns `[1, 3, 2, null]` instead of `[null, 3, 2, 1]`. Compile `(v is null) desc, v desc` on MySQL and MariaDB, and the native `nulls first` on SQLite 3.30+. A knex bug that the fork passes through. Size: small. Checked: reproduced on SQLite in memory and in the SQL compiled for `mysql2`.
-- `[~]` **Fix 11: upserts on MySQL use the deprecated `VALUES()`.** `onConflict().merge()` and `merge([columns])` compile `col = values(col)`, which MySQL deprecated in 8.0.20, with a warning on every upsert. Use the row alias of 8.0.19+, `insert ... values (...) as excluded on duplicate key update col = excluded.col`, and keep `VALUES()` on MariaDB, which has no row alias, and on older MySQL. An object of updates and `fn.excluded()` keep `VALUES()`: with the alias, MySQL rejects a column without a table in the update as ambiguous. Size: small to medium. Checked: reproduced on MySQL 8.4, which warns (code 1287).
-- `[~]` **Fix 12: `forShare().skipLocked()` and `forShare().noWait()` compile `lock in share mode skip locked` on MySQL**, which only takes `SKIP LOCKED` and `NOWAIT` after `FOR SHARE`. Compile `for share` on MySQL 8, and keep `lock in share mode` on MariaDB, where it's right. Size: small. Checked: reproduced on MySQL 8.4 and MariaDB 10.6, which each reject the other's form.
-- `[~]` **Fix 13: on SQLite, a single insert into a table whose key isn't the rowid gives the model the rowid.** A `TEXT` key with a database default gets `id: 1` instead of `'6703a6ec'`, so `insertAndFetch()` returns another row, and `insertGraph()` writes the children with the wrong foreign key. Add `returning(id)` on SQLite 3.35+. Size: small. Checked: reproduced in memory.
-- `[~]` **Fix 14: `delete().returning('*')` returns a count on SQLite**, because knex leaves `returning` out of deletes there. Emit it, as knex's `mariadb` client does on MariaDB. Size: small. Checked: reproduced in memory.
-- `[~]` **Fix 15: many-to-many `patch()` and `delete()` throw `no such column: _rowid_` on SQLite when the related table is `WITHOUT ROWID`.** Filter on the related model's id instead. Size: small. Checked: reproduced in memory.
-- `[~]` **Fix 16: 20 `fn` helpers compile on SQLite and fail there with "no such function"**, like `fn.lpad()`, `fn.repeat()` and `fn.stddev()`. Throw when the query is built, as the MySQL-only helpers do on other databases. Size: small. Checked: reproduced in memory.
-- `[~]` **Fix 17: a second `onConflict()` replaces the first without an error.** Throw instead. Size: small. Checked: reproduced.
-- `[~]` **Fix 18: `patch().ignore()` and `updateFrom()` fail on MySQL with `Cannot read properties of undefined (reading 'apply')`.** Throw an error that says what isn't supported. Size: small. Checked: reproduced.
-- `[~]` **Fix 19: `fullOuterJoin()` and `fullOuterJoinRelated()` fail on MySQL and MariaDB with a bare syntax error**, as they have no `FULL OUTER JOIN`. Throw when the query is built, with the union that gives the same rows. Size: small. Checked: reproduced on MySQL 8.4 and MariaDB 10.6.
-- `[~]` **Fix 20: `columnInfo('email')` returns every column**, as the argument is read as `{ table }`, and the typings type `columnInfo()` as one column. Return the info of that column, as knex does. Size: small. Checked: reproduced.
-- `[~]` **Fix 21: `withGraphJoined()` returns the `INVISIBLE` columns of MySQL and MariaDB**, like a password hash, which `select *` leaves out, as it selects the columns that knex's `columnInfo()` lists. Leave them out of the table metadata. Size: small. Checked: reproduced on MySQL 8.4 and MariaDB 10.6.
-
-To report to knex, after the fixes and with the maintainer's OK: fix 10, fix 12, fix 14, fix 19, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, and `whereJsonObject()` comparing JSON as text on SQLite.
+To report to knex, with the maintainer's OK: `orderBy(column, direction, 'first' | 'last')` dropping the sort on the column on MySQL, MariaDB and SQLite, `forShare().skipLocked()` compiling `lock in share mode skip locked` on MySQL, `delete().returning()` giving a count on SQLite, `fullOuterJoin()` compiling on MySQL and MariaDB, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, and `whereJsonObject()` comparing JSON as text on SQLite.
 
 Known and left as they are, the same as upstream:
 
@@ -58,19 +45,7 @@ To decide, as it changes what upstream code gets:
 
 ## Features
 
-MySQL and MariaDB first, then what works on every database:
-
-- `[~]` **Feature 4: generated columns kept out of writes.** `update()` and `patch()` of a fetched model send the generated column back, like `` `titleLower` = 'a' ``, which MySQL, PostgreSQL and SQLite reject. The fork's own soft-delete recipe adds such a column. A static list of read-only columns that are read as usual and never written, also by graph writes. Size: medium. Checked: reproduced in the SQL on all three, and in memory on SQLite.
-- `[~]` **Feature 5: index hints**, `forceIndex()`, `useIndex()` and `ignoreIndex()`, on MySQL and MariaDB. Today they need `from(raw(...))`, which loses the default `` `movies`.* `` select, so with a join the joined `id` overwrites the model's. Size: small to medium. Checked: reproduced.
-- `[~]` **Feature 6: window frames in `over()`**, like `rows between 2 preceding and current row`, with the keywords checked. `over()` takes only `partitionBy` and `orderBy` today. MySQL 8, MariaDB, PostgreSQL and SQLite. Size: small. Checked: reproduced.
-- `[~]` **Feature 7: `isDistinctFrom()` and `isNotDistinctFrom()`** on expressions, a comparison that treats `null` as a value: `<=>` on MySQL and MariaDB, `IS DISTINCT FROM` elsewhere. `whereNot('rating', 7.5)` leaves out the rows where `rating` is `null`, which is what this avoids. Size: small. Checked: reproduced.
-- `[~]` **Feature 8: optimizer hints on writes.** knex drops `hintComment()` on `update()`, `patch()` and `delete()` (knex#6640). Add them in the fork until knex does. Size: small. Checked: reproduced.
-- `[~]` **Feature 9: `explain()`**, which resolves to the plan of a query, `EXPLAIN FORMAT=TREE` or `EXPLAIN ANALYZE` on MySQL, with the values kept as bindings. Size: small. Checked: idea.
-- `[~]` **Feature 10: `joinLateral()` and `leftJoinLateral()`**, on MySQL 8.0.14+ and PostgreSQL. MariaDB has no `LATERAL`, so it throws there. `limitPerParent()` already covers the first rows of each parent. Size: medium. Checked: reproduced (raw only today).
-- `[~]` **Feature 11: settings for one transaction**, like `{ settings: { 'app.tenant_id': 7, statement_timeout: '5s' } }`, sent with `set_config(name, value, true)` after `BEGIN` on PostgreSQL, for row-level security and timeouts. PostgreSQL only: MySQL has no setting that ends with the transaction. Size: small to medium. Checked: reproduced (raw only today).
-- `[~]` **Feature 12: `whereJsonPathExists(column, path)`**, the jsonpath `@?` operator of PostgreSQL, which knex rejects. Size: small. Checked: reproduced.
-- `[~]` **Feature 13: JSON field expressions and the `whereJson*` methods on SQLite**, with `->>`, `json_set()` and `json_each()`. They throw "only supported on postgres and mysql" today. Size: medium to large. Checked: reproduced.
-- `[~]` **Feature 14: constraint errors as field errors.** A `UniqueViolationError` on the `users_email_unique` constraint becomes a `ValidationError` on `email`, from a map of constraint names to fields. From the report "ORM ideas from other languages" (Ecto's changesets). Size: medium. Checked: idea.
+Features 1 to 14 shipped; see the changelog.
 
 Looked at on 2026-12-25 and left out, so they aren't looked at again:
 
@@ -103,13 +78,7 @@ The goal is the fastest ORM on Node.js. Where the time of a small query goes tod
 
 So there is no hot spot of our own left in small queries. The large gain that remained was not building the same SQL again, which `static useSqlCache` (4.12.0) does for plain queries; see [the SQL cache](doc/fork/performance.md#the-sql-cache).
 
-Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sql-cache) and [Prepared statements](doc/fork/performance.md#prepared-statements). The new ones are measured before they're built:
-
-- `[~]` **Optimization 6: an `EXPLAIN` check in CI** of the SQL of eager loading, `page()`, `cursorPage()` and `limitPerParent()` on MySQL and MariaDB, at 10, 1,000 and 10,000 keys, which fails on a full scan. From the report "ORM lessons from GitHub issues". Size: medium. Checked: idea.
-- `[~]` **Optimization 7: whether MySQL uses a JSON index for the fork's JSON paths.** The fork binds the path with a quoted key, `JSON_EXTRACT(metadata, ?)` with `'$."tagIds"'`. Check on MySQL 8.4 that a functional index and a multi-valued index match it, also with `usePreparedStatements`, and change the SQL if they don't. Size: small. Checked: idea (needs a database).
-- `[~]` **Optimization 8: batch writes on SQLite.** `insertGraph()` inserts 100 rows a statement there: 200 people with 5 pets each took 21 ms instead of 69 ms. Rows with different columns go in statements of their own, which also fixes `insert([...])` writing `NULL` for the columns some rows leave out. Eager loads take 10,000 keys a query with SQLite 3.32+, 5% faster for 5,000 owners. Size: medium. Checked: measured.
-- `[~]` **Optimization 9: `*AndFetch()` with `RETURNING`** on PostgreSQL, instead of the select after the write: 306 to 182 µs for `patchAndFetchById()`, 317 to 156 µs for `insertAndFetch()`. Not SQLite, where a write to a file takes about 6.5 ms either way. Size: medium. Checked: measured.
-- `[~]` **Optimization 10: `= ANY(?)` with one array instead of an `IN` list on PostgreSQL**, for two or more numbers or strings: `findByIds()` of 100 ids 299 to 256 µs, 1,000 ids 1,738 to 1,192 µs, and with the SQL cache 323 to 243 µs for 100. One value stays `in (?)`, which was 3% faster. Size: small to medium. Checked: measured.
+Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sql-cache) and [Prepared statements](doc/fork/performance.md#prepared-statements). Optimizations 6 to 10 shipped in 5.13.0 and 5.14.0.
 
 Tried and dropped, so they aren't tried again:
 
@@ -124,19 +93,7 @@ Tried and dropped, so they aren't tried again:
 
 ## Docs and recipes
 
-- `[~]` **Values and structure**: which arguments are bound and which become SQL (identifiers, operators, directions, `castTo()`, `raw()`, modifier names, relation expressions), with a `toSQL()` test for each.
-- `[~]` **Settings that change results**: on MySQL, `utf8mb4`, `DECIMAL` returned as strings, strict `sql_mode`, `max_prepared_stmt_count`, mysql2's local time zone and `BIGINT` past 2^53; on SQLite, `foreign_keys` (off with `sqlite3`, on with `better-sqlite3`, so cascades differ), `busy_timeout`, WAL, `Date` values bound as milliseconds, case-insensitive `whereLike()`, and `fn.now()` in whole seconds. The checks found that `whereLike()` failed on MySQL and MariaDB with utf8mb4, fixed in #338.
-- `[~]` **Advisory locks**: `GET_LOCK()` on MySQL and MariaDB, which runs once per row in a model query and belongs to one connection, and `pg_advisory_xact_lock()` on PostgreSQL, in the locking recipe.
-- `[~]` **Full-text search**: `fn.match()` on MySQL, `tsvector` with a GIN index on PostgreSQL, FTS5 on SQLite.
-- `[~]` **Rows from JSON arrays** with `JSON_TABLE()` (MySQL 8.0.4+, MariaDB 10.6+, PostgreSQL 17).
-- `[~]` **Totals with `WITH ROLLUP`** and grouping sets, in the reports recipe.
-- `[~]` **PostgreSQL**: `MERGE`, `ON CONFLICT ON CONSTRAINT` and partial-index conflict targets (SQLite too), `RETURNING old.*` and `new.*` on 18.
-- `[~]` **MariaDB's system-versioned tables**, `FOR SYSTEM_TIME AS OF`, and what happens to the relations of such a query.
-- `[~]` **Transactions that are never finished**: a `startTransaction()` without a commit or rollback holds a connection of the pool.
-- `[~]` **Soft deletes with a view**, the option Ecto's maintainers suggest, in the soft-deletes recipe.
-- `[~]` **PostgreSQL `COPY` for bulk loads**: a recipe with a helper on `pg-copy-streams`, 100,000 rows in 145 ms instead of 568 ms with `insert()` in batches of 1,000, and an upsert through a temporary table. No API: the helper is 40 lines that the page tests.
-- `[~]` **Fetched or joined**: when to use `withGraphFetched()` and when `withGraphJoined()`, with times on MySQL, MariaDB and PostgreSQL, and how `limit()` counts joined rows.
-- `[~]` **Hidden columns**: a password hash kept out of every response with `$formatJson()`, and out of the queries with `INVISIBLE` on MySQL and MariaDB.
+The recipes of the second roadmap shipped; see the [recipes](doc/recipes/README.md).
 
 ## Typings
 
@@ -150,13 +107,4 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-What gets picked next, across the sections, when nothing else is asked for:
-
-1. Fixes 10, 11 and 12 (MySQL and MariaDB).
-2. Fixes 13 and 14 (SQLite data and results).
-3. Feature 4, generated columns.
-4. Fixes 15 to 18.
-5. Features 5 to 8.
-6. Optimizations 6 and 7.
-7. The docs and recipes, between the items above.
-8. Features 9 to 14, then optimizations 8 to 10.
+Nothing is planned yet. The next items come from a new check, and the one decision above, `findById(null)`, is the maintainer's.
