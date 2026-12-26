@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Internal
+
+- A manual `benchmark` workflow times two branches against each other on a GitHub runner: small queries on MySQL 8.4, knex against objection (`bench/real-db.js`), and objection's time for a query hot and after a pause (`bench/cold.js`). See the [benchmarks README](https://github.com/abedmurrar/objection.js/blob/main/bench/README.md#on-a-github-runner). The docs site is built on pull requests too, without publishing it.
+
 ### Docs
 
 - The [timestamps recipe](/recipes/timestamps.md#dates-on-sqlite) has a section on dates on SQLite: knex's SQLite clients store a `Date` as its milliseconds and a `CURRENT_TIMESTAMP` default as text, which SQLite sorts after every number, so `where('createdAt', '>', date)` found every row with a default. It shows how to keep milliseconds or ISO text in a column, with defaults in the same form, tested on SQLite.
