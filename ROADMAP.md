@@ -107,7 +107,7 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 - `[~]` **Optimization 7: whether MySQL uses a JSON index for the fork's JSON paths.** The fork binds the path with a quoted key, `JSON_EXTRACT(metadata, ?)` with `'$."tagIds"'`. Check on MySQL 8.4 that a functional index and a multi-valued index match it, also with `usePreparedStatements`, and change the SQL if they don't. Size: small. Checked: idea (needs a database).
 - `[ ]` **Optimization 8: batch writes on SQLite.** `insertGraph()` sends one statement per row there, and eager loads use batches of 999 keys, where SQLite 3.32+ takes 32,766 values. Measure bigger batches. Size: medium. Checked: reproduced (the statements), not measured.
 - `[~]` **Optimization 9: `*AndFetch()` with `RETURNING`** on PostgreSQL, instead of the select after the write: 306 to 182 µs for `patchAndFetchById()`, 317 to 156 µs for `insertAndFetch()`. Not SQLite, where a write to a file takes about 6.5 ms either way. Size: medium. Checked: measured.
-- `[ ]` **Optimization 10: `= ANY(?)` with one array instead of an `IN` list on PostgreSQL**, the same SQL for any number of ids. Measure it against the padded `IN` lists of the SQL cache first. Size: small to medium. Checked: idea.
+- `[~]` **Optimization 10: `= ANY(?)` with one array instead of an `IN` list on PostgreSQL**, for two or more numbers or strings: `findByIds()` of 100 ids 299 to 256 µs, 1,000 ids 1,738 to 1,192 µs, and with the SQL cache 323 to 243 µs for 100. One value stays `in (?)`, which was 3% faster. Size: small to medium. Checked: measured.
 
 Tried and dropped, so they aren't tried again:
 

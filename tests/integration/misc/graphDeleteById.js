@@ -145,7 +145,10 @@ module.exports = (session) => {
       const unrelates = sql.filter((it) => /^delete from .gdPersonTag. /.test(it));
       expect(unrelates).to.have.length(1);
       expect(unrelates[0]).not.to.contain('gdItem');
-      expect(unrelates[0]).to.match(/.personId. in \(.+\) and .gdPersonTag.\..itemId. in \(/);
+      // postgres writes `= any(?)` for the ids.
+      expect(unrelates[0]).to.match(
+        /.personId. (in \(|= any\().+\) and .gdPersonTag.\..itemId. (in \(|= any\()/,
+      );
       expect(sql.filter((it) => /^select .* from .gdPersonTag. where /.test(it))).to.have.length(0);
 
       const items = await knex('gdItem').orderBy('id').pluck('id');

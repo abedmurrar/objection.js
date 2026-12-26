@@ -26,10 +26,14 @@
 // connection or transaction, the `query` events, timeouts and the response.
 
 import { BoundedCache } from '../utils/boundedCache';
+import { isPostgres } from '../utils/knexUtils';
 import { HookBits } from './operations/QueryBuilderOperation';
 import { KnexOperation } from './operations/KnexOperation';
 import { WhereCompositeOperation } from './operations/WhereCompositeOperation';
-import { WhereInCompositeOperation } from './operations/whereInComposite/WhereInCompositeOperation';
+import {
+  WhereInCompositeOperation,
+  isAnyArray,
+} from './operations/whereInComposite/WhereInCompositeOperation';
 import { WhereInCompositeSqliteOperation } from './operations/whereInComposite/WhereInCompositeSqliteOperation';
 import { nonNullInValues, padInList, paddedLength } from '../utils/inListPadding';
 import { SelectOperation } from './operations/select/SelectOperation';
@@ -174,13 +178,33 @@ function compile(knexQuery: KnexLike, values: unknown[]): CompiledSql | null {
   }
 
   for (let i = 0; i < values.length; ++i) {
-    if (bindings[i] !== values[i]) {
+    if (!isSameBinding(bindings[i], values[i])) {
       return null;
     }
   }
 
   const { bindings: _, __knexQueryUid: __, toNative: ___, ...rest } = compiled;
   return rest as CompiledSql;
+}
+
+// Whether knex bound `value`: the same value, or for the array of
+// `column = any(?)`, the same values.
+function isSameBinding(binding: unknown, value: unknown): boolean {
+  if (binding === value) {
+    return true;
+  }
+
+  if (!Array.isArray(binding) || !Array.isArray(value) || binding.length !== value.length) {
+    return false;
+  }
+
+  for (let i = 0; i < value.length; ++i) {
+    if (binding[i] !== value[i]) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 // A knex query builder whose `toSQL()` returns the compiled SQL with `values`.
@@ -512,6 +536,18 @@ function readWhereInComposite(
   }
 
   const values = nonNullInValues(args[1]);
+
+  // On postgres, the values are one array, `column = any(?)`, of any length,
+  // see `postgresAnyValues()`. SQLite's operation always writes `in`.
+  if (
+    op.constructor === WhereInCompositeOperation &&
+    isAnyArray(values) &&
+    isPostgres(builder.knex())
+  ) {
+    shape.parts.push(`whereAny:${column}:${op.prefix || ''}:${typeof values[0]}`);
+    shape.whereValues.push(values);
+    return true;
+  }
 
   // An empty list is `1 = 0` and binds nothing, and a long one isn't padded.
   if (paddedLength(values.length) === -1) {

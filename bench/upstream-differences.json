@@ -61,5 +61,17 @@
     "client": "sqlite3",
     "reason": "SQLite inserts of a row without an id read the id with returning: without it, SQLite gives the rowid, which is the id only for an integer primary key",
     "link": "doc/api/query-builder/mutate-methods.md#insert"
+  },
+  {
+    "scenario": "graph: withGraphFetched [pets.toys, movies] x100",
+    "client": "pg",
+    "reason": "on postgres, a list of two or more ids is one array, `= any(?)`, instead of `in (?, ?, ...)` with a placeholder for each id",
+    "link": "doc/fork/performance.md#what-is-faster"
+  },
+  {
+    "scenario": "write: upsertGraph 20 persons with pets",
+    "client": "pg",
+    "reason": "on postgres, a list of two or more ids is one array, `= any(?)`, instead of `in (?, ?, ...)` with a placeholder for each id",
+    "link": "doc/fork/performance.md#what-is-faster"
   }
 ]
