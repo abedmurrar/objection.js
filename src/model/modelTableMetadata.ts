@@ -1,5 +1,6 @@
 import { defineNonEnumerableProperty } from './modelUtils';
 import { isPromise } from '../utils/promiseUtils';
+import { invisibleMySqlColumns } from '../utils/knexUtils';
 import type { Knex } from 'knex';
 import type { ModelClass } from './Model';
 import type { QueryBuilder } from '../queryBuilder/QueryBuilder';
@@ -82,13 +83,12 @@ function fetchTableMetadata(
   if (!force && metadata) {
     return Promise.resolve(metadata);
   } else {
-    const promise = modelClass
-      .query(knex)
-      .childQueryOf(parentBuilder)
+    const builder = modelClass.query(knex).childQueryOf(parentBuilder);
+    const promise = builder
       .columnInfo({ table })
-      .then((columnInfo: Record<string, unknown>) => {
+      .then(async (columnInfo: Record<string, unknown>) => {
         const metadata = {
-          columns: Object.keys(columnInfo),
+          columns: await visibleColumns(builder, table!, Object.keys(columnInfo)),
         };
 
         cache.set(table, metadata);
@@ -102,6 +102,29 @@ function fetchTableMetadata(
     cache.set(table, promise);
     return promise;
   }
+}
+
+// The columns of `columnInfo()` without the INVISIBLE ones of MySQL and
+// MariaDB, which `select *` leaves out. The names of `columnInfo()` went
+// through the `postProcessResponse` of the knex config, so each is compared
+// by its name in the database, which the config's `wrapIdentifier` gives.
+async function visibleColumns(
+  builder: QueryBuilder,
+  table: string,
+  columns: string[],
+): Promise<string[]> {
+  const knex = builder.knex() as unknown as Parameters<typeof invisibleMySqlColumns>[0];
+  const invisible = await invisibleMySqlColumns(knex, table.split('.').at(-1)!);
+
+  if (invisible.size === 0) {
+    return columns;
+  }
+
+  const client = knex.client!;
+  const databaseName = (column: string): string =>
+    client.customWrapIdentifier ? client.customWrapIdentifier(column, (value) => value) : column;
+
+  return columns.filter((column) => !invisible.has(databaseName(column)));
 }
 
 function tableMetadata(

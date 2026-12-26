@@ -167,7 +167,7 @@ describe('BelongsToOneRelation', () => {
         expect(executedQueries[0]).to.equal(builder.toKnexQuery().toString());
         expect(executedQueries[0]).to.equal(builder.toKnexQuery().toString());
         expect(executedQueries[0]).to.equal(
-          'select "RelatedModel".* from "RelatedModel" where "RelatedModel"."rid" in (2, 3)',
+          'select "RelatedModel".* from "RelatedModel" where "RelatedModel"."rid" = any(\'{2,3}\')',
         );
       });
     });

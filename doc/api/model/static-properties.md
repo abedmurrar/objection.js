@@ -668,7 +668,7 @@ class Person extends Model {
 Sets the default options for [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) and [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined). See the possible
 fields [here](/api/types/#type-graphoptions).
 
-Defaults to `{ minimize: false, separator: ':', aliases: {} }`. Without a `maxBatchSize`, a relation is fetched for at most 10,000 owners a query on MySQL, MariaDB and PostgreSQL, 999 on SQLite, and fewer for a key of more than one column: 4,000 on PostgreSQL and 900 on SQLite, which reject longer lists of tuples. On MySQL and MariaDB, smaller batches can make a load of thousands of parents up to twice as fast outside a transaction, and slow it down in one: see [Batch size](/fork/performance.md#batch-size).
+Defaults to `{ minimize: false, separator: ':', aliases: {} }`. Without a `maxBatchSize`, a relation is fetched for at most 10,000 owners a query on MySQL, MariaDB and PostgreSQL, and on SQLite 3.32 and newer, which the `sqlite3` driver tells (999 with an older SQLite or another driver), and fewer for a key of more than one column: 4,000 on PostgreSQL and 900 on SQLite, which reject longer lists of tuples. On MySQL and MariaDB, smaller batches can make a load of thousands of parents up to twice as fast outside a transaction, and slow it down in one: see [Batch size](/fork/performance.md#batch-size).
 
 ## `static` useLimitInFirst
 
@@ -707,7 +707,7 @@ If `true`, the SQL of plain queries of this class is compiled once per shape of 
 Only these are cached, after the `onBuild()` hooks have run:
 
 - `findById()` and `whereComposite()`, also of composite ids
-- `findByIds()` and `whereInComposite()` of one column, with up to 512 values of one type, which includes the queries of `withGraphFetched()` and `fetchGraph()` for relations other than many-to-many. Each length of the list is SQL of its own, so the list is padded by repeating its last value: up to 4 values keep their length, and longer lists are rounded up to 5, 6, 7, 8, 10, 12, 14, 16, 20 and so on up to 512, at most a quarter more values. `IN (1, 2, 2)` finds the same rows as `IN (1, 2)`
+- `findByIds()` and `whereInComposite()` of one column, with up to 512 values of one type, which includes the queries of `withGraphFetched()` and `fetchGraph()` for relations other than many-to-many. Each length of the list is SQL of its own, so the list is padded by repeating its last value: up to 4 values keep their length, and longer lists are rounded up to 5, 6, 7, 8, 10, 12, 14, 16, 20 and so on up to 512, at most a quarter more values. On PostgreSQL, a list of two or more numbers or strings is one array, `= any(?)`, which is the same SQL for every length, so it isn't padded and has no limit of 512. `IN (1, 2, 2)` finds the same rows as `IN (1, 2)`
 - `where()` and `andWhere()` of a column with a string, number, bigint, boolean or `Date`, and an operator of `=`, `<`, `>`, `<=`, `>=`, `<>`, `!=`, `like` or `not like`
 - `select()` of columns, `orderBy()` of a column, `limit()`, `offset()` and `first()`
 - `delete()` and `deleteById()`, without an order, a limit or an offset

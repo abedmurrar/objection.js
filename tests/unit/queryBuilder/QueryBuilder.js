@@ -632,7 +632,9 @@ describe('QueryBuilder', () => {
       return QueryBuilder.forClass(TestModel)
         .whereInComposite(['A.a'], [[1], [3]])
         .then(() => {
-          expect(executedQueries).to.eql(['select "Model".* from "Model" where "A"."a" in (1, 3)']);
+          expect(executedQueries).to.eql([
+            'select "Model".* from "Model" where "A"."a" = any(\'{1,3}\')',
+          ]);
         });
     });
 
@@ -640,7 +642,9 @@ describe('QueryBuilder', () => {
       return QueryBuilder.forClass(TestModel)
         .whereInComposite('A.a', [[1], [3]])
         .then(() => {
-          expect(executedQueries).to.eql(['select "Model".* from "Model" where "A"."a" in (1, 3)']);
+          expect(executedQueries).to.eql([
+            'select "Model".* from "Model" where "A"."a" = any(\'{1,3}\')',
+          ]);
         });
     });
 
@@ -648,7 +652,9 @@ describe('QueryBuilder', () => {
       return QueryBuilder.forClass(TestModel)
         .whereInComposite('A.a', [1, 3])
         .then(() => {
-          expect(executedQueries).to.eql(['select "Model".* from "Model" where "A"."a" in (1, 3)']);
+          expect(executedQueries).to.eql([
+            'select "Model".* from "Model" where "A"."a" = any(\'{1,3}\')',
+          ]);
         });
     });
 
@@ -2669,8 +2675,8 @@ describe('QueryBuilder', () => {
         .then((x) => {
           expect(executedQueries).to.eql([
             'select "M1".* from "M1"',
-            'select "M1".* from "M1" where "M1"."m1Id" in (1, 2)',
-            'select "M1".* from "M1" where "M1"."m1Id" in (3, 4, 5, 6)',
+            'select "M1".* from "M1" where "M1"."m1Id" = any(\'{1,2}\')',
+            'select "M1".* from "M1" where "M1"."m1Id" = any(\'{3,4,5,6}\')',
           ]);
 
           expect(x).to.eql([

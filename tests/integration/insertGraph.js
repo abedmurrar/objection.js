@@ -913,9 +913,9 @@ module.exports = (session) => {
           model1Relation2: Array.from({ length: count }, (_, i) => ({ model2Prop1: `child ${i}` })),
         });
 
-        const batchesByDefault = session.isMySql() || session.isPostgres();
+        const batchesByDefault = session.isMySql() || session.isPostgres() || session.isSqlite();
 
-        it('should insert 100 rows per statement by default on MySQL and PostgreSQL', async () => {
+        it('should insert 100 rows per statement by default on MySQL, PostgreSQL and SQLite', async () => {
           const count = await insertsInto('model2', () => Model1.query().insertGraph(graph(250)));
 
           expect(count).to.equal(batchesByDefault ? 3 : 250);
@@ -1002,7 +1002,7 @@ module.exports = (session) => {
         }
       });
 
-      it('should insert the rows of each table in one query on MySQL and PostgreSQL, with the right keys', async () => {
+      it('should insert the rows of each table in one query on MySQL, PostgreSQL and SQLite, with the right keys', async () => {
         const queries = [];
         const onQuery = (query) => queries.push(query.sql);
         session.knex.on('query', onQuery);
@@ -1023,7 +1023,7 @@ module.exports = (session) => {
 
         const inserts = queries.filter((sql) => /^insert/i.test(sql));
 
-        if (session.isMySql() || session.isPostgres()) {
+        if (session.isMySql() || session.isPostgres() || session.isSqlite()) {
           // The root with the 6 many-to-many rows (the same table), the 3
           // children and the 6 join rows.
           expect(inserts).to.have.length(3);

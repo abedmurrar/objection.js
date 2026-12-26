@@ -198,7 +198,7 @@ describe('HasManyRelation', () => {
         expect(executedQueries[0]).to.equal(builder.toKnexQuery().toString());
         expect(executedQueries[0]).to.equal(builder.toKnexQuery().toString());
         expect(executedQueries[0]).to.equal(
-          'select "RelatedModel".* from "RelatedModel" where "RelatedModel"."ownerId" in (666, 667) and ("name" = \'Teppo\' or "age" > 60)',
+          'select "RelatedModel".* from "RelatedModel" where "RelatedModel"."ownerId" = any(\'{666,667}\') and ("name" = \'Teppo\' or "age" > 60)',
         );
       });
     });
@@ -805,7 +805,7 @@ describe('HasManyRelation', () => {
         expect(executedQueries[0]).to.equal(builder.toKnexQuery().toString());
         expect(executedQueries[0]).to.equal(builder.toKnexQuery().toString());
         expect(executedQueries[0]).to.eql(
-          'update "RelatedModel" set "ownerId" = 666 where "RelatedModel"."id" in (10, 20, 30)',
+          'update "RelatedModel" set "ownerId" = 666 where "RelatedModel"."id" = any(\'{10,20,30}\')',
         );
       });
     });
@@ -849,7 +849,7 @@ describe('HasManyRelation', () => {
         expect(executedQueries[0]).to.equal(builder.toKnexQuery().toString());
         expect(executedQueries[0]).to.equal(builder.toKnexQuery().toString());
         expect(executedQueries[0]).to.eql(
-          'update "RelatedModel" set "ownerId" = 666 where "RelatedModel"."id" in (10, 20)',
+          'update "RelatedModel" set "ownerId" = 666 where "RelatedModel"."id" = any(\'{10,20}\')',
         );
       });
     });
@@ -871,7 +871,7 @@ describe('HasManyRelation', () => {
         expect(executedQueries[0]).to.equal(builder.toKnexQuery().toString());
         expect(executedQueries[0]).to.equal(builder.toKnexQuery().toString());
         expect(executedQueries[0]).to.eql(
-          'update "RelatedModel" set "ownerAId" = 11, "ownerBId" = 22 where "RelatedModel"."id" in (1, 2, 3)',
+          'update "RelatedModel" set "ownerAId" = 11, "ownerBId" = 22 where "RelatedModel"."id" = any(\'{1,2,3}\')',
         );
       });
     });
