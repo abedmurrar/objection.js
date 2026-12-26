@@ -5,46 +5,78 @@ interface CompiledSql {
   bindings?: readonly unknown[];
 }
 
+interface MySqlDriver {
+  format?: (sql: string, values: unknown[]) => string;
+}
+
 interface MySqlClientLike {
   dialect?: string;
-  driver?: { format?: (sql: string, values: unknown[]) => string };
+  driver?: MySqlDriver;
+  connectionSettings?: { stringifyObjects?: unknown };
 }
 
-// Whether a knex client's driver puts the values into the SQL itself without
-// skipping quoted names: the `mysql` driver and mysql2 before 3.17.0, which
-// use `sqlstring`. Asked once per client.
-const FORMATS_ACROSS_NAMES = new WeakMap<object, boolean>();
+// What a driver that puts the values into the SQL itself does with the
+// placeholders. The `mysql` driver and mysql2 before 3.17.0 use `sqlstring`,
+// which does both.
+interface DriverFormat {
+  // Doesn't skip the `?` of a quoted name.
+  acrossNames: boolean;
+  // Writes an object as SQL: `{ a: 1 }` as `` `a` = 1 ``.
+  objectsAsSql: boolean;
+}
 
-function formatsAcrossNames(client: MySqlClientLike): boolean {
-  let answer = FORMATS_ACROSS_NAMES.get(client);
+// Asked once per driver.
+const FORMATS = new WeakMap<MySqlDriver, DriverFormat>();
 
-  if (answer === undefined) {
-    const format = client.driver?.format;
-    answer = false;
+function formatOf(driver: MySqlDriver): DriverFormat {
+  let format = FORMATS.get(driver);
 
-    if (typeof format === 'function') {
-      try {
-        answer = format.call(client.driver, '`?`', [1]) !== '`?`';
-      } catch {
-        answer = false;
-      }
-    }
+  if (format === undefined) {
+    const name = tryFormat(driver, '`?`', 1);
+    const object = tryFormat(driver, '?', { a: 1 });
 
-    FORMATS_ACROSS_NAMES.set(client, answer);
+    format = {
+      acrossNames: name !== null && name !== '`?`',
+      objectsAsSql: object !== null && !object.startsWith("'"),
+    };
+    FORMATS.set(driver, format);
   }
 
-  return answer;
+  return format;
 }
 
-// knex leaves a `?` of a name in its quotes, like `` `a?b` `` (knex #6632).
-// A driver that formats the SQL across quoted names puts a value there
-// instead: with `select('name as n?x').where('name', value)` and a value from
-// a request, the value is SQL. On those drivers, the SQL of each query is
-// checked when knex compiles it, before it is sent.
+function tryFormat(driver: MySqlDriver, sql: string, value: unknown): string | null {
+  try {
+    return typeof driver.format === 'function' ? driver.format(sql, [value]) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Checks each query on the drivers that would let a value change the SQL, when
+// knex compiles it, before it is sent:
+//
+// - knex leaves a `?` of a name in its quotes, like `` `a?b` `` (knex #6632).
+//   A driver that formats the SQL across quoted names puts a value there
+//   instead: with `select('name as n?x').where('name', value)` and a value from
+//   a request, the value is SQL.
+// - An object is a value of a request too, as its body is JSON. A driver that
+//   writes objects as SQL turns `patch({ name: { name: 1, isAdmin: 1 } })` into
+//   `` set `name` = `name` = 1, `isAdmin` = 1 ``. knex checks the values of
+//   `where()` and `whereRaw()`, and writes the objects of inserts and `IN` lists
+//   as JSON, but passes on the others.
 function guardPlaceholders(knexQuery: KnexLike): void {
   const client = (knexQuery as { client?: MySqlClientLike }).client;
 
-  if (client === undefined || client.dialect !== 'mysql' || !formatsAcrossNames(client)) {
+  if (client === undefined || client.dialect !== 'mysql' || !client.driver) {
+    return;
+  }
+
+  const { acrossNames, objectsAsSql } = formatOf(client.driver);
+  // With this setting of the connection, the driver writes objects as strings.
+  const checksObjects = objectsAsSql && !client.connectionSettings?.stringifyObjects;
+
+  if (!acrossNames && !checksObjects) {
     return;
   }
 
@@ -55,11 +87,38 @@ function guardPlaceholders(knexQuery: KnexLike): void {
     const compiled = toSQL.apply(this, args);
 
     for (const statement of Array.isArray(compiled) ? compiled : [compiled]) {
-      assertPlaceholders(statement);
+      if (acrossNames) {
+        assertPlaceholders(statement);
+      }
+
+      if (checksObjects) {
+        assertNoObjects(statement);
+      }
     }
 
     return compiled;
   };
+}
+
+function assertNoObjects({ bindings }: CompiledSql): void {
+  if (bindings?.some(isWrittenAsSql)) {
+    throw new Error(
+      'A value of the query is an object. This MySQL driver would write it into the SQL as `key` = value, so it could change other columns or the condition. Pass a string, a number or another single value, list the JSON columns of the model in jsonAttributes, or use mysql2 3.17.0 or newer.',
+    );
+  }
+}
+
+// `sqlstring` writes the items of an array as values, also when they are
+// objects. A `toSqlString()` is code of the app, not a value of a request.
+function isWrittenAsSql(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !Buffer.isBuffer(value) &&
+    Object.prototype.toString.call(value) !== '[object Date]' &&
+    typeof (value as { toSqlString?: unknown }).toSqlString !== 'function'
+  );
 }
 
 const QUESTION_MARK = 63;

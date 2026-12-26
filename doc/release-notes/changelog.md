@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- With the `mysql` driver or mysql2 before 3.17.0, an object as a value of a query throws instead of becoming SQL. Those drivers write `{ name: 1, isAdmin: 1 }` as `` `name` = 1, `isAdmin` = 1 ``, and the JSON body of a request can have an object where an app expects a string: with it, `patch({ name: body.name })` of a model without a `jsonSchema` also set `isAdmin`. knex checks the values of `where()` and `whereRaw()`, and writes the objects of inserts and `whereIn()` lists as JSON text, but it passes on those of `patch()`, `patchMany()`, `whereBetween()`, `having()` and `raw()`. JSON columns, dates, buffers and arrays work as before, and newer drivers and the other databases aren't affected. See [an object as a value, with older drivers](/fork/mysql.md#an-object-as-a-value-with-older-drivers), also for queries that you run with knex itself.
+
 ### Features
 
 - `upsertGraph()` takes an `updateBatchSize` option: how many rows of a table one update statement writes. An upsert that changes 70 rows of three tables took 2.4 ms instead of 8.2 ms on MySQL 8.4. The default stays 1, a statement per changed row, as a statement of many rows updates them in the database's order, which can break a unique key whose values move between rows. Rows whose own update could do more are still updated one at a time, like those of models with update hooks or of the optimistic lock plugin. See [the batch size of graph updates](/fork/mysql.md#the-batch-size-of-graph-updates).
