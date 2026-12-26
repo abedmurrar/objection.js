@@ -286,7 +286,7 @@ describe('where scopes', () => {
 
     it('findByIds()', () =>
       expectQueries(Person.query().findByIds([1, 2]).orWhere('slug', 'x'), [
-        `select "persons".* from "persons" where "persons"."id" in (1, 2) and ("slug" = 'x')`,
+        `select "persons".* from "persons" where "persons"."id" = any('{1,2}') and ("slug" = 'x')`,
       ]));
 
     it('findById() with only and-joined wheres', () =>

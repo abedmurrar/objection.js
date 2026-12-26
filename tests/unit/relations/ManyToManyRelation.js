@@ -583,7 +583,7 @@ describe('ManyToManyRelation', () => {
             'select "RelatedModel".*, "JoinModel"."extra1" as "extra1", "JoinModel"."extra2" as "extra2", "JoinModel"."ownerId" as "objectiontmpjoin0"',
             'from "RelatedModel"',
             'inner join "JoinModel" on "RelatedModel"."rid" = "JoinModel"."relatedId"',
-            'where "JoinModel"."ownerId" in (666, 667)',
+            'where "JoinModel"."ownerId" = any(\'{666,667}\')',
             'and ("name" = \'Teppo\'',
             'or "age" > 60)',
           ].join(' '),

@@ -670,7 +670,7 @@ If `true`, the SQL of plain queries of this class is compiled once per shape of 
 Only these are cached, after the `onBuild()` hooks have run:
 
 - `findById()` and `whereComposite()`, also of composite ids
-- `findByIds()` and `whereInComposite()` of one column, with up to 512 values of one type, which includes the queries of `withGraphFetched()` and `fetchGraph()` for relations other than many-to-many. Each length of the list is SQL of its own, so the list is padded by repeating its last value: up to 4 values keep their length, and longer lists are rounded up to 5, 6, 7, 8, 10, 12, 14, 16, 20 and so on up to 512, at most a quarter more values. `IN (1, 2, 2)` finds the same rows as `IN (1, 2)`
+- `findByIds()` and `whereInComposite()` of one column, with up to 512 values of one type, which includes the queries of `withGraphFetched()` and `fetchGraph()` for relations other than many-to-many. Each length of the list is SQL of its own, so the list is padded by repeating its last value: up to 4 values keep their length, and longer lists are rounded up to 5, 6, 7, 8, 10, 12, 14, 16, 20 and so on up to 512, at most a quarter more values. On PostgreSQL, a list of two or more numbers or strings is one array, `= any(?)`, which is the same SQL for every length, so it isn't padded and has no limit of 512. `IN (1, 2, 2)` finds the same rows as `IN (1, 2)`
 - `where()` and `andWhere()` of a column with a string, number, bigint, boolean or `Date`, and an operator of `=`, `<`, `>`, `<=`, `>=`, `<>`, `!=`, `like` or `not like`
 - `select()` of columns, `orderBy()` of a column, `limit()`, `offset()` and `first()`
 - `delete()` and `deleteById()`, without an order, a limit or an offset
