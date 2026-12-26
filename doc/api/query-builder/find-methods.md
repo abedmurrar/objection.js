@@ -1608,6 +1608,12 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#jsonremove)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#wherejsonobject)
 
+```js
+const movies = await Movie.query().whereJsonObject('metadata', { lang: 'fr', year: 2005 });
+```
+
+On PostgreSQL (with `jsonb`) and SQLite it finds the rows whose JSON is the same value: the same keys in any order, and arrays with the same items in the same order. On MySQL and MariaDB, knex compiles `json_contains()`, which also finds the objects that have more keys, like `{ "year": 2005, "lang": "fr", "studio": "x" }`; use [whereJsonSupersetOf](#wherejsonsupersetof) to say that on every database. knex compares the JSON as text on SQLite, where the same object with its keys in another order didn't match, so objection writes the comparison there. See [On SQLite](/api/types/#on-sqlite).
+
 ##### Return value
 
 | Type                                | Description                        |

@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- [whereJsonObject()](/api/query-builder/find-methods.md#wherejsonobject) on SQLite compares the JSON by value, as postgres does: the same keys in any order, and arrays with the same items in the same order. knex compared it as text, so `whereJsonObject('meta', { lang: 'fr', year: 2005 })` didn't find `{"year":2005,"lang":"fr"}`, without an error. `whereNotJsonObject()` found every row, and now finds the other values. Every row that matched before still matches. MySQL and MariaDB are knex's `json_contains()`, which also finds objects with more keys. See [On SQLite](/api/types/#on-sqlite).
+
 ## 5.15.0 (2026-12-26)
 
 ### Behaviour changes

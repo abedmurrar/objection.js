@@ -31,6 +31,7 @@ import { WhereInCompositeMsSqlOperation } from './operations/whereInComposite/Wh
 import { WhereJsonHasOperation } from './operations/jsonApi/WhereJsonHasOperation';
 import { WhereJsonPathExistsOperation } from './operations/jsonApi/WhereJsonPathExistsOperation';
 import { WhereJsonNotObjectOperation } from './operations/jsonApi/WhereJsonNotObjectOperation';
+import { WhereJsonObjectOperation } from './operations/jsonApi/WhereJsonObjectOperation';
 import type { KnexInstance } from './operations/types';
 
 // The tables of a lock as separate arguments. knex 3.3 takes an array only in
@@ -695,27 +696,27 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   whereJsonObject(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('whereJsonObject'), args);
+    return this.addOperation(new WhereJsonObjectOperation('whereJsonObject'), args);
   }
 
   orWhereJsonObject(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orWhereJsonObject'), args);
+    return this.addOperation(new WhereJsonObjectOperation('orWhereJsonObject'), args);
   }
 
   andWhereJsonObject(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('andWhereJsonObject'), args);
+    return this.addOperation(new WhereJsonObjectOperation('andWhereJsonObject'), args);
   }
 
   whereNotJsonObject(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('whereNotJsonObject'), args);
+    return this.addOperation(new WhereJsonObjectOperation('whereNotJsonObject'), args);
   }
 
   orWhereNotJsonObject(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orWhereNotJsonObject'), args);
+    return this.addOperation(new WhereJsonObjectOperation('orWhereNotJsonObject'), args);
   }
 
   andWhereNotJsonObject(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('andWhereNotJsonObject'), args);
+    return this.addOperation(new WhereJsonObjectOperation('andWhereNotJsonObject'), args);
   }
 
   whereJsonPath(...args: unknown[]): this {
