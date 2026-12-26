@@ -29,15 +29,22 @@ describe('whereLike() on MySQL and MariaDB', () => {
     });
   });
 
-  it('keeps knex SQL on the other databases', () => {
+  it('keeps knex SQL on postgres', () => {
     const pg = Knex({ client: 'pg' });
-    const sqlite = Knex({ client: 'sqlite3', useNullAsDefault: true });
 
     expect(sql(pg, Movie.query(pg).whereLike('title', 'A%')).sql).to.equal(
       'select "movies".* from "movies" where "title" like $1',
     );
-    expect(sql(sqlite, Movie.query(sqlite).orWhereLike('title', 'A%')).sql).to.equal(
-      'select `movies`.* from `movies` where `title` like ?',
+  });
+
+  it('is a GLOB on SQLite, with the pattern turned into a GLOB pattern', () => {
+    const sqlite = Knex({ client: 'sqlite3', useNullAsDefault: true });
+
+    expect(sql(sqlite, Movie.query(sqlite).where('id', 1).orWhereLike('title', 'A%_*?[]x'))).to.eql(
+      {
+        sql: 'select `movies`.* from `movies` where `id` = ? or `title` glob ?',
+        bindings: [1, 'A*?[*][?][[]]x'],
+      },
     );
   });
 
