@@ -38,6 +38,7 @@ interface KnexValueLike {
   column?: unknown;
   grouping?: unknown;
   isRawInstance?: boolean;
+  toSQL?: unknown;
 }
 
 function getDialect(knex: unknown): string | null {
@@ -488,8 +489,12 @@ function isKnexJoinBuilder(value: unknown): boolean {
   return hasConstructor(value) && value.grouping === 'join' && 'joinType' in value;
 }
 
+// JSON from a request can have the marker of a knex raw too, but not its
+// methods, see `markers.ts`.
 function isKnexRaw(value: unknown): boolean | undefined {
-  return hasConstructor(value) && value.isRawInstance && 'client' in value;
+  return (
+    hasConstructor(value) && value.isRawInstance && 'client' in value && isFunction(value.toSQL)
+  );
 }
 
 function hasConstructor(value: unknown): value is KnexValueLike & object {
