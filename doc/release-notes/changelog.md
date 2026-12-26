@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.15.1 (2026-12-26)
+
 ### Fixes
 
 - A `?` in a column name or an alias stays a `?` on PostgreSQL. knex sends `$1`, `$2` and so on in place of each `?` of the SQL, also one inside a quoted name, so `select('name as n?x')` came back with the key `n$1x`, a query with a value in it failed with `could not determine data type of parameter $1`, and a column named `a?b` couldn't be inserted, patched, filtered or sorted. The knex client now quotes such a name as `"n\?x"` for objection's queries, and knex sends the `\?` as a `?`: objection replaces the client's `wrapIdentifierImpl()` once per client, so a query costs one property read. A name or a string with a `?` in raw SQL takes `\\?`, as knex documents. Found by the test of hostile names. See [a ? in a name on PostgreSQL](/fork/knex.md#a-in-a-name-on-postgresql).
