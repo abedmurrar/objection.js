@@ -12,6 +12,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [cursorPage()](/api/query-builder/other-methods.md#cursorpage) returns the rows whose sort column is `null`. Where nulls sort last, with `desc` on MySQL, MariaDB and SQLite and with `asc` on PostgreSQL, those rows were on no page, without an error: the next page asks for `column <= value`, which is never true for null. Elsewhere it threw when the last row of a page had the null. The `nulls` of `orderBy('rating', 'desc', 'last')` work too. They were ignored for the next page, which skipped or repeated rows. A page that ends where the nulls start or end takes a second query, and so does the last page when nulls sort last.
 
+### Docs
+
+- [What is bound and what is SQL](/recipes/values-and-structure.md#a-number-matches-text-on-mysql) shows how a number finds rows by text on MySQL and MariaDB: `where('resetToken', 0)` matches every token that doesn't start with a digit, so check the type of what a request sends.
+
 ## 5.16.1 (2026-12-26)
 
 ### Fixes
