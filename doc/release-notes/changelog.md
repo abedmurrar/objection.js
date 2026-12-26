@@ -4,6 +4,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- [allowGraph()](/api/query-builder/eager-methods.md#allowgraph) checks `*` and other expressions without a relation name at the root. They were taken for an empty expression, so `Movie.query().allowGraph('actors').withGraphFetched('*')` loaded every relation, and the relations of those, without an end where they lead back. If you pass a relation expression from a request to `withGraphFetched()` or `withGraphJoined()` and rely on `allowGraph()`, update. The object notation had two more ways around it, `{ $allRecursive: true }` and `{ $relation: 'secret', $recursive: 2 }`, and so did an object with the marker of a parsed expression.
+
+### Fixes
+
+- `hasWithGraph()` returns `true` and `graphExpressionObject()` returns the expression after `withGraphFetched('*')`. They said that there was none.
+
 ## 5.16.1 (2026-12-26)
 
 ### Fixes
