@@ -105,7 +105,7 @@ function callAfterFindForOne(
   result: unknown,
   deep: boolean | undefined,
 ): unknown {
-  if (!isObject(model) || !hasModelMarker(model)) {
+  if (!isObject(model) || !(model as Model).$isObjectionModel) {
     return result;
   }
 
@@ -153,10 +153,12 @@ function callAfterFindForRelations(ctx: unknown, model: Model, results: unknown[
   return containsPromise;
 }
 
+// This runs for every property of every model, so it only reads the marker.
+// `getAfterFindHook()` leaves out JSON values that have it.
 function isRelation(value: unknown): boolean {
   return (
-    (isObject(value) && hasModelMarker(value)) ||
-    (isNonEmptyObjectArray(value) && hasModelMarker((value as Model[])[0]))
+    (isObject(value) && (value as Model).$isObjectionModel) ||
+    (isNonEmptyObjectArray(value) && (value as Model[])[0].$isObjectionModel)
   );
 }
 
@@ -181,10 +183,14 @@ function doCallAfterFind(ctx: unknown, model: Model, result: unknown): unknown {
 }
 
 function getAfterFindHook(model: Model): Model['$afterFind'] | null {
-  if (model.$afterFind !== model.$objectionModelClass.prototype.$afterFind) {
-    return model.$afterFind;
-  } else {
+  const hook = model.$afterFind;
+
+  // A JSON value with the marker of a model doesn't have the methods of one,
+  // see `markers.ts`.
+  if (typeof hook !== 'function' || hook === model.$objectionModelClass.prototype.$afterFind) {
     return null;
+  } else {
+    return hook;
   }
 }
 

@@ -208,9 +208,10 @@ class QueryBuilderOperation {
   // return an iterable to build and execute the knex query once per item, e.g.
   // when a filter has more values than the database accepts in one statement.
   // The query is built after each item is taken, so the operation can keep the
-  // current batch itself, e.g. with a generator. The counts of all batches are
-  // added up, and their rows are concatenated, before `onRawResult` is called.
-  // Return null to execute the query once.
+  // current batch itself, e.g. with a generator, whose `yield` returns the
+  // result of the batches so far. The counts of all batches are added up, and
+  // their rows are concatenated, before `onRawResult` is called. Return null to
+  // execute the query once.
   //
   // This method must be synchronous.
   queryBatches(builder: QueryBuilder): Iterable<unknown> | null {
