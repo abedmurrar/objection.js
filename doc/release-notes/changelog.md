@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.16.0 (2026-12-26)
+
 ### Behaviour changes
 
 - [whereLike()](/api/query-builder/find-methods.md#wherelike), `andWhereLike()` and `orWhereLike()` are case-sensitive on SQLite, as on the other databases and as knex documents them. knex wrote them as a `LIKE`, which ignores the case of ASCII letters on SQLite, so `whereLike('name', 'alice%')` also found `Alice`. objection writes a `GLOB` there, with `%` and `_` turned into `*` and `?`, and a `*`, `?` or `[` of the pattern in brackets. Use `whereILike()` to find a value in any case, as before. See [whereLike() is case-sensitive on SQLite](/fork/breaking-changes.md#wherelike-is-case-sensitive-on-sqlite).
