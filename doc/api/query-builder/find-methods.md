@@ -957,6 +957,13 @@ await Person.query().orderBy('birthDate', 'desc', 'last');
 
 See [nulls first and last](/fork/knex.md#nulls-first-and-last) for what knex compiles there instead.
 
+`nulls` is `'first'` or `'last'`, and anything else throws when `orderBy()` is called. knex writes it into the SQL as it is on postgres, so a value from a request has to be checked first, like a column name:
+
+```js
+const nulls = req.query.nulls === 'first' ? 'first' : 'last';
+await Person.query().orderBy('birthDate', 'desc', nulls);
+```
+
 ##### Return value
 
 | Type                                | Description                        |

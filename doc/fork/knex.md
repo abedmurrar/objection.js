@@ -236,6 +236,18 @@ await Review.query()
 
 It's the same for `unionAll()`, `intersect()` and `except()`, on MySQL, MariaDB, PostgreSQL and SQLite. A union without a group or a having is written as knex writes it.
 
+## Named bindings of raw SQL
+
+knex puts the quoted name of a `:name:` binding, and the SQL of a `:name` binding, into the SQL with `String.replace()`, which reads `$'`, `` $` `` and `$&` in it ([knex #6636](https://github.com/knex/knex/issues/6636)). On MySQL and SQLite, a name with one of them lost its closing quote, and the rest of the name was SQL:
+
+```js
+await Person.query().select(raw(':col:', { col: 'name$` from secrets -- ' }));
+// before, MySQL: select `name`` from secrets -- ...
+// since 5.14.1:  select `name$`` from secrets -- ` (one quoted name)
+```
+
+On postgres, the name changed instead, and a raw value like `raw("'x$&y'")` lost its `$&` everywhere. Since 5.14.1, objection turns the named bindings of [raw()](/api/objection/#raw) and of the `*Raw` methods of the query builder (`whereRaw()`, `orWhereRaw()`, `havingRaw()`, `orderByRaw()`, `groupByRaw()`, `joinRaw()`, `fromRaw()`) into positional ones, `??` and `?`, which knex doesn't read that way. The SQL is the same as before for every other name and value. `knex.raw()` called directly is still knex's.
+
 ## Nulls first and last
 
 knex 3.3 writes `nulls first` and `nulls last` only on postgres and Oracle. On MySQL, MariaDB, SQLite and SQL Server, `orderBy('v', 'desc', 'first')` compiled to `order by (v is not null) desc`: it sorted by whether the value is null and not by the column, and the direction moved the nulls to the other side. Rows with the values 1, null, 3 and 2 came back as 1, 3, 2, null.
@@ -249,6 +261,8 @@ await Person.query().orderBy('birthDate', 'desc', 'first');
 ```
 
 The `nulls` of the objects in the array form, `orderBy([{ column, order, nulls }])`, work the same.
+
+knex writes `nulls` into the SQL as it is on postgres ([knex #6627](https://github.com/knex/knex/issues/6627)): `orderBy('birthDate', 'asc', 'last, (select ...)')` sent `nulls last, (select ...)`, so an app that took the value from a request ran the request's SQL. The other databases dropped such a value without a word. Since 5.14.1, `nulls` is `'first'` or `'last'` on every database, in both forms, and anything else throws when `orderBy()` is called, before a query is built.
 
 ## whereLike() on MySQL and MariaDB
 

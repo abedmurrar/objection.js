@@ -115,5 +115,70 @@ module.exports = (session) => {
       expect(values(page.results)).to.eql([null, null, 1]);
       expect(page.total).to.equal(5);
     });
+
+    // knex writes `nulls` into the SQL as it is on postgres (knex #6627).
+    describe('a nulls value other than first or last', () => {
+      const injected = 'last, (select 1)';
+
+      const expectThrow = (makeQuery) => {
+        let error = null;
+
+        try {
+          makeQuery();
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.be.an(Error);
+        expect(error.message).to.contain("nulls is 'first' or 'last'");
+      };
+
+      it('throws when orderBy() is called, before any SQL is built', () => {
+        expectThrow(() => Item.query().orderBy('v', 'asc', injected));
+        expectThrow(() => Item.query().orderBy('v', 'desc', 'FIRST'));
+        expectThrow(() => Item.query().orderBy('v', 'desc', 'nulls first'));
+        expectThrow(() => Item.query().orderBy('v', 'asc', { toString: () => 'last' }));
+      });
+
+      it('throws in the object form of orderBy()', () => {
+        expectThrow(() => Item.query().orderBy([{ column: 'v', order: 'asc', nulls: injected }]));
+        expectThrow(() =>
+          Item.query().orderBy([
+            'id',
+            { column: 'v', nulls: 'first' },
+            { column: 'w', nulls: 'x' },
+          ]),
+        );
+      });
+
+      it('sends no query', async () => {
+        const queries = [];
+        const onQuery = (query) => queries.push(query.sql);
+        knex.on('query', onQuery);
+
+        try {
+          await Item.query()
+            .orderBy('v', 'asc', injected)
+            .catch(() => null);
+        } catch {
+          // Thrown before the query could be awaited.
+        } finally {
+          knex.removeListener('query', onQuery);
+        }
+
+        expect(queries).to.eql([]);
+      });
+
+      it('keeps an empty or missing nulls meaning no nulls order', async () => {
+        expect(values(await Item.query().orderBy('id', 'asc', ''))).to.eql([1, null, 3, 2, null]);
+        expect(values(await Item.query().orderBy([{ column: 'id', nulls: null }]))).to.eql([
+          1,
+          null,
+          3,
+          2,
+          null,
+        ]);
+      });
+    });
   });
 };

@@ -1,3 +1,4 @@
+import { positionalRawArgs } from '../utils/namedBindings';
 import {
   QueryBuilderOperationSupport,
   HavingSelector,
@@ -131,7 +132,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   fromRaw(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('fromRaw'), args);
+    return this.addOperation(new KnexOperation('fromRaw'), positionalRawArgs(args));
   }
 
   into(...args: unknown[]): this {
@@ -151,7 +152,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   joinRaw(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('joinRaw'), args);
+    return this.addOperation(new KnexOperation('joinRaw'), positionalRawArgs(args));
   }
 
   innerJoin(...args: unknown[]): this {
@@ -231,15 +232,15 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   whereRaw(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('whereRaw'), args);
+    return this.addOperation(new KnexOperation('whereRaw'), positionalRawArgs(args));
   }
 
   andWhereRaw(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('andWhereRaw'), args);
+    return this.addOperation(new KnexOperation('andWhereRaw'), positionalRawArgs(args));
   }
 
   orWhereRaw(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orWhereRaw'), args);
+    return this.addOperation(new KnexOperation('orWhereRaw'), positionalRawArgs(args));
   }
 
   whereWrapped(...args: unknown[]): this {
@@ -351,7 +352,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   groupByRaw(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('groupByRaw'), args);
+    return this.addOperation(new KnexOperation('groupByRaw'), positionalRawArgs(args));
   }
 
   // Only an order with `nulls` needs `OrderByOperation`. The others stay knex's,
@@ -364,7 +365,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   orderByRaw(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orderByRaw'), args);
+    return this.addOperation(new KnexOperation('orderByRaw'), positionalRawArgs(args));
   }
 
   union(...args: unknown[]): this {
@@ -514,11 +515,11 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   havingRaw(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('havingRaw'), args);
+    return this.addOperation(new KnexOperation('havingRaw'), positionalRawArgs(args));
   }
 
   orHavingRaw(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orHavingRaw'), args);
+    return this.addOperation(new KnexOperation('orHavingRaw'), positionalRawArgs(args));
   }
 
   offset(...args: unknown[]): this {
