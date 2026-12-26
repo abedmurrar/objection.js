@@ -86,7 +86,6 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 
 From the comparison of 5.14.0 with other ORMs:
 
-- `[~]` **Optimization 11: the cost of a lookup in the SQL cache.** On two GitHub runners with MySQL 8.4, objection adds 18 to 26 µs to a find or a delete by id of knex, and 2 to 18 µs with `useSqlCache`. Nothing in it is special to deletes: on a delete, the cache saves about 9 µs of knex's functions and adds about 5 µs of objection's, which read the shape of the query and build its key. So make that lookup cheaper. The rest of the time that the mocked benchmarks don't show is the same code running after a wait, about twice as slow as in a tight loop (`bench/cold.js`). Size: small. Checked: `bench/real-db.js` in the benchmark workflow, with CPU profiles, 2026-12-26.
 - `[ ]` **Optimization 12: `insertGraph()` of a small graph.** A person with 2 pets with 2 toys each, in a transaction, takes 1.14 ms on a GitHub runner with MySQL 8.4, against 0.86 to 0.97 ms for knex with the same 3 inserts. objection's own functions take 130 µs of it, spread thinly: none of them takes more than 5 µs of its own. Fewer steps per insert would help more than a faster function. Size: medium. Checked: `bench/graph.js` in the benchmark workflow, with a CPU profile, 2026-12-26.
 
 Tried and dropped, so they aren't tried again:
@@ -98,6 +97,7 @@ Tried and dropped, so they aren't tried again:
 - **Prebuilt query handles for `findById()` and relation loads.** Measured on 2026-12-25: a cached `findById()` takes 4.2 µs of objection's time (8.7 µs without the cache), spread so thin that the largest function is 5.5%, against about 100 µs for the query on MySQL. Prepared statements (optimization 5) save more.
 - **Fetching relations with a subquery instead of an `IN` list of keys.** Measured on 2026-12-25 on MySQL 8.4: 10% to 12% faster up to 10,000 parents, which the `IN` list fetches in one query, and slower above, where the `IN` lists run 4 at a time (20,000 parents: 90 ms against 51 ms). It also runs the parent query again inside the query of each relation.
 - **Joining the to-one relations and fetching the to-many ones.** Measured on 2026-12-25 on MySQL 8.4: slower than both `withGraphFetched()` and `withGraphJoined()`, for one row and for 100, because it still takes 2 round trips and its first query is the larger one. See [Joined or fetched](doc/fork/performance.md#joined-or-fetched).
+- **A cheaper lookup in the SQL cache (Optimization 11).** Measured on 2026-12-26 in the benchmark workflow: on a real MySQL 8.4, objection adds 14 to 26 µs to a find or a delete by id of knex, and 2 to 18 µs with `useSqlCache`, on three runners. Nothing in it is special to deletes. Reading the shape of a query by one id without its arrays saved 0.1 to 0.4 µs of a cached query on the mocked database, under 0.5% of the query on MySQL, where it didn't show. The rest of what the mocked benchmarks don't show is the same code running after a wait, up to twice as slow as in a tight loop.
 - **A smaller default `maxBatchSize` on MySQL.** Measured on 2026-12-25: batches of 2,500 loaded the children of 10,000 parents in half the time of one batch of 10,000, but only when each batch had its own connection. In a transaction they were about 10% slower. See [Eager loading on MySQL](doc/fork/performance.md#eager-loading-on-mysql).
 
 ## Tests
@@ -122,5 +122,5 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-1. Optimization 11, then 12, each with before and after numbers from the benchmark workflow.
+1. Optimization 12, with before and after numbers from the benchmark workflow.
 2. `whereJsonObject()` on MySQL and MariaDB, once it's decided.
