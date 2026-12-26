@@ -236,6 +236,23 @@ await Review.query()
 
 It's the same for `unionAll()`, `intersect()` and `except()`, on MySQL, MariaDB, PostgreSQL and SQLite. A union without a group or a having is written as knex writes it.
 
+## Empty havingIn() lists
+
+knex 3.3 writes the condition of an empty `havingIn()` list in `WHERE` ([knex #6603](https://github.com/knex/knex/issues/6603)), where it removes the rows before they are grouped:
+
+```js
+await Sale.query()
+  .select('sku')
+  .count('* as n')
+  .groupBy('sku')
+  .having(raw('count(*)'), '>', 1)
+  .orHavingIn('sku', []);
+// before: ... where 1 = 0 group by `sku` having count(*) > 1        -> no group
+// since 5.14.1: ... group by `sku` having count(*) > 1 or 1 = 0     -> the skus sold more than once
+```
+
+`orHavingNotIn(column, [])` was worse: knex added `or 1 = 1` to the where clause, so `.where('tenantId', 7)` matched the rows of every tenant. An aggregate without groups, like `count('*').havingIn(raw('count(*)'), [])`, returned a row with a count of 0. Since 5.14.1, `havingIn()`, `orHavingIn()`, `andHavingIn()`, `havingNotIn()`, `orHavingNotIn()` and `andHavingNotIn()` with an empty array write `1 = 0` (or `1 = 1` for `not in`) in `HAVING`, with their `and` or `or`. A list with values is knex's as before.
+
 ## Nulls first and last
 
 knex 3.3 writes `nulls first` and `nulls last` only on postgres and Oracle. On MySQL, MariaDB, SQLite and SQL Server, `orderBy('v', 'desc', 'first')` compiled to `order by (v is not null) desc`: it sorted by whether the value is null and not by the column, and the direction moved the nulls to the other side. Rows with the values 1, null, 3 and 2 came back as 1, 3, 2, null.

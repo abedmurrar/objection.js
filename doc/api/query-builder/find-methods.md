@@ -1072,6 +1072,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#havingraw)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#havingin)
 
+An empty list is a condition of `HAVING` like the others: `havingIn(column, [])` matches no group and `havingNotIn(column, [])` every group. knex writes it in `WHERE`, see [empty havingIn() lists](/fork/knex.md#empty-havingin-lists).
+
 ##### Return value
 
 | Type                                | Description                        |

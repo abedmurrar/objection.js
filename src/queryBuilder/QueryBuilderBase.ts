@@ -1,3 +1,4 @@
+import { EmptyHavingInOperation, isEmptyList } from './operations/EmptyHavingInOperation';
 import {
   QueryBuilderOperationSupport,
   HavingSelector,
@@ -402,19 +403,19 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   havingIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('havingIn'), args);
+    return this.addHavingIn('havingIn', args);
   }
 
   orHavingIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orHavingIn'), args);
+    return this.addHavingIn('orHavingIn', args);
   }
 
   havingNotIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('havingNotIn'), args);
+    return this.addHavingIn('havingNotIn', args);
   }
 
   orHavingNotIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orHavingNotIn'), args);
+    return this.addHavingIn('orHavingNotIn', args);
   }
 
   havingNull(...args: unknown[]): this {
@@ -469,12 +470,21 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
     return this.addOperation(new KnexOperation('andHaving'), args);
   }
 
+  // An empty list gets `EmptyHavingInOperation`, which writes its condition in
+  // `HAVING` instead of knex's `WHERE`. The others stay knex's.
+  addHavingIn(name: string, args: unknown[]): this {
+    return this.addOperation(
+      isEmptyList(args[1]) ? new EmptyHavingInOperation(name) : new KnexOperation(name),
+      args,
+    );
+  }
+
   andHavingIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('andHavingIn'), args);
+    return this.addHavingIn('andHavingIn', args);
   }
 
   andHavingNotIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('andHavingNotIn'), args);
+    return this.addHavingIn('andHavingNotIn', args);
   }
 
   andHavingNull(...args: unknown[]): this {

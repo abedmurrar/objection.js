@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- [havingIn()](/api/query-builder/find-methods.md#havingin) and its `or`, `and` and `not` forms with an empty array write their condition in `HAVING`. knex wrote it in `WHERE` ([knex #6603](https://github.com/knex/knex/issues/6603)): `.having(raw('count(*)'), '>', 1).orHavingIn('sku', [])` returned no group instead of the groups with more than one row, and `orHavingNotIn('sku', [])` added `or 1 = 1` to the where clause, which matched every row, those of other tenants too. See [empty havingIn() lists](/fork/knex.md#empty-havingin-lists).
+
 ## 5.14.0 (2026-12-26)
 
 ### Features
