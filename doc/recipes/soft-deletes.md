@@ -233,9 +233,75 @@ await Studio.query().insert({ name: 'North Pictures', country: 'Canada' });
 await Studio.query().insert({ name: 'Harbor Films' });
 ```
 
+## With a view instead
+
+A view of the rows that aren't deleted does the filtering in the database. Raw SQL, reports and other apps that read the view don't see the deleted rows either, and no query builder or hook is needed. A model reads the view, and another one writes the table:
+
+<!-- doc-test: only mysql postgres -->
+
+```js
+await knex.schema.createView('active_reviews', (view) => {
+  view.as(knex('reviews').whereNull('deletedAt'));
+  // A write through the view that would hide its row fails.
+  view.checkOption();
+});
+```
+
+<!-- doc-test: only sqlite -->
+
+```js
+await knex.schema.createView('active_reviews', (view) => {
+  view.as(knex('reviews').whereNull('deletedAt'));
+});
+```
+
+```js
+// Every row: soft deletes, restores and hard deletes.
+class ReviewRecord extends Model {
+  static tableName = 'reviews';
+}
+
+// The rows that aren't deleted, for reads and relations.
+class ActiveReview extends Model {
+  static tableName = 'active_reviews';
+}
+
+const visible = await ActiveReview.query().orderBy('id');
+
+await ReviewRecord.query().findById(visible[0].id).patch({ deletedAt: new Date() });
+const afterDelete = await ActiveReview.query().orderBy('id');
+```
+
+<!-- doc-test: run
+const assert = require('node:assert/strict');
+const ids = (rows) => rows.map((row) => row.id);
+assert.deepEqual(ids(afterDelete), ids(visible).slice(1));
+assert.deepEqual(ids(afterDelete), ids(await Review.query().orderBy('id')));
+-->
+
+A relation to `ActiveReview` loads only the reviews that aren't deleted:
+
+<!-- doc-test: skip: Movie is declared in the example schema -->
+
+```js
+reviews: {
+  relation: Model.HasManyRelation,
+  modelClass: ActiveReview,
+  join: { from: 'movies.id', to: 'active_reviews.movieId' },
+},
+```
+
+- **Write the table, not the view.** MySQL, MariaDB and PostgreSQL can write through a simple view like this one, but a `delete()` there removes the row for good, and with `checkOption()`, a patch of `deletedAt` through the view fails with "CHECK OPTION failed" or "new row violates check option". SQLite's views can't be written at all: "cannot modify active_reviews because it is a view". knex doesn't write `with check option` on SQLite.
+- **Changing the table.** PostgreSQL refuses to drop the table, or a column the view reads, while the view exists ("cannot drop table reviews because other objects depend on it"): drop the view first in that migration, and create it again after.
+- **New columns.** MySQL, MariaDB and PostgreSQL replace `select *` with the columns of the table when the view is created, so a column added later isn't in the view until it's created again. SQLite reads the new column.
+
+<!-- doc-test: run
+await knex.schema.dropView('active_reviews');
+-->
+
 ## Before you use it
 
-- Raw SQL and `knex('reviews')` see the deleted rows.
+- Raw SQL and `knex('reviews')` see the deleted rows, unless they read [a view](#with-a-view-instead).
 - The table keeps growing. Hard delete old rows with a scheduled job, and index `deletedAt` for it.
 - When a person asks for their data to be erased, hiding it isn't enough.
 - When you only need a history, copying the row to an archive table before a real delete keeps the queries simple.
