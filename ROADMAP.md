@@ -8,7 +8,7 @@ Where the new items come from: three checks on 2026-12-25 of the features of MyS
 
 The items of the third roadmap came from: the rows of those three checks that hadn't shipped, run again on main after 5.14.1 against SQLite in memory and MySQL 8.4 (reproduced where marked); the comparison with other ORMs of 5.14.0 in [Performance](doc/fork/performance.md#compared-with-other-orms), which shows where the fork is slower than knex or than another ORM; and this week's four knex injections through names and options (fixes 22 to 25), which ask for a sweep of every method that writes a name into the SQL. No issue was opened on Vincit/objection.js since the triage of 2026-11-18, and the knex issues opened since 2026-12-20 are the ones the fork filed and fixes 22 to 25.
 
-The items of the fourth roadmap come from: the open pull requests of knex, for what objection passes on (fixes 30 and 31); the release notes of MikroORM 7.2, whose cursors handle sort keys that are null (fix 32); the graph benchmark on a real MySQL 8.4 (optimizations 13 and 14); and reading how MySQL compares a number with text (docs 3). Fixes 31 and 32 and docs 3 come from reading the code and the manuals. Their pull requests have to show each one with a test on the databases.
+The items of the fourth roadmap come from: the open pull requests of knex, for what objection passes on (fixes 30 and 31); the release notes of MikroORM 7.2, whose cursors handle sort keys that are null (fix 32); the graph benchmark on a real MySQL 8.4 (optimization 13); and reading how MySQL compares a number with text (docs 3). Fixes 31 to 33 and docs 3 come from reading the code and the manuals. Their pull requests have to show each one with a test on the databases.
 
 ## Rules for every item
 
@@ -29,6 +29,8 @@ How to read the marks:
 
 - `[~]` Fix 30, an object as a value with older MySQL drivers (#387).
 - `[~]` Fix 31, a join whose conditions are empty (#388).
+- `[~]` Fix 32, `cursorPage()` and rows whose sort column is null (#390).
+- `[~]` Fix 33, a JSON value that passes for a model (#391).
 - `[~]` Optimization 13, the updates of `upsertGraph()` in batches (#385).
 
 Shipped on 2026-12-25: cancelling queries with an `AbortSignal`, `signal()` in 5.11.0 (#303), `@abedmurrar/objection-optimistic-lock` 1.0.0, an optimistic locking plugin (#305), SQL comment tags, `withSqlTags()` and `sqlTags()` in 5.12.0 (#307), and read replicas, `Model.replicas()`, `usePrimary()` and `withPrimary()` in 5.13.0 (#309).
@@ -53,7 +55,8 @@ Planned:
 
 - `[~]` **Fix 30: an object as a value with older MySQL drivers (security).** The `mysql` driver, and mysql2 before 3.17.0, write an object value as `` `key` = value ``, SQL instead of a value, so a JSON body with an object where the code expects a string changes the condition. knex only checks `where()` and `whereRaw()`. In #387.
 - `[~]` **Fix 31: a join whose conditions are empty.** `join('reviews', {})`, or a callback that adds no condition, is a cross join on MySQL, MariaDB and SQLite, and a patch or a delete with it can change every row. It throws, in a minor release. In #388.
-- `[ ]` **Fix 32: `cursorPage()` skips the rows whose sort column is null.** A page after a cursor asks for `column <= value`, which is never true for null. Where nulls sort last, with `desc` on MySQL, MariaDB and SQLite and with `asc` on PostgreSQL, the rows with a null are on no page, without an error. It only throws when the last row of a page has the null. The docs say that a sort column can't be null, but nothing checks it. The nulls need their place in the order, in the condition and in the cursor. On MySQL, `column <= ? or column is null` is one range of the index. PostgreSQL may not use the index for it, so the plan and the time of a deep page have to stay as they are for columns without nulls. Size: medium. Checked: read in the code.
+- `[~]` **Fix 32: `cursorPage()` skips the rows whose sort column is null.** A page after a cursor asks for `column <= value`, which is never true for null. Where nulls sort last, with `desc` on MySQL, MariaDB and SQLite and with `asc` on PostgreSQL, the rows with a null were on no page, without an error. In #390.
+- `[~]` **Fix 33: a JSON value that passes for a model (security).** `{ "$isObjectionModel": true }` in a JSON column made `toJSON()` throw for every result with the row, and a request could store it as text. Found while preparing Tests 2. In #391.
 
 ## Features
 
@@ -96,7 +99,6 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 Planned:
 
 - `[~]` **Optimization 13: the updates of `upsertGraph()` in batches.** With the `updateBatchSize` option, the rows that change the same columns of a table share one statement. 70 changed rows took 2.4 ms instead of 8.2 ms on MySQL 8.4. In #385.
-- `[ ]` **Optimization 14: loading a relation of 200 or more rows right after a bulk load on MySQL.** Up to 199 values, MySQL looks up each value of an `IN` list in the index to choose its plan. From 200 on (`eq_range_index_dive_limit`), it trusts the statistics of the table, which are old after a bulk load, and can scan the table instead. `bench/in-lists.js` times it by the size of the list, with old and new statistics, and with two ways around it. If they help, they are an option or a recipe, as they are hints in the SQL. Size: small. Checked: idea, with [older numbers](doc/fork/performance.md#batch-size) of the same effect.
 
 Left out: batching the rows of a belongs-to-one relation in `upsertGraph()`. Their updates go through the filter of the relation, so each one is a query of its own.
 
@@ -110,6 +112,7 @@ Tried and dropped, so they aren't tried again:
 - **Fetching relations with a subquery instead of an `IN` list of keys.** Measured on 2026-12-25 on MySQL 8.4: 10% to 12% faster up to 10,000 parents, which the `IN` list fetches in one query, and slower above, where the `IN` lists run 4 at a time (20,000 parents: 90 ms against 51 ms). It also runs the parent query again inside the query of each relation.
 - **Joining the to-one relations and fetching the to-many ones.** Measured on 2026-12-25 on MySQL 8.4: slower than both `withGraphFetched()` and `withGraphJoined()`, for one row and for 100, because it still takes 2 round trips and its first query is the larger one. See [Joined or fetched](doc/fork/performance.md#joined-or-fetched).
 - **A cheaper lookup in the SQL cache (Optimization 11).** Measured on 2026-12-26 in the benchmark workflow: on a real MySQL 8.4, objection adds 14 to 26 µs to a find or a delete by id of knex, and 2 to 18 µs with `useSqlCache`, on three runners. Nothing in it is special to deletes. Reading the shape of a query by one id without its arrays saved 0.1 to 0.4 µs of a cached query on the mocked database, under 0.5% of the query on MySQL, where it didn't show. The rest of what the mocked benchmarks don't show is the same code running after a wait, up to twice as slow as in a tight loop.
+- **Making MySQL look up every value of a long `IN` list (Optimization 14).** From 200 values on, MySQL trusts the statistics of the table, which can be old after a bulk load. Measured on 2026-12-26 in the benchmark workflow: with statistics from 1% of the rows, it still read the index for every list of 2 to 1,000 values, and looking up 1,000 values took 35% longer. The other way around helps: lists of 50 to 199 values take 17% to 23% less time without it, which is now a hint in [Performance](doc/fork/performance.md#relations-of-50-to-199-parents).
 - **A smaller default `maxBatchSize` on MySQL.** Measured on 2026-12-25: batches of 2,500 loaded the children of 10,000 parents in half the time of one batch of 10,000, but only when each batch had its own connection. In a transaction they were about 10% slower. See [Eager loading on MySQL](doc/fork/performance.md#eager-loading-on-mysql).
 
 ## Tests
@@ -138,9 +141,7 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-1. Fix 30, a security fix, in a patch release.
-2. Fix 31 and Optimization 13, in a minor release.
-3. Fix 32, as it loses rows without an error.
-4. Tests 2.
-5. Docs 3.
-6. Optimization 14, once it's measured.
+1. Fixes 30 and 33, security fixes, in a patch release.
+2. Fixes 31 and 32 and Optimization 13, in a minor release.
+3. Tests 2.
+4. Docs 3.

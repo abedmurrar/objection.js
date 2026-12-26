@@ -4,7 +4,7 @@
 // `--rounds` rounds. Each round runs each checkout in its own process, one
 // after the other, so that a change in the load of the machine affects both
 // alike. The benchmarks of the manual `benchmark` workflow use it: `real-db.js`,
-// `cold.js` and `graph.js`.
+// `cold.js`, `graph.js` and `in-lists.js`.
 
 const { execFileSync } = require('node:child_process');
 const { Session } = require('node:inspector/promises');
