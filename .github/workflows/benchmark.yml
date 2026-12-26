@@ -5,6 +5,8 @@ name: benchmark
 #
 # - real-db: small queries on MySQL 8.4, knex alone against objection
 #   (bench/real-db.js);
+# - graph: insertGraph() of a small graph on MySQL 8.4 against knex, with a CPU
+#   profile (bench/graph.js);
 # - cold: objection's own time for a query on the mocked knex, hot and after
 #   a pause, as after the answer of a database (bench/cold.js).
 #
@@ -26,7 +28,7 @@ on:
       script:
         description: The benchmark
         type: choice
-        options: [real-db, cold]
+        options: [real-db, graph, cold]
         default: real-db
       rounds:
         description: Rounds, each running base and then head
@@ -67,7 +69,7 @@ jobs:
           done
 
       - name: Start MySQL
-        if: inputs.script == 'real-db'
+        if: inputs.script != 'cold'
         run: |
           docker compose up -d --wait mysql
           DATABASES=mysql node setup-test-db.js
