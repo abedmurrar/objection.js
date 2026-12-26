@@ -261,16 +261,29 @@ module.exports = (session) => {
       expect(pets.map((it) => it.age)).to.eql([4, 7]);
     });
 
-    // SQLite has no precision: fn.now() is CURRENT_TIMESTAMP there, to the
-    // second, as text. It was CURRENT_TIMESTAMP(6), which SQLite rejects.
+    // SQLite's CURRENT_TIMESTAMP has whole seconds, as text: fn.now() is that
+    // there. It was CURRENT_TIMESTAMP(6), which SQLite rejects. A precision of
+    // 1 to 3 that is given comes from strftime(), and more throws.
     it('fn.now() in select and patch', async () => {
       const [owner] = await BoundOwner.query()
-        .select('id', fn.now().as('now'), fn.now(0).as('now0'))
+        .select(
+          'id',
+          fn.now().as('now'),
+          fn.now(0).as('now0'),
+          fn.now(2).as('now2'),
+          fn.now(3).as('now3'),
+        )
         .where('id', 1);
 
       if (session.isSqlite()) {
         expect(owner.now).to.match(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
         expect(owner.now0).to.match(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+        expect(owner.now2).to.match(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d\d$/);
+        expect(owner.now3).to.match(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}$/);
+        expect(owner.now3.slice(0, 19) >= owner.now).to.be(true);
+        expect(() => BoundOwner.query().select(fn.now(6).as('now6')).toKnexQuery()).to.throwError(
+          /SQLite keeps at most 3 fractional digits/,
+        );
       } else {
         expect(owner.now).to.be.a(Date);
         expect(owner.now0).to.be.a(Date);

@@ -603,7 +603,7 @@ await Person.query()
 
 :::
 
-`fn.now()` is `CURRENT_TIMESTAMP(6)`, and `fn.now(precision)` sets the number of fractional digits. SQLite has no precision: there `fn.now()` is `CURRENT_TIMESTAMP`, to the second, and a select returns it as text like `'2026-11-12 09:30:00'`.
+`fn.now()` is `CURRENT_TIMESTAMP(6)`, and `fn.now(precision)` sets the number of fractional digits. On SQLite, `fn.now()` is `CURRENT_TIMESTAMP`, to the second, and a select returns it as text like `'2026-11-12 09:30:00'`. SQLite keeps at most 3 fractional digits: there `fn.now(1)` to `fn.now(3)` come from `strftime('%Y-%m-%d %H:%M:%f', 'now')`, like `'2026-11-12 09:30:00.123'`, and `fn.now(4)` to `fn.now(6)` throw. Before 5.16.0, SQLite dropped the precision without a word.
 
 ```js
 await Review.query().patch({ createdAt: fn.now() }).where('id', 1);

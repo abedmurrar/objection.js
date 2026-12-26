@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Behaviour changes
+
+- `fn.now(precision)` keeps a precision of 1 to 3 on SQLite, from `strftime('%Y-%m-%d %H:%M:%f', 'now')`, like `'2026-11-12 09:30:00.123'`, and throws for 4 to 6, which SQLite can't give. SQLite dropped any precision before and gave whole seconds, so `fn.now(3)` lost its milliseconds without a word. `fn.now()` without a precision is `CURRENT_TIMESTAMP` there, to the second, as before. See [fn.now() with more than 3 digits throws on SQLite](/fork/breaking-changes.md#fn-now-with-more-than-3-digits-throws-on-sqlite).
+
 ## 5.15.0 (2026-12-26)
 
 ### Behaviour changes
