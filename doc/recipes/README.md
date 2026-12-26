@@ -39,6 +39,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | upsert when the unique index has a condition, like `where deletedAt is null` | [Conflicts on part of a table](/recipes/upserts-and-bulk-writes.md#conflicts-on-part-of-a-table) |
 | update, insert or delete rows from a list in one statement, on PostgreSQL | [MERGE on PostgreSQL](/recipes/upserts-and-bulk-writes.md#merge-on-postgresql) |
 | import thousands of rows | [Importing many rows](/recipes/upserts-and-bulk-writes.md#importing-many-rows), or [large graphs](/recipes/large-graph-inserts.md) with their relations |
+| load a hundred thousand rows fast on PostgreSQL | [Bulk loads with COPY](/recipes/upserts-and-bulk-writes.md#bulk-loads-with-copy-on-postgresql) |
 | save a form with a list, like tags or a cast | [Syncing a relation](/recipes/syncing-a-relation.md) |
 | stop two users from overwriting each other | [A version column](/recipes/locking-and-concurrent-updates.md#a-version-column) |
 | build a job queue on a table | [A queue of jobs](/recipes/locking-and-concurrent-updates.md#a-queue-of-jobs) |
