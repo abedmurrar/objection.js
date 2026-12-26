@@ -1,6 +1,6 @@
 # Upserts and bulk writes
 
-Insert a row or update the one that's there, upsert many rows with one statement, count something without reading it first, import thousands of rows, change many rows with one query, and on PostgreSQL and SQLite, upsert on a unique index with a condition or `MERGE` a list. The examples use the [example schema](/guide/example-schema.md), and one more table that counts the views of each movie per day:
+Insert a row or update the one that's there, upsert many rows with one statement, count something without reading it first, import thousands of rows, change many rows with one query, on PostgreSQL bulk load rows with `COPY`, and on PostgreSQL and SQLite, upsert on a unique index with a condition or `MERGE` a list. The examples use the [example schema](/guide/example-schema.md), and one more table that counts the views of each movie per day:
 
 ```js
 await knex.schema.createTable('movie_views', (table) => {
@@ -179,6 +179,167 @@ Remove duplicates from a batch before you send it. Postgres rejects a statement 
 
 For rows with related rows, see [inserting large graphs](/recipes/large-graph-inserts.md).
 
+## Bulk loads with COPY on PostgreSQL
+
+`COPY ... FROM STDIN` streams the rows to PostgreSQL as CSV, without a statement for each batch. On a local PostgreSQL 18, 100,000 rows took 145 ms, where `insert()` in batches of 1,000 took 568 ms, and 1,000 rows took 6.5 ms instead of 11.4 ms. node-postgres has no `COPY` of its own, and [pg-copy-streams](https://github.com/brianc/node-pg-copy-streams), of the node-postgres project, adds it:
+
+```sh
+npm install pg-copy-streams
+```
+
+The helper writes each row as a line of CSV fields in the order of `columns`, and sends them in chunks of 1,000 lines. In a transaction, `trx.client.acquireConnection()` gives the connection of the transaction, so the `COPY` is part of it:
+
+<!-- doc-test: only postgres -->
+
+```js
+const { from: copyFrom } = require('pg-copy-streams');
+const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
+
+// A CSV field: quoted, with its quotes doubled. An empty field without quotes
+// is NULL.
+function csvField(value) {
+  if (value === null || value === undefined) {
+    return '';
+  } else if (value instanceof Date) {
+    value = value.toISOString();
+  } else if (typeof value === 'object') {
+    value = JSON.stringify(value);
+  }
+
+  return `"${String(value).replaceAll('"', '""')}"`;
+}
+
+function* csvChunks(rows, columns) {
+  let chunk = '';
+  let lines = 0;
+
+  for (const row of rows) {
+    chunk += columns.map((column) => csvField(row[column])).join(',') + '\n';
+
+    if (++lines === 1000) {
+      yield chunk;
+      chunk = '';
+      lines = 0;
+    }
+  }
+
+  if (chunk) {
+    yield chunk;
+  }
+}
+
+// Copies `rows`, objects of database columns, into `table`. Resolves to the
+// number of rows copied.
+async function copyRows(trx, table, columns, rows) {
+  const sql = trx
+    .raw(`copy ?? (${columns.map(() => '??').join(', ')}) from stdin with (format csv)`, [
+      table,
+      ...columns,
+    ])
+    .toQuery();
+
+  const connection = await trx.client.acquireConnection();
+
+  try {
+    const copy = connection.query(copyFrom(sql));
+    await pipeline(Readable.from(csvChunks(rows, columns)), copy);
+    return copy.rowCount;
+  } finally {
+    await trx.client.releaseConnection(connection);
+  }
+}
+```
+
+The table and the columns are identifiers that knex quotes. The values never become SQL: they are data of the `COPY`.
+
+`fromJson()` validates each row against the model's `jsonSchema`, and `$toDatabaseJson()` gives the columns and values the model writes, with its column name mappers and its JSON attributes as strings:
+
+<!-- doc-test: only postgres -->
+
+```js
+const october = [];
+
+for (let movieId = 1; movieId <= 100; ++movieId) {
+  for (let day = 1; day <= 25; ++day) {
+    october.push({ movieId, day: `2026-10-${String(day).padStart(2, '0')}`, views: day });
+  }
+}
+
+await MovieViews.transaction(async (trx) => {
+  const rows = october.map((json) => MovieViews.fromJson(json).$toDatabaseJson(trx));
+  console.log(await copyRows(trx, 'movie_views', ['movieId', 'day', 'views'], rows)); // 2500
+});
+```
+
+<!-- doc-test: run
+if (knex.client.dialect === 'postgresql') {
+  const assert = require('node:assert/strict');
+  assert.equal(await MovieViews.query().where('day', 'like', '2026-10-%').resultSize(), 2500);
+  const [row] = await MovieViews.query().where({ movieId: 7, day: '2026-10-03' });
+  assert.equal(row.views, 3);
+}
+-->
+
+<!-- doc-test: run
+if (knex.client.dialect === 'postgresql') {
+  // Values that CSV must quote, NULL, JSON and dates come back as written.
+  const assert = require('node:assert/strict');
+  const values = ['a "quoted" word', 'a, b', 'two\nlines', '', 'back\\slash', '\\N', 'NULL', 'é😀'];
+  await knex.transaction(async (trx) => {
+    await trx.raw('create temporary table ?? (i int, t text, j jsonb, d timestamptz) on commit drop', ['copy_check']);
+    const at = new Date('2026-10-01T12:34:56.789Z');
+    const rows = values.map((t, i) => ({ i, t, j: { t, n: i }, d: at }));
+    rows.push({ i: 99, t: null, j: null, d: null });
+    assert.equal(await copyRows(trx, 'copy_check', ['i', 't', 'j', 'd'], rows), values.length + 1);
+    const back = await trx('copy_check').orderBy('i');
+    assert.deepEqual(back.map((row) => row.t), [...values, null]);
+    assert.deepEqual(back.slice(0, -1).map((row) => row.j), values.map((t, n) => ({ t, n })));
+    assert.equal(back[0].d.getTime(), at.getTime());
+    assert.equal(back.at(-1).j, null);
+  });
+}
+-->
+
+`COPY` has no `ON CONFLICT`. To upsert, copy into a temporary table that is dropped at the commit, then insert from it:
+
+<!-- doc-test: only postgres -->
+
+```js
+await MovieViews.transaction(async (trx) => {
+  await trx.raw('create temporary table ?? (like ?? including defaults) on commit drop', [
+    'movie_views_import',
+    'movie_views',
+  ]);
+
+  // October again, with ten times the views.
+  const rows = october.map((row) => ({ ...row, views: row.views * 10 }));
+  await copyRows(trx, 'movie_views_import', ['movieId', 'day', 'views'], rows);
+
+  await trx.raw(
+    'insert into ?? select * from ?? on conflict (??, ??) do update set ?? = excluded.??',
+    ['movie_views', 'movie_views_import', 'movieId', 'day', 'views', 'views'],
+  );
+});
+```
+
+<!-- doc-test: run
+if (knex.client.dialect === 'postgresql') {
+  const assert = require('node:assert/strict');
+  const [row] = await MovieViews.query().where({ movieId: 7, day: '2026-10-03' });
+  assert.equal(row.views, 30);
+  assert.equal(await MovieViews.query().where('day', 'like', '2026-10-%').resultSize(), 2500);
+}
+-->
+
+What `COPY` leaves out, next to `insert()`:
+
+- The `$beforeInsert()` and `$afterInsert()` hooks and the static hooks don't run, and nothing is validated unless you call `fromJson()`.
+- It returns no rows, so the models get no ids: read them back by another key if you need them.
+- One bad row fails the whole `COPY`, and the transaction with it. PostgreSQL names the line of the CSV.
+- Triggers, defaults and constraints of the table apply as for an insert.
+- A Buffer for a `bytea` column must be written as `\x` and its hex digits, and an array as a PostgreSQL array literal, like `{1,2,3}`: the helper writes other objects as JSON.
+
 ## Changing many rows
 
 One `patch()` changes every row that the query finds, and returns how many:
@@ -259,7 +420,7 @@ await Poster.query()
 ```
 
 <!-- doc-test: run
-if (knex.client.config.client === 'pg') {
+if (knex.client.dialect === 'postgresql') {
   const assert = require('node:assert/strict');
   assert.equal((await Poster.query().findOne({ movieId: 1 })).url, 'https://example.com/long-night-2.jpg');
 }
@@ -294,7 +455,7 @@ console.log(rows.map((it) => it.action)); // ['UPDATE', 'INSERT']
 ```
 
 <!-- doc-test: run
-if (knex.client.config.client === 'pg') {
+if (knex.client.dialect === 'postgresql') {
   const assert = require('node:assert/strict');
   assert.deepEqual(rows.map((it) => [it.action, it.movieId]), [['UPDATE', 3], ['INSERT', newMovie.id]]);
 }

@@ -39,6 +39,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Docs
 
+- [Bulk loads with COPY on PostgreSQL](/recipes/upserts-and-bulk-writes.html#bulk-loads-with-copy-on-postgresql): a helper on `pg-copy-streams` that streams rows as CSV in a transaction, 100,000 rows in 145 ms instead of 568 ms with `insert()` in batches of 1,000 on a local PostgreSQL 18, validated with `fromJson()` and mapped with `$toDatabaseJson()`, an upsert through a temporary table, and what `COPY` leaves out: hooks, returned ids, and `ON CONFLICT`.
 - [Transactions that are never finished](/guide/transactions.md#transactions-that-are-never-finished) in the transactions guide: a `startTransaction()` left open holds a connection until the pool runs out, keeps its row locks, and makes a query without `trx` wait for itself. It shows a `finally` with `trx.isCompleted()`, and how to find open transactions on MySQL, MariaDB and PostgreSQL. After `idle_in_transaction_session_timeout` ends one, PostgreSQL's pool keeps its connection until `trx.rollback()`.
 - [Settings that change results](/recipes/database-settings.md): the database and driver settings that change what a query returns, checked on MySQL 8.4, MariaDB 10.6, PostgreSQL and SQLite: mysql2's local time zone and the mariadb driver's `timezone` option, `DECIMAL` and `BIGINT` values, strict mode, utf8mb4, fractional seconds, and SQLite's foreign keys, busy timeout, dates and `LIKE`.
 - [Totals with WITH ROLLUP](/recipes/reports-and-totals.md#totals-with-with-rollup) in the reports recipe: `with rollup` on MySQL and MariaDB, with the outer query that MariaDB needs to sort it and the `coalesce()` that stands in for its missing `GROUPING()`, `rollup`, `grouping sets` and `fn.grouping()` on PostgreSQL, and a `unionAll()` with the total on SQLite and everywhere.
@@ -52,6 +53,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Internal
 
+- The hidden checks of the MERGE section of the upserts recipe ran only when the knex client was named `pg`. CI names it `postgres`, so they never ran there. They check the dialect now.
+- `pg-copy-streams` is a dev dependency, for the tests of the COPY recipe.
 - A test checks the plans of the SQL of eager loading (has-many, belongs-to-one, many-to-many, composite keys and `limitPerParent()`), `page()` and `cursorPage()` on MySQL and MariaDB for 10, 1,000 and 10,000 keys, and fails when a table is read in full. See [Query plans](/fork/performance.html#query-plans).
 - The doc tests drop the views a page creates, before its tables, and keep dropping MariaDB's system-versioned tables. A page that failed before dropping its view made the next pages fail on PostgreSQL, which doesn't drop a table that a view reads, and on MySQL and MariaDB, where creating the view again failed.
 - The test that two unique and required keys of `upsertGraph()` can't be swapped runs in a transaction. Its two updates are sent at once, and on two connections of the pool, PostgreSQL could end them with a deadlock instead of the unique violation, which failed CI now and then.
