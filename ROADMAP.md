@@ -41,8 +41,9 @@ Fixes 1 to 9 shipped; see the changelog. The new ones, MySQL and MariaDB first:
 - `[~]` **Fix 17: a second `onConflict()` replaces the first without an error.** Throw instead. Size: small. Checked: reproduced.
 - `[~]` **Fix 18: `patch().ignore()` and `updateFrom()` fail on MySQL with `Cannot read properties of undefined (reading 'apply')`.** Throw an error that says what isn't supported. Size: small. Checked: reproduced.
 - `[~]` **Fix 21: `withGraphJoined()` returns the `INVISIBLE` columns of MySQL and MariaDB**, like a password hash, which `select *` leaves out, as it selects the columns that knex's `columnInfo()` lists. Leave them out of the table metadata. Size: small. Checked: reproduced on MySQL 8.4 and MariaDB 10.6.
+- `[~]` **Fix 20: `columnInfo('email')` returns every column**, as the argument is read as `{ table }`, and the typings type `columnInfo()` as one column. Return the info of that column, as knex does. Size: small. Checked: reproduced.
 
-To report to knex, after the fixes and with the maintainer's OK: fix 10, fix 12, fix 14, the silent second `onConflict()`, and `whereJsonObject()` comparing JSON as text on SQLite.
+To report to knex, after the fixes and with the maintainer's OK: fix 10, fix 12, fix 14, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, and `whereJsonObject()` comparing JSON as text on SQLite.
 
 Known and left as they are, the same as upstream:
 
@@ -121,7 +122,7 @@ Tried and dropped, so they aren't tried again:
 - `[~]` **MariaDB's system-versioned tables**, `FOR SYSTEM_TIME AS OF`, and what happens to the relations of such a query.
 - `[~]` **Transactions that are never finished**: a `startTransaction()` without a commit or rollback holds a connection of the pool.
 - `[~]` **Soft deletes with a view**, the option Ecto's maintainers suggest, in the soft-deletes recipe.
-- `[ ]` **PostgreSQL `COPY` for bulk loads**, which needs the `pg-copy-streams` package to check.
+- `[~]` **PostgreSQL `COPY` for bulk loads**: a recipe with a helper on `pg-copy-streams`, 100,000 rows in 145 ms instead of 568 ms with `insert()` in batches of 1,000, and an upsert through a temporary table. No API: the helper is 40 lines that the page tests.
 
 ## Typings
 
