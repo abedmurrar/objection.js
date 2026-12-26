@@ -115,7 +115,7 @@ Tried and dropped, so they aren't tried again:
 - `[~]` **Advisory locks**: `GET_LOCK()` on MySQL and MariaDB, which runs once per row in a model query and belongs to one connection, and `pg_advisory_xact_lock()` on PostgreSQL, in the locking recipe.
 - `[~]` **Full-text search**: `fn.match()` on MySQL, `tsvector` with a GIN index on PostgreSQL, FTS5 on SQLite.
 - `[~]` **Rows from JSON arrays** with `JSON_TABLE()` (MySQL 8.0.4+, MariaDB 10.6+, PostgreSQL 17).
-- `[ ]` **Totals with `WITH ROLLUP`** and grouping sets, in the reports recipe.
+- `[~]` **Totals with `WITH ROLLUP`** and grouping sets, in the reports recipe.
 - `[ ]` **PostgreSQL**: `MERGE`, `ON CONFLICT ON CONSTRAINT` and partial-index conflict targets (SQLite too), `RETURNING old.*` and `new.*` on 18, and `COPY` for bulk loads.
 - `[ ]` **MariaDB's system-versioned tables**, `FOR SYSTEM_TIME AS OF`, and what happens to the relations of such a query.
 - `[~]` **Transactions that are never finished**: a `startTransaction()` without a commit or rollback holds a connection of the pool.

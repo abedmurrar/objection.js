@@ -15,6 +15,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | reuse a filter in many queries | [Modifiers](/recipes/modifiers.md) |
 | get averages, counts, a top 3 or a running total | [Reports and totals](/recipes/reports-and-totals.md) |
 | find the rows that have a word, the best first | [Full-text search](/recipes/full-text-search.md) |
+| add a row with the total of the groups | [Totals with WITH ROLLUP](/recipes/reports-and-totals.md#totals-with-with-rollup) |
 | add my own methods to queries | [Custom query builder](/recipes/custom-query-builder.md) |
 
 ## Relations
