@@ -1,10 +1,15 @@
 name: docs
 
-# Builds the VitePress site in doc/ and publishes it to GitHub Pages:
+# Builds the VitePress site in doc/ and publishes it to GitHub Pages (a pull
+# request only builds it):
 # https://abedmurrar.github.io/objection.js/
 
 on:
   push:
+    branches: [main]
+    paths: ['doc/**', '.github/workflows/docs.yml', 'package.json', 'package-lock.json']
+  # A pull request only builds the site, to check it.
+  pull_request:
     branches: [main]
     paths: ['doc/**', '.github/workflows/docs.yml', 'package.json', 'package-lock.json']
   workflow_dispatch:
@@ -14,10 +19,11 @@ permissions:
   pages: write
   id-token: write
 
-# One deployment at a time, and don't cancel one that's in progress.
+# One deployment at a time, and don't cancel one that's in progress. A pull
+# request's build has its own group, and a new push cancels its last one.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('docs-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -39,13 +45,16 @@ jobs:
         run: npm run docs:build
 
       - uses: actions/configure-pages@v6
+        if: github.event_name != 'pull_request'
 
       - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
         with:
           path: doc/.vitepress/dist
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
