@@ -1,5 +1,5 @@
 import { QueryBuilderOperation } from './QueryBuilderOperation';
-import { assertIdNotUndefined } from '../../utils/assert';
+import { assertIdGiven } from '../../utils/assert';
 import type { OperationOptions, QueryBuilder } from './types';
 
 class FindByIdOperation extends QueryBuilderOperation {
@@ -23,8 +23,8 @@ class FindByIdOperation extends QueryBuilderOperation {
 
   onBuild(builder: QueryBuilder): void {
     // The id is the only condition, so leaving it out would find, update or
-    // delete every row of the table.
-    assertIdNotUndefined(this.id, `undefined was passed to ${this.name}`);
+    // delete every row of the table, and `null` matches no row.
+    assertIdGiven(this.id, this.name as string);
     builder.whereComposite(builder.fullIdColumn(), this.id);
   }
 

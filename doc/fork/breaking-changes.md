@@ -41,6 +41,20 @@ await Person.query().skipUndefined().patchAndFetchById(undefined, { name: 'x' })
 
 `findById()`, `deleteById()`, `patchAndFetchById()` and `updateAndFetchById()` now throw "undefined was passed to ..." for an undefined id, or an undefined part of a composite id, with or without `skipUndefined()`. `skipUndefined()` still leaves out the other `where` methods' conditions.
 
+## A null id is an error
+
+Since 5.15.0, `findById()`, `deleteById()`, `patchAndFetchById()` and `updateAndFetchById()` throw "null was passed to ..." for a `null` id, or a `null` part of a composite id, like they do for `undefined`. `where id = NULL` matches no row, so an id that a request sent as `null` found nothing, deleted nothing and patched nothing, without a word:
+
+```js
+// Before: resolved to undefined. Now: throws "null was passed to findById".
+await Person.query().findById(req.body.personId);
+
+// Before: deleted nothing and resolved to 0. Now: throws before any hook runs.
+await Person.query().deleteById(null);
+```
+
+Code that relied on `undefined` for a `null` id checks the id first. `findByIds()` still leaves out a `null` of its list, as it can't match a row.
+
 ## A limit that isn't a number is an error
 
 knex reads the value of `limit()` and `offset()` with `parseInt()`, and leaves out one that isn't a number with only a warning, "A valid integer must be provided to limit". `page()` and `range()` compute their limit and offset from their arguments, so they lost both:

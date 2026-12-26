@@ -18,15 +18,37 @@ function assertHasId(model: AssertableModel): void {
   }
 }
 
-function assertIdNotUndefined(id: unknown, message: string): void {
-  if (hasUndefinedId(id)) {
-    throw Error(message);
+// The id of `findById()` and the methods built on it is their only condition.
+// Without it, the query would find, change or delete every row, and `null`
+// would match no row, so an id that a request left out went unnoticed.
+function assertIdGiven(id: unknown, method: string): void {
+  const missing = missingIdValue(id);
+
+  if (missing !== null) {
+    throw Error(`${missing} was passed to ${method}`);
   }
 }
 
-// Whether the id, or a value of a composite id, is undefined.
-function hasUndefinedId(id: unknown): boolean {
-  return Array.isArray(id) ? id.some(hasUndefinedId) : id === undefined;
+// `'undefined'` or `'null'` when the id, or a value of a composite id, is
+// undefined or null, `undefined` first. `null` otherwise.
+function missingIdValue(id: unknown): 'undefined' | 'null' | null {
+  if (!Array.isArray(id)) {
+    return id === undefined ? 'undefined' : id === null ? 'null' : null;
+  }
+
+  let missing: 'undefined' | 'null' | null = null;
+
+  for (const value of id) {
+    if (value === undefined) {
+      return 'undefined';
+    }
+
+    if (value === null) {
+      missing = 'null';
+    }
+  }
+
+  return missing;
 }
 
-export { assertHasId, assertIdNotUndefined, hasUndefinedId };
+export { assertHasId, assertIdGiven, missingIdValue };
