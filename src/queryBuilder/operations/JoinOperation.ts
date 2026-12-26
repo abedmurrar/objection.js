@@ -15,8 +15,9 @@ interface KnexStatements {
 // stays as it is, as its table can be raw SQL that has them.
 class JoinOperation extends KnexOperation {
   // The check looks at the join that knex added. Wrapping the callback, to look
-  // when it returns, made more objects survive V8's garbage collections:
-  // `withGraphFetched()` of 100 rows took up to 33% more CPU instructions.
+  // when it returns, kept the objects of a query alive for longer: V8 moved 14
+  // times as much memory to its old generation, and `withGraphFetched()` of 100
+  // rows with a many-to-many relation took 29% more CPU instructions.
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     const result = super.onBuildKnex(knexBuilder, builder);
 
