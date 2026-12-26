@@ -24,7 +24,29 @@ const NATIVE_NULLS = new Set(['postgresql', 'redshift', 'oracle', 'oracledb']);
 // `orderBy()` adds this operation only for an order with `nulls`, see
 // `hasNullsOrder()`. A query with one isn't put in the SQL cache, which reads
 // only the operations it knows.
+//
+// `nulls` is `'first'` or `'last'`, and anything else throws when `orderBy()`
+// is called: knex writes the value into the SQL as it is on postgres, so
+// `orderBy('a', 'asc', 'last, (select ...)')` ran the select (knex #6627), and
+// the other databases dropped such a value without a word.
 class OrderByOperation extends KnexOperation {
+  onAdd(builder: QueryBuilder, args: ArrayLike<unknown>): boolean {
+    const added = super.onAdd(builder, args);
+    const column = this.args?.[0];
+
+    if (Array.isArray(column)) {
+      for (const item of column) {
+        if (isOrderItem(item) && item.nulls) {
+          assertNulls(item.nulls);
+        }
+      }
+    } else {
+      assertNulls(this.args?.[2]);
+    }
+
+    return added;
+  }
+
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     const args = this.getKnexArgs(builder);
     const column = args[0];
@@ -61,6 +83,22 @@ class OrderByOperation extends KnexOperation {
 
     return knexBuilder.orderBy(order);
   }
+}
+
+function assertNulls(nulls: unknown): void {
+  if (nulls !== 'first' && nulls !== 'last') {
+    throw new Error(
+      `orderBy(): nulls is 'first' or 'last', not ${describe(nulls)}. It is written into the SQL, so it can't come from a request as it is.`,
+    );
+  }
+}
+
+function describe(value: unknown): string {
+  if (typeof value !== 'string') {
+    return typeof value;
+  }
+
+  return JSON.stringify(value.length > 40 ? `${value.slice(0, 40)}...` : value);
 }
 
 function isOrderItem(item: unknown): item is OrderItem {
