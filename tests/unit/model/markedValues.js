@@ -30,6 +30,10 @@ describe('JSON values with the markers of objection', () => {
 
   Movie.knex(knex);
 
+  // knex's marker. As the value of a condition, knex takes it for a raw and
+  // throws, as it has no `toSQL()`.
+  const KNEX_RAW = { isRawInstance: true, client: {}, sql: '1 = 1', bindings: [] };
+
   const bindingsOf = (query) => query.toKnexQuery().toSQL().bindings;
 
   for (const value of VALUES) {
@@ -75,4 +79,18 @@ describe('JSON values with the markers of objection', () => {
       });
     });
   }
+
+  describe(JSON.stringify(KNEX_RAW), () => {
+    it('should be written as the value of a JSON column', () => {
+      const query = Movie.query().insert({ meta: KNEX_RAW });
+      expect(bindingsOf(query)).to.eql([JSON.stringify(KNEX_RAW)]);
+    });
+
+    it('should be validated as a property', () => {
+      expect(() => ValidatedMovie.fromJson({ title: KNEX_RAW })).to.throwError((err) => {
+        expect(err).to.be.a(ValidationError);
+        expect(err.data).to.have.key('title');
+      });
+    });
+  });
 });
