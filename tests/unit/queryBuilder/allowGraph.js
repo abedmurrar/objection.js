@@ -45,6 +45,8 @@ describe('allowGraph() with expressions that have no children', () => {
     $childNames: childNames,
   });
 
+  const RENAMED = { sequel: { $relation: 'secret' } };
+
   const NOT_ALLOWED = [
     '*',
     ' * ',
@@ -58,7 +60,7 @@ describe('allowGraph() with expressions that have no children', () => {
     'sequel.^',
     'sequel.secret',
     { sequel: { $allRecursive: true } },
-    { sequel: { $relation: 'secret' } },
+    RENAMED,
     { sequel: { $recursive: 2 } },
   ];
 
@@ -102,13 +104,24 @@ describe('allowGraph() with expressions that have no children', () => {
           for (const query of [
             () => Movie.query().allowGraph('sequel')[method](expr),
             () => Movie.query()[method](expr).allowGraph('sequel'),
-            () => Movie.query().allowGraph('sequel')[method]('sequel')[method](expr),
             () => Movie.query().allowGraph('')[method](expr),
           ]) {
             expect((await expectRejected(query)).type).to.equal('UnallowedRelation');
           }
         });
       }
+
+      for (const expr of NOT_ALLOWED.filter((it) => it !== RENAMED)) {
+        it(`should reject ${JSON.stringify(expr)} merged with an allowed one`, async () => {
+          const query = () => Movie.query().allowGraph('sequel')[method]('sequel')[method](expr);
+          expect((await expectRejected(query)).type).to.equal('UnallowedRelation');
+        });
+      }
+
+      it('should keep the relation of a name when it merges another one into it', () => {
+        const query = Movie.query().allowGraph('sequel')[method]('sequel')[method](RENAMED);
+        expect(query.graphExpressionObject().sequel.$relation).to.equal('sequel');
+      });
 
       for (const expr of MARKED) {
         it(`should reject ${JSON.stringify(expr)}`, async () => {

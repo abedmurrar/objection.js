@@ -2127,6 +2127,13 @@ function checkForUsage(builder: QueryBuilder): void {
 }
 
 function doExecute(builder: QueryBuilder): unknown {
+  // The relations of a rejected query aren't looked up. Those that
+  // `allowGraph()` rejects can be ones that fail to build, whose error would
+  // hide the reason.
+  if (builder._explicitRejectValue !== null && builder.hasWithGraph()) {
+    return Promise.reject(builder._explicitRejectValue);
+  }
+
   builder._replicaKnex = replicaFor(builder);
 
   // The SQL is built before knex connects. A mysql or mysql2 client finds out
