@@ -35,13 +35,15 @@ Fixes 1 to 25 shipped; see the changelog. Fixes 22 to 25 came from the knex issu
 
 Not reachable through objection: [knex #6629](https://github.com/knex/knex/issues/6629), the directions of knex's `rowNumber()` and `rank()`, which objection's builder doesn't have; the fork's `over()` takes only `asc` and `desc`.
 
-To report to knex, with the maintainer's OK: `orderBy(column, direction, 'first' | 'last')` dropping the sort on the column on MySQL, MariaDB and SQLite, `forShare().skipLocked()` compiling `lock in share mode skip locked` on MySQL, `delete().returning()` giving a count on SQLite, `fullOuterJoin()` compiling on MySQL and MariaDB, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, and `whereJsonObject()` comparing JSON as text on SQLite.
+To report to knex, with the maintainer's OK: `orderBy(column, direction, 'first' | 'last')` dropping the sort on the column on MySQL, MariaDB and SQLite, `forShare().skipLocked()` compiling `lock in share mode skip locked` on MySQL, `delete().returning()` giving a count on SQLite, `fullOuterJoin()` compiling on MySQL and MariaDB, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, `whereJsonObject()` comparing JSON as text on SQLite, and a `?` in a name becoming `$1` on PostgreSQL.
 
 New fixes, from the rows of the database checks that hadn't shipped, reproduced on main after 5.14.1:
 
 - `[ ]` **Fix 26: `whereJsonObject()` on SQLite compares the JSON as text.** knex compiles `` `meta` = '{"year":2005,"lang":"fr"}' ``, so a stored object with its keys in another order doesn't match, without an error. MySQL compiles `json_contains()`, which matches. Throw on SQLite with a pointer to the methods that work, or compare key by key with `json_extract()`; decide in the pull request. Size: small. Checked: reproduced on SQLite 3.50.
 - `[ ]` **Fix 27: `whereLike()` ignores case on SQLite.** knex compiles `whereLike()` and `whereILike()` to the same `like`, and SQLite's `LIKE` ignores the case of ASCII letters, so `whereLike('name', 'a')` matches `'A'`. MySQL compiles a binary collation and doesn't. Compile `glob` with the pattern translated and escaped, or `like` with `instr()`, so that `whereLike()` is case-sensitive on every database. Size: small to medium. Checked: reproduced on SQLite and MySQL 8.4.
 - `[ ]` **Fix 28: `fn.now(precision)` drops the precision on SQLite.** It compiles `CURRENT_TIMESTAMP`, in whole seconds, while MySQL compiles `CURRENT_TIMESTAMP(3)`. Compile `strftime('%Y-%m-%d %H:%M:%f', 'now')` for a precision of 1 to 3, and throw above 3, which SQLite can't give. Size: small. Checked: reproduced on SQLite.
+
+- `[ ]` **Fix 29: a `?` in a name becomes `$1` on PostgreSQL.** knex numbers every `?` of the SQL before it sends it, also one inside a quoted name, so `select('name as a?b')` gives the key `a$1b`, and with a `where` the query fails with `could not determine data type of parameter $1`. The schema builder does the same, so `table.string('a?b')` makes a column `a$1b`. It fails safely: the `$1` stays inside the quotes, and a shifted placeholder makes PostgreSQL refuse the query, so no value lands in the wrong place. Leave the `?` of a name alone when knex numbers the placeholders, and report it to knex. Size: small to medium. Checked: reproduced on PostgreSQL 18.6 with knex 3.3.0, found by Tests 1.
 
 Known and left as they are, the same as upstream:
 
@@ -110,7 +112,7 @@ Tried and dropped, so they aren't tried again:
 
 ## Tests
 
-- `[ ]` **Tests 1: a sweep of every method that writes a name into the SQL.** This week, four knex injections came through names and options that objection passes on: the `nulls` of `orderBy()`, `:name:` bindings, `?` in names, and an empty `havingIn()` (fixes 22 to 25). A test feeds names with quotes, backticks, `?`, `$'`, `$&`, `--`, `#`, `/*` and `\` to each method that takes a column, an alias, a table or a JSON path (`select`, `where*`, `orderBy`, `groupBy`, `join*`, `ref()`, `castTo()`, JSON field expressions, `onConflict`, `returning`, `as`, `withSchema`, relation names and modifiers), on the four databases, and checks that the query either keeps the whole name quoted or throws. A method that does neither is a new fix. Size: medium. Checked: idea.
+- `[~]` **Tests 1: a sweep of every method that writes a name into the SQL.** In review. `tests/unit/queryBuilder/hostileNames.js` gives 21 hostile names and options to 68 methods on MySQL, PostgreSQL and SQLite, and checks that each query throws or keeps the whole string inside its quotes. `tests/integration/misc/hostileNames.js` runs aliases through `select()`, `withGraphJoined()` and `joinRelated()` on every database. On 5.14.0 the unit test fails for the `nulls` of `orderBy()` and for `:name:` bindings, fixed in 5.14.1. It found Fix 29.
 
 ## Docs and recipes
 
@@ -132,7 +134,7 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 ## Order of work
 
 1. Tests 1, the sweep of names, as it can find security fixes.
-2. Fixes 26, 27 and 28, one pull request each, each with a patch release.
+2. Fixes 26 to 29, one pull request each, each with a patch release.
 3. Optimizations 11 and 12, each with before and after numbers on MySQL.
 4. Feature 15, after checking how knex starts a transaction.
 5. Docs 1 and 2.
