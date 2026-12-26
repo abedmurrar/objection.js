@@ -16,6 +16,7 @@ describe('hostile values', () => {
     { a: { b: 1 } },
     { sql: '1 = 1', bindings: [] },
     { isRawInstance: true, sql: '1 = 1', bindings: [] },
+    { isRawInstance: true, client: {}, sql: '1 = 1', bindings: [] },
     { $isObjectionModel: true, id: 1 },
     { isObjectionQueryBuilderBase: true },
     { isObjectionQueryBuilder: true, isObjectionQueryBuilderBase: true },
