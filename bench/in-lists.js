@@ -5,8 +5,8 @@
 // looks each of them up in the index to choose its plan. From 200 on
 // (`eq_range_index_dive_limit`), it trusts the statistics of the table, which
 // are old after a bulk load. So each list runs with old and with new statistics,
-// as knex sends it, with a hint that makes MySQL look all the values up, and
-// with `force index`. Prints the medians of the rounds, in µs per run, and the
+// as knex sends it, with hints that make MySQL look all or none of the values
+// up, and with `force index`. Prints the medians of the rounds, in µs per run, and the
 // plan of each.
 //
 // It doesn't time objection: `--base` and `--head` run the same SQL.
@@ -21,10 +21,11 @@ const TABLE = 'bench_in_list_toy';
 const INDEX = 'bench_in_list_pet';
 const PETS = 25000;
 const TOYS_PER_PET = 2;
-const SIZES = [10, 100, 199, 200, 500, 1000];
+const SIZES = [2, 10, 50, 100, 199, 200, 1000];
 const VARIANTS = {
   'as it is': ['', ''],
   'looks all up': ['/*+ SET_VAR(eq_range_index_dive_limit = 0) */ ', ''],
+  'looks none up': ['/*+ SET_VAR(eq_range_index_dive_limit = 1) */ ', ''],
   'force index': ['', ` force index (${INDEX})`],
 };
 
