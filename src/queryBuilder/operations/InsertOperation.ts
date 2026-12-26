@@ -118,6 +118,21 @@ class InsertOperation extends QueryBuilderOperation {
     this.isArray = Array.isArray(json);
     this.models = modelClass.ensureModelArray(json, this.modelOptions);
 
+    // Only an insert of more rows on SQLite, or on a database not known yet,
+    // gets the hooks that group its rows by their columns, see
+    // `groupSqliteColumns()`. On the prototype, they sent every insert through
+    // the slower path of queries with `onAfterBuild` hooks: 20% more
+    // instructions for an insert of one row on postgres.
+    if (this.models.length > 1) {
+      const knex = builder.unsafeKnex();
+
+      if (knex === null || isSqlite(knex)) {
+        this.onAfterBuild = this.groupSqliteColumns;
+        this.queryBatches = this.insertColumnGroupBatches;
+        this.hooksPerInstance();
+      }
+    }
+
     return true;
   }
 
@@ -323,8 +338,9 @@ class InsertOperation extends QueryBuilderOperation {
   // throws without it. A column with a default then got `NULL` instead, or the
   // insert failed on `not null`. The rows are grouped by their columns here,
   // after the `$beforeInsert()` hooks, and each group is a statement of its
-  // own, see `queryBatches()`.
-  onAfterBuild(builder: QueryBuilder): void {
+  // own, see `insertColumnGroupBatches()`. The `onAfterBuild` hook of the
+  // inserts that `onAdd()` gives it.
+  groupSqliteColumns(builder: QueryBuilder): void {
     this.columnGroups = null;
     this.databaseRows = null;
 
@@ -356,7 +372,8 @@ class InsertOperation extends QueryBuilderOperation {
     }
   }
 
-  queryBatches(): Iterable<unknown> | null {
+  // The `queryBatches` hook of the inserts that `onAdd()` gives it.
+  insertColumnGroupBatches(): Iterable<unknown> | null {
     return this.columnGroups === null ? null : this.insertColumnGroups(this.columnGroups);
   }
 
