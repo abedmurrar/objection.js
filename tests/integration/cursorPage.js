@@ -273,12 +273,13 @@ module.exports = (session) => {
 
     it('should bind the values of the cursor', async () => {
       const cursor = Buffer.from(JSON.stringify(["x' or 1=1 --", 0, 'k00'])).toString('base64url');
+      queries.length = 0;
       const page = await BoundItem.query().orderBy('group_name').cursorPage(5, cursor);
 
       expect(page.results).to.eql([]);
-      const sql = queries[queries.length - 1];
-      expect(sql.sql).not.to.contain('1=1');
-      expect(sql.bindings).to.contain("x' or 1=1 --");
+      expect(queries.some((it) => it.sql.includes('1=1'))).to.equal(false);
+      // Where nulls sort last, a second query reads the rows with a null.
+      expect(queries[0].bindings).to.contain("x' or 1=1 --");
     });
 
     it('should load relations with withGraphFetched() for the page only', async () => {
