@@ -47,14 +47,14 @@
   {
     "scenario": "write: insertGraph 50 persons with pets (validated)",
     "client": "sqlite3",
-    "reason": "SQLite inserts of a row without an id read the id with returning: without it, SQLite gives the rowid, which is the id only for an integer primary key",
-    "link": "doc/api/query-builder/mutate-methods.md#insert"
+    "reason": "SQLite inserts of a row without an id read the id with returning: without it, SQLite gives the rowid, which is the id only for an integer primary key; since 5.14, the new rows of a table are inserted together, 100 at a time, and rows with different columns in statements of their own",
+    "link": "doc/fork/mysql.md#the-batch-size-of-graph-inserts"
   },
   {
     "scenario": "write: upsertGraph 20 persons with pets",
     "client": "sqlite3",
-    "reason": "SQLite inserts of a row without an id read the id with returning: without it, SQLite gives the rowid, which is the id only for an integer primary key",
-    "link": "doc/api/query-builder/mutate-methods.md#insert"
+    "reason": "SQLite inserts of a row without an id read the id with returning: without it, SQLite gives the rowid, which is the id only for an integer primary key; since 5.14, the new rows of a table are inserted together, 100 at a time, and rows with different columns in statements of their own",
+    "link": "doc/fork/mysql.md#the-batch-size-of-graph-inserts"
   },
   {
     "scenario": "transaction: bindKnex + validated insert",
