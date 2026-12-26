@@ -2172,8 +2172,9 @@ function executeBuilt(builder: QueryBuilder): unknown {
   } else if (queryExecutorOperation !== null) {
     return queryExecutorOperation.queryExecutor(builder);
   } else if ((hooks & HookBits.onAfterBuild) !== 0) {
-    // Only many-to-many patches with join table extras, `updateMany()` and
-    // `patchMany()` have these hooks.
+    // Only many-to-many patches with join table extras, `updateMany()`,
+    // `patchMany()`, inserts of rows on SQLite and the pages of `cursorPage()`
+    // after the first have these hooks.
     return runKnexQueryAfterBuildHooks(builder);
   } else {
     return runKnexQuery(builder);
@@ -2249,10 +2250,21 @@ async function runAfterBuildHooksAndKnexQuery(builder: QueryBuilder): Promise<un
   let merged: unknown;
   let executed = false;
 
-  for (const _batch of batches) {
-    const result = await executeKnexQuery(builder);
-    merged = executed ? mergeBatchResults(merged, result) : result;
-    executed = true;
+  // A `for...of` that gives the generator of the batches the result so far.
+  const iterator = batches[Symbol.iterator]();
+  let batch = iterator.next();
+
+  try {
+    while (!batch.done) {
+      const result = await executeKnexQuery(builder);
+      merged = executed ? mergeBatchResults(merged, result) : result;
+      executed = true;
+      batch = iterator.next(merged);
+    }
+  } finally {
+    if (!batch.done) {
+      iterator.return?.();
+    }
   }
 
   return executed ? merged : executeKnexQuery(builder);

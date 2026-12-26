@@ -107,7 +107,7 @@ To let the client filter and sort the list too, see [filtering and sorting from 
 
 ## Cursor pagination
 
-[cursorPage](/api/query-builder/other-methods.html#cursorpage) pages by the values of the sort columns instead of an offset. It runs one query and no count, and a page far into the result is as fast as the first one. Use it for infinite scrolling, APIs and exports, where the user goes to the next page rather than to page 2500:
+[cursorPage](/api/query-builder/other-methods.html#cursorpage) pages by the values of the sort columns instead of an offset. It doesn't count the rows, and a page far into the result is as fast as the first one. Use it for infinite scrolling, APIs and exports, where the user goes to the next page rather than to page 2500:
 
 <!-- doc-test: run
 // A router that runs the route once, for the first page, and keeps what it
@@ -138,6 +138,8 @@ if (!Array.isArray(router.sent.movies) || router.sent.movies.length === 0) {
 -->
 
 The client passes `next` back as `after` until it is `null`. An invalid `after` throws a `ValidationError` with status code 400, so it becomes a 400 response like any other invalid input.
+
+The rows whose sort column is `null` are on a page too, first or last as the database sorts them. `orderBy('runtimeMinutes', 'desc', 'last')` puts them last on every database.
 
 Rows that are inserted or deleted between two requests don't shift the pages, as they do with an offset: no row is shown twice or skipped because another row was added before it.
 
