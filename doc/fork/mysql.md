@@ -209,6 +209,27 @@ await Person.query().insertGraph(people, { insertBatchSize: 1000 });
 - It must be a positive integer. `1` inserts one row per statement.
 - objection doesn't check the limits of the database. Postgres allows 65,535 bindings per statement, so the rows times the columns of a row must stay under that. MySQL and MariaDB limit the size of a statement with `max_allowed_packet`. SQLite allows 32,766 bindings, and 500 rows in a statement: knex writes the rows as a `select` of each row joined with `union all`, and a batch of more than 500 fails with `too many terms in compound SELECT`.
 
+### The batch size of graph updates
+
+`upsertGraph()` sends an update statement for each row that changes. The `updateBatchSize` option sets how many rows of a table one statement updates, on every database:
+
+```js
+// 40 reviews of the movie get a new rating: 1 update instead of 40.
+await Movie.query().upsertGraph({ id: 1, reviews }, { updateBatchSize: 500 });
+```
+
+The statement is the one of [patchMany()](/api/query-builder/mutate-methods.md#patchmany): ``update `reviews` set `rating` = case `id` when ? then ? when ? then ? else `rating` end where `reviews`.`id` in (?, ?)``.
+
+- The rows that get values for the same columns share a statement: reviews that change their `rating` and reviews that change their `text` go in two.
+- **The database chooses the order in which a statement updates its rows.** That matters for a unique key whose values move between rows, like the position in a list with `unique (listId, position)` when all of them move up by one: MySQL, MariaDB, PostgreSQL and SQLite check the key after each row, and the statement fails with a `UniqueViolationError` if a row gets a value that another row still has. With an update per row, in a transaction, the rows are updated in the order of the graph, so you can choose an order that works. That's why the default is 1.
+- A row is still updated by itself, whatever the option says, when a shared statement could do something else than its own update:
+  - its model has a `$beforeUpdate()`, `$afterUpdate()`, `beforeUpdate()` or `afterUpdate()` hook, which run for each row,
+  - its model or its query builder overrides `$query()`, `patch()`, `update()` or `findById()`, as the [optimistic lock plugin](/recipes/locking-and-concurrent-updates.md) does to check the version of each row,
+  - it has a SQL value, like `raw()` or `ref()`,
+  - it's the row of a `HasOneRelation`, `BelongsToOneRelation` or `ManyToManyRelation`, or is in two places of the graph,
+  - the query has `returning('*')`.
+- Each row is validated as before, and the rows of the shared statements before any row of the step is written.
+
 ### MariaDB reads the ids it can't compute with `RETURNING`
 
 MariaDB 10.5 and newer can return the rows of an insert, `INSERT ... RETURNING`, which MySQL can't. Since 4.10.0, objection uses it for the inserts whose ids the insert id doesn't give. It adds `returning` with the id columns, and the columns of `onConflict()`, unless the query has its own `returning()`:

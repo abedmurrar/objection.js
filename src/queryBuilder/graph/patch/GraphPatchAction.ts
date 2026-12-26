@@ -40,6 +40,51 @@ function isSlotNode(node: GraphNode): boolean {
   return !!relation?.isObjectionHasManyRelation && relation.isOneToOne();
 }
 
+// The update of a node's row, see `_prepareUpdate()`.
+interface NodeUpdate {
+  node: GraphNode;
+  shouldPatch: boolean;
+  // Finds the props to write, and returns whether there are any. Has already
+  // run, unless `waitsForHook`: then it runs after the update hooks.
+  handleUpdate: () => boolean;
+  waitsForHook: boolean;
+}
+
+// Whether the update query of the model does nothing that one query of many
+// rows would leave out. Update hooks run for each row, with its old values. A
+// plugin may override the methods that the row's own query calls, like the
+// `patch()` of the optimistic lock, which checks the row's version.
+function hasDefaultUpdateQuery(obj: GraphNode['obj']): boolean {
+  const Model = getModel();
+  const modelClass = obj.constructor;
+  const builder = modelClass.QueryBuilder.prototype;
+  const baseBuilder = Model.QueryBuilder.prototype;
+
+  return (
+    modelClass.beforeUpdate === Model.beforeUpdate &&
+    modelClass.afterUpdate === Model.afterUpdate &&
+    obj.$beforeUpdate === Model.prototype.$beforeUpdate &&
+    obj.$afterUpdate === Model.prototype.$afterUpdate &&
+    obj.$query === Model.prototype.$query &&
+    builder.patch === baseBuilder.patch &&
+    builder.update === baseBuilder.update &&
+    builder.findById === baseBuilder.findById
+  );
+}
+
+function hasQueryProps(obj: GraphNode['obj']): boolean {
+  return !!obj.$$queryProps || Object.keys(obj).some((prop) => isQueryProp(obj[prop]));
+}
+
+// The props that the update of a node writes, sorted. Read after the
+// validation, which adds the defaults of the schema to an `update`.
+function writtenProps({ obj, modelClass }: GraphNode): string[] {
+  const notWritten = [...(obj.$omitFromDatabaseJson() ?? []), ...modelClass.getRelationNames()];
+  return difference(Object.keys(obj), notWritten)
+    .filter((prop) => obj[prop] !== undefined)
+    .sort();
+}
+
 class GraphPatchAction extends GraphAction {
   declare nodes: GraphNode[];
 
@@ -65,10 +110,18 @@ class GraphPatchAction extends GraphAction {
       slotNodes.length === 0 ? this.nodes : this.nodes.filter((node) => !isSlotNode(node));
 
     try {
+      const concurrency = this._getConcurrency(builder, otherNodes);
+      const { batches, singleNodes } = this._splitIntoBatches(builder, otherNodes);
+
       return await Promise.all([
-        promiseUtils.map(otherNodes, (node: GraphNode) => this._runForNode(builder, node), {
-          concurrency: this._getConcurrency(builder, otherNodes),
-        }),
+        promiseUtils.map(
+          [...batches, ...singleNodes],
+          (item: NodeUpdate[] | GraphNode) =>
+            Array.isArray(item)
+              ? this._runForBatch(builder, item)
+              : this._runForNode(builder, item),
+          { concurrency },
+        ),
         promiseUtils.map(slotNodes, (node: GraphNode) => this._runForNode(builder, node), {
           concurrency: 1,
         }),
@@ -80,7 +133,117 @@ class GraphPatchAction extends GraphAction {
     }
   }
 
+  // With the `updateBatchSize` option, the rows of a table that get values for
+  // the same columns are updated together, by one `patchMany()`. Only rows that
+  // it writes like their own update would: the others stay in `singleNodes`.
+  _splitIntoBatches(
+    builder: QueryBuilder,
+    nodes: GraphNode[],
+  ): { batches: NodeUpdate[][]; singleNodes: GraphNode[] } {
+    if (
+      this.graphOptions.updateBatchSize() === 1 ||
+      // `returning('*')` sets the values of each row on its model.
+      builder.has(GraphAction.ReturningAllSelector)
+    ) {
+      return { batches: [], singleNodes: nodes };
+    }
+
+    const singleNodes: GraphNode[] = [];
+    const batches: NodeUpdate[][] = [];
+    const batchesByClass = new Map<GraphNode['modelClass'], Map<string, NodeUpdate[]>>();
+
+    for (const node of nodes) {
+      if (!this._canBeInBatch(node)) {
+        singleNodes.push(node);
+        continue;
+      }
+
+      const update = this._prepareUpdate(node);
+
+      if (update === null) {
+        continue;
+      }
+
+      let classBatches = batchesByClass.get(node.modelClass);
+
+      if (classBatches === undefined) {
+        classBatches = new Map();
+        batchesByClass.set(node.modelClass, classBatches);
+      }
+
+      // Rows with the same columns, so that no row's column is written with
+      // its own value: next to strings, the `case` of `patchMany()` would turn
+      // the value of a float column into a string first.
+      const key = JSON.stringify([update.shouldPatch, ...writtenProps(node)]);
+      const batch = classBatches.get(key);
+
+      if (batch === undefined) {
+        const newBatch = [update];
+        classBatches.set(key, newBatch);
+        batches.push(newBatch);
+      } else {
+        batch.push(update);
+      }
+    }
+
+    return { batches, singleNodes };
+  }
+
+  _canBeInBatch(node: GraphNode): boolean {
+    const relation = node.parentEdge?.relation;
+
+    return (
+      // The rows of other relations are updated through the relation, which
+      // may have a modifier or extras in the join table.
+      (!relation || !!relation.isObjectionHasManyRelation) &&
+      // Its key may be unique, so the order of the updates matters.
+      !isSlotNode(node) &&
+      !node.isReference &&
+      !node.isDbReference &&
+      node.obj.$hasId() &&
+      // A row in two places of the graph is updated for each.
+      this.graphData.keptPlacesOfRow(node).length === 1 &&
+      !hasQueryProps(node.obj) &&
+      hasDefaultUpdateQuery(node.obj)
+    );
+  }
+
+  async _runForBatch(builder: QueryBuilder, updates: NodeUpdate[]): Promise<unknown> {
+    if (updates.length === 1) {
+      return this._runUpdate(builder, updates[0]);
+    }
+
+    const { modelClass } = updates[0].node;
+    const idProps = modelClass.getIdPropertyArray();
+    const models = updates.map(({ node }) => {
+      // `patchMany()` finds the rows by the ids in their database json.
+      const omittedProps = node.obj.$omitFromDatabaseJson() ?? [];
+      restoreOmitFromDatabaseJson(node.obj, difference(omittedProps, idProps));
+      return node.obj;
+    });
+
+    const query = (modelClass.query() as QueryBuilder).childQueryOf(builder, INTERNAL_CHILD_QUERY);
+    const options = { batchSize: this.graphOptions.updateBatchSize() };
+    const result = await (updates[0].shouldPatch
+      ? query.patchMany(models, options)
+      : query.updateMany(models, options));
+
+    for (const { node } of updates) {
+      // The current models get the new values, as from the patch of `$query()`.
+      this.currentGraph.nodeForNode(node)?.obj.$set(node.obj);
+    }
+
+    return result;
+  }
+
   _runForNode(builder: QueryBuilder, node: GraphNode): Promise<unknown> | null {
+    const update = this._prepareUpdate(node);
+    return update === null ? null : this._runUpdate(builder, update);
+  }
+
+  // Finds out what to write to the row of `node`, and validates it. Returns
+  // `null` if there is nothing to write.
+  _prepareUpdate(node: GraphNode): NodeUpdate | null {
     const shouldPatch = this.graphOptions.shouldPatch(node);
     const shouldUpdate = this.graphOptions.shouldUpdate(node);
 
@@ -183,6 +346,13 @@ class GraphPatchAction extends GraphAction {
       patch: shouldPatch || !shouldUpdate,
     });
 
+    return { node, shouldPatch, handleUpdate, waitsForHook: hasBeforeUpdate };
+  }
+
+  _runUpdate(
+    builder: QueryBuilder,
+    { node, shouldPatch, handleUpdate, waitsForHook }: NodeUpdate,
+  ): Promise<unknown> {
     const updateBuilder: QueryBuilder = this._createBuilder(node)
       .childQueryOf(builder, INTERNAL_CHILD_QUERY)
       // The current graph was fetched through the relations, so the patched
@@ -190,7 +360,7 @@ class GraphPatchAction extends GraphAction {
       .internalOptions({ skipRelationFilter: true })
       .copyFrom(builder, GraphAction.ReturningAllSelector);
 
-    if (hasBeforeUpdate) {
+    if (waitsForHook) {
       updateBuilder.internalContext().runBefore.push((result, builder) => {
         // Call handleUpdate in the runBefore hook which runs after the
         // $beforeUpdate hook, allowing it to modify the object before the

@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- `upsertGraph()` takes an `updateBatchSize` option: how many rows of a table one update statement writes. The default stays 1, a statement per changed row, as a statement of many rows updates them in the database's order, which can break a unique key whose values move between rows. Rows whose own update could do more are still updated one at a time, like those of models with update hooks or of the optimistic lock plugin. See [the batch size of graph updates](/fork/mysql.md#the-batch-size-of-graph-updates).
+
 ### Internal
 
 - The manual `benchmark` workflow has a third script, `graph`, which times `insertGraph()` of a small graph on MySQL 8.4 against knex and lists its CPU time by package and by function (`bench/graph.js`), and `real-db` compares with mysql2 alone, and lists the statements that each query sends and its CPU time by package.
