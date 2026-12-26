@@ -7,6 +7,8 @@ name: benchmark
 #   (bench/real-db.js);
 # - graph: insertGraph() of a small graph on MySQL 8.4 against knex, with a CPU
 #   profile (bench/graph.js);
+# - in-lists: `where key in (...)` on MySQL 8.4 by the number of values, with
+#   old and new table statistics (bench/in-lists.js);
 # - cold: objection's own time for a query on the mocked knex, hot and after
 #   a pause, as after the answer of a database (bench/cold.js).
 #
@@ -28,7 +30,7 @@ on:
       script:
         description: The benchmark
         type: choice
-        options: [real-db, graph, cold]
+        options: [real-db, graph, in-lists, cold]
         default: real-db
       rounds:
         description: Rounds, each running base and then head

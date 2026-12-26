@@ -167,7 +167,6 @@ module.exports = (session) => {
 
         await expectGuard(() => Bound.query().patch({ name: fromBody }).where('id', 1), message);
         await expectGuard(() => Bound.query().findById(1).patch({ name: fromBody }), message);
-        await expectGuard(() => Bound.query().insert({ id: 2, name: fromBody }), message);
         await expectGuard(
           () =>
             Bound.query().patchMany([
@@ -183,10 +182,6 @@ module.exports = (session) => {
       it('throws for the conditions that knex does not check', async () => {
         const Bound = Item.bindKnex(knex);
 
-        await expectGuard(() => Bound.query().whereIn('name', [fromBody]), message);
-        await expectGuard(() => Bound.query().whereIn('name', ['a', fromBody]), message);
-        await expectGuard(() => Bound.query().whereNotIn('name', [fromBody]), message);
-        await expectGuard(() => Bound.query().findByIds([1, fromBody]), message);
         await expectGuard(() => Bound.query().whereBetween('id', [fromBody, 9]), message);
         await expectGuard(() => Bound.query().whereILike('name', fromBody), message);
         await expectGuard(
@@ -194,11 +189,33 @@ module.exports = (session) => {
           message,
         );
         await expectGuard(
-          () => Bound.query().where((query) => query.whereIn('name', [fromBody])),
+          () => Bound.query().where((query) => query.whereBetween('id', [1, fromBody])),
           message,
         );
-        await expectGuard(() => Bound.query().whereIn('name', [fromBody]).delete(), message);
-        await expectGuard(() => Bound.query().whereIn('name', [fromBody]).resultSize(), message);
+        await expectGuard(() => Bound.query().whereBetween('id', [1, fromBody]).delete(), message);
+        await expectGuard(
+          () => Bound.query().whereBetween('id', [1, fromBody]).resultSize(),
+          message,
+        );
+        await expectGuard(() => Bound.query().select(raw('? + ? as x', [1, fromBody])), message);
+      });
+
+      it('runs inserts and lists, whose objects knex writes as JSON', async () => {
+        const Bound = Item.bindKnex(knex);
+        const idsOf = async (query) => (await query).map((it) => it.id);
+
+        await Bound.query().insert({ id: 2, name: fromBody });
+
+        try {
+          expect(await session.knex('pg_item').where('id', 2).first('name')).to.eql({
+            name: JSON.stringify(fromBody),
+          });
+          expect(await idsOf(Bound.query().whereIn('name', [fromBody]))).to.eql([2]);
+          expect(await idsOf(Bound.query().whereNotIn('name', [fromBody]))).to.eql([1]);
+          expect(await idsOf(Bound.query().findByIds([1, fromBody]))).to.eql([1]);
+        } finally {
+          await session.knex('pg_item').where('id', 2).delete();
+        }
       });
 
       it('throws in a transaction', async () => {
@@ -236,10 +253,15 @@ module.exports = (session) => {
         stringifying.client.connectionSettings.stringifyObjects = true;
 
         try {
-          const rows = await Item.query(stringifying).whereIn('name', [fromBody, 'a']);
-          expect(rows.map((it) => it.id)).to.eql([1]);
+          const query = Item.query(stringifying).patch({ name: fromBody }).where('id', 1);
+          expect(await query).to.equal(1);
+          // The object as a string, and no other column.
+          expect(await session.knex('pg_item').select('id', 'name')).to.eql([
+            { id: 1, name: '[object Object]' },
+          ]);
         } finally {
           await stringifying.destroy();
+          await session.knex('pg_item').where('id', 1).update({ name: 'a' });
         }
       });
     });
