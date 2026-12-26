@@ -460,6 +460,16 @@ What breaks or changes, checked with knex 3.3.0 and mysql2 3.24:
 - **`connection` and `connectionPool` can't be used together.** knex throws: `'connectionPool' and 'connection' are mutually exclusive`.
 - **knex 3.3.0 or newer is required.**
 
+## INVISIBLE columns
+
+MySQL 8.0.23+ and MariaDB 10.3+ have `INVISIBLE` columns, which `select *` leaves out. A column is often made invisible to keep it out of the rows, like a password hash:
+
+```sql
+alter table people add passwordHash varchar(100) invisible;
+```
+
+`findById()`, `withGraphFetched()` and the other queries that select `*` leave the column out, and `select('passwordHash')` reads it. `withGraphJoined()` selects the columns of each table by name, from the [table metadata](/api/model/static-methods.md#static-fetchtablemetadata), which knex's `columnInfo()` gives with the invisible ones, so until 5.14 a joined graph returned them. The metadata leaves them out now, with one more query for each table, once. `columnInfo()` still lists them, as in knex.
+
 ## MariaDB
 
 The MySQL features work on MariaDB too. They are tested on MariaDB 10.6, 11.4 and 13.1.

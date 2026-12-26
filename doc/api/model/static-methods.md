@@ -1265,6 +1265,8 @@ const metadata = await Person.fetchTableMetadata(opt);
 
 Fetches and caches the table metadata.
 
+The columns are those that `select *` returns. On MySQL 8.0.23+ and MariaDB 10.3+, the `INVISIBLE` columns are left out since 5.14, so a joined graph doesn't return a column that was made invisible to keep it out of the rows, like a password hash. They take one more query there, once for each table. Before 5.14, `withGraphJoined()` selected them.
+
 Most of the time objection doesn't need this metadata, but some methods like [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) do. This method is called by objection when the metadata is needed. The result is cached and after the first call the cached promise is returned and no queries are executed.
 
 Because objection uses this on demand, the first query that needs this information can have unpredicable performance. If that's a problem, you can call this method for each of your models during your app's startup.

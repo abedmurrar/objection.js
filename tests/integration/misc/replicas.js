@@ -115,9 +115,10 @@ module.exports = (session) => {
 
         // withGraphJoined() reads the columns of the tables first, once, from
         // the primary: a replica behind a migration would miss new columns.
+        // MySQL and MariaDB read the INVISIBLE columns of each table too.
         queries = [];
         const joined = await Owner.query().withGraphJoined('pets').orderBy('rep_owner.id');
-        expect(ran()).to.eql(['P', 'P', 'R1']);
+        expect(ran()).to.eql(session.isMySql() ? ['P', 'P', 'P', 'P', 'R1'] : ['P', 'P', 'R1']);
 
         queries = [];
         await Owner.query().withGraphJoined('pets');

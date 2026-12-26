@@ -18,13 +18,18 @@ interface KnexClientLike {
   connectionSettings?: { jsonStrings?: unknown };
   acquireConnection?: () => Promise<unknown>;
   releaseConnection?: (connection: unknown) => unknown;
+  // The `wrapIdentifier` of the knex config, applied to a name.
+  customWrapIdentifier?: (value: string, origImpl: (value: string) => string) => string;
+  // The database of the connection settings, which knex's mysql clients read
+  // the columns of a table from.
+  database?: () => unknown;
 }
 
 // The parts of a knex instance that are read here. Anything can be passed in,
 // and the functions check what they read.
 interface KnexLike {
   client?: KnexClientLike;
-  raw?: (sql: string) => PromiseLike<unknown>;
+  raw?: (sql: string, bindings?: unknown[]) => PromiseLike<unknown>;
 }
 
 // The parts of knex builders and raws that are read here.
@@ -364,6 +369,47 @@ async function findMySqlServer(knex: KnexLike): Promise<MySqlServer | null> {
   return { mariaDb: /mariadb/i.test(versionString), version: versionString };
 }
 
+// The names of the INVISIBLE columns of a table on MySQL 8.0.23+ and MariaDB
+// 10.3+, as the database names them. `select *` leaves them out, and so must a
+// query that lists the columns of the table, like the one of
+// `withGraphJoined()`: a column is made invisible to keep it out of the rows,
+// like a password hash. knex's `columnInfo()` lists them with the others. Read
+// from `information_schema` with the table and the database that
+// `columnInfo()` uses.
+async function invisibleMySqlColumns(knex: KnexLike, table: string): Promise<Set<string>> {
+  if (!isMySql(knex) || !isKnexMySqlClient(knex)) {
+    return new Set();
+  }
+
+  const client = knex.client!;
+  const tableName = client.customWrapIdentifier
+    ? client.customWrapIdentifier(table, (value) => value)
+    : table;
+  const database = client.database ? client.database() : undefined;
+
+  const result = await knex.raw!(
+    'select column_name as name from information_schema.columns ' +
+      "where table_name = ? and table_schema = coalesce(?, database()) and extra like '%INVISIBLE%'",
+    [tableName, database ?? null],
+  );
+
+  // mysql and mysql2 resolve raw queries with [rows, fields].
+  const rows = Array.isArray(result) && Array.isArray(result[0]) ? result[0] : result;
+  const names = new Set<string>();
+
+  if (Array.isArray(rows)) {
+    for (const row of rows as Array<{ name?: unknown; NAME?: unknown }>) {
+      const name = row?.name ?? row?.NAME;
+
+      if (typeof name === 'string') {
+        names.add(name);
+      }
+    }
+  }
+
+  return names;
+}
+
 function isKnexMySqlClient(knex: KnexLike): boolean {
   return typeof knex.client!.checkVersion === 'function' && typeof knex.raw === 'function';
 }
@@ -461,6 +507,7 @@ export {
   isMySqlServerUnknown,
   driverParsesJson,
   learnMySqlServer,
+  invisibleMySqlColumns,
   isSqlite,
   isMsSql,
   isOracle,
