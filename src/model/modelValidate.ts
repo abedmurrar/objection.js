@@ -15,7 +15,13 @@ function validate(
   const keptRelations: string[] = [];
   const validatingModelInstance = inputJson && inputJson.$isObjectionModel;
 
-  if (options.skipValidation || hasNothingToValidate(model)) {
+  if (options.skipValidation) {
+    return json;
+  }
+
+  // Only asked for a model instance, as other json isn't copied: the question
+  // costs a little for each model that has something to validate.
+  if (validatingModelInstance && hasNothingToValidate(model)) {
     return json;
   }
 
