@@ -1,8 +1,11 @@
 import { KnexOperation } from './KnexOperation';
-import { isEmpty, isPlainObject } from '../../utils/objectUtils';
-import type { QueryBuilder } from './types';
+import type { KnexBuilder, QueryBuilder } from './types';
 
-type JoinCallback = (this: unknown, join: { clauses?: unknown[] }) => unknown;
+// The part of knex's query builder that holds the joins. knex has no public
+// way to read them.
+interface KnexStatements {
+  _statements?: { clauses?: unknown[] }[];
+}
 
 // `join(table, conditions)` and its variants. knex writes a join whose
 // conditions are empty, like `{}` or a callback that adds none, without an
@@ -11,37 +14,26 @@ type JoinCallback = (this: unknown, join: { clauses?: unknown[] }) => unknown;
 // changed every row. postgres rejects it. `join(table)` without conditions
 // stays as it is, as its table can be raw SQL that has them.
 class JoinOperation extends KnexOperation {
-  getKnexArgs(builder: QueryBuilder): unknown[] {
-    const args = super.getKnexArgs(builder);
+  // The check looks at the join that knex added. Wrapping the callback, to look
+  // when it returns, made more objects survive V8's garbage collections:
+  // `withGraphFetched()` of 100 rows took up to 33% more CPU instructions.
+  onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
+    const result = super.onBuildKnex(knexBuilder, builder);
 
-    if (args.length < 2) {
-      return args;
-    }
-
-    const conditions = args[1];
-
-    if (typeof conditions === 'function') {
+    if ((this.args as unknown[]).length > 1 && lastJoinIsEmpty(result)) {
       const name = this.name as string;
-
-      args[1] = function (this: unknown, join: { clauses?: unknown[] }) {
-        (conditions as JoinCallback).call(this, join);
-
-        if (join.clauses?.length === 0) {
-          throw noConditionsError(name);
-        }
-      };
-    } else if (!conditions || (isPlainObject(conditions) && isEmpty(conditions))) {
-      throw noConditionsError(this.name as string);
+      throw new Error(
+        `${name}(): the join has no conditions, so it would join every row with every row. Add one, or use crossJoin().`,
+      );
     }
 
-    return args;
+    return result;
   }
 }
 
-function noConditionsError(name: string): Error {
-  return new Error(
-    `${name}(): the join has no conditions, so it would join every row with every row. Add one, or use crossJoin().`,
-  );
+function lastJoinIsEmpty(knexBuilder: KnexBuilder): boolean {
+  const statements = (knexBuilder as KnexStatements)._statements;
+  return statements?.[statements.length - 1]?.clauses?.length === 0;
 }
 
 export { JoinOperation };
