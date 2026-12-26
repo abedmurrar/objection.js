@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Docs
+
+- [Compared with other ORMs](/fork/performance.md#compared-with-other-orms) has the results of 5.14.0, from 5 rounds on MySQL 8.4 against the same versions of the other contenders as the run of 5.2.5. The fork found a row by id 9% faster than objection.js 3.1.5 and in 1.26 times knex's time, and was again the fastest ORM at finds and at eager loading.
+
 ## 5.14.1 (2026-12-26)
 
 ### Security
