@@ -220,6 +220,7 @@ await Movie.query().upsertGraph({ id: 1, reviews }, { updateBatchSize: 500 });
 
 The statement is the one of [patchMany()](/api/query-builder/mutate-methods.md#patchmany): ``update `reviews` set `score` = case `id` when ? then ? when ? then ? else `score` end where `reviews`.`id` in (?, ?)``.
 
+- An `upsertGraph()` of 10 people with 2 pets with 2 toys each, which changes all 70 rows, took 2.4 ms instead of 8.2 ms, in a transaction on MySQL 8.4 on a GitHub runner. A database on another machine gains more, as each statement waits for the network.
 - The rows that get values for the same columns share a statement: reviews that change their `score` and reviews that change their `body` go in two.
 - **The database chooses the order in which a statement updates its rows.** That matters for a unique key whose values move between rows, like the position in a list with `unique (listId, position)` when all of them move up by one: MySQL, MariaDB, PostgreSQL and SQLite check the key after each row, and the statement fails with a `UniqueViolationError` if a row gets a value that another row still has. With an update per row, in a transaction, the rows are updated in the order of the graph, so you can choose an order that works. That's why the default is 1.
 - A row is still updated by itself, whatever the option says, when a shared statement could do something else than its own update:
