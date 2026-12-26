@@ -1,4 +1,5 @@
 const expect = require('expect.js');
+const Knex = require('knex');
 const { Model, DBError, transaction } = require('../..');
 
 module.exports = (session) => {
@@ -146,6 +147,78 @@ module.exports = (session) => {
 
       const models = await Model1.query();
       expect(models).to.have.length(5);
+    });
+
+    describe('closed while the query waits for a connection', () => {
+      let knex;
+      let queries;
+
+      beforeEach(async () => {
+        const config = session.opt.knexConfig;
+        knex = Knex({
+          ...config,
+          pool: { ...config.pool, min: 0, max: 1 },
+          acquireConnectionTimeout: 3000,
+        });
+        // Objection learns the version of the server from the first query.
+        await Model1.query(knex).resultSize();
+        queries = [];
+        knex.on('query', ({ sql }) => queries.push(sql));
+      });
+
+      afterEach(() => knex.destroy());
+
+      const settled = (promise) =>
+        promise.then(
+          (value) => ({ value }),
+          (error) => ({ error }),
+        );
+
+      // Fails after 3 seconds when the connection is lost.
+      async function expectFree() {
+        await knex.raw('select 1 as one');
+        expect(queries.filter((sql) => /Model1/.test(sql))).to.eql([]);
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(knex.client.pool.numUsed()).to.equal(0);
+      }
+
+      it('should release the connection when the signal is aborted', async () => {
+        const trx = await knex.transaction();
+        const controller = new AbortController();
+        const reason = new Error('the client is gone');
+        const rows = Model1.query(knex).signal(controller.signal).stream();
+        const first = settled(rows.next());
+        await new Promise((resolve) => setTimeout(resolve, 50));
+
+        controller.abort(reason);
+        expect((await first).error).to.be(reason);
+        await trx.rollback();
+
+        await expectFree();
+        expect(await rows.next()).to.eql({ value: undefined, done: true });
+      });
+
+      it('should release the connection when the loop ends', async () => {
+        const trx = await knex.transaction();
+        const rows = Model1.query(knex).stream();
+        const first = settled(rows.next());
+        await new Promise((resolve) => setTimeout(resolve, 50));
+
+        await rows.return();
+        expect((await first).value).to.eql({ value: undefined, done: true });
+        await trx.rollback();
+
+        await expectFree();
+      });
+
+      it('should release the connection when the loop ends while the query starts', async () => {
+        const rows = Model1.query(knex).stream();
+        const first = settled(rows.next());
+        await rows.return();
+
+        expect((await first).value).to.eql({ value: undefined, done: true });
+        await expectFree();
+      });
     });
 
     it('should stream in a transaction', async () => {
