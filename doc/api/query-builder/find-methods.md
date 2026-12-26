@@ -892,7 +892,7 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#where)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#wherelike)
 
-A case-sensitive LIKE. On MySQL and MariaDB, objection writes it with `collate utf8mb4_bin`, which works with a utf8mb4 connection, where knex's `COLLATE utf8_bin` fails. See [whereLike() on MySQL and MariaDB](/fork/knex.md#wherelike-on-mysql-and-mariadb). On SQLite, `LIKE` ignores the case of ASCII letters.
+A case-sensitive LIKE. On MySQL and MariaDB, objection writes it with `collate utf8mb4_bin`, which works with a utf8mb4 connection, where knex's `COLLATE utf8_bin` fails. See [whereLike() on MySQL and MariaDB](/fork/knex.md#wherelike-on-mysql-and-mariadb). On SQLite, where `LIKE` ignores the case of ASCII letters, objection writes a `GLOB` with the pattern turned into a GLOB pattern. See [whereLike() on SQLite](/fork/knex.md#wherelike-on-sqlite).
 
 ##### Return value
 
@@ -1607,6 +1607,12 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#jsonremove)
 ## whereJsonObject()
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#wherejsonobject)
+
+```js
+const movies = await Movie.query().whereJsonObject('metadata', { lang: 'fr', year: 2005 });
+```
+
+On PostgreSQL (with `jsonb`) and SQLite it finds the rows whose JSON is the same value: the same keys in any order, and arrays with the same items in the same order. On MySQL and MariaDB, knex compiles `json_contains()`, which also finds the objects that have more keys, like `{ "year": 2005, "lang": "fr", "studio": "x" }`; use [whereJsonSupersetOf](#wherejsonsupersetof) to say that on every database. knex compares the JSON as text on SQLite, where the same object with its keys in another order didn't match, so objection writes the comparison there. See [On SQLite](/api/types/#on-sqlite).
 
 ##### Return value
 

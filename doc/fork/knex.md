@@ -306,10 +306,23 @@ objection writes the pattern converted to utf8mb4, compared in utf8mb4's binary 
 ```js
 await Movie.query().whereLike('title', 'Star%');
 // MySQL and MariaDB: where `title` like convert(? using utf8mb4) collate utf8mb4_bin
-// postgres and SQLite, as before: where "title" like $1
+// postgres, as before: where "title" like $1
 ```
 
-It stays case-sensitive, and `_` still matches one character, like `é`, which takes two bytes in utf8mb4. `andWhereLike()` and `orWhereLike()` are the same, also in a `where()` group and a subquery. `whereILike()` was already right. On SQLite, `LIKE` ignores the case of ASCII letters, so `whereLike()` matches `alice` to `Alice` there.
+It stays case-sensitive, and `_` still matches one character, like `é`, which takes two bytes in utf8mb4. `andWhereLike()` and `orWhereLike()` are the same, also in a `where()` group and a subquery. `whereILike()` was already right.
+
+## whereLike() on SQLite
+
+knex writes `whereLike()` and `whereILike()` the same way on SQLite, as a `LIKE`, and SQLite's `LIKE` ignores the case of ASCII letters. So `whereLike('title', 'alice')` also found `Alice`, unlike on the other databases.
+
+Since 5.16.0, objection writes `whereLike()` on SQLite as a `GLOB`, which is case-sensitive, with the pattern turned into a GLOB pattern: `%` becomes `*`, `_` becomes `?`, and a `*`, `?` or `[` of the pattern goes in brackets, where GLOB reads it as itself:
+
+```js
+await Movie.query().whereLike('title', 'Star_W%');
+// SQLite: where `title` glob ?   with 'Star?W*'
+```
+
+`_` still matches one character, also a letter like `é`, and a pattern from a column, like `whereLike('title', ref('pattern'))`, is turned into a GLOB pattern in the SQL. Neither has an escape character, as knex adds no `ESCAPE`. `andWhereLike()` and `orWhereLike()` are the same, and `whereILike()` stays knex's `LIKE`, which ignores case. An index on the column can serve a GLOB with a fixed start, like `'Star*'`, which a `LIKE` that ignores case can't use unless the column is `COLLATE NOCASE`. See [whereLike() is case-sensitive on SQLite](./breaking-changes.md#wherelike-is-case-sensitive-on-sqlite).
 
 ## Full outer joins on MySQL and MariaDB
 

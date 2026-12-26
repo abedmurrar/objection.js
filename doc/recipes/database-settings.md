@@ -11,7 +11,7 @@ The same query can return other values, or fail, with other settings of the data
 | Milliseconds in a `DATETIME` without precision | MySQL rounds them, MariaDB cuts them | kept | kept |
 | `fn.now()` | the server's time | the server's time, with microseconds | `'2026-12-25 22:12:56'`, UTC, whole seconds |
 | Foreign keys | checked | checked | not checked with `sqlite3`, checked with `better-sqlite3` |
-| Case in `whereLike()` | compared | compared | not compared for ASCII letters |
+| Case in `whereLike()` | compared | compared | compared since 5.16.0, before that not for ASCII letters |
 
 ## MySQL and MariaDB
 
@@ -102,18 +102,21 @@ if (typeof ada !== 'undefined') {
 
 `fn.now()` and `CURRENT_TIMESTAMP` are text instead, like `'2026-12-25 22:12:56'`, in UTC and whole seconds. A column that gets both holds numbers and strings, which don't compare with each other. Write one kind: `Date` values, or strings in the format of `CURRENT_TIMESTAMP`.
 
-- **`whereLike()` ignores case** for ASCII letters, as SQLite's `LIKE` does, where the other databases compare it:
+- **`LIKE` ignores case** for ASCII letters, in raw SQL and in `whereILike()`. `whereLike()` compares the case since 5.16.0, as it does on the other databases: see [whereLike() on SQLite](/fork/knex.md#wherelike-on-sqlite).
 
 <!-- doc-test: only sqlite -->
 
 ```js
-// [ 'Ada' ] on SQLite.
-const names = await Person.query().whereLike('name', 'ada').select('name');
+// [ 'Ada' ]
+const ignoringCase = await Person.query().whereILike('name', 'ada').select('name');
+// []
+const comparingCase = await Person.query().whereLike('name', 'ada').select('name');
 ```
 
 <!-- doc-test: run
-if (typeof names !== 'undefined') {
-  require('node:assert/strict').deepEqual(names.map((it) => it.name), ['Ada']);
+if (typeof ignoringCase !== 'undefined') {
+  require('node:assert/strict').deepEqual(ignoringCase.map((it) => it.name), ['Ada']);
+  require('node:assert/strict').deepEqual(comparingCase, []);
 }
 -->
 

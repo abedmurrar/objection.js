@@ -4,9 +4,20 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.16.0 (2026-12-26)
+
+### Behaviour changes
+
+- [whereLike()](/api/query-builder/find-methods.md#wherelike), `andWhereLike()` and `orWhereLike()` are case-sensitive on SQLite, as on the other databases and as knex documents them. knex wrote them as a `LIKE`, which ignores the case of ASCII letters on SQLite, so `whereLike('name', 'alice%')` also found `Alice`. objection writes a `GLOB` there, with `%` and `_` turned into `*` and `?`, and a `*`, `?` or `[` of the pattern in brackets. Use `whereILike()` to find a value in any case, as before. See [whereLike() is case-sensitive on SQLite](/fork/breaking-changes.md#wherelike-is-case-sensitive-on-sqlite).
+- `fn.now(precision)` keeps a precision of 1 to 3 on SQLite, from `strftime('%Y-%m-%d %H:%M:%f', 'now')`, like `'2026-11-12 09:30:00.123'`, and throws for 4 to 6, which SQLite can't give. SQLite dropped any precision before and gave whole seconds, so `fn.now(3)` lost its milliseconds without a word. `fn.now()` without a precision is `CURRENT_TIMESTAMP` there, to the second, as before. See [fn.now() with more than 3 digits throws on SQLite](/fork/breaking-changes.md#fn-now-with-more-than-3-digits-throws-on-sqlite).
+
 ### Features
 
 - `immediate: true` in the config of a transaction starts it with `BEGIN IMMEDIATE` on SQLite, instead of knex's `BEGIN`. A transaction that read and then wrote failed with `SQLITE_BUSY` at once when another connection wrote in between; now it takes the write lock at the start, and waits for the other writer up to the driver's busy timeout. Every way to start a transaction takes it. It throws on the other databases and in a transaction in a transaction. See [Immediate transactions on SQLite](/guide/transactions.md#immediate-transactions-on-sqlite).
+
+### Fixes
+
+- [whereJsonObject()](/api/query-builder/find-methods.md#wherejsonobject) on SQLite compares the JSON by value, as postgres does: the same keys in any order, and arrays with the same items in the same order. knex compared it as text, so `whereJsonObject('meta', { lang: 'fr', year: 2005 })` didn't find `{"year":2005,"lang":"fr"}`, without an error. `whereNotJsonObject()` found every row, and now finds the other values. Every row that matched before still matches. MySQL and MariaDB are knex's `json_contains()`, which also finds objects with more keys. See [On SQLite](/api/types/#on-sqlite).
 
 ## 5.15.1 (2026-12-26)
 

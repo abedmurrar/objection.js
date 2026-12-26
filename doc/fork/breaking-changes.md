@@ -55,6 +55,31 @@ await Person.query().deleteById(null);
 
 Code that relied on `undefined` for a `null` id checks the id first. `findByIds()` still leaves out a `null` of its list, as it can't match a row.
 
+## whereLike() is case-sensitive on SQLite
+
+Since 5.16.0, [whereLike()](/api/query-builder/find-methods.md#wherelike) is case-sensitive on SQLite, as on the other databases and as knex documents it. knex wrote it as a `LIKE`, which ignores the case of ASCII letters on SQLite, so `whereLike('name', 'alice%')` also found `Alice`. objection writes a `GLOB` with the same pattern there now. To find a value in any case, use [whereILike()](/api/query-builder/find-methods.md#whereilike):
+
+```js
+// before, on SQLite: also Alice
+await Person.query().whereLike('name', 'alice%');
+// the same rows as before
+await Person.query().whereILike('name', 'alice%');
+```
+
+See [whereLike() on SQLite](./knex.md#wherelike-on-sqlite).
+
+## fn.now() with more than 3 digits throws on SQLite
+
+Since 5.16.0, `fn.now(precision)` keeps a precision of 1 to 3 on SQLite, like `'2026-11-12 09:30:00.123'` for `fn.now(3)`, and throws for 4 to 6, which SQLite can't give. Before, SQLite dropped any precision and gave whole seconds. `fn.now()` without a precision is `CURRENT_TIMESTAMP` there, to the second, as before:
+
+```js
+fn.now(6); // on SQLite: throws "fn.now(6): SQLite keeps at most 3 fractional digits of a time."
+fn.now(3); // on SQLite: strftime('%Y-%m-%d %H:%M:%f', 'now')
+fn.now(); //  on SQLite: CURRENT_TIMESTAMP, as before
+```
+
+See [fn.now()](/api/objection/#fn).
+
 ## A limit that isn't a number is an error
 
 knex reads the value of `limit()` and `offset()` with `parseInt()`, and leaves out one that isn't a number with only a warning, "A valid integer must be provided to limit". `page()` and `range()` compute their limit and offset from their arguments, so they lost both:
