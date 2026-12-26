@@ -9,6 +9,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - A model without a `jsonSchema` isn't copied to be validated any more when nothing would see the copy: no `$beforeValidate()`, `$afterValidate()` or `$set()` of its own, and the default validator. `insertGraph()` and `upsertGraph()` made a deep copy of every JSON value of each model for it. The models they return now hold the JSON objects that you gave, as `insert()` returns them, instead of copies.
 - Inserts, updates and deletes don't get the default `select table.*` of finds, which knex never wrote into their SQL.
 
+### Internal
+
+- The manual `benchmark` workflow has a third script, `graph`, which times `insertGraph()` of a small graph on MySQL 8.4 against knex and lists its CPU time by package and by function (`bench/graph.js`), and `real-db` compares with mysql2 alone, and lists the statements that each query sends and its CPU time by package.
+
+### Docs
+
+- [Next to knex on a real database](/fork/performance.md#next-to-knex-on-a-real-database): what objection adds to a find, a delete and an `insertGraph()` on MySQL 8.4, with and without the SQL cache.
+
 ## 5.16.0 (2026-12-26)
 
 ### Behaviour changes

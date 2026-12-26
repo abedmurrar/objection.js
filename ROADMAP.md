@@ -31,19 +31,11 @@ Shipped on 2026-12-25: cancelling queries with an `AbortSignal`, `signal()` in 5
 
 ## Fixes
 
-Fixes 1 to 25 shipped; see the changelog. Fixes 22 to 25 came from the knex issues opened since the last check that pass through objection, and shipped in 5.14.1 (#365 to #368): the `nulls` of `orderBy()`, named bindings of raw SQL, empty `havingIn()` lists, and a `?` in a name with older MySQL drivers.
+Fixes 1 to 29 shipped; see the changelog. Fixes 22 to 25 came from the knex issues opened since the last check that pass through objection, and shipped in 5.14.1 (#365 to #368): the `nulls` of `orderBy()`, named bindings of raw SQL, empty `havingIn()` lists, and a `?` in a name with older MySQL drivers. Fixes 26 to 28 came from the rows of the database checks that hadn't shipped, and shipped in 5.16.0 (#375 to #377): `whereJsonObject()`, `whereLike()` and `fn.now(precision)` on SQLite. Fix 29, a `?` in a name on PostgreSQL, was found by Tests 1 and shipped in 5.15.1 (#374); [knex #6632](https://github.com/knex/knex/issues/6632) is knex's open issue about a `?` in a name.
 
 Not reachable through objection: [knex #6629](https://github.com/knex/knex/issues/6629), the directions of knex's `rowNumber()` and `rank()`, which objection's builder doesn't have; the fork's `over()` takes only `asc` and `desc`.
 
 To report to knex, with the maintainer's OK: `orderBy(column, direction, 'first' | 'last')` dropping the sort on the column on MySQL, MariaDB and SQLite, `forShare().skipLocked()` compiling `lock in share mode skip locked` on MySQL, `delete().returning()` giving a count on SQLite, `fullOuterJoin()` compiling on MySQL and MariaDB, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, `whereJsonObject()` comparing JSON as text on SQLite, and a `?` in a name becoming `$1` on PostgreSQL.
-
-New fixes, from the rows of the database checks that hadn't shipped, reproduced on main after 5.14.1:
-
-- `[~]` **Fix 26: `whereJsonObject()` on SQLite compares the JSON as text.** In review: it compares by value there, as postgres does with `jsonb`, so every row that matched before still matches. knex compiles `` `meta` = '{"year":2005,"lang":"fr"}' ``, so a stored object with its keys in another order doesn't match, without an error. MySQL compiles `json_contains()`, which matches. Throw on SQLite with a pointer to the methods that work, or compare key by key with `json_extract()`; decide in the pull request. Size: small. Checked: reproduced on SQLite 3.50.
-- `[~]` **Fix 27: `whereLike()` ignores case on SQLite.** In review: a `GLOB` with the pattern turned into a GLOB pattern, in a minor release with a Behaviour changes entry, as the fork documented the old results. knex compiles `whereLike()` and `whereILike()` to the same `like`, and SQLite's `LIKE` ignores the case of ASCII letters, so `whereLike('name', 'a')` matches `'A'`. MySQL compiles a binary collation and doesn't. Compile `glob` with the pattern translated and escaped, or `like` with `instr()`, so that `whereLike()` is case-sensitive on every database. Size: small to medium. Checked: reproduced on SQLite and MySQL 8.4.
-- `[~]` **Fix 28: `fn.now(precision)` drops the precision on SQLite.** In review: a precision of 1 to 3 is kept, 4 to 6 throws, and `fn.now()` stays whole seconds, in a minor release with a Behaviour changes entry. It compiles `CURRENT_TIMESTAMP`, in whole seconds, while MySQL compiles `CURRENT_TIMESTAMP(3)`. Compile `strftime('%Y-%m-%d %H:%M:%f', 'now')` for a precision of 1 to 3, and throw above 3, which SQLite can't give. Size: small. Checked: reproduced on SQLite.
-
-- `[~]` **Fix 29: a `?` in a name becomes `$1` on PostgreSQL.** In review: the knex client quotes a name with a `?` as `"a\?b"`, which knex sends as `"a?b"`. knex numbers every `?` of the SQL before it sends it, also one inside a quoted name, so `select('name as a?b')` gives the key `a$1b`, and with a `where` the query fails with `could not determine data type of parameter $1`. The schema builder does the same, so `table.string('a?b')` makes a column `a$1b`. It fails safely: the `$1` stays inside the quotes, and a shifted placeholder makes PostgreSQL refuse the query, so no value lands in the wrong place. Leave the `?` of a name alone when knex numbers the placeholders, and report it to knex. Size: small to medium. Checked: reproduced on PostgreSQL 18.6 with knex 3.3.0, found by Tests 1.
 
 Known and left as they are, the same as upstream:
 
@@ -55,13 +47,9 @@ To decide, as it changes what upstream code gets:
 
 - `[ ]` **`whereJsonObject()` on MySQL and MariaDB finds objects with more keys.** knex compiles `json_contains(column, value)`, so `whereJsonObject('meta', { year: 2005 })` finds `{"year":2005,"lang":"fr"}`, which postgres and SQLite don't. `column = cast(? as json)` compares by value on MySQL and MariaDB, like the others, but code that relies on the containment would find fewer rows. Size: small. Checked: run on MySQL 8.4, PostgreSQL 18.6 and SQLite on 2026-12-26.
 
-- `[~]` **`findById(null)` and `deleteById(null)` run `where id = NULL`**, which matches no row, so `findById(null)` resolves to `undefined` without a word. `undefined` throws already. Throwing for `null` too would catch an id that a request left out, but code that relies on `undefined` would break. Size: small. Checked: reproduced on MySQL 8.4. Decided on 2026-12-26: it throws, in a minor release with a Behaviour changes entry.
-
 ## Features
 
-Features 1 to 14 shipped; see the changelog.
-
-- `[~]` **Feature 15: immediate transactions on SQLite.** In review: `{ immediate: true }`. knex always sends `BEGIN`, a deferred transaction. One that reads and then writes fails with `SQLITE_BUSY` when another connection wrote in between, and waiting doesn't help. `BEGIN IMMEDIATE` takes the write lock at the start. An option of `transaction()`, like `{ immediate: true }`, next to `isolationLevel` and `attempts`; check first how knex lets the first statement change. Size: medium. Checked: read in knex's `sqlite-transaction.js`, not run.
+Features 1 to 15 shipped; see the changelog.
 
 Looked at on 2026-12-25 and left out, so they aren't looked at again:
 
@@ -98,8 +86,7 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 
 From the comparison of 5.14.0 with other ORMs:
 
-- `[ ]` **Optimization 11: the time of a small query above knex's on a real database.** A find by id took 188.3 µs against knex's 149.4 µs, and a delete by id 162.9 µs against 127.3 µs: about 37 µs more each, while objection's own work for a find by id on a mocked database is about 9 µs. drizzle-orm deleted a row by id in 136.5 µs. Find where the other 28 µs go on MySQL: promise hops between the hooks, the connection from the pool, the driver's options, or the garbage of each query. Size: medium. Checked: measured on 2026-12-26.
-- `[ ]` **Optimization 12: `insertGraph()` of a small graph.** A person with 2 pets with 2 toys each, in a transaction, took 4.83 ms against knex's 4.31 ms, though the fork sends 3 inserts, one per table, where the knex code sends 5. The `select version()` and `select @@auto_increment_increment` it also sends run once per knex instance. So the 0.5 ms is objection's own work for 7 models: profile it. drizzle-orm took 4.54 ms and mikro-orm 4.56 ms. Size: medium. Checked: measured, statements counted on MySQL 8.4.
+- `[~]` **Optimization 12: `insertGraph()` of a small graph.** In review (#382): it skips the copy that validated a model without a `jsonSchema`, and the default select of a write. A person with 2 pets with 2 toys each, in a transaction, takes 1.14 ms on a GitHub runner with MySQL 8.4, against 0.86 to 0.97 ms for knex with the same 3 inserts. objection's own functions take 130 µs of it, spread thinly: none of them takes more than 5 µs of its own. Checked: `bench/graph.js` in the benchmark workflow, with a CPU profile, 2026-12-26.
 
 Tried and dropped, so they aren't tried again:
 
@@ -110,11 +97,12 @@ Tried and dropped, so they aren't tried again:
 - **Prebuilt query handles for `findById()` and relation loads.** Measured on 2026-12-25: a cached `findById()` takes 4.2 µs of objection's time (8.7 µs without the cache), spread so thin that the largest function is 5.5%, against about 100 µs for the query on MySQL. Prepared statements (optimization 5) save more.
 - **Fetching relations with a subquery instead of an `IN` list of keys.** Measured on 2026-12-25 on MySQL 8.4: 10% to 12% faster up to 10,000 parents, which the `IN` list fetches in one query, and slower above, where the `IN` lists run 4 at a time (20,000 parents: 90 ms against 51 ms). It also runs the parent query again inside the query of each relation.
 - **Joining the to-one relations and fetching the to-many ones.** Measured on 2026-12-25 on MySQL 8.4: slower than both `withGraphFetched()` and `withGraphJoined()`, for one row and for 100, because it still takes 2 round trips and its first query is the larger one. See [Joined or fetched](doc/fork/performance.md#joined-or-fetched).
+- **A cheaper lookup in the SQL cache (Optimization 11).** Measured on 2026-12-26 in the benchmark workflow: on a real MySQL 8.4, objection adds 14 to 26 µs to a find or a delete by id of knex, and 2 to 18 µs with `useSqlCache`, on three runners. Nothing in it is special to deletes. Reading the shape of a query by one id without its arrays saved 0.1 to 0.4 µs of a cached query on the mocked database, under 0.5% of the query on MySQL, where it didn't show. The rest of what the mocked benchmarks don't show is the same code running after a wait, up to twice as slow as in a tight loop.
 - **A smaller default `maxBatchSize` on MySQL.** Measured on 2026-12-25: batches of 2,500 loaded the children of 10,000 parents in half the time of one batch of 10,000, but only when each batch had its own connection. In a transaction they were about 10% slower. See [Eager loading on MySQL](doc/fork/performance.md#eager-loading-on-mysql).
 
 ## Tests
 
-- `[~]` **Tests 1: a sweep of every method that writes a name into the SQL.** In review. `tests/unit/queryBuilder/hostileNames.js` gives 21 hostile names and options to 68 methods on MySQL, PostgreSQL and SQLite, and checks that each query throws or keeps the whole string inside its quotes. `tests/integration/misc/hostileNames.js` runs aliases through `select()`, `withGraphJoined()` and `joinRelated()` on every database. On 5.14.0 the unit test fails for the `nulls` of `orderBy()` and for `:name:` bindings, fixed in 5.14.1. It found Fix 29.
+Tests 1, a sweep of every method that writes a name into the SQL, shipped in 5.15.0 (`tests/unit/queryBuilder/hostileNames.js` and `tests/integration/misc/hostileNames.js`). Nothing is planned here now.
 
 ## Docs and recipes
 
@@ -134,7 +122,5 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-1. Tests 1, the sweep of names, as it can find security fixes.
-2. Fixes 26 to 29, one pull request each, each with a patch release.
-3. Optimizations 11 and 12, each with before and after numbers on MySQL.
-4. Feature 15, after checking how knex starts a transaction.
+1. Optimization 12, with before and after numbers from the benchmark workflow.
+2. `whereJsonObject()` on MySQL and MariaDB, once it's decided.

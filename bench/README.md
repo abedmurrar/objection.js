@@ -35,7 +35,8 @@ gh workflow run benchmark -f head=my-branch -f script=real-db   # base defaults 
 gh workflow run benchmark -f head=my-branch -f script=cold -f rounds=3
 ```
 
-- `real-db.js`: find by id and delete by id on MySQL 8.4 of `docker-compose.yml`, with knex alone and with objection on the same knex, also with `useSqlCache`. The difference between knex and objection is objection's time on a real database.
+- `real-db.js`: find by id and delete by id on MySQL 8.4 of `docker-compose.yml`, with mysql2 alone, with knex, and with objection on the same knex, also with `useSqlCache`, and a CPU profile of each by package. The difference between knex and objection is objection's time on a real database.
+- `graph.js`: `insertGraph()` of a person with 2 pets with 2 toys each, in a transaction on MySQL 8.4, against knex with the same 3 inserts and with an insert per parent, also with a JSON value of 1.7 kB in each row, and a CPU profile of it by package, by function and by step. MySQL doesn't wait for the disk at a commit in it.
 - `cold.js`: objection's own time for a query on the mocked knex, in a tight loop and after a pause: spinning 200 µs, spinning 200 µs over an 8 MB buffer (cold CPU caches), and sleeping 1 ms (as for the answer of a database). The mocked scenarios above run hot, so they show less than a real database does.
 
 ## Compared with objection.js 3.1.5
