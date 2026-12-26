@@ -8,6 +8,7 @@ import type { JsonSchema, Model, ModelClass, ModelJson, ModelOptions } from './M
 import type { ValidatorArgs } from './Validator';
 import type { ValidationError } from './ValidationError';
 import { getQueryPropKeys } from './modelQueryProps';
+import { hasModelMarker } from '../utils/markers';
 
 // The Ajv options, and the options of older Ajv versions that people may still
 // pass, like `v5` (which `Model.createValidator()` passes too).
@@ -331,7 +332,7 @@ function parseValidationError(
 }
 
 function cloneDeep(obj: unknown): unknown {
-  if (isObject(obj) && (obj as Partial<Model>).$isObjectionModel) {
+  if (isObject(obj) && hasModelMarker(obj)) {
     return (obj as Model).$clone();
   } else {
     return cloneDeepValue(obj);

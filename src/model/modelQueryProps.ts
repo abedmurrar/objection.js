@@ -1,6 +1,7 @@
 import { isObject, isFunction, omit } from '../utils/objectUtils';
 import { defineNonEnumerableProperty } from './modelUtils';
 import { isKnexRaw, isKnexQueryBuilder } from '../utils/knexUtils';
+import { hasModelMarker, hasQueryBuilderMarker } from '../utils/markers';
 import type { Model, ModelClass, ModelJson } from './Model';
 import type { QueryBuilder } from '../queryBuilder/QueryBuilder';
 import { transformation } from '../queryBuilder/transformations';
@@ -26,7 +27,7 @@ function splitQueryProps(
 ): ModelJson {
   const keys = Object.keys(json);
 
-  if (!json.$isObjectionModel && hasQueryProps(json, keys)) {
+  if (!hasModelMarker(json) && hasQueryProps(json, keys)) {
     const queryProps: ModelJson = Object.assign({}, oldQueryProps);
     const modelProps: ModelJson = {};
 
@@ -131,7 +132,7 @@ function isQueryProp(value: unknown): boolean | undefined {
     isKnexQueryBuilder(value) ||
     isKnexRaw(value) ||
     isKnexRawConvertable(value as object) ||
-    (value as { isObjectionQueryBuilderBase?: boolean }).isObjectionQueryBuilderBase
+    hasQueryBuilderMarker(value as object)
   );
 }
 
@@ -202,7 +203,7 @@ function queryPropToKnexRaw(queryProp: unknown, builder: QueryBuilder | undefine
     return queryProp;
   }
 
-  if ((queryProp as { isObjectionQueryBuilderBase?: boolean }).isObjectionQueryBuilderBase) {
+  if (hasQueryBuilderMarker(queryProp as object)) {
     return buildObjectionQueryBuilder(queryProp as QueryBuilder, builder);
   } else if (isKnexRawConvertable(queryProp as object)) {
     return buildKnexRawConvertable(queryProp as KnexRawConvertable, builder);

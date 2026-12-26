@@ -1,6 +1,7 @@
 import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { isPlainObject, isObject, isFunction, once } from '../../utils/objectUtils';
 import { isKnexQueryBuilder, isKnexJoinBuilder } from '../../utils/knexUtils';
+import { hasModelMarker, hasQueryBuilderMarker } from '../../utils/markers';
 import { transformation } from '../transformations';
 import { isModelClass } from '../../utils/resolveModel';
 import type { QueryBuilderBase } from '../QueryBuilderBase';
@@ -140,10 +141,7 @@ function convertToKnexRaw(item: ToKnexRaw, builder: QueryBuilder): unknown {
 }
 
 function isObjectionQueryBuilderBase(item: unknown): item is ObjectionQueryBuilderBase {
-  return (
-    isObject(item) &&
-    (item as Partial<ObjectionQueryBuilderBase>).isObjectionQueryBuilderBase === true
-  );
+  return isObject(item) && hasQueryBuilderMarker(item);
 }
 
 function convertQueryBuilderBase(
@@ -227,8 +225,8 @@ function convertJoinBuilderFunction(
   joinClauseBuilder.toKnexQuery(knexJoinBuilder);
 }
 
-function isModel(item: unknown): boolean | undefined {
-  return isObject(item) && (item as { $isObjectionModel?: boolean }).$isObjectionModel;
+function isModel(item: unknown): boolean {
+  return isObject(item) && hasModelMarker(item);
 }
 
 function convertModel(model: { $toDatabaseJson(): unknown }): unknown {
