@@ -43,7 +43,7 @@ Known and left as they are, the same as upstream:
 
 To decide, as it changes what upstream code gets:
 
-- `[ ]` **`findById(null)` and `deleteById(null)` run `where id = NULL`**, which matches no row, so `findById(null)` resolves to `undefined` without a word. `undefined` throws already. Throwing for `null` too would catch an id that a request left out, but code that relies on `undefined` would break. Size: small. Checked: reproduced on MySQL 8.4.
+- `[~]` **`findById(null)` and `deleteById(null)` run `where id = NULL`**, which matches no row, so `findById(null)` resolves to `undefined` without a word. `undefined` throws already. Throwing for `null` too would catch an id that a request left out, but code that relies on `undefined` would break. Size: small. Checked: reproduced on MySQL 8.4. Decided on 2026-12-26: it throws, in a minor release with a Behaviour changes entry.
 
 ## Features
 

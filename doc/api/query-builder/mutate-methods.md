@@ -806,7 +806,7 @@ The return value of the query will be the number of deleted rows. If you're usin
 
 | Argument | Type                       | Description                                                                                                |
 | -------- | -------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| id       | any&nbsp;&#124;&nbsp;any[] | The id. Array for composite keys. This method doesn't accept multiple identifiers! See the examples below. |
+| id       | any&nbsp;&#124;&nbsp;any[] | The id. Array for composite keys. This method doesn't accept multiple identifiers! See the examples below. `undefined` or `null`, or a part of a composite id that is, throws before any hook runs. |
 
 ##### Return value
 

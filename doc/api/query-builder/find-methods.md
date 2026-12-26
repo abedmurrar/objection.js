@@ -12,7 +12,7 @@ Finds a single item by id.
 
 | Argument | Type                       | Description     |
 | -------- | -------------------------- | --------------- |
-| id       | any&nbsp;&#124;&nbsp;any[] | The identifier. |
+| id       | any&nbsp;&#124;&nbsp;any[] | The identifier. `undefined` or `null`, or a composite id with an `undefined` or `null` part, throws. |
 
 ##### Return value
 
@@ -36,6 +36,15 @@ class MovieActor extends Model {
 
 const actor = await MovieActor.query().findById([1, 2]);
 ```
+
+An id that is `undefined` or `null` throws "undefined was passed to findById" or "null was passed to findById" when the query runs, and no query is sent. The id is the only condition, so without it the query would find every row, and `id = NULL` matches no row: an id that a request left out would resolve to `undefined` without a word. `null` throws since 5.15.0. `deleteById()`, `patchAndFetchById()` and `updateAndFetchById()` do the same.
+
+```js
+// Throws "null was passed to findById" when the body has `"id": null`.
+const person = await Person.query().findById(req.body.id);
+```
+
+A `null` in the list of [findByIds()](#findbyids) is left out, as it can't match a row.
 
 `findById` can be used together with `patch`, `delete` and any other query method. All it does is adds the needed `where` clauses to the query.
 
