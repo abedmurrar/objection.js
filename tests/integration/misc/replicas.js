@@ -198,7 +198,8 @@ module.exports = (session) => {
         expect(inserted.name).to.equal('Cid');
         expect(patched.name).to.equal('Cyd');
         expect(ran().every((it) => it === 'P')).to.be(true);
-        expect(ran().length).to.be.greaterThan(2);
+        // On postgres, the writes read their rows back with `returning *`.
+        expect(ran()).to.have.length(session.isPostgres() ? 2 : 4);
       });
 
       it('runs the reads and writes of upsertGraph() and insertGraphAndFetch() on the primary', async () => {

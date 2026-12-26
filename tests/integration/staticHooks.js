@@ -1159,8 +1159,9 @@ module.exports = (session) => {
           await Movie.query().patchAndFetchById(hungerGames.id, { name: 'Updated' });
           expect(Movie.beforeUpdate.calls.length).to.equal(1);
           expect(Movie.beforeUpdate.calls[0].queryWasAwaited).to.equal(true);
-          // findOne + patch + fetch + asFindQuery()
-          expect(queries.length).to.equal(4);
+          // findOne + asFindQuery() + patch + fetch. On postgres, the patch
+          // reads the row back with `returning *`.
+          expect(queries.length).to.equal(session.isPostgres() ? 3 : 4);
         });
 
         it('should be able to access modelOptions in beforeUpdate when using patchAndFetchById', async () => {

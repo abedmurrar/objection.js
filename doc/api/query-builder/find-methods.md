@@ -1449,17 +1449,23 @@ knex's options come after the columns, like `returning('*', { includeTriggerModi
 
 ```js
 const info = await Person.query().columnInfo();
+// { id: { type: 'int', maxLength: null, nullable: false, defaultValue: null }, email: { ... } }
+
+const email = await Person.query().columnInfo('email');
+// { type: 'varchar', maxLength: 255, nullable: false, defaultValue: null }
 ```
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#columninfo)
 
 Returns the column info of the model's table, not this query builder. Calls made on the query builder before `columnInfo()` don't affect it, except `withSchema()` and `debug()`.
 
+With a column name, it returns the info of that column, since 5.14: before, it returned every column. The name is the name in the database, without the model's [columnNameMappers](/api/model/static-properties.html#static-columnnamemappers). For a column the table doesn't have, knex returns every column, as it does without a name.
+
 ##### Return value
 
 | Type               | Description                                                                     |
 | ------------------ | ------------------------------------------------------------------------------- |
-| knex query builder | A separate knex query. Await it to get an object keyed by the column names. |
+| knex query builder | A separate knex query. Await it to get an object keyed by the column names, or with a column name, the info of that column. |
 
 ## whereComposite()
 
