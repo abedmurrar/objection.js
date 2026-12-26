@@ -2,6 +2,7 @@ import { isObject, cloneDeep } from '../utils/objectUtils';
 import { hiddenProps } from './modelUtils';
 import { defineNonEnumerableProperty } from './modelUtils';
 import { isInternalProp } from '../utils/internalPropUtils';
+import { hasModelMarker } from '../utils/markers';
 import type { Model, ModelClass } from './Model';
 
 // With `keptRelations`, a shallow clone keeps the loaded relations as they are,
@@ -96,7 +97,7 @@ function cloneWithOpt<M extends Model>(
 function cloneObject(value: object): unknown {
   if (Array.isArray(value)) {
     return cloneArray(value);
-  } else if ((value as Partial<Model>).$isObjectionModel) {
+  } else if (hasModelMarker(value)) {
     return clone(value as Model, false, false);
   } else if (Buffer.isBuffer(value)) {
     return Buffer.from(value);

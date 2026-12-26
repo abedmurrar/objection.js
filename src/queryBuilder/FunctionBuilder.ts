@@ -4,6 +4,7 @@ import { ref, type ReferenceBuilder } from './ReferenceBuilder';
 import { expression, type ExpressionQueryBuilder } from './expressions';
 import { asArray, asSingle, isNumber, isObject, isPlainObject } from '../utils/objectUtils';
 import { getDialect, isMySql, isMariaDb, isSqlite } from '../utils/knexUtils';
+import { hasQueryBuilderMarker } from '../utils/markers';
 import { jsonCastsForDialect, JSON_CAST } from '../utils/mysqlJsonPath';
 import {
   FUNCTIONS,
@@ -397,10 +398,7 @@ fn.now = (precision: unknown): FunctionBuilder => {
 fn.case = (...args: unknown[]): CaseBuilder => new CaseBuilder(args.length !== 0, args[0]);
 
 fn.exists = (subquery: unknown): FunctionBuilder => {
-  if (
-    !isObject(subquery) ||
-    !(subquery as { isObjectionQueryBuilderBase?: boolean }).isObjectionQueryBuilderBase
-  ) {
+  if (!isObject(subquery) || !hasQueryBuilderMarker(subquery)) {
     throw new Error('fn.exists() takes a query.');
   }
 

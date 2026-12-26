@@ -91,6 +91,22 @@ await Movie.query().page(req.query.page, 20);
 
 `limit()` and `offset()` now throw "limit(): the limit must be a non-negative integer, got abc." for a value that knex can't read or a negative one, and `page()` and `range()` throw for arguments that aren't counts. What knex reads stays valid: a number, or a string that starts with digits, like the `'2'` of a query string. `offset(null)` still has no offset.
 
+## A join without conditions is an error
+
+Since 5.17, `join()` and its variants throw when their conditions are empty: `{}`, `null`, or a callback that adds none. knex writes the join without an `on`, which MySQL, MariaDB and SQLite run as a cross join, so each row was found once per row of the other table, and a patch or a delete with the join could change every row:
+
+```js
+await Movie.query().join('reviews', (join) => {
+  // Without a movieId, the callback added no condition.
+  if (movieId) {
+    join.on('reviews.movieId', 'movies.id');
+  }
+});
+// join(): the join has no conditions, so it would join every row with every row.
+```
+
+Use `crossJoin()` to join every row with every row. A table alone still works, as raw SQL like `join(raw('reviews on reviews.movie_id = movies.id'))` can have the conditions.
+
 ## `orWhere` no longer escapes the conditions objection adds
 
 Objection adds where clauses of its own: relation owner conditions, relation `filter`/`modify`, id conditions. Before, these were flattened into the same list as your own clauses. Since `and` binds tighter than `or`, an `orWhere` could match the rows of other owners ([#2191](https://github.com/Vincit/objection.js/issues/2191), [#1909](https://github.com/Vincit/objection.js/issues/1909)):

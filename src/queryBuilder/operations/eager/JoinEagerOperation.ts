@@ -28,6 +28,11 @@ class JoinEagerOperation extends EagerOperation {
   }
 
   onBefore3(builder: QueryBuilder): unknown {
+    // `allowGraph()` rejected the relations, so their columns aren't needed.
+    if (builder._explicitRejectValue !== null) {
+      return undefined;
+    }
+
     const joiner = this.configureJoiner(builder);
     const fetched = joiner.fetchColumnInfo(builder);
 

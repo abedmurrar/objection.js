@@ -38,6 +38,7 @@ interface KnexValueLike {
   column?: unknown;
   grouping?: unknown;
   isRawInstance?: boolean;
+  toSQL?: unknown;
 }
 
 function getDialect(knex: unknown): string | null {
@@ -55,6 +56,22 @@ function getDialect(knex: unknown): string | null {
 
 function isPostgres(knex: unknown): boolean {
   return getDialect(knex) === 'postgresql';
+}
+
+// Whether the database puts the nulls of an ascending order last, and those of a
+// descending one first. The others do it the other way around, CockroachDB
+// among them, whose knex client has the dialect of PostgreSQL.
+function sortsNullsLast(knex: unknown): boolean {
+  switch (getDialect(knex)) {
+    case 'postgresql':
+      return (knex as KnexLike).client!.driverName !== 'cockroachdb';
+    case 'redshift':
+    case 'oracle':
+    case 'oracledb':
+      return true;
+    default:
+      return false;
+  }
 }
 
 function isOracle(knex: unknown): boolean {
@@ -488,8 +505,12 @@ function isKnexJoinBuilder(value: unknown): boolean {
   return hasConstructor(value) && value.grouping === 'join' && 'joinType' in value;
 }
 
+// JSON from a request can have the marker of a knex raw too, but not its
+// methods, see `markers.ts`.
 function isKnexRaw(value: unknown): boolean | undefined {
-  return hasConstructor(value) && value.isRawInstance && 'client' in value;
+  return (
+    hasConstructor(value) && value.isRawInstance && 'client' in value && isFunction(value.toSQL)
+  );
 }
 
 function hasConstructor(value: unknown): value is KnexValueLike & object {
@@ -511,6 +532,7 @@ export {
   isSqlite,
   isMsSql,
   isOracle,
+  sortsNullsLast,
   maxBoundValues,
   isKnexQueryBuilder,
   isKnexJoinBuilder,

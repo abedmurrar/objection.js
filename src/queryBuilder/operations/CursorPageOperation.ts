@@ -3,7 +3,7 @@ import { withWhereScope } from '../whereScopes';
 import { JoinEagerOperation } from './eager/JoinEagerOperation';
 import { isObject } from '../../utils/objectUtils';
 import { ValidationErrorType } from '../../model/ValidationError';
-import { isMySql, isMsSql } from '../../utils/knexUtils';
+import { isMySql, isMsSql, sortsNullsLast } from '../../utils/knexUtils';
 import type { Model, OperationOptions, QueryBuilder } from './types';
 
 // The longest cursor that `cursorPage()` decodes. A cursor holds one value per
@@ -16,6 +16,10 @@ interface CursorKey {
   // The property of the models that holds its value.
   property: string;
   desc: boolean;
+  // Whether the rows without a value come before the others in the order.
+  nullsFirst: boolean;
+  // Whether a row can have no value. The id columns always have one.
+  nullable: boolean;
 }
 
 interface CursorPage {
@@ -26,6 +30,13 @@ interface CursorPage {
 // `cursorPage(limit, after)`: the rows after the cursor, in the order of the
 // query's `orderBy()` columns and then the id columns, and a cursor for the
 // next page. No count query, and as fast on the last page as on the first.
+//
+// The rows whose first sort column is null are a part of their own at the start
+// or the end of the order. A page reads the rest of the part that the cursor is
+// in, and a page that isn't full by then reads the other part with a second
+// query, if it comes after. In one query, `a >= ? or a is null` isn't a range
+// of an index on every database, and a page deep in the result would read all
+// the rows before it.
 class CursorPageOperation extends QueryBuilderOperation {
   declare limit: number;
   declare after: string | null;
@@ -34,6 +45,10 @@ class CursorPageOperation extends QueryBuilderOperation {
   // The values of the sort columns of the last row of the page as the
   // database writes them as text, see `onBuild()`.
   declare lastRowText: unknown[] | null;
+  // Whether the part of the order after the cursor's may have rows.
+  declare hasOtherPart: boolean;
+  // Whether the query being built reads that part.
+  declare readsOtherPart: boolean;
 
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
@@ -42,6 +57,8 @@ class CursorPageOperation extends QueryBuilderOperation {
     this.keys = [];
     this.next = null;
     this.lastRowText = null;
+    this.hasOtherPart = false;
+    this.readsOtherPart = false;
   }
 
   onAdd(_: QueryBuilder, args: unknown[]): boolean {
@@ -57,6 +74,15 @@ class CursorPageOperation extends QueryBuilderOperation {
 
     this.limit = limit as number;
     this.after = (after as string | null | undefined) ?? null;
+
+    // The first page is always one query, and stays on the shorter path of
+    // queries without `onAfterBuild` hooks.
+    if (this.after !== null) {
+      this.onAfterBuild = noop;
+      this.queryBatches = this.partBatches;
+      this.hooksPerInstance();
+    }
+
     return true;
   }
 
@@ -75,9 +101,22 @@ class CursorPageOperation extends QueryBuilderOperation {
     this.keys = keys;
 
     if (this.after !== null) {
-      const values = decodeCursor(builder, this.after, keys.length);
+      const values = decodeCursor(builder, this.after, keys);
+      const [first] = keys;
+      const isInNulls = values[0] === null;
+      this.hasOtherPart = first.nullable && first.nullsFirst === isInNulls;
+
       withWhereScope(builder, () =>
-        builder.where((qb: QueryBuilder) => whereAfter(qb, keys, values)),
+        // Called each time that the query is built, see `partBatches()`.
+        builder.where((qb: QueryBuilder) => {
+          if (!this.readsOtherPart) {
+            whereAfter(qb, keys, values);
+          } else if (isInNulls) {
+            qb.whereNotNull(first.column);
+          } else {
+            qb.whereNull(first.column);
+          }
+        }),
       );
     }
 
@@ -99,6 +138,25 @@ class CursorPageOperation extends QueryBuilderOperation {
     builder.select(
       keys.map((key, i) => knex.raw(`cast(?? as ${textType}) as ${textColumn(i)}`, [key.column])),
     );
+  }
+
+  // The `queryBatches` hook of a page after a cursor, see `onAdd()`.
+  partBatches(): Iterable<unknown> | null {
+    return this.hasOtherPart ? this.readParts() : null;
+  }
+
+  *readParts(): Generator<undefined, void, unknown> {
+    const rows = yield;
+
+    if (Array.isArray(rows) && rows.length <= this.limit) {
+      this.readsOtherPart = true;
+
+      try {
+        yield;
+      } finally {
+        this.readsOtherPart = false;
+      }
+    }
   }
 
   onRawResult(_: QueryBuilder, rows: unknown): unknown {
@@ -151,9 +209,12 @@ class CursorPageOperation extends QueryBuilderOperation {
     clone.keys = this.keys;
     clone.next = this.next;
     clone.lastRowText = this.lastRowText;
+    clone.hasOtherPart = this.hasOtherPart;
     return clone;
   }
 }
+
+function noop(): void {}
 
 function assertCursorPageable(builder: QueryBuilder): void {
   let reason: string | null = null;
@@ -195,16 +256,20 @@ function cursorKeys(builder: QueryBuilder): CursorKey[] {
     if (Array.isArray(args[0])) {
       for (const item of args[0]) {
         if (typeof item === 'string') {
-          keys.push(createKey(builder, modelClass, item, undefined));
+          keys.push(createKey(builder, modelClass, item, undefined, undefined));
         } else if (isObject(item) && typeof (item as { column?: unknown }).column === 'string') {
-          const { column, order } = item as { column: string; order?: unknown };
-          keys.push(createKey(builder, modelClass, column, order));
+          const { column, order, nulls } = item as {
+            column: string;
+            order?: unknown;
+            nulls?: unknown;
+          };
+          keys.push(createKey(builder, modelClass, column, order, nulls));
         } else {
           throw orderByError();
         }
       }
     } else if (typeof args[0] === 'string') {
-      keys.push(createKey(builder, modelClass, args[0], args[1]));
+      keys.push(createKey(builder, modelClass, args[0], args[1], args[2]));
     } else {
       throw orderByError();
     }
@@ -218,7 +283,7 @@ function cursorKeys(builder: QueryBuilder): CursorKey[] {
     if (!sorted) {
       const column = `${tableRef}.${idColumn}`;
       builder.orderBy(column, 'asc');
-      keys.push(createKey(builder, modelClass, column, 'asc'));
+      keys.push(createKey(builder, modelClass, column, 'asc', undefined));
     }
   }
 
@@ -230,6 +295,7 @@ function createKey(
   modelClass: ReturnType<QueryBuilder['resultModelClass']>,
   column: string,
   order: unknown,
+  nulls: unknown,
 ): CursorKey {
   if (order !== undefined && order !== null && !/^(asc|desc)$/i.test(String(order))) {
     throw new Error(`cursorPage(): the order of ${column} must be 'asc' or 'desc'.`);
@@ -251,10 +317,15 @@ function createKey(
     }
   }
 
+  const desc = typeof order === 'string' && order.toLowerCase() === 'desc';
+
   return {
     column,
     property: modelClass.columnNameToPropertyName(columnName),
-    desc: typeof order === 'string' && order.toLowerCase() === 'desc',
+    desc,
+    // `orderBy()` has checked `nulls`: 'first', 'last' or nothing.
+    nullsFirst: nulls ? nulls === 'first' : sortsNullsLast(builder.knex()) === desc,
+    nullable: !modelClass.getIdColumnArray().includes(columnName),
   };
 }
 
@@ -266,19 +337,46 @@ function orderByError(): Error {
 
 // `a > ? or (a = ? and b > ?) or ...`, with `<` for descending columns, which
 // works on every database and with mixed directions. The first column also gets
-// `a >= ?`, so that the database can use an index on it for the range.
+// `a >= ?`, or `a is null`, so that the database can use an index on it for the
+// range, and only the rows of the cursor's part of the order are found.
 function whereAfter(qb: QueryBuilder, keys: CursorKey[], values: unknown[]): void {
   const first = keys[0];
-  qb.where(first.column, first.desc ? '<=' : '>=', values[0]);
 
+  if (values[0] === null) {
+    qb.whereNull(first.column);
+  } else {
+    qb.where(first.column, first.desc ? '<=' : '>=', values[0]);
+  }
+
+  // There is always a condition here, as the id columns are never null.
   qb.where((or: QueryBuilder) => {
     for (let i = 0; i < keys.length; ++i) {
+      const { column, desc, nullsFirst, nullable } = keys[i];
+
+      // The rows after the nulls of the first column are the other part, and
+      // nothing comes after nulls that are last.
+      if (values[i] === null && (i === 0 || !nullsFirst)) {
+        continue;
+      }
+
       or.orWhere((and: QueryBuilder) => {
         for (let j = 0; j < i; ++j) {
-          and.where(keys[j].column, values[j]);
+          if (values[j] === null) {
+            and.whereNull(keys[j].column);
+          } else {
+            and.where(keys[j].column, values[j]);
+          }
         }
 
-        and.where(keys[i].column, keys[i].desc ? '<' : '>', values[i]);
+        if (values[i] === null) {
+          and.whereNotNull(column);
+        } else if (i === 0 || nullsFirst || !nullable) {
+          and.where(column, desc ? '<' : '>', values[i]);
+        } else {
+          and.where((after: QueryBuilder) =>
+            after.where(column, desc ? '<' : '>', values[i]).orWhereNull(column),
+          );
+        }
       });
     }
   });
@@ -311,9 +409,11 @@ function encodeCursor(
     }
 
     if (value === null) {
-      throw new Error(
-        `cursorPage(): the sort column ${key.column} is null in a row. Sort by columns that can't be null.`,
-      );
+      if (key.nullable) {
+        return null;
+      }
+
+      throw new Error(`cursorPage(): the id column ${key.column} is null in a row.`);
     }
 
     if (value instanceof Date) {
@@ -340,7 +440,7 @@ function encodeCursor(
   return Buffer.from(JSON.stringify(values)).toString('base64url');
 }
 
-function decodeCursor(builder: QueryBuilder, cursor: string, keyCount: number): unknown[] {
+function decodeCursor(builder: QueryBuilder, cursor: string, keys: CursorKey[]): unknown[] {
   let values: unknown = null;
 
   if (cursor.length <= MAX_CURSOR_LENGTH && /^[A-Za-z0-9_-]+$/.test(cursor)) {
@@ -351,21 +451,21 @@ function decodeCursor(builder: QueryBuilder, cursor: string, keyCount: number): 
     }
   }
 
-  if (!Array.isArray(values) || values.length !== keyCount) {
+  if (!Array.isArray(values) || values.length !== keys.length) {
     throw invalidCursor(builder);
   }
 
-  return values.map((value) => {
-    if (isCursorScalar(value)) {
+  return values.map((value, i) => {
+    if (isCursorScalar(value) || (value === null && keys[i].nullable)) {
       return value;
     }
 
     if (isObject(value)) {
-      const keys = Object.keys(value as object);
+      const props = Object.keys(value as object);
       const { $date: date, $text: text } = value as { $date?: unknown; $text?: unknown };
-      const hasText = keys.length === 2 && keys.includes('$text');
+      const hasText = props.length === 2 && props.includes('$text');
 
-      if ((keys.length === 1 || hasText) && typeof date === 'string') {
+      if ((props.length === 1 || hasText) && typeof date === 'string') {
         const parsed = new Date(date);
 
         if (!Number.isNaN(parsed.getTime())) {

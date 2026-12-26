@@ -2,6 +2,7 @@ import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { callStaticBeforeHook, callStaticAfterHook } from '../StaticHookArguments';
 import { isPromise, after, afterReturn, handleRejections } from '../../utils/promiseUtils';
 import { isObject } from '../../utils/objectUtils';
+import { hasModelMarker } from '../../utils/markers';
 import type { Model, QueryBuilder } from './types';
 
 class FindOperation extends QueryBuilderOperation {
@@ -81,7 +82,7 @@ function callAfterFindArray(ctx: unknown, results: unknown[], deep: boolean | un
 function firstWithAfterFindHook(results: unknown[]): number {
   const first = results[0] as Model;
 
-  if (!first.$isObjectionModel) {
+  if (!hasModelMarker(first)) {
     return 0;
   }
 
@@ -152,6 +153,8 @@ function callAfterFindForRelations(ctx: unknown, model: Model, results: unknown[
   return containsPromise;
 }
 
+// This runs for every property of every model, so it only reads the marker.
+// `getAfterFindHook()` leaves out JSON values that have it.
 function isRelation(value: unknown): boolean {
   return (
     (isObject(value) && (value as Model).$isObjectionModel) ||
@@ -180,10 +183,14 @@ function doCallAfterFind(ctx: unknown, model: Model, result: unknown): unknown {
 }
 
 function getAfterFindHook(model: Model): Model['$afterFind'] | null {
-  if (model.$afterFind !== model.$objectionModelClass.prototype.$afterFind) {
-    return model.$afterFind;
-  } else {
+  const hook = model.$afterFind;
+
+  // A JSON value with the marker of a model doesn't have the methods of one,
+  // see `markers.ts`.
+  if (typeof hook !== 'function' || hook === model.$objectionModelClass.prototype.$afterFind) {
     return null;
+  } else {
+    return hook;
   }
 }
 

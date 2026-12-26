@@ -1,6 +1,7 @@
 import { isInternalProp } from '../utils/internalPropUtils';
 import { mergeQueryProps } from './modelQueryProps';
 import { isObject, cloneDeep, isFunction } from '../utils/objectUtils';
+import { hasModelMarker } from '../utils/markers';
 import type * as ParseFieldExpressionModule from '../utils/parseFieldExpression';
 import type { Model, ModelClass, ModelJson, ToJsonOptions } from './Model';
 import type { QueryBuilder } from '../queryBuilder/QueryBuilder';
@@ -202,7 +203,7 @@ function assignVirtualAttributes(
 function toJsonObject(value: object, opt: ToJsonImplOptions): unknown {
   if (Array.isArray(value)) {
     return toJsonArray(value, opt);
-  } else if ((value as Partial<Model>).$isObjectionModel) {
+  } else if (hasModelMarker(value)) {
     // No branch for $toDatabaseJson here since there is never a need
     // to have nested models in database rows.
     return (value as Model).$toJson(opt);

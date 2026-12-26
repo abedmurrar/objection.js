@@ -1445,6 +1445,13 @@ describe('RelationExpression', () => {
     testSubExpression('a.^3', 'a.^2');
     testSubExpression('a.^3', 'a.^1');
     testSubExpression('a.^3', 'a.a.a');
+    testSubExpression('*', 'b as a');
+    testSubExpression('a.*', 'a.[b as c, c as b.d]');
+    testSubExpression('b as a.*', 'b as a.[a, c.d]');
+    testSubExpression('a.^3', 'a.a.^2');
+    testSubExpression('a.^3', 'a.a.a.^1');
+    testSubExpression('a.^', 'a.a.^');
+    testSubExpression('a.^', 'a.a.^100');
     testSubExpression('a.^3', 'a.a');
     testSubExpression('a.^3', 'a');
     testSubExpression('a.^', 'a.a');
@@ -1473,6 +1480,17 @@ describe('RelationExpression', () => {
     testNotSubExpression('a.^3', 'a.^');
     testNotSubExpression('a.^3', 'a.^4');
     testNotSubExpression('a.^3', 'a.a.a.a');
+    testNotSubExpression('a.*', 'b as a');
+    testNotSubExpression('a.*', 'b as a.*');
+    testNotSubExpression('a.*', 'b as a.^');
+    testNotSubExpression('b as a.*', 'a');
+    testNotSubExpression('c.a.*', 'c.b as a');
+    testNotSubExpression('a', 'b as a');
+    testNotSubExpression('a.^', 'b as a.^');
+    testNotSubExpression('a.^3', 'a.a.^3');
+    testNotSubExpression('a.^3', 'a.a.a.^2');
+    testNotSubExpression('a.^3', 'a.a.a.^3');
+    testNotSubExpression('a.^3', 'a.a.^');
 
     testSubExpression('[a as aa.[c as cc . d as dd], b as bb]', 'a as aa');
     testSubExpression('[a as aa.[c as cc . d as dd], b as bb]', '[a as aa, b as bb]');

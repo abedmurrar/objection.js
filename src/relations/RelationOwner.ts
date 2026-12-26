@@ -1,4 +1,5 @@
 import { isObject, asArray, uniqBy } from '../utils/objectUtils';
+import { hasModelMarker, hasQueryBuilderMarker } from '../utils/markers';
 import { normalizeIds } from '../utils/normalizeIds';
 import { valueKey, valuesKey } from '../model/modelValues';
 import type { Relation, RelationModel, RelationQueryBuilder } from './Relation';
@@ -205,7 +206,7 @@ function detectType(owner: unknown): OwnerType {
 }
 
 function isModel(item: unknown): boolean {
-  return isObject(item) && !!(item as { $isObjectionModel?: boolean }).$isObjectionModel;
+  return isObject(item) && hasModelMarker(item);
 }
 
 function isModelArray(item: unknown): boolean {
@@ -225,7 +226,9 @@ function isReferenceArray(item: unknown): boolean {
 
 function isQueryBuilder(item: unknown): boolean {
   return (
-    isObject(item) && !!(item as { isObjectionQueryBuilder?: boolean }).isObjectionQueryBuilder
+    isObject(item) &&
+    !!(item as { isObjectionQueryBuilder?: boolean }).isObjectionQueryBuilder &&
+    hasQueryBuilderMarker(item)
   );
 }
 
