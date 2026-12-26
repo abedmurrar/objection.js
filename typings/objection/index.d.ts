@@ -4174,11 +4174,20 @@ declare namespace Objection {
      * Guide: {@link https://abedmurrar.github.io/objection.js/guide/transactions#settings-for-one-transaction | Settings for one transaction}
      */
     settings?: Record<string, string | number | boolean>;
+    /**
+     * Starts the transaction with `BEGIN IMMEDIATE` on SQLite, which takes the write lock
+     * at once. A transaction that reads and then writes then waits for another writer, up
+     * to the driver's busy timeout, instead of failing with `SQLITE_BUSY` at its first
+     * write. SQLite only. Not for a transaction in a transaction, which is a savepoint.
+     *
+     * Guide: {@link https://abedmurrar.github.io/objection.js/guide/transactions#immediate-transactions-on-sqlite | Immediate transactions on SQLite}
+     */
+    immediate?: boolean;
   }
 
   /**
    * The config of a transaction that runs a callback: knex's, like
-   * `{ isolationLevel: 'serializable' }`, `attempts` and `settings`.
+   * `{ isolationLevel: 'serializable' }`, `attempts`, `settings` and `immediate`.
    */
   export interface TransactionConfig extends StartTransactionConfig {
     /**

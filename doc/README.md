@@ -71,6 +71,9 @@ features:
   - title: Settings for one transaction
     details: "{ settings: { 'app.tenant_id': 7 } } in the config of a transaction sets PostgreSQL settings for that transaction only, for row-level security and timeouts. They're bound, and end with the transaction."
     link: /guide/transactions#settings-for-one-transaction
+  - title: Immediate transactions on SQLite
+    details: "{ immediate: true } in the config of a transaction sends BEGIN IMMEDIATE on SQLite, so a transaction that reads and then writes waits for another writer instead of failing with SQLITE_BUSY."
+    link: /guide/transactions#immediate-transactions-on-sqlite
   - title: JSON on SQLite
     details: "Field expressions like ref('data:a.b'), their patches and the whereJson* methods work on SQLite with its JSON functions, and find the same rows as on postgres and MySQL."
     link: /api/types/#on-sqlite
@@ -99,7 +102,7 @@ features:
     details: "insertSelect(['title', 'releaseYear'], query) runs insert into movies (title, releaseYear) select ..., with the columns escaped and the values bound, and resolves to the number of inserted rows."
     link: /api/query-builder/mutate-methods#insertselect
   - title: Safer queries
-    details: Escaped JSON field keys (an SQL injection in objection.js 3.1.5), the nulls of orderBy() checked (knex writes it into the SQL on PostgreSQL), named bindings of raw SQL that stay quoted names, empty havingIn() lists that stay in HAVING, names with a ? checked on older MySQL drivers, null ids that throw in findById() and deleteById(), orWhere() that can't match other owners' rows, a for() that is no longer ignored, strict graph writes that throw instead of skipping models, patches with joins that only change the rows the joins match, and a groupBy() before a union() that groups the first query instead of the last, fn.now(3) that keeps its milliseconds on SQLite.
+    details: Escaped JSON field keys (an SQL injection in objection.js 3.1.5), the nulls of orderBy() checked (knex writes it into the SQL on PostgreSQL), named bindings of raw SQL that stay quoted names, empty havingIn() lists that stay in HAVING, names with a ? checked on older MySQL drivers and kept on PostgreSQL, null ids that throw in findById() and deleteById(), orWhere() that can't match other owners' rows, a for() that is no longer ignored, strict graph writes that throw instead of skipping models, patches with joins that only change the rows the joins match, and a groupBy() before a union() that groups the first query instead of the last, fn.now(3) that keeps its milliseconds on SQLite.
     link: /fork/breaking-changes
   - title: Plugins for soft deletes, optimistic locking and DataTables
     details: "@abedmurrar/objection-soft-delete makes delete() set deletedAt, and leaves the deleted rows out of every find, also in relations and graphs. @abedmurrar/objection-optimistic-lock rejects a write with a stale version with a 409 error, so two people can't overwrite each other's changes. objection-datatables answers the server-side requests of DataTables 3 with one call. The community plugins are checked against this package too."

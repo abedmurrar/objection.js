@@ -1,4 +1,5 @@
 import { guardPlaceholders } from './placeholderGuard';
+import { escapeQuestionMarksOfNames } from './questionMarkNames';
 import type { Readable } from 'node:stream';
 import { effectiveWhereScope, hasWhereAncestor, withWhereScope } from './whereScopes';
 import { wrapDbError } from '../utils/wrapDbError';
@@ -2498,6 +2499,7 @@ function buildKnexQuery(
   builder: QueryBuilder,
   knexBuilder: KnexLike = builder.knex().queryBuilder(),
 ): KnexLike {
+  escapeQuestionMarksOfNames((knexBuilder as { client?: object }).client);
   knexBuilder = builder.executeOnBuildKnex(knexBuilder);
 
   if (builder._parentQuery !== null && builder.internalContext().knexSettings) {
