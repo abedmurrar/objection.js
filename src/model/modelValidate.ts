@@ -2,6 +2,7 @@ import { clone } from './modelClone';
 import type { Model, ModelClass, ModelJson, ModelOptions } from './Model';
 import type { ValidatorArgs } from './Validator';
 import { omitQueryProps } from './modelQueryProps';
+import { AjvValidator } from './AjvValidator';
 
 function validate(
   model: Model,
@@ -15,6 +16,12 @@ function validate(
   const validatingModelInstance = inputJson && inputJson.$isObjectionModel;
 
   if (options.skipValidation) {
+    return json;
+  }
+
+  // Only asked for a model instance, as other json isn't copied: the question
+  // costs a little for each model that has something to validate.
+  if (validatingModelInstance && hasNothingToValidate(model)) {
     return json;
   }
 
@@ -53,6 +60,30 @@ function validate(
   } else {
     return json;
   }
+}
+
+// Whether validating `model` would change and check nothing: its class has no
+// `jsonSchema`, and none of the methods that would see the json are overridden.
+// A model instance was cloned for it anyway, with a deep copy of each of its
+// JSON values, and the clone was set back on it.
+function hasNothingToValidate(model: Model): boolean {
+  const modelClass = model.constructor as ModelClass;
+
+  if (modelClass.getJsonSchema()) {
+    return false;
+  }
+
+  const defaults = model.$objectionModelClass.prototype;
+  const validator = modelClass.getValidator();
+
+  return (
+    model.$beforeValidate === defaults.$beforeValidate &&
+    model.$afterValidate === defaults.$afterValidate &&
+    model.$set === defaults.$set &&
+    validator.beforeValidate === AjvValidator.prototype.beforeValidate &&
+    validator.validate === AjvValidator.prototype.validate &&
+    validator.afterValidate === AjvValidator.prototype.afterValidate
+  );
 }
 
 // Puts the loaded relations of the model back in `json` where a validator
