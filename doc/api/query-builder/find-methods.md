@@ -520,6 +520,16 @@ Without columns, `distinct()` makes the selected rows distinct, like `Person.que
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#distincton)
 
+PostgreSQL only. The columns choose which rows to keep, the first one of each value in the order of the query, and aren't selected: without a `select()`, the query still selects all columns of the table.
+
+```js
+// The newest movie of each studio, with its actors.
+const movies = await Movie.query()
+  .distinctOn('studioId')
+  .orderBy(['studioId', { column: 'releaseYear', order: 'desc' }])
+  .withGraphFetched('actors');
+```
+
 ##### Return value
 
 | Type                                | Description                        |

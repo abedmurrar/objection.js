@@ -8,6 +8,16 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` takes an `updateBatchSize` option: how many rows of a table one update statement writes. The default stays 1, a statement per changed row, as a statement of many rows updates them in the database's order, which can break a unique key whose values move between rows. Rows whose own update could do more are still updated one at a time, like those of models with update hooks or of the optimistic lock plugin. See [the batch size of graph updates](/fork/mysql.md#the-batch-size-of-graph-updates).
 
+### Fixes
+
+- [distinctOn()](/api/query-builder/find-methods.md#distincton) on PostgreSQL works with eager loading. Its columns choose the rows, but objection took them for selected ones: `Movie.query().distinctOn('studioId').withGraphFetched('actors')` returned movies without their columns, and a `distinctOn()` of the key that a relation is loaded by, next to a `select()` of other columns, loaded no related rows.
+
+### Performance
+
+- A model without a `jsonSchema` isn't copied to be validated any more when nothing would see the copy: no `$beforeValidate()`, `$afterValidate()` or `$set()` of its own, and the default validator. `insertGraph()` and `upsertGraph()` made a deep copy of every JSON value of each model for it. The models they return now hold the JSON objects that you gave, as `insert()` returns them, instead of copies.
+- Inserts, updates and deletes don't get the default `select table.*` of finds, which knex never wrote into their SQL.
+- `withGraphFetched()` doesn't look for the columns that its relations are loaded by in a query without selects, which selects them all.
+
 ### Internal
 
 - The manual `benchmark` workflow has a third script, `graph`, which times `insertGraph()` of a small graph on MySQL 8.4 against knex and lists its CPU time by package and by function (`bench/graph.js`), and `real-db` compares with mysql2 alone, and lists the statements that each query sends and its CPU time by package.
