@@ -5,10 +5,9 @@ interface CompiledSql {
   bindings?: readonly unknown[];
 }
 
-interface ClientLike {
+interface MySqlClientLike {
   dialect?: string;
   driver?: { format?: (sql: string, values: unknown[]) => string };
-  positionBindings?: (sql: string) => string;
 }
 
 // Whether a knex client's driver puts the values into the SQL itself without
@@ -16,7 +15,7 @@ interface ClientLike {
 // use `sqlstring`. Asked once per client.
 const FORMATS_ACROSS_NAMES = new WeakMap<object, boolean>();
 
-function formatsAcrossNames(client: ClientLike): boolean {
+function formatsAcrossNames(client: MySqlClientLike): boolean {
   let answer = FORMATS_ACROSS_NAMES.get(client);
 
   if (answer === undefined) {
@@ -37,59 +36,15 @@ function formatsAcrossNames(client: ClientLike): boolean {
   return answer;
 }
 
-// Whether knex numbers the placeholders of a client the way of PostgreSQL:
-// each `?` becomes `$1`, `$2` and so on, also one inside a quoted name, and
-// `\?` becomes a plain `?`. Asked once per client.
-const NUMBERS_ACROSS_NAMES = new WeakMap<object, boolean>();
-
-function numbersAcrossNames(client: ClientLike): boolean {
-  let answer = NUMBERS_ACROSS_NAMES.get(client);
-
-  if (answer === undefined) {
-    answer = false;
-
-    if (typeof client.positionBindings === 'function') {
-      try {
-        answer = client.positionBindings('"?" \\?') === '"$1" ?';
-      } catch {
-        answer = false;
-      }
-    }
-
-    NUMBERS_ACROSS_NAMES.set(client, answer);
-  }
-
-  return answer;
-}
-
 // knex leaves a `?` of a name in its quotes, like `` `a?b` `` (knex #6632).
-// A MySQL driver that formats the SQL across quoted names puts a value there
+// A driver that formats the SQL across quoted names puts a value there
 // instead: with `select('name as n?x').where('name', value)` and a value from
 // a request, the value is SQL. On those drivers, the SQL of each query is
 // checked when knex compiles it, before it is sent.
-//
-// On PostgreSQL, knex turns that `?` into `$1` before it sends the SQL, so
-// the alias `a?b` came back as `a$1b`, and with a value in the query, the
-// query failed. There, each `?` of a quoted name gets a backslash, which knex
-// takes away again.
 function guardPlaceholders(knexQuery: KnexLike): void {
-  const client = (knexQuery as { client?: ClientLike }).client;
+  const client = (knexQuery as { client?: MySqlClientLike }).client;
 
-  if (client === undefined) {
-    return;
-  }
-
-  let check: (statement: CompiledSql) => void;
-
-  if (client.dialect === 'mysql') {
-    if (!formatsAcrossNames(client)) {
-      return;
-    }
-
-    check = assertPlaceholders;
-  } else if (numbersAcrossNames(client)) {
-    check = keepQuestionMarksOfNames;
-  } else {
+  if (client === undefined || client.dialect !== 'mysql' || !formatsAcrossNames(client)) {
     return;
   }
 
@@ -100,7 +55,7 @@ function guardPlaceholders(knexQuery: KnexLike): void {
     const compiled = toSQL.apply(this, args);
 
     for (const statement of Array.isArray(compiled) ? compiled : [compiled]) {
-      check(statement);
+      assertPlaceholders(statement);
     }
 
     return compiled;
@@ -117,7 +72,6 @@ const DASH = 45;
 const SLASH = 47;
 const STAR = 42;
 const BANG = 33;
-const DOLLAR = 36;
 
 // `sqlstring` takes each run of one or two `?` for the next value, in order,
 // whatever quotes it is in, until the values run out. knex writes one `?` for
@@ -248,157 +202,6 @@ function hasRun(sql: string, start: number, end: number): boolean {
   }
 
   return false;
-}
-
-// knex writes one `?` for each value, outside quotes, and numbers every `?`
-// that has no backslash, or an even number of them, in front. When those are
-// as many as the values, no name has one. Otherwise each `?` of a quoted name
-// gets a backslash, and those of strings and comments stay as they are.
-function keepQuestionMarksOfNames(statement: CompiledSql): void {
-  const { sql } = statement;
-
-  if (countNumbered(sql) !== (statement.bindings?.length ?? 0)) {
-    statement.sql = escapeQuestionMarksOfNames(sql);
-  }
-}
-
-function countNumbered(sql: string): number {
-  let count = 0;
-
-  for (let i = sql.indexOf('?'); i !== -1; i = sql.indexOf('?', i + 1)) {
-    if (backslashesBefore(sql, i) % 2 === 0) {
-      count++;
-    }
-  }
-
-  return count;
-}
-
-function backslashesBefore(sql: string, i: number): number {
-  let count = 0;
-
-  while (sql.charCodeAt(i - count - 1) === BACKSLASH) {
-    count++;
-  }
-
-  return count;
-}
-
-// Reads the SQL the way PostgreSQL does: quoted names with doubled quotes
-// inside, strings with doubled quotes, `E'...'` strings with backslash
-// escapes, dollar-quoted strings, line comments and nested block comments.
-function escapeQuestionMarksOfNames(sql: string): string {
-  let out = '';
-  let copied = 0;
-  let i = 0;
-
-  while (i < sql.length) {
-    const char = sql.charCodeAt(i);
-    let end: number;
-
-    if (char === DOUBLE_QUOTE) {
-      end = endOfDoubled(sql, i, '"');
-
-      for (let q = sql.indexOf('?', i); q !== -1 && q < end; q = sql.indexOf('?', q + 1)) {
-        if (backslashesBefore(sql, q) % 2 === 0) {
-          out += sql.slice(copied, q) + '\\';
-          copied = q;
-        }
-      }
-    } else if (char === SINGLE_QUOTE) {
-      end = isEscapeString(sql, i) ? endOfQuoted(sql, i, SINGLE_QUOTE) : endOfDoubled(sql, i, "'");
-    } else if (char === DOLLAR && !isNameChar(sql.charCodeAt(i - 1))) {
-      end = endOfDollarQuoted(sql, i);
-    } else if (char === DASH && sql.charCodeAt(i + 1) === DASH) {
-      end = sql.indexOf('\n', i);
-      end = end === -1 ? sql.length : end;
-    } else if (char === SLASH && sql.charCodeAt(i + 1) === STAR) {
-      end = endOfBlockComment(sql, i);
-    } else {
-      i++;
-      continue;
-    }
-
-    i = end;
-  }
-
-  return copied === 0 ? sql : out + sql.slice(copied);
-}
-
-// `E'...'` or `e'...'`, where a backslash escapes the next character.
-function isEscapeString(sql: string, quote: number): boolean {
-  const before = sql.charCodeAt(quote - 1);
-  return (before === 69 || before === 101) && !isNameChar(sql.charCodeAt(quote - 2));
-}
-
-// The index after the closing quote of a name or a plain string, where only a
-// doubled quote stands for itself.
-function endOfDoubled(sql: string, start: number, quote: string): number {
-  let i = start + 1;
-
-  while (i < sql.length) {
-    const end = sql.indexOf(quote, i);
-
-    if (end === -1) {
-      return sql.length;
-    }
-
-    if (sql[end + 1] !== quote) {
-      return end + 1;
-    }
-
-    i = end + 2;
-  }
-
-  return sql.length;
-}
-
-// `$$...$$` or `$tag$...$tag$`. A `$` that starts no tag is one character.
-function endOfDollarQuoted(sql: string, start: number): number {
-  const tag = /^\$(?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/.exec(
-    sql.slice(start, start + 64),
-  );
-
-  if (tag === null) {
-    return start + 1;
-  }
-
-  const end = sql.indexOf(tag[0], start + tag[0].length);
-  return end === -1 ? sql.length : end + tag[0].length;
-}
-
-function endOfBlockComment(sql: string, start: number): number {
-  let depth = 0;
-  let i = start;
-
-  while (i < sql.length) {
-    if (sql.charCodeAt(i) === SLASH && sql.charCodeAt(i + 1) === STAR) {
-      depth++;
-      i += 2;
-    } else if (sql.charCodeAt(i) === STAR && sql.charCodeAt(i + 1) === SLASH) {
-      depth--;
-      i += 2;
-
-      if (depth === 0) {
-        return i;
-      }
-    } else {
-      i++;
-    }
-  }
-
-  return sql.length;
-}
-
-function isNameChar(char: number): boolean {
-  return (
-    (char >= 48 && char <= 57) ||
-    (char >= 65 && char <= 90) ||
-    (char >= 97 && char <= 122) ||
-    char === 95 ||
-    char === DOLLAR ||
-    char > 127
-  );
 }
 
 export { guardPlaceholders };

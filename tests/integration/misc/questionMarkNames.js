@@ -84,6 +84,13 @@ module.exports = (session) => {
       expect(rows.map((row) => row['v?w'])).to.eql(['quoted']);
     });
 
+    it('in a transaction, whose client knex makes for it', async () => {
+      const rows = await Item.transaction(knex, (trx) =>
+        Item.query(trx).select('a?b as x?y').where('id', 2).orderBy('a?b'),
+      );
+      expect(rows.map((row) => row['x?y'])).to.eql(['child']);
+    });
+
     it('withGraphJoined() with a ? in the alias of the relation', async () => {
       const [item] = await Item.query(knex).withGraphJoined('parent as p?x').where('qm_item.id', 2);
       expect(item['p?x']['a?b']).to.equal('root');
