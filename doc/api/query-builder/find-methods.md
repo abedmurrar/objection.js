@@ -1846,6 +1846,50 @@ Where json field reference isn't an object. A `NULL` or missing field isn't an o
 
 See [whereJsonIsObject](/api/query-builder/find-methods.html#wherejsonisobject)
 
+## whereJsonPathExists()
+
+```js
+queryBuilder = queryBuilder.whereJsonPathExists(column, path);
+```
+
+Where the JSON in the column has a value at the JSON path, like `$.address.city` or `$.tags[0]`. A JSON `null` at the path counts as a value. The path is bound.
+
+| Database        | SQL                                       | The path                                                    |
+| --------------- | ----------------------------------------- | ----------------------------------------------------------- |
+| PostgreSQL      | `column::jsonb @? path::jsonpath`         | A jsonpath, which can filter: `$.tags[*] ? (@ == "horror")` |
+| MySQL, MariaDB  | `json_contains_path(column, 'one', path)` | `$.a.b`, `$[0]`, `$.*`, `$**.b`                             |
+| SQLite          | `json_type(column, path) is not null`     | `$.a.b`, `$.a[0]`                                           |
+
+```js
+// The movies whose studio has a city, null included.
+const movies = await Movie.query().whereJsonPathExists('data', '$.studio.city');
+
+// The movies without tags.
+await Movie.query().whereNot((query) => query.whereJsonPathExists('data', '$.tags'));
+
+// PostgreSQL: the movies tagged horror.
+await Movie.query().whereJsonPathExists('data', '$.tags[*] ? (@ == "horror")');
+```
+
+The database rejects a path it can't read.
+
+##### Arguments
+
+| Argument | Type                                        | Description                            |
+| -------- | ------------------------------------------- | -------------------------------------- |
+| column   | string&nbsp;&#124;&nbsp;[ReferenceBuilder](/api/objection/#ref) | The column of the JSON. |
+| path     | string                                      | The JSON path, from `$`.               |
+
+##### Return value
+
+| Type                                | Description                        |
+| ----------------------------------- | ---------------------------------- |
+| [QueryBuilder](/api/query-builder/) | `this` query builder for chaining. |
+
+## orWhereJsonPathExists()
+
+See [whereJsonPathExists](/api/query-builder/find-methods.html#wherejsonpathexists)
+
 ## whereJsonHasAny()
 
 ```js

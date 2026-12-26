@@ -50,6 +50,9 @@ features:
   - title: Reads on replicas, writes on the primary
     details: "Model.replicas(replica) sends the queries that only read to read replicas and keeps writes, locking reads and transactions on the primary. usePrimary() and withPrimary(fn) read your own writes."
     link: /recipes/read-replicas
+  - title: JSON paths
+    details: "whereJsonPathExists('data', '$.studio.city') finds the rows with a value at a JSON path: @? on PostgreSQL, with jsonpath filters, json_contains_path() on MySQL and MariaDB, json_type() on SQLite."
+    link: /api/query-builder/find-methods#wherejsonpathexists
   - title: Generated columns that stay out of writes
     details: "static generatedColumns = ['titleLower'] lists the columns the database computes. They're read as usual and never sent by an insert, update, patch or graph write, which MySQL, MariaDB, PostgreSQL and SQLite reject."
     link: /api/model/static-properties#static-generatedcolumns

@@ -3442,6 +3442,16 @@ declare namespace Objection {
     whereJsonNotOverlaps: WhereJsonMethod<this>;
     andWhereJsonNotOverlaps: WhereJsonMethod<this>;
     orWhereJsonNotOverlaps: WhereJsonMethod<this>;
+    /**
+     * The rows whose JSON in the column has a value at the path, like `$.address.city` or
+     * `$.tags[0]`, even JSON `null`: `@?` on PostgreSQL, where the path can also filter, like
+     * `$.tags[*] ? (@ == "horror")`, `json_contains_path()` on MySQL and MariaDB, and
+     * `json_type()` on SQLite. The path is bound.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/query-builder/find-methods#wherejsonpathexists | whereJsonPathExists()}
+     */
+    whereJsonPathExists(column: ColumnRef, path: string): this;
+    orWhereJsonPathExists(column: ColumnRef, path: string): this;
     whereJsonHasAny: WhereJsonExpressionMethod<this>;
     orWhereJsonHasAny: WhereJsonExpressionMethod<this>;
     whereJsonHasAll: WhereJsonExpressionMethod<this>;
