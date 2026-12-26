@@ -1,4 +1,5 @@
 import { positionalRawArgs } from '../utils/namedBindings';
+import { EmptyHavingInOperation, isEmptyList } from './operations/EmptyHavingInOperation';
 import {
   QueryBuilderOperationSupport,
   HavingSelector,
@@ -74,6 +75,15 @@ function checkRowCount(method: 'limit' | 'offset', value: unknown): void {
       `${method}(): the ${method} must be a non-negative integer, got ${String(value)}.`,
     );
   }
+}
+
+// An empty list gets `EmptyHavingInOperation`, which writes its condition in
+// `HAVING` instead of knex's `WHERE`. The others stay knex's.
+function addHavingIn<T extends QueryBuilderBase>(builder: T, name: string, args: unknown[]): T {
+  return builder.addOperation(
+    isEmptyList(args[1]) ? new EmptyHavingInOperation(name) : new KnexOperation(name),
+    args,
+  );
 }
 
 class QueryBuilderBase extends QueryBuilderOperationSupport {
@@ -403,19 +413,19 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   havingIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('havingIn'), args);
+    return addHavingIn(this, 'havingIn', args);
   }
 
   orHavingIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orHavingIn'), args);
+    return addHavingIn(this, 'orHavingIn', args);
   }
 
   havingNotIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('havingNotIn'), args);
+    return addHavingIn(this, 'havingNotIn', args);
   }
 
   orHavingNotIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orHavingNotIn'), args);
+    return addHavingIn(this, 'orHavingNotIn', args);
   }
 
   havingNull(...args: unknown[]): this {
@@ -471,11 +481,11 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   andHavingIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('andHavingIn'), args);
+    return addHavingIn(this, 'andHavingIn', args);
   }
 
   andHavingNotIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('andHavingNotIn'), args);
+    return addHavingIn(this, 'andHavingNotIn', args);
   }
 
   andHavingNull(...args: unknown[]): this {
