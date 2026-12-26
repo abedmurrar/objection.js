@@ -71,40 +71,44 @@ module.exports = (session) => {
         { numRuns: RUNS, seed: SEED },
       ));
 
-    it('upsertGraph() leaves exactly the edited graph and nothing else changes', () =>
-      fc.assert(
-        fc.asyncProperty(
-          ownersArbitrary().chain((owners) =>
-            fc.tuple(fc.constant(owners), editsArbitrary(owners)),
+    // The same graphs write the same rows when a statement updates several rows.
+    for (const updateBatchSize of [1, 3]) {
+      it(`upsertGraph() leaves exactly the edited graph and nothing else changes, with updateBatchSize ${updateBatchSize}`, () =>
+        fc.assert(
+          fc.asyncProperty(
+            ownersArbitrary().chain((owners) =>
+              fc.tuple(fc.constant(owners), editsArbitrary(owners)),
+            ),
+            async ([owners, edits]) => {
+              await reset(knex, t);
+              await Owner.query(knex).insertGraph(toGraph(owners), {
+                allowRefs: true,
+                relate: ['tags'],
+              });
+              const before = await fetchState(knex, Owner);
+
+              const pets = await knex(t.pet).select('id', 'name', 'ownerTenant', 'ownerId');
+              const graph = edits.map((edit) => toUpsert(edit, owners, pets));
+
+              await Owner.query(knex).upsertGraph(graph, {
+                relate: ['tags'],
+                unrelate: ['tags'],
+                updateBatchSize,
+              });
+
+              const expected = before.map((owner) => {
+                const edit = edits.find((it) => it.index === indexOf(owners, owner));
+                return edit ? applyEdit(owner, edit) : owner;
+              });
+
+              chai.expect(await fetchState(knex, Owner)).to.eql(expected);
+              await checkIntegrity(knex, t);
+              await checkPetsKept(knex, t, owners, edits, pets, graph);
+            },
           ),
-          async ([owners, edits]) => {
-            await reset(knex, t);
-            await Owner.query(knex).insertGraph(toGraph(owners), {
-              allowRefs: true,
-              relate: ['tags'],
-            });
-            const before = await fetchState(knex, Owner);
-
-            const pets = await knex(t.pet).select('id', 'name', 'ownerTenant', 'ownerId');
-            const graph = edits.map((edit) => toUpsert(edit, owners, pets));
-
-            await Owner.query(knex).upsertGraph(graph, {
-              relate: ['tags'],
-              unrelate: ['tags'],
-            });
-
-            const expected = before.map((owner) => {
-              const edit = edits.find((it) => it.index === indexOf(owners, owner));
-              return edit ? applyEdit(owner, edit) : owner;
-            });
-
-            chai.expect(await fetchState(knex, Owner)).to.eql(expected);
-            await checkIntegrity(knex, t);
-            await checkPetsKept(knex, t, owners, edits, pets, graph);
-          },
-        ),
-        { numRuns: RUNS, seed: SEED },
-      ));
+          { numRuns: RUNS, seed: SEED },
+        ));
+    }
 
     it('references between the graphs of related models resolve to the written model', () =>
       fc.assert(
@@ -161,32 +165,42 @@ module.exports = (session) => {
 
     after(() => dropTables(knex, t));
 
-    it('upsertGraph() deletes, unrelates, keeps and moves each row as its marker and the options say', () =>
-      fc.assert(
-        fc.asyncProperty(
-          ownersArbitrary().chain((owners) =>
-            fc.tuple(fc.constant(owners), markerEditsArbitrary(owners)),
+    for (const updateBatchSize of [1, 3]) {
+      it(`upsertGraph() deletes, unrelates, keeps and moves each row as its marker and the options say, with updateBatchSize ${updateBatchSize}`, () =>
+        fc.assert(
+          fc.asyncProperty(
+            ownersArbitrary().chain((owners) =>
+              fc.tuple(fc.constant(owners), markerEditsArbitrary(owners)),
+            ),
+            async ([owners, plan]) => {
+              await reset(knex, t);
+              await Owner.query(knex).insertGraph(toGraph(owners), {
+                allowRefs: true,
+                relate: ['tags'],
+              });
+
+              const pets = await knex(t.pet).select('id', 'name', 'ownerTenant', 'ownerId');
+              const joins = await knex(t.ownerTag).select(
+                'ownerTenant',
+                'ownerId',
+                'tagId',
+                'note',
+              );
+              const graph = toMarkerUpsert(plan, owners, pets, joins);
+
+              await Owner.query(knex).upsertGraph(graph, {
+                ...markerOptions(plan),
+                updateBatchSize,
+              });
+
+              const expected = expectedMarkerState(plan, owners, pets, joins);
+              chai.expect(await fetchRows(knex, t)).to.eql(expected);
+              chai.expect(await knex(t.tag).orderBy('id').pluck('id')).to.eql(TAG_IDS);
+            },
           ),
-          async ([owners, plan]) => {
-            await reset(knex, t);
-            await Owner.query(knex).insertGraph(toGraph(owners), {
-              allowRefs: true,
-              relate: ['tags'],
-            });
-
-            const pets = await knex(t.pet).select('id', 'name', 'ownerTenant', 'ownerId');
-            const joins = await knex(t.ownerTag).select('ownerTenant', 'ownerId', 'tagId', 'note');
-            const graph = toMarkerUpsert(plan, owners, pets, joins);
-
-            await Owner.query(knex).upsertGraph(graph, markerOptions(plan));
-
-            const expected = expectedMarkerState(plan, owners, pets, joins);
-            chai.expect(await fetchRows(knex, t)).to.eql(expected);
-            chai.expect(await knex(t.tag).orderBy('id').pluck('id')).to.eql(TAG_IDS);
-          },
-        ),
-        { numRuns: RUNS, seed: SEED },
-      ));
+          { numRuns: RUNS, seed: SEED },
+        ));
+    }
 
     it('upsertGraph() writes nothing for a row marked #delete that another owner keeps', () =>
       fc.assert(
