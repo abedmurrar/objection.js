@@ -9,6 +9,9 @@ module.exports = (session) => {
     let Table1;
     let UnboundTable1;
     let OverriddenTable1;
+    // MySQL and MariaDB read the INVISIBLE columns too, which knex's
+    // columnInfo() doesn't tell, with a query of their own.
+    const perFetch = session.isMySql() ? 2 : 1;
 
     before(() => {
       return session.knex.schema.dropTableIfExists('table1').createTable('table1', (table) => {
@@ -86,7 +89,7 @@ module.exports = (session) => {
       ])
         .then((metadatas) => {
           // Only one query should have been generated.
-          expect(queries).to.have.length(1);
+          expect(queries).to.have.length(perFetch);
 
           metadatas.forEach((metadata) => {
             expect(metadata.columns).to.eql(['id', 'relId', 'value']);
@@ -102,14 +105,14 @@ module.exports = (session) => {
         .then((metadata) => {
           expect(metadata.columns).to.eql(['id', 'relId', 'value']);
           // Cache should be used the second time.
-          expect(queries).to.have.length(1);
+          expect(queries).to.have.length(perFetch);
 
           return Table1.fetchTableMetadata({ force: true });
         })
         .then((metadata) => {
           expect(metadata.columns).to.eql(['id', 'relId', 'value']);
           // Cache should be ignored if `force = true`.
-          expect(queries).to.have.length(2);
+          expect(queries).to.have.length(2 * perFetch);
         });
     });
 
@@ -118,21 +121,21 @@ module.exports = (session) => {
         .then((metadata) => {
           expect(metadata.columns).to.eql(['id', 'relId', 'value']);
           // Only one query should have been generated.
-          expect(queries).to.have.length(1);
+          expect(queries).to.have.length(perFetch);
 
           return Table1.fetchTableMetadata({ knex });
         })
         .then((metadata) => {
           expect(metadata.columns).to.eql(['id', 'relId', 'value']);
           // Cache should be used the second time.
-          expect(queries).to.have.length(1);
+          expect(queries).to.have.length(perFetch);
 
           return Table1.fetchTableMetadata({ knex, force: true });
         })
         .then((metadata) => {
           expect(metadata.columns).to.eql(['id', 'relId', 'value']);
           // Cache should be ignored if `force = true`.
-          expect(queries).to.have.length(2);
+          expect(queries).to.have.length(2 * perFetch);
         });
     });
 

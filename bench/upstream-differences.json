@@ -61,5 +61,11 @@
     "client": "sqlite3",
     "reason": "SQLite inserts of a row without an id read the id with returning: without it, SQLite gives the rowid, which is the id only for an integer primary key",
     "link": "doc/api/query-builder/mutate-methods.md#insert"
+  },
+  {
+    "scenario": "graph: withGraphJoined [pets.toys] x100",
+    "client": "mysql2",
+    "reason": "on MySQL and MariaDB, the table metadata of withGraphJoined() leaves out the INVISIBLE columns, which it reads from information_schema with one more query for each table, once",
+    "link": "doc/fork/mysql.md#invisible-columns"
   }
 ]
