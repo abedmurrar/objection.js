@@ -35,7 +35,27 @@ function wrapDbError(err: unknown): unknown {
     return wrapMySqlError(err);
   }
 
-  return wrapError(err as Error);
+  return withSqliteCheckName(wrapError(err as Error), err);
+}
+
+// SQLite names a CHECK constraint that has a name in its message, like
+// `CHECK constraint failed: users_age_check`, and db-errors leaves it out. A
+// CHECK without a name is named by its expression, like `age >= 0`, which
+// isn't kept.
+const SQLITE_CHECK_REGEX = /CHECK constraint failed: (\w+)$/;
+
+function withSqliteCheckName(wrapped: unknown, err: unknown): unknown {
+  const check = wrapped as { constraint?: string | null; client?: string };
+
+  if (wrapped instanceof CheckViolationError && !check.constraint && check.client === 'sqlite') {
+    const match = SQLITE_CHECK_REGEX.exec((err as Error).message);
+
+    if (match) {
+      check.constraint = match[1];
+    }
+  }
+
+  return wrapped;
 }
 
 // An error that a MySQL or MariaDB server sent, through knex's `mysql2` or
@@ -173,7 +193,10 @@ function wrapBetterSqliteError(err: SqliteError): Error {
       return new (ForeignKeyViolationError as unknown as DbErrorClass)(args);
 
     case 'SQLITE_CONSTRAINT_CHECK':
-      return new (CheckViolationError as unknown as DbErrorClass)(args);
+      return withSqliteCheckName(
+        new (CheckViolationError as unknown as DbErrorClass)(args),
+        err,
+      ) as Error;
   }
 
   const ErrorClass = err.code.startsWith('SQLITE_CONSTRAINT') ? ConstraintViolationError : DBError;

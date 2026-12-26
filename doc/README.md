@@ -59,6 +59,9 @@ features:
   - title: Index hints
     details: "Movie.query().forceIndex('idx_year'), useIndex() and ignoreIndex() write MySQL and MariaDB index hints after the table, in selects, updates and patches, and keep the model's own select."
     link: /api/query-builder/find-methods#forceindex
+  - title: Constraint errors as field errors
+    details: "static constraintFields = { users_email_unique: 'email' } makes a duplicate email a ValidationError on email, like the model's own validation, with the database's error as its cause."
+    link: /api/model/static-properties#static-constraintfields
   - title: The plan of a query
     details: "await query.explain({ format: 'tree' }) resolves to the rows of the database's EXPLAIN, with the values bound, on MySQL, MariaDB, PostgreSQL and SQLite. A write is explained, not run."
     link: /api/query-builder/other-methods#explain
