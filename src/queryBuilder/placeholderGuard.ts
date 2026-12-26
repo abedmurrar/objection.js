@@ -62,8 +62,9 @@ function tryFormat(driver: MySqlDriver, sql: string, value: unknown): string | n
 //   a request, the value is SQL.
 // - An object is a value of a request too, as its body is JSON. A driver that
 //   writes objects as SQL turns `patch({ name: { name: 1, isAdmin: 1 } })` into
-//   `` set `name` = `name` = 1, `isAdmin` = 1 ``. knex only checks the values of
-//   `where()` and `whereRaw()`.
+//   `` set `name` = `name` = 1, `isAdmin` = 1 ``. knex checks the values of
+//   `where()` and `whereRaw()`, and writes the objects of inserts and `IN` lists
+//   as JSON, but passes on the others.
 function guardPlaceholders(knexQuery: KnexLike): void {
   const client = (knexQuery as { client?: MySqlClientLike }).client;
 
