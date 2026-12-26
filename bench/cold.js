@@ -6,43 +6,20 @@
 // after sleeping 1 ms (the process waits, as for the answer of a database).
 // On a real database objection's code runs after such a wait every time, so
 // it takes longer than the mocked scenarios of `count.js` show. Each pause
-// runs for two checkouts of objection, each in its own process, in rounds.
-// Prints a Markdown table of the medians, in µs per query.
+// runs for two checkouts of objection. Prints a Markdown table of the medians,
+// in µs per query.
 //
 // For the manual `benchmark` workflow (.github/workflows/benchmark.yml):
 //
 //   node bench/cold.js --base <checkout> --head <checkout> [--rounds 3]
 
-const { execFileSync } = require('node:child_process');
-const path = require('node:path');
+const { compareCheckouts, median } = require('./checkouts');
 
 const PAUSES = ['hot', 'spin 200 µs', 'spin 200 µs over 8 MB', 'sleep 1 ms'];
-const args = parseArgs(process.argv.slice(2));
 
-if (args.worker) {
-  worker(args.lib).catch((err) => {
-    console.error(err);
-    process.exit(1);
-  });
-} else {
-  main();
-}
+compareCheckouts({ file: __filename, rounds: 3, worker, report });
 
-function main() {
-  const rounds = Number(args.rounds || 3);
-  const checkouts = { base: path.resolve(args.base), head: path.resolve(args.head) };
-  const results = { base: [], head: [] };
-
-  for (let round = 0; round < rounds; round++) {
-    for (const [name, lib] of Object.entries(checkouts)) {
-      const out = execFileSync(process.execPath, [__filename, '--worker', '--lib', lib], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'inherit'],
-      });
-      results[name].push(JSON.parse(out));
-    }
-  }
-
+function report(results, rounds) {
   console.log(`Medians of ${rounds} rounds of the median query, µs, base / head.\n`);
   console.log(`| query | ${PAUSES.join(' | ')} |`);
   console.log(`| --- |${PAUSES.map(() => ' ---: |').join('')}`);
@@ -121,19 +98,5 @@ async function worker(lib) {
     }
   }
 
-  process.stdout.write(JSON.stringify(result));
-}
-
-function median(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[sorted.length >> 1];
-}
-
-function parseArgs(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i++) {
-    const key = argv[i].replace(/^--/, '');
-    out[key] = argv[i + 1] === undefined || argv[i + 1].startsWith('--') ? true : argv[++i];
-  }
-  return out;
+  return result;
 }
