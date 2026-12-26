@@ -109,7 +109,9 @@ queryBuilder = queryBuilder.insertAndFetch(modelsOrObjects);
 
 Just like [insert](/api/query-builder/mutate-methods.html#insert) but also fetches the item afterwards.
 
-Note that on postgres and SQLite you can just chain [returning('\*')](/api/query-builder/find-methods.html#returning) to the normal insert query to get the same result without an additional query. See [this recipe](/recipes/returning-tricks.html) for some examples.
+On PostgreSQL, the insert reads the rows back itself, with `returning *`, so there's no second query: about half the time of a call on a local server. It keeps the find query after the insert when the find query would do something that `returning` doesn't: when the model class has a `$afterFind()`, `afterFind` or `beforeFind` hook, the query or its context has a `runBefore()`, `runAfter()` or `onBuild()` hook, its query builder adds one, or the query has `onConflict()`, its own `returning()`, `castTo()` or eager loading. On SQLite, MySQL and MariaDB, the find query always runs. See [AndFetch in one statement](/fork/performance.md#what-is-faster).
+
+On postgres and SQLite you can also chain [returning('\*')](/api/query-builder/find-methods.html#returning) to the normal insert query. See [this recipe](/recipes/returning-tricks.html) for some examples.
 
 ##### Arguments
 
@@ -333,6 +335,8 @@ queryBuilder = queryBuilder.patchAndFetchById(id, modelOrObject);
 ```
 
 Just like [patch](/api/query-builder/mutate-methods.html#patch) for a single item, but also fetches the updated row from the database afterwards.
+
+On PostgreSQL, the update reads the row back itself, with `returning *`, so there's no second query. The find query after the update stays when the query has a `select()`, and in the cases listed in [insertAndFetch()](#insertandfetch). The same goes for `patchAndFetch()`, `updateAndFetchById()` and `updateAndFetch()`.
 
 With an empty patch, like `patchAndFetchById(1, {})`, nothing is written, and the unchanged model is returned if a row matches the query, or `undefined` if none does.
 

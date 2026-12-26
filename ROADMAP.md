@@ -94,7 +94,7 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 - `[~]` **Optimization 6: an `EXPLAIN` check in CI** of the SQL of eager loading, `page()`, `cursorPage()` and `limitPerParent()` on MySQL and MariaDB, at 10, 1,000 and 10,000 keys, which fails on a full scan. From the report "ORM lessons from GitHub issues". Size: medium. Checked: idea.
 - `[~]` **Optimization 7: whether MySQL uses a JSON index for the fork's JSON paths.** The fork binds the path with a quoted key, `JSON_EXTRACT(metadata, ?)` with `'$."tagIds"'`. Check on MySQL 8.4 that a functional index and a multi-valued index match it, also with `usePreparedStatements`, and change the SQL if they don't. Size: small. Checked: idea (needs a database).
 - `[ ]` **Optimization 8: batch writes on SQLite.** `insertGraph()` sends one statement per row there, and eager loads use batches of 999 keys, where SQLite 3.32+ takes 32,766 values. Measure bigger batches. Size: medium. Checked: reproduced (the statements), not measured.
-- `[ ]` **Optimization 9: `*AndFetch()` with `RETURNING`** on PostgreSQL and SQLite, instead of the select after the write. Size: medium. Checked: idea.
+- `[~]` **Optimization 9: `*AndFetch()` with `RETURNING`** on PostgreSQL, instead of the select after the write: 306 to 182 µs for `patchAndFetchById()`, 317 to 156 µs for `insertAndFetch()`. Not SQLite, where a write to a file takes about 6.5 ms either way. Size: medium. Checked: measured.
 - `[ ]` **Optimization 10: `= ANY(?)` with one array instead of an `IN` list on PostgreSQL**, the same SQL for any number of ids. Measure it against the padded `IN` lists of the SQL cache first. Size: small to medium. Checked: idea.
 
 Tried and dropped, so they aren't tried again:
