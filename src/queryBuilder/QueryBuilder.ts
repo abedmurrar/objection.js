@@ -2518,6 +2518,7 @@ function buildKnexQuery(
     // and `from` is a table name and not a subquery.
     // `fromRaw()` and `into()` aren't `FromOperation`s and have no `table`.
     if (
+      !isKnexWrite(knexBuilder) &&
       !builder.hasSelects() &&
       (!fromOperation || (fromOperation as Partial<FromOperation>).table)
     ) {
@@ -2581,6 +2582,13 @@ function setDefaultTable(builder: QueryBuilder, knexBuilder: KnexLike): KnexLike
   } else {
     return knexBuilder.table(`${table} as ${tableRef}`);
   }
+}
+
+// Whether knex compiles the query to an insert, an update or a delete, which
+// have no selected columns: knex reads those for selects only.
+function isKnexWrite(knexBuilder: KnexLike): boolean {
+  const method = (knexBuilder as { _method?: string })._method;
+  return method === 'insert' || method === 'update' || method === 'del';
 }
 
 function setDefaultSelect(builder: QueryBuilder, knexBuilder: KnexLike): KnexLike {

@@ -4,6 +4,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Performance
+
+- A model without a `jsonSchema` isn't copied to be validated any more when nothing would see the copy: no `$beforeValidate()`, `$afterValidate()` or `$set()` of its own, and the default validator. `insertGraph()` and `upsertGraph()` made a deep copy of every JSON value of each model for it. The models they return now hold the JSON objects that you gave, as `insert()` returns them, instead of copies.
+- Inserts, updates and deletes don't get the default `select table.*` of finds, which knex never wrote into their SQL.
+
 ## 5.16.0 (2026-12-26)
 
 ### Behaviour changes
