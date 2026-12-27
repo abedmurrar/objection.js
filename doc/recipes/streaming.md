@@ -93,6 +93,10 @@ The loop ends when the connection is ready for its next query. On MySQL and Mari
 
 In a transaction the query isn't cancelled, as the transaction goes on with the same connection. So a `break` waits there until MySQL or MariaDB has sent the rest of the rows. When you know how many rows you need, `limit()` is faster than a `break`.
 
+## Limiting the time
+
+[timeout()](/api/query-builder/other-methods.html#timeout) doesn't apply to a stream: knex has no timeout for streams, and ignores it. Give the stream a [signal()](/api/query-builder/other-methods.html#signal) that aborts after a time, like `signal(AbortSignal.timeout(60_000))`. The time covers the whole loop, with the work of your code between the rows. Then the query is cancelled in the database, and the loop rejects with a `TimeoutError`.
+
 ## In a transaction
 
 A stream can run in a transaction like any other query. It uses the connection of the transaction until the loop ends, and the database driver queues the other queries of that connection until then. So a query of the same transaction inside the loop waits for the loop, which waits for the query: it hangs, on MySQL, MariaDB and PostgreSQL alike.
