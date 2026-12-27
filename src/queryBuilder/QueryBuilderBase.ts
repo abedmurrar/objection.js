@@ -31,6 +31,7 @@ import { WhereInCompositeSqliteOperation } from './operations/whereInComposite/W
 import { WhereInCompositeMsSqlOperation } from './operations/whereInComposite/WhereInCompositeMsSqlOperation';
 import { WhereJsonHasOperation } from './operations/jsonApi/WhereJsonHasOperation';
 import { WhereJsonPathExistsOperation } from './operations/jsonApi/WhereJsonPathExistsOperation';
+import { whereJsonPathOperation } from './operations/jsonApi/WhereJsonPathNullOperation';
 import { WhereJsonNotObjectOperation } from './operations/jsonApi/WhereJsonNotObjectOperation';
 import { WhereJsonObjectOperation } from './operations/jsonApi/WhereJsonObjectOperation';
 import type { KnexInstance } from './operations/types';
@@ -728,15 +729,15 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   whereJsonPath(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('whereJsonPath'), args);
+    return this.addOperation(whereJsonPathOperation('whereJsonPath', args), args);
   }
 
   orWhereJsonPath(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orWhereJsonPath'), args);
+    return this.addOperation(whereJsonPathOperation('orWhereJsonPath', args), args);
   }
 
   andWhereJsonPath(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('andWhereJsonPath'), args);
+    return this.addOperation(whereJsonPathOperation('andWhereJsonPath', args), args);
   }
 
   // whereJson(Not)SupersetOf / whereJson(Not)SubsetOf are now supported by knex >= 1.0, but for now

@@ -1658,7 +1658,18 @@ The same as [whereNotJsonObject](/api/query-builder/find-methods.html#wherenotjs
 
 ## whereJsonPath()
 
-See [knex documentation](https://knexjs.org/guide/query-builder.html#wherejsonpath)
+```js
+queryBuilder = queryBuilder.whereJsonPath(column, path, operator, value);
+```
+
+Compares the value at a JSON path, like `$.address.city`, see [knex documentation](https://knexjs.org/guide/query-builder.html#wherejsonpath).
+
+With `null`, `=` and `is` find the rows that have no value at the path or a JSON `null` there, and `!=`, `<>` and `is not` find the others, on PostgreSQL, MySQL, MariaDB and SQLite. [whereJsonPathExists()](#wherejsonpathexists) tells a JSON `null` from no value.
+
+```js
+// The movies whose studio has no city, or isn't known.
+const movies = await Movie.query().whereJsonPath('data', '$.studio.city', '=', null);
+```
 
 ##### Return value
 

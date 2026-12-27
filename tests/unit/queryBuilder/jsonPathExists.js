@@ -45,3 +45,56 @@ describe('whereJsonPathExists()', () => {
     ).to.throwException(/not mssql/);
   });
 });
+
+describe('whereJsonPath() with null', () => {
+  class Movie extends Model {
+    static tableName = 'movies';
+  }
+
+  const sql = (client, build) => {
+    const { sql, bindings } = build(Movie.query(Knex({ client, useNullAsDefault: true })))
+      .toKnexQuery()
+      .toSQL()
+      .toNative();
+    return [sql, bindings];
+  };
+
+  it('tests for null, with the path bound', () => {
+    const build = (query) =>
+      query
+        .whereJsonPath('data', '$.a', '=', null)
+        .orWhereJsonPath(ref('movies.data'), '$.b', 'IS NOT', null);
+
+    expect(sql('pg', build)).to.eql([
+      `select "movies".* from "movies" where jsonb_path_query_first(("data")::jsonb, $1::jsonpath) #>> '{}' is null or jsonb_path_query_first(("movies"."data")::jsonb, $2::jsonpath) #>> '{}' is not null`,
+      ['$.a', '$.b'],
+    ]);
+    expect(sql('mysql2', build)).to.eql([
+      "select `movies`.* from `movies` where coalesce(json_type(json_extract(`data`, ?)), 'NULL') = 'NULL' or coalesce(json_type(json_extract(`movies`.`data`, ?)), 'NULL') <> 'NULL'",
+      ['$.a', '$.b'],
+    ]);
+    expect(sql('sqlite3', build)).to.eql([
+      'select `movies`.* from `movies` where json_extract(`data`, ?) is null or json_extract(`movies`.`data`, ?) is not null',
+      ['$.a', '$.b'],
+    ]);
+  });
+
+  it('takes the operators of null tests, and leaves the other queries to knex', () => {
+    const where = (operator, value) =>
+      sql('sqlite3', (query) => query.whereJsonPath('data', '$.a', operator, value))[0].replace(
+        /^.* where /,
+        '',
+      );
+
+    for (const operator of ['=', 'is', 'IS', ' is ']) {
+      expect(where(operator, null)).to.equal('json_extract(`data`, ?) is null');
+    }
+
+    for (const operator of ['!=', '<>', 'is not', 'Is Not']) {
+      expect(where(operator, null)).to.equal('json_extract(`data`, ?) is not null');
+    }
+
+    expect(where('=', 1)).to.equal('json_extract(`data`, ?) = ?');
+    expect(where('>', null)).to.match(/^json_extract\(`data`, \?\) > /);
+  });
+});

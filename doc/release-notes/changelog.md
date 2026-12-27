@@ -11,6 +11,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Fixes
 
 - [cursorPage()](/api/query-builder/other-methods.md#cursorpage) rejects a cursor of a query with other sort columns, as its docs say. It only compared how many columns there were, so a cursor of `orderBy('title')` that was sent after the order had changed to `orderBy('releaseYear')` compared the title with the year, and the page started at a wrong row, without an error. A cursor has a short hash of its columns now. Cursors from before still work.
+- [whereJsonPath()](/api/query-builder/find-methods.md#wherejsonpath) with `null` finds the rows without a value at the path, JSON `null` included, and with `!=` the others. knex compared with `= null`, which is never true, so both found nothing. The same bug is described for knex in [knex #6649](https://github.com/knex/knex/pull/6649).
 
 ## 5.17.0 (2026-12-27)
 
