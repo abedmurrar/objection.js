@@ -123,7 +123,8 @@ module.exports = (session) => {
         static useLimitInFirst = true;
       }
 
-      await expectPage(LimitedInFirst.query(knex).orderBy('id').page(0, 10).first(), [1], 5, 2);
+      // The count has the limit of `first()` too.
+      await expectPage(LimitedInFirst.query(knex).orderBy('id').page(0, 10).first(), [1], 1, 2);
     });
 
     it('hooks that change the results should not change the total', async () => {
