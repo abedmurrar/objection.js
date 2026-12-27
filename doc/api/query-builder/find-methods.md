@@ -1280,7 +1280,7 @@ await Movie.query().hintComment('NO_ICP(movies)').delete().where('releaseYear', 
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#offset)
 
-An offset that isn't a number, like `'abc'`, or that is negative throws. knex would leave it out of the query. A string that starts with digits, like the `'20'` of a query string, is read as the number.
+An offset that isn't a number, like `'abc'` or the `{}` of a JSON body, or that is negative throws. knex would leave it out of the query. A `raw()` or a query as the offset works, as in knex. A string that starts with digits, like the `'20'` of a query string, is read as the number.
 
 ##### Return value
 
