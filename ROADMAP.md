@@ -1,6 +1,6 @@
 # Roadmap
 
-What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Rewritten on 2026-12-25 for 5.13.0, after every item of the first roadmap shipped or was dropped. Every item of that second roadmap shipped in 5.13.0 and 5.14.0 on 2026-12-25 and 2026-12-26. The third roadmap was started on 2026-12-26 after 5.14.1 and shipped by 5.16.1 the same day. The fourth one was started then, and shipped by 5.17.0 on 2026-12-27. The fifth one was started then, and shipped in 5.18.0 the same day. The sixth one, below, was started then.
+What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Rewritten on 2026-12-25 for 5.13.0, after every item of the first roadmap shipped or was dropped. Every item of that second roadmap shipped in 5.13.0 and 5.14.0 on 2026-12-25 and 2026-12-26. The third roadmap was started on 2026-12-26 after 5.14.1 and shipped by 5.16.1 the same day. The fourth one was started then, and shipped by 5.17.0 on 2026-12-27. The fifth one was started then, and shipped in 5.18.0 the same day. The sixth one was started then, and shipped by 5.18.2 the same day. The seventh one, below, was started then.
 
 What already shipped is in the [changelog](doc/release-notes/changelog.md).
 
@@ -13,6 +13,8 @@ The items of the fourth roadmap come from: the open pull requests of knex, for w
 The items of the fifth roadmap come from: the open pull requests of knex, for what objection passes on (fixes 35, 36 and 38); how PostgreSQL ends a transaction that failed (fix 37); reading `cursorPage()` (fix 39); fix 36, which no test looked for (tests 4); and the first run of that test (fix 40). Fixes 37 to 39 and 41 come from reading code and manuals, and each pull request has to show its bug with a test.
 
 The items of the sixth roadmap come from: the log of a green CI run, for warnings that no test fails on (tests 6); the errors with which MariaDB 11.6.2+ and MySQL's Group Replication end a transaction, against the ones that `attempts` knows (fix 45); and fix 43, which no real cluster had run (tests 5), and what does the same on MySQL (fix 46).
+
+The items of the seventh roadmap come from the first run of tests 6, which failed for a `stream()`. Reading how knex and the drivers end a stream then gave fixes 47 and 48, tests 7 and docs 4, and the speed comparison of fix 47 gave tests 8: none of its scenarios has a stream.
 
 ## Rules for every item
 
@@ -31,19 +33,18 @@ How to read the marks:
 
 ## In review
 
-- `[~]` Fix 45, transactions that run again after a write conflict (#411).
-- `[~]` Fix 46, ids of batch inserts after a MySQL group changes its mode (#414).
-- `[~]` Tests 6, no two queries at once on a PostgreSQL connection (#413).
+- `[~]` **Feature 16: `await using`** (#421). `await using trx = await Person.startTransaction()` rolls back at the end of the block when nothing committed the transaction, after a `return` or an error too, and it ends a `stream()`. The [transactions guide](doc/guide/transactions.md#transactions-that-are-never-finished) shows a `try` and `finally` with `isCompleted()` for it now. For 5.19.0.
+- `[~]` **Feature 17: a signal for a whole transaction** (#422). `Person.transaction(callback, { signal: AbortSignal.timeout(5000) })` stops the wait for a connection and the queries of the transaction, and rolls it back. Until now each query needed its own `signal()`, and nothing could stop the wait for the connection. For 5.19.0.
 
 Shipped on 2026-12-25: cancelling queries with an `AbortSignal`, `signal()` in 5.11.0 (#303), `@abedmurrar/objection-optimistic-lock` 1.0.0, an optimistic locking plugin (#305), SQL comment tags, `withSqlTags()` and `sqlTags()` in 5.12.0 (#307), and read replicas, `Model.replicas()`, `usePrimary()` and `withPrimary()` in 5.13.0 (#309).
 
 ## Fixes
 
-Fixes 1 to 44 shipped; see the changelog. Fixes 22 to 25 came from the knex issues opened since the last check that pass through objection, and shipped in 5.14.1 (#365 to #368): the `nulls` of `orderBy()`, named bindings of raw SQL, empty `havingIn()` lists, and a `?` in a name with older MySQL drivers. Fixes 26 to 28 came from the rows of the database checks that hadn't shipped, and shipped in 5.16.0 (#375 to #377): `whereJsonObject()`, `whereLike()` and `fn.now(precision)` on SQLite. Fix 29, a `?` in a name on PostgreSQL, was found by Tests 1 and shipped in 5.15.1 (#374); [knex #6632](https://github.com/knex/knex/issues/6632) is knex's open issue about a `?` in a name. Shipped in 5.16.2: fix 30, an object as a value with older MySQL drivers (#387), fix 32, the rows without a value in `cursorPage()` (#390), fix 33, JSON values that passed for models (#391), and fix 34, relation expressions that got past `allowGraph()` (#394 and #396): two found by reading the code, and an alias of another relation by a test with random requests. Shipped in 5.17.0: fix 31, a join whose conditions are empty (#388), fix 35, a commit that fails (#399), and fix 36, a stream closed while it waits for a connection (#400). Shipped in 5.18.0: fix 37, a commit that PostgreSQL turns into a rollback (#403), fix 38, `whereJsonPath()` with null (#405), fix 39, a cursor of another order (#402), fix 40, `signal()` while a query waits for a connection (#404), fix 41, a column lookup that failed for the queries that waited for it (#406), fix 42, a question to a MariaDB server that failed and was taken as answered (#408), which showed in the CI log of fix 40, fix 43, the ids of a batch insert after a Galera cluster changed size (#409), and fix 44, `withGraphJoined()` after a migration dropped a column (#410). Fixes 43 and 44 came from reading what objection remembers about the server and the tables.
+Fixes 1 to 48 shipped; see the changelog. Fixes 22 to 25 came from the knex issues opened since the last check that pass through objection, and shipped in 5.14.1 (#365 to #368): the `nulls` of `orderBy()`, named bindings of raw SQL, empty `havingIn()` lists, and a `?` in a name with older MySQL drivers. Fixes 26 to 28 came from the rows of the database checks that hadn't shipped, and shipped in 5.16.0 (#375 to #377): `whereJsonObject()`, `whereLike()` and `fn.now(precision)` on SQLite. Fix 29, a `?` in a name on PostgreSQL, was found by Tests 1 and shipped in 5.15.1 (#374); [knex #6632](https://github.com/knex/knex/issues/6632) is knex's open issue about a `?` in a name. Shipped in 5.16.2: fix 30, an object as a value with older MySQL drivers (#387), fix 32, the rows without a value in `cursorPage()` (#390), fix 33, JSON values that passed for models (#391), and fix 34, relation expressions that got past `allowGraph()` (#394 and #396): two found by reading the code, and an alias of another relation by a test with random requests. Shipped in 5.17.0: fix 31, a join whose conditions are empty (#388), fix 35, a commit that fails (#399), and fix 36, a stream closed while it waits for a connection (#400). Shipped in 5.18.0: fix 37, a commit that PostgreSQL turns into a rollback (#403), fix 38, `whereJsonPath()` with null (#405), fix 39, a cursor of another order (#402), fix 40, `signal()` while a query waits for a connection (#404), fix 41, a column lookup that failed for the queries that waited for it (#406), fix 42, a question to a MariaDB server that failed and was taken as answered (#408), which showed in the CI log of fix 40, fix 43, the ids of a batch insert after a Galera cluster changed size (#409), and fix 44, `withGraphJoined()` after a migration dropped a column (#410). Fixes 43 and 44 came from reading what objection remembers about the server and the tables. Shipped in 5.18.1: fix 45, transactions that run again after a write conflict (#411), and fix 46, the ids of a batch insert after a MySQL group changed its mode (#414). On a real MySQL 8.4 group, 34 of 80 models got a wrong id after the switch, and 16 of 40 children were saved below the wrong parent. Shipped in 5.18.2: fix 47, a `stream()` that gave its connection back twice, or before the server had answered (#416), and fix 48, a `stream()` that waited forever when its connection was lost (#418).
 
 Not reachable through objection: [knex #6629](https://github.com/knex/knex/issues/6629), the directions of knex's `rowNumber()` and `rank()`, which objection's builder doesn't have; the fork's `over()` takes only `asc` and `desc`.
 
-To report to knex, with the maintainer's OK: `orderBy(column, direction, 'first' | 'last')` dropping the sort on the column on MySQL, MariaDB and SQLite, `forShare().skipLocked()` compiling `lock in share mode skip locked` on MySQL, `delete().returning()` giving a count on SQLite, `fullOuterJoin()` compiling on MySQL and MariaDB, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, `whereJsonObject()` comparing JSON as text on SQLite, a `?` in a name becoming `$1` on PostgreSQL, and an object as a value in `update()`, `whereBetween()`, `having()` and raw bindings with MySQL drivers that write it as SQL. knex writes the objects of `insert()` and `whereIn()` as JSON text.
+To report to knex, with the maintainer's OK: `orderBy(column, direction, 'first' | 'last')` dropping the sort on the column on MySQL, MariaDB and SQLite, `forShare().skipLocked()` compiling `lock in share mode skip locked` on MySQL, `delete().returning()` giving a count on SQLite, `fullOuterJoin()` compiling on MySQL and MariaDB, `columnInfo(column)` giving every column for a column the table doesn't have, the silent second `onConflict()`, `whereJsonObject()` comparing JSON as text on SQLite, a `?` in a name becoming `$1` on PostgreSQL, and an object as a value in `update()`, `whereBetween()`, `having()` and raw bindings with MySQL drivers that write it as SQL. knex writes the objects of `insert()` and `whereIn()` as JSON text. Also three of `stream()`: a connection that is given back twice after a stream that was read to the end, which the pool can lend to two transactions at once, one that hangs after a stream of the `mariadb` client is closed early, and a stream that waits forever when its connection is lost. And one for pg 9, which will reject a query while another one runs: knex sends the `ROLLBACK` of a transaction as soon as its callback rejects, also while a query runs that the callback didn't wait for. If that `ROLLBACK` is rejected, the connection goes back to the pool with the transaction open, as the first version of tests 6 showed (#423). pg 8 lets it wait.
 
 Known and left as they are, the same as upstream:
 
@@ -55,8 +56,7 @@ Decided on 2026-12-26: `whereJsonObject()` on MySQL and MariaDB keeps finding ob
 
 Planned:
 
-- `[~]` **Fix 45: transactions that run again after a write conflict.** `{ attempts: 3 }` ran a transaction again after a deadlock only, on MySQL and MariaDB. MariaDB 11.6.2 and newer fail a transaction with `ER_CHECKREAD`, by default, when it writes a row that another one changed after its first read, and MySQL's Group Replication fails the commit with `ER_TRANSACTION_ROLLBACK_DURING_COMMIT`. In #411.
-- `[~]` **Fix 46: ids of batch inserts after a MySQL group changes its mode.** objection read `@@auto_increment_increment` once per knex config on MySQL. Switching a running Group Replication group to multi-primary mode sets the global value from 1 to 7 ([its source](https://github.com/mysql/mysql-server/blob/8.4/plugin/group_replication/src/group_actions/multi_primary_migration_action.cc)), so new connections count in steps of 7 while the open ones keep 1. On a real MySQL 8.4 group, 34 of 80 models got a wrong id after the switch, and 16 of 40 children were saved below the wrong parent. In #414: on a member of a group, objection reads the value once per connection.
+Nothing now.
 
 ## Features
 
@@ -124,15 +124,21 @@ Tests 4, no query keeps its connection, shipped in 5.18.0 (`tests/integration/mi
 
 Tests 5, a real Galera cluster, is merged (`scripts/check-galera.js`, #412; `scripts/check-cluster-ids.js` since #414, which adds a MySQL group). It goes from 1 to 3 MariaDB nodes and back to 2, inserts a batch and a graph at each size, and checks that every model has the id of its row. It proves fix 43, which was only tested with mocked answers: with 2 and 3 nodes, 5.17.0 gives 17 of 20 models a wrong id, and the current code none. It runs when the code of the inserts changes, or by hand.
 
+Tests 6, no two queries at once on a PostgreSQL connection, is merged (#413, with #416). pg 9 will reject it, and pg 8 only warns, once per process. Its first run found fix 47. Since #423 it lets a `ROLLBACK` wait: knex sends it while a query that the callback of the transaction didn't wait for still runs.
+
+Tests 7, no query gives its connection back twice, is merged (#417). It holds for every query of the integration tests, on every database.
+
+Tests 8, the speed of `stream()`, is merged (#419): `compare-with-main` reads 1,000 rows of a stream, and stops one after the first row.
+
 Planned:
 
-- `[~]` **Tests 6: no two queries at once on a PostgreSQL connection.** pg 9 will reject it, and pg 8 only warns, once per process, when a third query comes. The setup of the integration tests did it (fixed in #411), which hid whether objection does. Now a query that overlaps with another one fails in the tests. In #413.
+Nothing now.
 
 ## Docs and recipes
 
 The recipes of the second roadmap shipped; see the [recipes](doc/recipes/README.md).
 
-Docs 1, dates on SQLite, shipped: the [timestamps recipe](doc/recipes/timestamps.md#dates-on-sqlite) shows how SQLite stores a `Date` and a `CURRENT_TIMESTAMP` default, and the two forms to pick from. Docs 2, `RETURNING old.*` and `new.*` on PostgreSQL 18, was in the [returning tricks recipe](doc/recipes/returning-tricks.md#old-and-new-values) already, with a test. Docs 3, [a number compared with a text column on MySQL](doc/recipes/values-and-structure.md#a-number-matches-text-on-mysql), shipped on 2026-12-27 (#395).
+Docs 1, dates on SQLite, shipped: the [timestamps recipe](doc/recipes/timestamps.md#dates-on-sqlite) shows how SQLite stores a `Date` and a `CURRENT_TIMESTAMP` default, and the two forms to pick from. Docs 2, `RETURNING old.*` and `new.*` on PostgreSQL 18, was in the [returning tricks recipe](doc/recipes/returning-tricks.md#old-and-new-values) already, with a test. Docs 3, [a number compared with a text column on MySQL](doc/recipes/values-and-structure.md#a-number-matches-text-on-mysql), shipped on 2026-12-27 (#395). Docs 4, `timeout()` doesn't apply to a `stream()`, shipped the same day (#420): knex ignores it, and [`signal(AbortSignal.timeout(ms))`](doc/recipes/streaming.md#limiting-the-time) does it.
 
 ## Typings
 
@@ -146,7 +152,6 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-1. Fix 45 and fix 46, in a patch release.
-2. Tests 6.
+Features 16 and 17, in one minor release. Every other item of the seventh roadmap shipped.
 
 The check of the issues of knex, mysql2 and objection on 2026-12-27 found nothing new: the knex issues since 2026-12-18 are the fork's own or fixed here already, and [mysql2 #4830](https://github.com/sidorares/node-mysql2/issues/4830), a callback of `execute()` that runs twice, doesn't reach objection, which settles a promise in it.
