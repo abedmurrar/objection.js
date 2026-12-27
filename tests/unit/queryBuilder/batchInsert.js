@@ -4,13 +4,27 @@ const expect = require('expect.js');
 const { Model } = require('../../../');
 const mockKnexFactory = require('../../../testUtils/mockKnex');
 
+const VARIABLES_SQL =
+  "show variables where `Variable_name` in ('auto_increment_increment', 'wsrep_on')";
+
+// What the drivers return for `VARIABLES_SQL`. MySQL has no `wsrep_on`.
+function variables(increment, wsrepOn) {
+  const rows = [{ Variable_name: 'auto_increment_increment', Value: String(increment) }];
+
+  if (wsrepOn !== undefined) {
+    rows.push({ Variable_name: 'wsrep_on', Value: wsrepOn });
+  }
+
+  return [rows, []];
+}
+
 describe('batch insert', () => {
   let executedQueries = [];
   let results = [];
 
-  function createKnex(client) {
+  function createKnex(client, config = {}) {
     return mockKnexFactory(
-      Knex({ client, useNullAsDefault: true }),
+      Knex({ client, useNullAsDefault: true, ...config }),
       function (mock, oldImpl, args) {
         executedQueries.push(this.toString());
         const promise = Promise.resolve(results.shift());
@@ -40,11 +54,11 @@ describe('batch insert', () => {
     });
 
     it('should compute the ids from the first id', async () => {
-      results = [[[{ increment: 1 }]], [7]];
+      results = [variables(1), [7]];
       const people = await Person.query().insert([{ name: 'a' }, { name: 'b' }, { name: 'c' }]);
 
       expect(executedQueries).to.eql([
-        'select @@auto_increment_increment as increment',
+        VARIABLES_SQL,
         "insert into `persons` (`name`) values ('a'), ('b'), ('c')",
       ]);
       expect(people.map((it) => it.id)).to.eql([7, 8, 9]);
@@ -52,7 +66,7 @@ describe('batch insert', () => {
 
     it('should use auto_increment_increment and read it only once', async () => {
       Person = createModel(createKnex('mysql2'));
-      results = [[[{ increment: 5 }]], [10], [20]];
+      results = [variables(5), [10], [20]];
 
       const first = await Person.query().insert([{ name: 'a' }, { name: 'b' }]);
       const second = await Person.query().insert([{ name: 'c' }, { name: 'd' }]);
@@ -62,8 +76,39 @@ describe('batch insert', () => {
       expect(second.map((it) => it.id)).to.eql([20, 25]);
     });
 
+    it('should read auto_increment_increment once from a MariaDB server without a cluster', async () => {
+      results = [variables(1, 'OFF'), [10], [20]];
+
+      await Person.query().insert([{ name: 'a' }, { name: 'b' }]);
+      const second = await Person.query().insert([{ name: 'c' }, { name: 'd' }]);
+
+      expect(executedQueries).to.have.length(3);
+      expect(second.map((it) => it.id)).to.eql([20, 21]);
+    });
+
+    // A cluster sets it to the number of its nodes, whenever one joins or leaves.
+    it('should read auto_increment_increment for every insert on a Galera cluster', async () => {
+      results = [variables(1, 'ON'), [10], variables(3, 'ON'), [20]];
+
+      const first = await Person.query().insert([{ name: 'a' }, { name: 'b' }]);
+      const second = await Person.query().insert([{ name: 'c' }, { name: 'd' }]);
+
+      expect(executedQueries.filter((sql) => sql === VARIABLES_SQL)).to.have.length(2);
+      expect(first.map((it) => it.id)).to.eql([10, 11]);
+      expect(second.map((it) => it.id)).to.eql([20, 23]);
+    });
+
+    it('should read the variables with a postProcessResponse that changes the names', async () => {
+      const rename = ({ Variable_name: variableName, Value: value }) => ({ variableName, value });
+      const [rows, fields] = variables(3, 'ON');
+      results = [[rows.map(rename), fields], [10]];
+
+      const people = await Person.query().insert([{ name: 'a' }, { name: 'b' }]);
+      expect(people.map((it) => it.id)).to.eql([10, 13]);
+    });
+
     it('should handle string and BigInt ids', async () => {
-      results = [[[{ increment: 1 }]], ['9007199254740993'], [BigInt(5)]];
+      results = [variables(1), ['9007199254740993'], [BigInt(5)]];
 
       const strings = await Person.query().insert([{ name: 'a' }, { name: 'b' }]);
       const bigInts = await Person.query().insert([{ name: 'c' }, { name: 'd' }]);
@@ -110,7 +155,7 @@ describe('batch insert', () => {
     });
 
     it('should not set ids with onConflict()', async () => {
-      results = [[[{ increment: 1 }]], [7]];
+      results = [variables(1), [7]];
       const people = await Person.query()
         .insert([{ name: 'a' }, { name: 'b' }])
         .onConflict('name')
@@ -125,6 +170,36 @@ describe('batch insert', () => {
 
       expect(executedQueries).to.eql(["insert into `persons` (`name`) values ('a')"]);
       expect(person.id).to.equal(7);
+    });
+  });
+
+  describe('mariadb', () => {
+    it('should read the ids with returning on a Galera cluster', async () => {
+      const Person = createModel(createKnex('mariadb', { version: '10.6.0-MariaDB' }));
+      results = [variables(3, 'ON'), [10], [{ id: 20 }, { id: 22 }]];
+
+      const first = await Person.query().insert([{ name: 'a' }, { name: 'b' }]);
+      const second = await Person.query().insert([{ name: 'c' }, { name: 'd' }]);
+
+      expect(executedQueries).to.eql([
+        VARIABLES_SQL,
+        "insert into `persons` (`name`) values ('a'), ('b')",
+        "insert into `persons` (`name`) values ('c'), ('d') returning `id`",
+      ]);
+      expect(first.map((it) => it.id)).to.eql([10, 13]);
+      expect(second.map((it) => it.id)).to.eql([20, 22]);
+    });
+
+    it('should not use returning without a cluster', async () => {
+      const Person = createModel(createKnex('mariadb', { version: '10.6.0-MariaDB' }));
+      results = [variables(1, 'OFF'), [10], [20]];
+
+      await Person.query().insert([{ name: 'a' }, { name: 'b' }]);
+      const second = await Person.query().insert([{ name: 'c' }, { name: 'd' }]);
+
+      expect(executedQueries).to.have.length(3);
+      expect(executedQueries[2]).to.equal("insert into `persons` (`name`) values ('c'), ('d')");
+      expect(second.map((it) => it.id)).to.eql([20, 21]);
     });
   });
 
