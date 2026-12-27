@@ -1306,6 +1306,8 @@ Rejects the query with a `KnexTimeoutError` when it takes longer than the time, 
 
 The timeout applies to each query that the query runs, also those it starts: the queries of [insertGraph()](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph()](/api/query-builder/mutate-methods.html#upsertgraph), those of the relations of [withGraphFetched()](/api/query-builder/eager-methods.html#withgraphfetched), the fetch of `insertAndFetch()` and the `*AndFetch*()` methods, and the count of [page()](#page). A query that has its own `timeout()`, like one in `modifyGraph()`, keeps it. Each query gets the whole time: the time bounds each query, not all of them together.
 
+It doesn't apply to [stream()](#stream): knex has no timeout for streams. Use `signal(AbortSignal.timeout(milliseconds))` there, see [signal()](#signal).
+
 ```js
 const people = await Person.query()
   .withGraphFetched('movies.reviews')
