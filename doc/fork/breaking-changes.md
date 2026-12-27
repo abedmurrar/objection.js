@@ -256,7 +256,7 @@ The fork supports the Node.js versions that are still maintained: 22, 24 and 26,
 
 ## MySQL 8.0.17 or newer is required
 
-objection.js 3.1.5 didn't say which MySQL versions it supported. The fork is tested on MySQL 8.4, 9.7 and 26.10, and its MySQL features (the JSON field expressions, the `whereJson*` methods, `fn.jsonValue()` and the JSON patches) need 8.0.17 or newer. MySQL 5.7 reached its end of life in October 2023 and isn't supported.
+objection.js 3.1.5 didn't say which MySQL versions it supported. The fork is tested on MySQL 8.0, 8.4, 9.7 and 26.10, and its MySQL features (the JSON field expressions, the `whereJson*` methods and the JSON patches) need 8.0.17 or newer. `fn.jsonValue()` needs 8.0.21. MySQL 5.7 reached its end of life in October 2023 and isn't supported.
 
 ## knex 3.3 or newer is required
 

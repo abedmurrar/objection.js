@@ -57,7 +57,13 @@ module.exports = (session) => {
       // A second knex on the same file: its own connection, its own lock.
       let other;
 
-      before(async () => {
+      before(async function () {
+        if (session.isBetterSqlite()) {
+          // The wait for the lock blocks the process, and with it the
+          // transaction that holds the lock.
+          this.skip();
+        }
+
         other = Knex(knex.client.config);
         await knex.schema.dropTableIfExists('immediate_counter');
         await knex.schema.createTable('immediate_counter', (table) => {
@@ -73,7 +79,7 @@ module.exports = (session) => {
 
       after(async () => {
         await knex.schema.dropTableIfExists('immediate_counter');
-        await other.destroy();
+        await other?.destroy();
       });
 
       // Reads the count, waits, and writes the count plus one. The second one

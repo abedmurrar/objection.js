@@ -82,6 +82,7 @@ const knex = require('knex')({
 ```
 
 - **A busy database.** One connection writes at a time. Another one waits for its `busy_timeout`, 1,000 ms with `sqlite3` and 5,000 ms with `better-sqlite3`, and then fails with `SQLITE_BUSY`. In the default journal mode, `delete`, a commit also blocks the readers. `PRAGMA journal_mode = WAL`, which the file keeps, lets them read while a connection writes.
+- **Numbers in text columns.** `better-sqlite3` sends every number as a decimal. A `7` for a text column is stored as `'7.0'`, and `where('code', 7)` doesn't find `'7'`, so a relation from an integer column to a text column finds no rows. `sqlite3` sends whole numbers as integers, and both work there. Give text columns strings, and both columns of a relation the same type.
 - **Dates are milliseconds.** Both clients bind a `Date` as its milliseconds, and SQLite stores that number, whatever the column's type:
 
 <!-- doc-test: only sqlite -->

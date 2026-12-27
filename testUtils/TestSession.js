@@ -376,7 +376,7 @@ class TestSession {
     const maxId = parseInt(Object.values(row)[0], 10) || 0;
 
     if (knexUtils.isSqlite(trx)) {
-      await trx.raw(`UPDATE sqlite_sequence SET seq = ${maxId} WHERE name = "${table}"`);
+      await trx.raw('UPDATE sqlite_sequence SET seq = ? WHERE name = ?', [maxId, table]);
     } else if (knexUtils.isPostgres(trx)) {
       await trx.raw(`ALTER SEQUENCE "${table}_${idCol}_seq" RESTART WITH ${maxId + 1}`);
     } else if (knexUtils.isMySql(trx)) {
@@ -414,6 +414,12 @@ class TestSession {
 
   isSqlite() {
     return knexUtils.isSqlite(this.knex);
+  }
+
+  // knex's `better-sqlite3` client. The driver runs a query at once, and blocks
+  // the process until it has the rows. It binds every number as a REAL.
+  isBetterSqlite() {
+    return this.knex.client.driverName === 'better-sqlite3';
   }
 }
 

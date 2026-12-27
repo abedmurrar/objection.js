@@ -343,7 +343,8 @@ module.exports = (session) => {
         expect(released).to.have.length(1);
         expect(released[0].__knex__disposed).to.match(/AbortSignal was aborted/);
       });
-    } else {
+    } else if (!session.isBetterSqlite()) {
+      // With better-sqlite3 the query is done before a timer can abort it.
       it('lets a running query finish, and then rejects', async () => {
         const started = Date.now();
         let finished = 0;
