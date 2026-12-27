@@ -98,6 +98,16 @@ describe('integration tests', () => {
       },
     },
     {
+      // Only runs when named in DATABASES: the driver isn't a dependency of the
+      // tests. `npm install --no-save better-sqlite3` installs it.
+      optIn: true,
+      client: 'better-sqlite3',
+      useNullAsDefault: true,
+      connection: {
+        filename: process.env.OBJECTION_SQLITE_FILE || path.join(os.tmpdir(), 'objection_test.db'),
+      },
+    },
+    {
       name: 'mysql',
       client: 'mysql2',
       connection: {

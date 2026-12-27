@@ -206,7 +206,7 @@ module.exports = (session) => {
               belongsToOneValue: 1,
               hasManyValue: 2,
               manyToManyValue: 3,
-              manyToManyJoinValue: 4,
+              manyToManyJoinValue: '4',
             })
             .insertGraph({
               model1Prop1: 'parent',
@@ -299,7 +299,7 @@ module.exports = (session) => {
                   belongsToOneValue: 1,
                   hasManyValue: 2,
                   manyToManyValue: 3,
-                  manyToManyJoinValue: 4,
+                  manyToManyJoinValue: '4',
                 })
                 .upsertGraph({
                   id: model.id,

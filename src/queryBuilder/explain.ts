@@ -63,7 +63,11 @@ function explainPrefix(knex: unknown, options: ExplainOptions, isFind: boolean):
     );
   }
 
-  const FORMAT = format === undefined ? null : format.toUpperCase();
+  // A plain `EXPLAIN` is a tree since MySQL 9.5, and was rows before it. Naming
+  // the format gives the rows on every version. `EXPLAIN ANALYZE` has no such
+  // format.
+  const name = format ?? (database === 'mysql' && !analyze ? 'traditional' : null);
+  const FORMAT = name === null ? null : name.toUpperCase();
 
   if (database === 'postgres') {
     const parts = [analyze ? 'ANALYZE' : null, FORMAT && `FORMAT ${FORMAT}`].filter(Boolean);

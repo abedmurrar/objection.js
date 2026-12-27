@@ -10,7 +10,8 @@ describe('explain() SQL', () => {
 
   it('is the EXPLAIN of each database', () => {
     const cases = [
-      [mysql, {}, 'EXPLAIN '],
+      [mysql, {}, 'EXPLAIN FORMAT=TRADITIONAL '],
+      [mariadb, {}, 'EXPLAIN '],
       [mysql, { format: 'tree' }, 'EXPLAIN FORMAT=TREE '],
       [mysql, { analyze: true }, 'EXPLAIN ANALYZE '],
       [mysql, { analyze: true, format: 'json' }, 'EXPLAIN ANALYZE FORMAT=JSON '],

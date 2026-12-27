@@ -4,6 +4,19 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- [explain()](/api/query-builder/other-methods.md#explain) resolves to one row per table on MySQL 9.5 and newer too. The server made a tree its default format there, so `explain()` resolved to one row with the plan as text. `explain({ format: 'tree' })` still does that on every version.
+
+### Docs
+
+- [MySQL 9.6 and newer](/fork/mysql.md#mysql-9-6-and-newer): what an upgrade from 8.4 changes. MySQL 9.7.4 and 26.10.0 store a row whose parent doesn't exist, in spite of its foreign key, when an index like `(movieId, deletedAt)` has a `NULL` in the row. The section has the setting that prevents it, and queries that find such indexes and rows. `fn.md5()` and `fn.sha1()` need a component of the server.
+- [Numbers in text columns](/recipes/database-settings.md#sqlite) with `better-sqlite3`, which stores a `7` there as `'7.0'`. `fn.jsonValue()` needs MySQL 8.0.21, not 8.0.17.
+
+### Internal
+
+- The integration tests also run on MySQL 8.0, on 9.7, the long-term release after 8.4, on 26.10, on PostgreSQL 15 and with `better-sqlite3`.
+
 ## 5.19.1 (2026-12-27)
 
 ### Security

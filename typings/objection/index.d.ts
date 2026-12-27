@@ -268,8 +268,8 @@ declare namespace Objection {
      */
     analyze?: boolean;
     /**
-     * `tree`, `json` or `traditional` on MySQL, `json` on MariaDB, `text`, `json`, `yaml` or
-     * `xml` on PostgreSQL. Not on SQLite.
+     * `tree`, `json` or `traditional` (the default) on MySQL, `json` on MariaDB, `text`,
+     * `json`, `yaml` or `xml` on PostgreSQL. Not on SQLite.
      */
     format?: 'tree' | 'json' | 'traditional' | 'text' | 'yaml' | 'xml';
   }

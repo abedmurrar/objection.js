@@ -59,7 +59,15 @@ You can run the tests on a subset of databases by setting the `DATABASES` env va
 DATABASES=sqlite3 npm test
 ```
 
-The names are `sqlite3`, `mysql`, `mariadb10`, `mariadb11`, `mariadb13` and `postgres`. `mariadb10-mysql2` runs the tests with the `mysql2` driver on MariaDB 10.6, without a `version` in the knex config. It only runs when `DATABASES` names it.
+The names are `sqlite3`, `mysql`, `mariadb10`, `mariadb11`, `mariadb13` and `postgres`. `mariadb10-mysql2` runs the tests with the `mysql2` driver on MariaDB 10.6, without a `version` in the knex config. It only runs when `DATABASES` names it, like `better-sqlite3`, which needs `npm install --no-save better-sqlite3` first.
+
+`mysql` is MySQL 8.4 and `postgres` is PostgreSQL 19. CI also runs the integration tests on MySQL 8.0, 9.7 and 26.10 and on PostgreSQL 15, which `MYSQL_VERSION` and `POSTGRES_VERSION` start instead:
+
+```bash
+MYSQL_VERSION=9.7 docker compose up -d --wait mysql
+DATABASES=mysql node setup-test-db.js
+DATABASES=mysql npm test
+```
 
 `OBJECTION_TEST_SQL_CACHE=1` runs the integration tests with [`useSqlCache`](/api/model/static-properties.md#static-usesqlcache) on for every model, so their plain queries go through the SQL cache. CI runs them this way on Node.js 24 too.
 
