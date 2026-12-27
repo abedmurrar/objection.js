@@ -27,6 +27,7 @@ import { RelationFindOperation } from '../relations/RelationFindOperation';
 import { hasStaticHook } from './StaticHookArguments';
 import { isTracing, traceQuery, startStreamTrace, finishStreamTrace } from './tracing';
 import { runWithSignal, waitBeforeQuery } from './abortSignal';
+import { RowStream } from './rowStream';
 import { tagKnexQuery } from './sqlTags';
 import { buildCachedKnexQuery } from './sqlCache';
 import type { StreamTrace, QueryTraceOperation } from './tracing';
@@ -1773,12 +1774,13 @@ class StreamRowsOperation extends QueryBuilderOperation {
     tagKnexQuery(builder, knexQuery);
     guardPlaceholders(knexQuery);
     const trace = isTracing() ? startStreamTrace(builder, knexQuery) : null;
-    const rows = knexQuery.stream(
+    const rowStream = new RowStream(
+      knexQuery,
       // A copy: the mysql drivers add `objectMode` to the options.
       this.options === undefined ? undefined : { ...this.options },
+      builder.internalContext().signal,
     );
-    skipClosedStream(knexQuery, rows);
-    return new StreamedRows(builder, rows, trace);
+    return new StreamedRows(builder, rowStream, trace);
   }
 
   // A `beforeFind()` hook that calls `cancelQuery(value)` resolves the query
@@ -1796,37 +1798,17 @@ class StreamRowsOperation extends QueryBuilderOperation {
   }
 }
 
-// The loop can end, or the signal be aborted, while the query still waits for a
-// connection. knex ran the query for the closed stream then, and never gave the
-// connection back: it waits for the end or an error of the stream. knex calls
-// `toSQL()` when it has the connection, and gives it back when that throws.
-function skipClosedStream(knexQuery: KnexLike, rows: Readable): void {
-  const query = knexQuery as { toSQL(...args: unknown[]): unknown };
-  const toSQL = query.toSQL;
-
-  query.toSQL = function (this: unknown, ...args: unknown[]) {
-    if (rows.destroyed) {
-      // knex emits the error on the stream, which nobody reads any more.
-      rows.removeAllListeners('error');
-      rows.on('error', () => {});
-      throw streamError('the stream was closed before its query had a connection');
-    }
-
-    return toSQL.apply(this, args);
-  };
-}
-
 // What the query of `stream()` resolves to: the stream of the rows, and the
 // copy of the query that `execute()` ran, for the hooks of the models and for
 // the errors.
 class StreamedRows {
   declare builder: QueryBuilder;
-  declare rows: Readable;
+  declare rowStream: RowStream;
   declare trace: StreamTrace | null;
 
-  constructor(builder: QueryBuilder, rows: Readable, trace: StreamTrace | null) {
+  constructor(builder: QueryBuilder, rowStream: RowStream, trace: StreamTrace | null) {
     this.builder = builder;
-    this.rows = rows;
+    this.rowStream = rowStream;
     this.trace = trace;
   }
 }
@@ -1905,6 +1887,7 @@ function streamError(reason: string): Error {
 // promise per row more, and a model per row is slower than a batch of them.
 class ModelStream implements AsyncIterableIterator<unknown> {
   declare builder: QueryBuilder;
+  declare rowStream: RowStream | null;
   declare rows: Readable | null;
   declare started: Promise<void> | null;
   declare models: unknown[];
@@ -1921,6 +1904,7 @@ class ModelStream implements AsyncIterableIterator<unknown> {
     this.builder = builder;
     this.options = options;
     this.stopAbortListener = null;
+    this.rowStream = null;
     this.rows = null;
     this.started = null;
     this.models = [];
@@ -1968,13 +1952,13 @@ class ModelStream implements AsyncIterableIterator<unknown> {
         const error = this.error;
         this.error = null;
         this.ended = true;
-        this.close();
+        await this.close();
         // Rejects, unless an `onError()` hook handles the error.
         await handleExecuteError(this.builder, error);
       }
 
       if (this.ended || this.rows === null) {
-        this.close();
+        await this.close();
         return { value: undefined, done: true };
       }
 
@@ -1997,7 +1981,7 @@ class ModelStream implements AsyncIterableIterator<unknown> {
 
     this.ended = true;
     this.models = [];
-    this.close();
+    await this.close();
     return { value: undefined, done: true };
   }
 
@@ -2034,7 +2018,8 @@ class ModelStream implements AsyncIterableIterator<unknown> {
 
     // The copy of the query that ran, with its context and hooks.
     this.builder = result.builder;
-    const rows = result.rows;
+    const rowStream = result.rowStream;
+    const rows = rowStream.rows;
     const trace = result.trace;
 
     if (trace !== null) {
@@ -2057,6 +2042,7 @@ class ModelStream implements AsyncIterableIterator<unknown> {
       waiting.forEach((resolve) => resolve());
     };
 
+    this.rowStream = rowStream;
     this.rows = rows;
     rows.on('readable', wake);
     rows.on('end', () => {
@@ -2120,15 +2106,19 @@ class ModelStream implements AsyncIterableIterator<unknown> {
         if (isPromise(maybePromise)) await maybePromise;
       }
 
-      this.models = models;
-      this.index = 0;
+      // The signal can be aborted while the hooks run.
+      if (this.error === null) {
+        this.models = models;
+        this.index = 0;
+      }
     } catch (error) {
       this.error = error;
     }
   }
 
-  // Also stops listening to the signal of `signal()`, when the loop ends.
-  close(): void {
+  // Resolves when the connection of the query can take the next one. Also stops
+  // listening to the signal of `signal()`, when the loop ends.
+  async close(): Promise<void> {
     if (this.stopAbortListener !== null) {
       this.stopAbortListener();
       this.stopAbortListener = null;
@@ -2137,6 +2127,8 @@ class ModelStream implements AsyncIterableIterator<unknown> {
     if (this.rows !== null && !this.rows.destroyed) {
       this.rows.destroy();
     }
+
+    await this.rowStream?.end();
   }
 }
 

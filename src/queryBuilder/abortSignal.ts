@@ -159,4 +159,5 @@ async function runWithSignal(knexQuery: KnexLike, signal: AbortSignal): Promise<
   }
 }
 
-export { checkSignal, runWithSignal, waitBeforeQuery };
+export { canCancel, checkSignal, runWithSignal, waitBeforeQuery };
+export type { CancellingClient, KnexQueryLike };
