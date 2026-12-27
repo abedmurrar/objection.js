@@ -1962,12 +1962,20 @@ class ModelStream implements AsyncIterableIterator<unknown> {
         await handleExecuteError(this.builder, error);
       }
 
-      if (this.ended || this.rows === null) {
+      if (this.ended || this.rowStream === null) {
         await this.close();
         return { value: undefined, done: true };
       }
 
-      const rows = readRows(this.rows);
+      let rows: unknown[];
+
+      try {
+        rows = this.rowStream.read();
+      } catch (error) {
+        // The `postProcessResponse` of the knex config threw.
+        this.error = error;
+        continue;
+      }
 
       if (rows.length > 0) {
         await this.toModels(rows);
@@ -2054,7 +2062,7 @@ class ModelStream implements AsyncIterableIterator<unknown> {
 
     this.rowStream = rowStream;
     this.rows = rows;
-    rows.on('readable', wake);
+    rowStream.onRows = wake;
     rows.on('end', () => {
       this.ended = true;
       wake();
@@ -2140,18 +2148,6 @@ class ModelStream implements AsyncIterableIterator<unknown> {
 
     await this.rowStream?.end();
   }
-}
-
-// The rows that the stream has buffered.
-function readRows(rows: Readable): unknown[] {
-  const result: unknown[] = [];
-  let row: unknown;
-
-  while (!rows.destroyed && (row = rows.read()) !== null) {
-    result.push(row);
-  }
-
-  return result;
 }
 
 function checkForUsage(builder: QueryBuilder): void {

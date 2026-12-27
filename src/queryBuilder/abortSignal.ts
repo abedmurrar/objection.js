@@ -20,6 +20,7 @@ interface KnexQueryLike {
   client: CancellingClient;
   _connection?: object;
   connection(connection: object): unknown;
+  queryContext(): unknown;
   then(): Promise<unknown>;
 }
 

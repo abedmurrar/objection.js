@@ -32,6 +32,7 @@ The fork does less work per query than objection.js 3.1.5. The generated SQL and
 | JSON paths that match an index on MySQL | `ref()` and the `whereJson*` methods bound the JSON path as `'$."year"'`, so no functional or multi-valued index matched it and MySQL scanned the table. A path of plain keys is now written as `'$.year'`: on 50,000 rows a `castInt()` comparison went from 19.9 ms to 1.0 ms. See [Indexes on JSON fields](mysql.md#indexes-on-json-fields). |
 | Graph writes without a `jsonSchema` (5.16.1) | `insertGraph()` and `upsertGraph()` copied each model to validate it, with a deep copy of its JSON values, also when the model class has no `jsonSchema` and no hook that sees the copy. On a real MySQL 8.4, an `insertGraph()` of a person with 2 pets with 2 toys each took 1.4% less time on one GitHub runner and 4.2% less on another, and 4.1% less with 1.7 kB of JSON in each row, 1.98 ms instead of 2.06 ms. |
 | `updateBatchSize` of `upsertGraph()` (5.17) | Off by default. `{ updateBatchSize: 500 }` updates the changed rows of a table in one statement instead of one each: an upsert that changes 70 rows of three tables took 2.4 ms instead of 8.2 ms on MySQL 8.4. See [the batch size of graph updates](./mysql.md#the-batch-size-of-graph-updates), also for unique keys. |
+| `stream()` without knex's second stream (5.19.1) | knex pipes the stream of the driver to one of its own, which copies each row to call the `postProcessResponse` of its config. `stream()` now reads the rows from the driver's stream and calls it itself, on MySQL, MariaDB and PostgreSQL. See [Streams](#streams). |
 
 ## Benchmarks
 
@@ -157,6 +158,21 @@ So objection adds 14 to 26 µs to a small query of knex, and 2 to 18 µs with [t
 The mocked scenarios above show less than that, since they run in a tight loop. After a wait of 1 ms, as for the answer of a database, the same code took 1.4 times to twice as long (`bench/cold.js`, two runners): 7.2 to 12.3 µs instead of 5.0 to 5.8 µs for `deleteById()`, and 14.4 to 29.9 µs instead of 10.4 to 14.5 µs for `findById()`.
 
 An `insertGraph()` of a person with 2 pets with 2 toys each, in a transaction, took 1.14 ms, against 0.86 to 0.97 ms for knex with the same 3 inserts, and 1.16 ms for knex with an insert per parent, 5 in all (`bench/graph.js`, with MySQL not waiting for the disk at a commit). A CPU profile gives objection's own functions 130 µs of it, knex's 116 µs and mysql2's 39 µs.
+
+### Streams
+
+Reading every row of a result of 10,000 rows on MySQL 8.4, on one pool, from `bench/stream.js` in the same workflow (2026-12-27, medians of 5 rounds on one runner):
+
+| Query | Time |
+| --- | ---: |
+| knex, awaited | 5.1 ms |
+| objection, awaited | 6.0 ms |
+| mysql2's `stream()` | 7.9 ms |
+| objection's `stream()` | 7.9 ms |
+| knex's `stream()` | 9.2 ms |
+| objection's `stream()` before 5.19.1 | 10.4 ms |
+
+A stream saves memory, not time: see [Streaming](../recipes/streaming.md).
 
 ## The TypeScript build
 
