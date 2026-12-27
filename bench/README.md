@@ -42,7 +42,7 @@ gh workflow run benchmark -f head=my-branch -f script=cold -f rounds=3
 
 ## Compared with objection.js 3.1.5
 
-`npm run sql-check:upstream` installs objection.js 3.1.5 into `.upstream/` and runs `sql-check.js` against it, with the known differences in `upstream-differences.json`. Each entry names a scenario, optionally a client, the reason, and the docs that describe the change. The check fails on a difference that isn't listed, and on an entry that no longer differs. Of the 22 mocked scenarios, 15 generate the same SQL and results as 3.1.5 on postgres, MySQL and SQLite. The others differ on purpose: the expression methods the fork adds, `orWhere()` that no longer escapes a relation's conditions, and batch inserts on MySQL and SQLite.
+`npm run sql-check:upstream` installs objection.js 3.1.5 into `.upstream/` and runs `sql-check.js` against it, with the known differences in `upstream-differences.json`. Each entry names a scenario, optionally a client, the reason, and the docs that describe the change. The check fails on a difference that isn't listed, and on an entry that no longer differs. Of the 25 mocked scenarios, 14 generate the same SQL and results as 3.1.5 on postgres, MySQL and SQLite. The others differ on purpose: the expression methods and `stream()`, which the fork adds, `orWhere()` that no longer escapes a relation's conditions, and batch inserts on MySQL and SQLite.
 
 A new difference is either a change to document, in the changelog and `upstream-differences.json`, or a bug.
 

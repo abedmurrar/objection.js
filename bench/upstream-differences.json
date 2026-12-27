@@ -73,5 +73,15 @@
     "client": "pg",
     "reason": "on postgres, a list of two or more ids is one array, `= any(?)`, instead of `in (?, ?, ...)` with a placeholder for each id",
     "link": "doc/fork/performance.md#what-is-faster"
+  },
+  {
+    "scenario": "rows: stream 1000 rows",
+    "reason": "objection.js 3.1.5 has no stream()",
+    "link": "doc/recipes/streaming.md"
+  },
+  {
+    "scenario": "rows: stream 1 of 1000 rows",
+    "reason": "objection.js 3.1.5 has no stream()",
+    "link": "doc/recipes/streaming.md"
   }
 ]
