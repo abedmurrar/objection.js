@@ -1,6 +1,6 @@
 const fc = require('fast-check');
 const expect = require('expect.js');
-const { Model, raw } = require('../../../');
+const { Model, raw, ref } = require('../../../');
 
 // `Model.useSqlCache` with where clauses. How a clause is written depends on the
 // others: an `or` in one scope puts its clauses in parentheses when there are
@@ -100,6 +100,9 @@ module.exports = (session) => {
 
     const idsOf = (rows) => rows.map((row) => row.id).sort((a, b) => a - b);
 
+    // Every value of the rows, with its type, in any order of the rows.
+    const rowsOf = (rows) => rows.map((row) => JSON.stringify(row)).sort();
+
     // Runs the query of `build` with each of the values, which have one shape:
     // only the first run compiles it, and each finds what it finds without the
     // cache.
@@ -107,14 +110,14 @@ module.exports = (session) => {
       const expected = [];
 
       for (const value of values) {
-        expected.push(idsOf(await build(Uncached.query(knex), value)));
+        expected.push(rowsOf(await build(Uncached.query(knex), value)));
       }
 
       await build(Cached.query(knex), values[0]);
       compiles = 0;
 
       for (const [i, value] of values.entries()) {
-        expect(idsOf(await build(Cached.query(knex), value))).to.eql(expected[i]);
+        expect(rowsOf(await build(Cached.query(knex), value))).to.eql(expected[i]);
       }
 
       expect(compiles).to.be(0);
@@ -167,6 +170,39 @@ module.exports = (session) => {
       await expectCached((query, ids) => query.whereNotIn('id', ids), lists);
       await expectCached((query, ids) => query.where('num', 1).orWhereIn('id', ids), lists);
       await expectCached((query, ids) => query.where('num', 1).orWhereNotIn('id', ids), lists);
+    });
+
+    it('caches an aggregate of a column', async () => {
+      const methods = ['count', 'countDistinct', 'min', 'max', 'sum', 'sumDistinct', 'avg'];
+
+      for (const method of [...methods, 'avgDistinct']) {
+        await expectCached(
+          (query, num) => query[method]('num as value').where('num', '<', num),
+          [3, 5, 0],
+        );
+      }
+
+      await expectCached((query, num) => query.max('num').where('num', '<', num), [3, 5]);
+      await expectCached((query, num) => query.max(ref('num')).where('num', '<', num), [3, 5]);
+      await expectCached(
+        (query, num) => query.count('* as total').min('id as first').where('num', num),
+        [3, 5],
+      );
+    });
+
+    it('caches groupBy() of columns', async () => {
+      const top = (query, num) => query.max('id as top').where('num', '<', num);
+      const nums = [3, 5];
+
+      await expectCached((query, num) => top(query, num).select('name').groupBy('name'), nums);
+      await expectCached(
+        (query, num) => top(query, num).select('ownerId').groupBy('ownerId', 'name'),
+        nums,
+      );
+      await expectCached(
+        (query, num) => top(query, num).select('num').groupBy(['num', 'name']).orderBy('top'),
+        nums,
+      );
     });
 
     it('caches a delete and a patch with these clauses', async () => {
@@ -273,7 +309,7 @@ module.exports = (session) => {
       expect(compiles).to.be(0);
     });
 
-    it('does not cache lists and objects whose SQL depends on their values', async () => {
+    it('builds the other forms of these clauses as usual', async () => {
       const builds = [
         (query) => query.whereIn('id', []),
         (query) => query.whereNotIn('id', []),
@@ -282,13 +318,19 @@ module.exports = (session) => {
         (query) => query.where({ num: raw('1 + ?', 1) }),
         (query) => query.where((q) => q.where('num', 1).orWhere('num', 2)),
         (query) => query.orWhere((q) => q.where('num', 1)),
+        (query) => query.count({ total: 'id' }),
+        (query) => query.count('id', { as: 'total' }),
+        (query) => query.max(raw('num + ?', 1)),
+        (query) => query.select('num').groupBy(raw('num')),
+        // knex leaves the name out.
+        (query) => query.select('ownerId').groupBy(['ownerId'], 'name'),
       ];
 
       for (const build of builds) {
-        const expected = idsOf(await build(Uncached.query(knex)));
+        const expected = rowsOf(await build(Uncached.query(knex)));
         await build(Cached.query(knex));
         compiles = 0;
-        expect(idsOf(await build(Cached.query(knex)))).to.eql(expected);
+        expect(rowsOf(await build(Cached.query(knex)))).to.eql(expected);
         expect(compiles).to.be.greaterThan(0);
       }
     });
@@ -325,6 +367,14 @@ module.exports = (session) => {
       (query, next) => query.where((it) => it.where('num', next(6)).orWhere('id', next(24))),
     ];
 
+    // What a query can find instead of the items.
+    const summaries = [
+      (query) => query.count('id as total'),
+      (query) => query.countDistinct('num as nums').min('id as first'),
+      (query) => query.select('ownerId').max('num as top').groupBy('ownerId'),
+      (query) => query.sum('num as total').select('name').groupBy('name', 'ownerId'),
+    ];
+
     const list = (next) => Array.from({ length: 1 + next(11) }, () => 1 + next(24));
 
     // The numbers that a clause asks for, each smaller than what it gives
@@ -334,6 +384,7 @@ module.exports = (session) => {
       source: fc.nat(2),
       owners: numbersArb,
       fixed: fc.nat(5),
+      summary: fc.option(fc.nat(summaries.length - 1), { freq: 2 }),
       steps: fc.array(fc.record({ clause: fc.nat(clauses.length - 1), numbers: numbersArb }), {
         minLength: 1,
         maxLength: 4,
@@ -348,9 +399,9 @@ module.exports = (session) => {
     }
 
     // A query of an item, of the items of an owner, or of the items of a query
-    // for owners, with 1 to 4 clauses. With `lastInHook`, a hook adds the last
-    // one, so it's in a scope of its own.
-    function buildQuery({ Item, Owner }, { source, owners, fixed, steps }, lastInHook) {
+    // for owners, with 1 to 4 clauses, or a summary of them. With `lastInHook`,
+    // a hook adds the last clause, so it's in a scope of its own.
+    function buildQuery({ Item, Owner }, { source, owners, fixed, summary, steps }, lastInHook) {
       const next = reader(owners, fixed);
       let query = [
         () => Item.query(knex),
@@ -364,7 +415,7 @@ module.exports = (session) => {
           lastInHook && i === steps.length - 1 ? query.onBuild((it) => void add(it)) : add(query);
       }
 
-      return query;
+      return summary === null ? query : summaries[summary](query);
     }
 
     it('random queries find the same rows, with the SQL of their own shape', async () => {
@@ -377,7 +428,7 @@ module.exports = (session) => {
         const build = (models) => buildQuery(models, spec, lastInHook);
         const uncached = { Item: Uncached, Owner: UncachedOwner };
         const expected = {
-          ids: idsOf(await build(uncached)),
+          rows: rowsOf(await build(uncached)),
           count: await build(uncached).resultSize(),
         };
 
@@ -389,9 +440,9 @@ module.exports = (session) => {
 
         queries = [];
         compiles = 0;
-        const ids = idsOf(await build(shared));
+        const rows = rowsOf(await build(shared));
         const count = await build(shared).resultSize();
-        expect({ lastInHook, ids, count, queries }).to.eql({ lastInHook, ...expected });
+        expect({ lastInHook, rows, count, queries }).to.eql({ lastInHook, ...expected });
       }
 
       await fc.assert(
