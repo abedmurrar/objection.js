@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.19.4 (2026-12-27)
+
 ### Security
 
 - With [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements) on MariaDB with the `mariadb` driver, a query could run another one's statement. When the server had no room for another prepared statement (`max_prepared_stmt_count`, 16,382 by default), it ran the last statement of the connection with the values of the new query, which then failed: a `findById(2)` after a `delete().where('id', 1)` deleted row 2. The queries now wait until their statement exists, and run without one when there's no room. If you can't update, turn `usePreparedStatements` off for this driver. MySQL and `mysql2` weren't affected.
