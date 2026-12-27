@@ -4,6 +4,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Performance
+
+- [useSqlCache](/api/model/static-properties.md#static-usesqlcache) also caches the `insert()` of one row, and a `patch()` that sets a column to `null`. An insert took 270 µs instead of 277 µs on MySQL 8.4. With [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements), they run as prepared statements. An insert of several rows, or with a `raw()`, a subquery or an object that knex writes in its own way, is built as before.
+
+## 5.19.3 (2026-12-27)
+
 ### Security
 
 - [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements) on MySQL, which is off by default, could match rows that it shouldn't, since 5.9.0. MySQL keeps the type of a value from one run of a prepared statement to the next: after `where('name', 0)`, a `where('name', 'x')` on the same connection compared the names as numbers too, and found every name that isn't a number. So did the `where()` of a patch or a delete. A request that puts a number from a JSON body into a `where()` could do that to the queries of other requests. Strings and numbers now have a prepared statement each. MariaDB wasn't affected. If you can't update, turn `usePreparedStatements` off.
@@ -16,6 +22,15 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Performance
 
 - A JSON column is written without a copy of its value. Inserts and updates copied every object and array of a model, and then turned those of the JSON columns into strings, which left the copies unused. An update also converted its model twice, the first time only to see whether it has anything to write. The strings are the same as before. A class with its own `$formatDatabaseJson()` still gets a copy that it can change. See [What is faster](/fork/performance.md#what-is-faster).
+
+### Docs
+
+- [Compared with other ORMs](/fork/performance.md#compared-with-other-orms) has the results of 5.19.2, now with inserts, updates and transactions of single rows. The fork is the fastest ORM there at finding rows and at eager loading, and drizzle-orm and typeorm are faster at writing a single row. [With the cache and prepared statements](/fork/performance.md#with-the-cache-and-prepared-statements) shows what the two settings change about it.
+
+### Internal
+
+- The benchmark workflow compares the fork with the other ORMs, with `-f script=orms`.
+- Updates of development dependencies with security fixes: `vite`, `minimatch`, `glob` and `semver`. None of them is installed with the package.
 
 ## 5.19.2 (2026-12-27)
 

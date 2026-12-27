@@ -175,6 +175,6 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-Optimization 17, then 18. Every item of the ninth roadmap shipped.
+Optimization 18. Every item of the ninth roadmap shipped.
 
 The check of the issues of knex, mysql2 and objection on 2026-12-27 found nothing new: the knex issues since 2026-12-18 are the fork's own or fixed here already, and [mysql2 #4830](https://github.com/sidorares/node-mysql2/issues/4830), a callback of `execute()` that runs twice, doesn't reach objection, which settles a promise in it.
