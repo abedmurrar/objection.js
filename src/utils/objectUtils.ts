@@ -1,3 +1,4 @@
+import { types } from 'node:util';
 import { cloneDeep as cloneDeepImpl } from './cloneDeep';
 
 // Re-exporting an imported binding makes tsc define the export as a getter,
@@ -344,10 +345,26 @@ function jsonEqualsArray(arr1: unknown[], arr2: unknown[]): boolean {
 }
 
 function jsonEqualsObject(obj1: AnyObject, obj2: AnyObject): boolean {
-  if (obj1.constructor === Date && obj2.constructor === Date) {
-    return equalsDate(obj1 as unknown as Date, obj2 as unknown as Date);
+  // These have no keys to compare, or one for each byte. A date may be of
+  // another class, like the `UTCDate` of date-fns.
+  if (types.isDate(obj1) || types.isDate(obj2)) {
+    return types.isDate(obj1) && types.isDate(obj2) && equalsDate(obj1, obj2);
   }
 
+  if (Buffer.isBuffer(obj1) || Buffer.isBuffer(obj2)) {
+    return Buffer.isBuffer(obj1) && Buffer.isBuffer(obj2) && obj1.equals(obj2);
+  }
+
+  // Like a `URL`, whose value isn't in its keys.
+  const json1 = toJson(obj1);
+  const json2 = toJson(obj2);
+
+  return isKeyedObject(json1) && isKeyedObject(json2)
+    ? jsonEqualsKeys(json1, json2)
+    : jsonEqualsBase(json1, json2);
+}
+
+function jsonEqualsKeys(obj1: AnyObject, obj2: AnyObject): boolean {
   const keys1 = Object.keys(obj1);
   const keys2 = Object.keys(obj2);
 
@@ -364,6 +381,15 @@ function jsonEqualsObject(obj1: AnyObject, obj2: AnyObject): boolean {
   }
 
   return true;
+}
+
+// As `JSON.stringify()` does it: once, whatever `toJSON()` returns.
+function toJson(obj: AnyObject): unknown {
+  return typeof obj.toJSON === 'function' ? obj.toJSON() : obj;
+}
+
+function isKeyedObject(value: unknown): value is AnyObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function equalsDate(date1: Date, date2: Date): boolean {

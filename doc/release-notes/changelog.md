@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- [upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) writes every value that changed. It leaves out the columns that have their new value already, and took some changes for none, without an error: a date of a class of its own, like the `UTCDate` of date-fns, was never written over another date, and neither was an object without keys like a `URL` in a JSON column. In a JSON column, `['a']` wasn't changed to `'a'`, `[]` to `''`, nor `0` or `1` to `false` or `true`, and in a text column, an empty string wasn't changed to `0`. A number that the driver reads as a string, like a `DECIMAL`, is still the same as the number.
+
 ### Performance
 
 - [useSqlCache](/api/model/static-properties.md#static-usesqlcache) also caches the `insert()` of one row through a relation, like `$relatedQuery('pets').insert()`, which writes the same SQL as `Pet.query().insert()`. The setting is read from the class of the related row.
