@@ -106,6 +106,8 @@ An `insert()` of one row took 270 µs instead of 277 µs with the cache, on a My
 
 The queries of `withGraphFetched()` find the related rows of all the owners with `IN (...)`, one placeholder per owner, so each number of owners was SQL of its own and they weren't cached. The list is now padded by repeating its last value to one of 32 lengths, and each length is cached. With `useSqlCache` on every model, loading `pets.toys` of 91 to 100 people on MySQL 8.4, which pads the queries to 2 lengths each, took 6 to 11% less CPU time in Node per load: two builds in one process, alternating, 20 rounds of 100 loads each, in both orders (1.811 against 1.608 ms, and 2.034 against 1.919 ms). The machine was busy, so the exact figure is uncertain. On PostgreSQL the lists aren't padded since 5.14: they're one array, see `= any(?)` lists on PostgreSQL above.
 
+The queries of many-to-many relations are cached too (5.19.5). They join the join table and select the owner's key from it, which takes knex longer to build than the query of another relation. With `useSqlCache` on the related class, loading the relation of one row took 167.9 µs instead of 195.2 µs on MySQL 8.4, and of ten rows 220.3 µs instead of 246.4 µs, with three related rows each (medians of 5 rounds on a GitHub runner). It takes 26.7% fewer CPU instructions on the mocked knex of `bench/count.js`.
+
 ### Prepared statements
 
 `static usePreparedStatements = true`, on top of the cache, runs the queries that the cache runs again with the driver's `execute()` on MySQL and MariaDB, so the server parses and plans each shape once for each connection. Measured on 2026-12-25 with one connection, the median of 7 rounds of 5,000 queries, each with the cache:
