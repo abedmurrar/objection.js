@@ -118,6 +118,8 @@ async function worker(lib, isFirst) {
     'objection: insert() of a row': () => InsertedPerson.query().insert(nextRow()),
     'objection: insert() of a row, useSqlCache': () =>
       CachedInsertedPerson.query().insert(nextRow()),
+    'knex: empty transaction': () => knex.transaction(async () => {}),
+    'objection: empty transaction': () => Person.transaction(async () => {}),
   };
 
   const times = await timeOps(ops, { warmup: 1000, count: 5000 });
