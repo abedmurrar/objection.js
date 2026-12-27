@@ -63,18 +63,25 @@ jobs:
         if: matrix.node-version == '24.x'
         run: node bench/stress-graph-writes.js --rounds 5
 
-  newer-mysql:
-    # The integration tests on the versions of MySQL after 8.4: the LTS one and
-    # the newest innovation release.
+  other-versions:
+    # The integration tests on the versions of MySQL and PostgreSQL that
+    # `run-tests` doesn't have: the oldest that apps still run, and MySQL after
+    # 8.4, the LTS release and the newest innovation release.
     runs-on: ubuntu-latest
 
     strategy:
       matrix:
-        mysql: ['9.7', '26.10']
+        include:
+          - { database: mysql, version: '8.0' }
+          - { database: mysql, version: '9.7' }
+          - { database: mysql, version: '26.10' }
+          # Without the code of the recipes, which has SQL of PostgreSQL 17 and 18.
+          - { database: postgres, version: '15', args: --invert --grep "the code of the recipes" }
 
     env:
-      MYSQL_VERSION: ${{ matrix.mysql }}
-      DATABASES: mysql
+      MYSQL_VERSION: ${{ matrix.database == 'mysql' && matrix.version || '' }}
+      POSTGRES_VERSION: ${{ matrix.database == 'postgres' && matrix.version || '' }}
+      DATABASES: ${{ matrix.database }}
 
     steps:
       - uses: actions/checkout@v7
@@ -85,14 +92,15 @@ jobs:
 
       - run: npm ci
 
-      - run: docker compose up -d --wait mysql
+      - run: docker compose up -d --wait ${{ matrix.database }}
 
       - run: node setup-test-db.js
 
       - name: Run the integration tests
-        run: npx mocha --slow 10 --timeout 15000 tests/integration/index.js
+        run: npx mocha --slow 10 --timeout 15000 ${{ matrix.args }} tests/integration/index.js
 
       - name: Run them with the SQL cache and prepared statements
+        if: matrix.database == 'mysql'
         run: npx mocha --slow 10 --timeout 15000 tests/integration/index.js
         env:
           OBJECTION_TEST_SQL_CACHE: '1'
