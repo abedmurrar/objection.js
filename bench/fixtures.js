@@ -301,12 +301,17 @@ function mockStreams(client, createRows) {
 
   client.acquireConnection = async () => connection;
   client.releaseConnection = async () => {};
-  client._stream = async (_connection, { sql, bindings }, stream) => {
+  client._stream = (_connection, { sql, bindings }, stream) => {
     if (global.benchRecordQuery) {
       global.benchRecordQuery({ sql, bindings });
     }
 
-    streamOf(createRows()).pipe(stream);
+    // knex gives the connection back when the promise settles.
+    return new Promise((resolve, reject) => {
+      stream.on('end', resolve);
+      stream.on('error', reject);
+      streamOf(createRows()).pipe(stream);
+    });
   };
 }
 
