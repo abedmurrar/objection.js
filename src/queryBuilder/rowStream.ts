@@ -1,4 +1,4 @@
-import type { Readable } from 'node:stream';
+import type { Readable, Transform } from 'node:stream';
 import type { KnexLike } from './QueryBuilderOperationSupport';
 import { canCancel, type CancellingClient, type KnexQueryLike } from './abortSignal';
 
@@ -15,8 +15,13 @@ const DISPOSED_BY_STREAM =
 interface StreamingClient extends CancellingClient {
   // Set for the client of a transaction.
   transacting?: boolean;
-  stream(connection: object, sql: unknown, rows: Readable, options: unknown): unknown;
+  stream(connection: object, sql: unknown, rows: KnexStream, options: unknown): unknown;
+  // Calls the `postProcessResponse` of the knex config.
+  postProcessResponse(row: unknown, queryContext: unknown): unknown;
 }
+
+// The stream that knex returns, which it pipes the one of the driver to.
+type KnexStream = Transform;
 
 // The part of the connections of the drivers that is used here.
 interface Connection {
@@ -33,8 +38,11 @@ interface Connection {
 // reading for a closed stream. pg 9 rejects that query. knex also gives the
 // connection back a second time, when the query settles. When another query got
 // it in between, the pool lent it to two queries at once.
+//
+// The rows are read from the stream of the driver. knex would copy each of them
+// to `rows`, which only tells here how the query ends.
 class RowStream {
-  declare readonly rows: Readable;
+  declare readonly rows: KnexStream;
   declare readonly client: StreamingClient;
   declare readonly signal: AbortSignal | null;
 
@@ -43,8 +51,17 @@ class RowStream {
   declare readonly isConnectionGiven: boolean;
   declare connection: object | null;
 
-  // The stream of the driver, which knex pipes to `rows`.
+  // The stream of the driver, which knex pipes to `rows`. SQLite has none: knex
+  // writes its rows to `rows`.
   declare source: Readable | null;
+
+  // Whether the rows are read from `source`, and not from `rows`.
+  declare readsSource: boolean;
+  declare readonly queryContext: unknown;
+
+  // Called when there may be rows to read.
+  declare onRows: () => void;
+  declare readonly notify: () => void;
 
   // Whether the server has ended the query with an error, or the connection is
   // lost. Resolves `whenFailed`.
@@ -63,6 +80,10 @@ class RowStream {
     this.isConnectionGiven = query._connection !== undefined;
     this.connection = null;
     this.source = null;
+    this.readsSource = false;
+    this.queryContext = query.queryContext();
+    this.onRows = () => {};
+    this.notify = () => this.onRows();
     this.failed = false;
     this.whenFailed = new Promise((resolve) => {
       this.fail = () => {
@@ -75,8 +96,64 @@ class RowStream {
 
     // The runner of the query keeps the client that the query has now.
     query.client = this.createClient();
-    this.rows = knexQuery.stream(options);
+    this.rows = knexQuery.stream(options) as KnexStream;
     query.client = client;
+
+    // With the connection of `connection()`, the query has started already.
+    if (!this.readsSource) {
+      this.rows.on('readable', this.notify);
+    }
+  }
+
+  // The rows that have arrived. There are none before the next `onRows()`, when
+  // it returns none.
+  read(): unknown[] {
+    const { client, queryContext, readsSource } = this;
+    const stream = readsSource ? (this.source as Readable) : this.rows;
+    const result: unknown[] = [];
+    // Not the rows that come meanwhile, so that a batch stays small.
+    let left = stream.readableLength;
+
+    // `read()` returns null at the end, and has to be called for the end to come.
+    while (!this.rows.destroyed) {
+      const row = stream.read();
+
+      if (row === null) {
+        break;
+      }
+
+      const processed = readsSource ? client.postProcessResponse(row, queryContext) : row;
+
+      // knex leaves out the rows that `postProcessResponse` returns nothing for.
+      if (processed !== null && processed !== undefined) {
+        result.push(processed);
+      }
+
+      // No event comes for the rows that are left, so an empty result has to
+      // mean that there are none.
+      if (--left <= 0 && result.length > 0) {
+        break;
+      }
+    }
+
+    return result;
+  }
+
+  // Reads the rows from the stream of the driver, instead of `rows`. Called
+  // while knex pipes it, before any row has come.
+  readFrom(source: Readable, rows: KnexStream): void {
+    this.readsSource = true;
+    source.unpipe(rows);
+    rows.removeListener('readable', this.notify);
+    source.on('readable', this.notify);
+
+    // The promise of knex settles after the end of `rows`.
+    source.once('end', () => {
+      if (!rows.destroyed) {
+        rows.end();
+        rows.resume();
+      }
+    });
   }
 
   // Resolves when the connection can take its next query. Never rejects. The
@@ -116,6 +193,10 @@ class RowStream {
         this.source = source;
         source.once('error', this.fail);
         this.watchConnection(connection as Connection, source, rows);
+
+        if (source.readableObjectMode) {
+          this.readFrom(source, rows);
+        }
       });
 
       return client.stream(connection, sql, rows, options);
@@ -137,7 +218,7 @@ class RowStream {
   // Fails the rows when the connection is lost. The drivers only say so on the
   // connection: mysql2 has no other place for a query without a callback, and
   // the stream of PostgreSQL waits for the server to close its cursor.
-  watchConnection(connection: Connection, source: Readable, rows: Readable): void {
+  watchConnection(connection: Connection, source: Readable, rows: KnexStream): void {
     const lose = (err?: Error): void => {
       this.fail();
       // PostgreSQL may have said why before it closed the connection.
@@ -159,6 +240,7 @@ class RowStream {
     }
 
     ignoreErrors(rows);
+    source.removeListener('readable', this.notify);
 
     const answered = Promise.race([
       this.whenFailed,
