@@ -1,0 +1,49 @@
+name: galera
+
+# Checks the ids of batch inserts on a real Galera cluster of MariaDB nodes that
+# join and leave (scripts/check-galera.js). The databases of the other tests are
+# single servers.
+#
+# Runs when the code of the inserts or this check changes, from the Actions tab,
+# or:
+#
+#   gh workflow run galera --ref my-branch
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/galera.yml
+      - scripts/check-galera.js
+      - src/queryBuilder/operations/InsertOperation.ts
+
+permissions:
+  contents: read
+
+jobs:
+  galera:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Install the last version with the bug
+        run: npm install --prefix "$RUNNER_TEMP/old" @abedmurrar/objection@5.17.0 knex@3.3.0
+
+      - name: Run the check
+        # bash with pipefail, so that a failure isn't hidden by tee.
+        shell: bash
+        run: |
+          node scripts/check-galera.js --old "$RUNNER_TEMP/old/node_modules/@abedmurrar/objection" | tee -a "$GITHUB_STEP_SUMMARY"
