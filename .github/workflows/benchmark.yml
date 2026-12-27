@@ -11,6 +11,8 @@ name: benchmark
 #   old and new table statistics (bench/in-lists.js);
 # - stream: every row of a large result on MySQL 8.4, `stream()` against awaiting
 #   the query (bench/stream.js);
+# - orms: head against knex, kysely and the other ORMs on MySQL 8.4, without
+#   base (bench/orms/run.js), which takes about 10 minutes a round;
 # - cold: objection's own time for a query on the mocked knex, hot and after
 #   a pause, as after the answer of a database (bench/cold.js).
 #
@@ -32,7 +34,7 @@ on:
       script:
         description: The benchmark
         type: choice
-        options: [real-db, graph, in-lists, stream, cold]
+        options: [real-db, graph, in-lists, stream, orms, cold]
         default: real-db
       rounds:
         description: Rounds, each running base and then head
@@ -93,4 +95,11 @@ jobs:
             echo "Base: \`$BASE_REF\` ($(git -C "$RUNNER_TEMP/b" rev-parse --short HEAD)). Head: \`$HEAD_REF\` ($(git -C "$RUNNER_TEMP/h" rev-parse --short HEAD)). Node.js $(node --version), $(nproc) CPUs."
             echo
           } >> "$GITHUB_STEP_SUMMARY"
-          node "bench/$SCRIPT.js" --base "$RUNNER_TEMP/b" --head "$RUNNER_TEMP/h" --rounds "$ROUNDS" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$SCRIPT" = orms ]; then
+            npm --prefix bench/orms ci
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            node bench/orms/run.js --lib "$RUNNER_TEMP/h" --rounds "$ROUNDS" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          else
+            node "bench/$SCRIPT.js" --base "$RUNNER_TEMP/b" --head "$RUNNER_TEMP/h" --rounds "$ROUNDS" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
