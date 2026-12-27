@@ -95,8 +95,8 @@ class RowStream {
 
       if (isMySqlClient(client)) {
         // knex destroys the stream of the driver when `rows` is closed. The
-        // mariadb driver never reads the rest of the rows then, and mysql2
-        // throws the next error of the query where nobody can catch it.
+        // mariadb driver never reads the rest of the rows then, and with mysql2
+        // an error in the rest of the rows fails the next query.
         rows.removeAllListeners('pipe');
       }
 
