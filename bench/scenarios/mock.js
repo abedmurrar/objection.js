@@ -163,6 +163,15 @@ module.exports = {
     return () => Person.query().insert({ firstName: 'Jennifer', lastName: 'Aniston', age: 40 });
   },
 
+  'sql cache: insert 1 row through a relation': async (objection) => {
+    const { Person, Pet } = defineModels(objection);
+    Pet.useSqlCache = true;
+    bind(objection, { Person, Pet }, { compiles: true });
+    const person = Person.fromDatabaseJson({ id: 1 });
+
+    return () => person.$relatedQuery('pets').insert({ name: 'Fluffy', species: 'dog' });
+  },
+
   'sql cache: load a many-to-many relation of 1 row': async (objection) => {
     const { Person, Movie } = defineModels(objection);
     Movie.useSqlCache = true;

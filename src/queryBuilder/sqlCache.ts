@@ -553,7 +553,13 @@ function readOperation(builder: QueryBuilder, op: QueryBuilderOperation, shape: 
     return true;
   } else if (ctor === UpdateOperation || ctor === InstanceUpdateOperation) {
     return readUpdate(builder, op as UpdateOperation, shape);
-  } else if (ctor === InsertOperation || ctor === InstanceInsertOperation) {
+  } else if (
+    ctor === InsertOperation ||
+    ctor === InstanceInsertOperation ||
+    // The inserts of the relations, which can't be imported here. Their own
+    // property, so a class that extends one of them isn't cached.
+    Object.hasOwn(ctor, 'insertsRowsOnly')
+  ) {
     return readInsert(builder, op as InsertOperation, shape);
   }
 

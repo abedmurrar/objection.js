@@ -5,6 +5,9 @@ import type { RelationQueryBuilder } from '../Relation';
 import { assertOwnerModelsHaveProps } from '../RelationOwner';
 
 class BelongsToOneInsertOperation extends RelationInsertOperation {
+  // Its query is the insert of its rows alone, so the SQL cache takes it.
+  static readonly insertsRowsOnly = true;
+
   onAdd(builder: RelationQueryBuilder, args: unknown[]): boolean {
     const retVal = super.onAdd(builder, args);
 

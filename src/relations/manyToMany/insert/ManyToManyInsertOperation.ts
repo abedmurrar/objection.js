@@ -5,6 +5,9 @@ import type { RelationModel, RelationQueryBuilder } from '../../Relation';
 import type { ManyToManyRelation } from '../ManyToManyRelation';
 
 class ManyToManyInsertOperation extends RelationInsertOperation {
+  // Its query is the insert of its rows alone, so the SQL cache takes it.
+  static readonly insertsRowsOnly = true;
+
   declare relation: ManyToManyRelation;
 
   onAdd(builder: RelationQueryBuilder, args: unknown[]): boolean {
