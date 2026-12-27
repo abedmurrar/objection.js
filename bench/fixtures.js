@@ -4,6 +4,8 @@
 // objection module as an argument, so the same scenarios can run against
 // another checkout (see `--lib` in run.js).
 
+const { EventEmitter } = require('node:events');
+const { Readable } = require('node:stream');
 const Knex = require('knex');
 const mockKnex = require('../testUtils/mockKnex');
 
@@ -285,7 +287,50 @@ function createMockKnex(
     return [];
   }
 
+  mockStreams(knex.client, () =>
+    rows ? rows() : cachedPersonRows(personCount).map((row) => ({ ...row })),
+  );
+
   return mock;
+}
+
+// `stream()` doesn't call the `then()` that `mockKnex()` replaces: knex asks its
+// client for a connection, and for the stream of the driver.
+function mockStreams(client, createRows) {
+  const connection = new EventEmitter();
+
+  client.acquireConnection = async () => connection;
+  client.releaseConnection = async () => {};
+  client._stream = (_connection, { sql, bindings }, stream) => {
+    if (global.benchRecordQuery) {
+      global.benchRecordQuery({ sql, bindings });
+    }
+
+    // knex gives the connection back when the promise settles.
+    return new Promise((resolve, reject) => {
+      stream.on('end', resolve);
+      stream.on('error', reject);
+      streamOf(createRows()).pipe(stream);
+    });
+  };
+}
+
+// Like the streams of the drivers, it stops when its reader has enough rows.
+function streamOf(rows) {
+  let index = 0;
+
+  return new Readable({
+    objectMode: true,
+    read() {
+      while (index < rows.length) {
+        if (!this.push(rows[index++])) {
+          return;
+        }
+      }
+
+      this.push(null);
+    },
+  });
 }
 
 const personRowCache = new Map();

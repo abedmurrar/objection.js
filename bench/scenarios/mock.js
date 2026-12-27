@@ -148,6 +148,32 @@ module.exports = {
     return () => Person.query();
   },
 
+  'rows: stream 1000 rows': async (objection) => {
+    const { Person } = defineModels(objection);
+    bind(objection, { Person }, { personCount: 1000 });
+
+    return async () => {
+      let count = 0;
+
+      for await (const person of Person.query().stream()) {
+        count += person.id > 0 ? 1 : 0;
+      }
+
+      return count;
+    };
+  },
+
+  'rows: stream 1 of 1000 rows': async (objection) => {
+    const { Person } = defineModels(objection);
+    bind(objection, { Person }, { personCount: 1000 });
+
+    return async () => {
+      for await (const person of Person.query().stream()) {
+        return person;
+      }
+    };
+  },
+
   'rows: toJSON 1000 models': async (objection) => {
     const { Person } = defineModels(objection);
     const people = personRows(1000).map((row) => Person.fromDatabaseJson(row));
