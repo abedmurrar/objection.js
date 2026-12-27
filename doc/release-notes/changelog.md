@@ -16,6 +16,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` takes an `updateBatchSize` option: how many rows of a table one update statement writes. An upsert that changes 70 rows of three tables took 2.4 ms instead of 8.2 ms on MySQL 8.4. The default stays 1, a statement per changed row, as a statement of many rows updates them in the database's order, which can break a unique key whose values move between rows. Rows whose own update could do more are still updated one at a time, like those of models with update hooks or of the optimistic lock plugin. See [the batch size of graph updates](/fork/mysql.md#the-batch-size-of-graph-updates).
 
+### Fixes
+
+- `trx.commit()` of a transaction from [startTransaction()](/api/model/static-methods.md#static-starttransaction) or `transaction.start()` rejects when the database fails the commit: after a lost connection, a conflict in a Galera cluster or with MySQL's Group Replication, or a deferred constraint that doesn't hold. It resolved, as knex's does, so the code went on as if its rows were saved. `Model.transaction(callback)` rejected already. The idea came from [knex #6653](https://github.com/knex/knex/pull/6653).
+- A commit that fails on SQLite no longer leaves its transaction open on the connection. The next transaction failed with "cannot start a transaction within a transaction", and what other queries wrote belonged to the open one. This holds for every transaction that objection starts.
+
 ## 5.16.2 (2026-12-26)
 
 ### Security

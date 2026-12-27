@@ -1,7 +1,12 @@
 import { isFunction, isPlainObject } from './utils/objectUtils';
 import { isModelClass } from './utils/resolveModel';
 import { getDialect, isMsSql, isMySql, isPostgres, isSqlite } from './utils/knexUtils';
-import { afterCommit, afterRollback, installHooks, startWithHooks } from './transactionHooks';
+import {
+  afterCommit,
+  afterRollback,
+  installHooksOfStarted,
+  startWithHooks,
+} from './transactionHooks';
 import type { Knex } from 'knex';
 import type { ModelClass } from './model/Model';
 
@@ -115,7 +120,7 @@ function runInTransaction(knex: Knex, args: unknown[]): Promise<unknown> {
 
     // `knex.transaction(config)` resolves to the transaction.
     return Promise.resolve(start.apply(knex, args)).then((trx) =>
-      installHooks(trx as Knex.Transaction),
+      installHooksOfStarted(trx as Knex.Transaction),
     );
   } catch (err) {
     // knex throws for an unknown `isolationLevel` before it returns a promise.
@@ -244,7 +249,7 @@ async function startWithoutCallback(
 
     Promise.resolve(trx).catch(reject);
   });
-  const trx = installHooks(started);
+  const trx = installHooksOfStarted(started);
 
   if (settings !== undefined && Object.keys(settings).length > 0) {
     try {
@@ -468,7 +473,7 @@ transaction.start = function (
   }
 
   // Without a callback, knex resolves to the transaction once it has started.
-  return knex.transaction(config).then(installHooks);
+  return knex.transaction(config).then(installHooksOfStarted);
 };
 
 transaction.afterCommit = afterCommit;

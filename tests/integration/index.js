@@ -164,6 +164,7 @@ describe('integration tests', () => {
       require('./withGraph')(session);
       require('./transactions')(session);
       require('./transactionHooks')(session);
+      require('./transactionCommit')(session);
       require('./transactionIsolation')(session);
       require('./transactionRetry')(session);
       require('./transactionSettings')(session);

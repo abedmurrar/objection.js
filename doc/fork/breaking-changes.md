@@ -107,6 +107,25 @@ await Movie.query().join('reviews', (join) => {
 
 Use `crossJoin()` to join every row with every row. A table alone still works, as raw SQL like `join(raw('reviews on reviews.movie_id = movies.id'))` can have the conditions.
 
+## A commit that fails rejects
+
+Since 5.17, `trx.commit()` of a transaction from `Model.startTransaction()` or `transaction.start()` rejects when the database fails the commit, as after a lost connection, a conflict in a Galera cluster, or a deferred constraint that doesn't hold. knex's `commit()` resolves then, so the code went on as if the rows were saved:
+
+```js
+const trx = await Person.startTransaction();
+
+try {
+  await Person.query(trx).insert({ name: 'Ada Brook' });
+  await trx.commit();
+} catch (err) {
+  // Before: not called for a commit that failed.
+  await trx.rollback();
+  throw err;
+}
+```
+
+`Person.transaction(callback)` always rejected.
+
 ## `orWhere` no longer escapes the conditions objection adds
 
 Objection adds where clauses of its own: relation owner conditions, relation `filter`/`modify`, id conditions. Before, these were flattened into the same list as your own clauses. Since `and` binds tighter than `or`, an `orWhere` could match the rows of other owners ([#2191](https://github.com/Vincit/objection.js/issues/2191), [#1909](https://github.com/Vincit/objection.js/issues/1909)):
