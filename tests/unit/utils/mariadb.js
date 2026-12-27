@@ -321,6 +321,22 @@ describe('MariaDB', () => {
       });
     });
 
+    it('should ask itself when the question of the query it waits for fails', async () => {
+      const root = mysql2Client();
+      const ended = transaction(root, async () => {
+        throw new Error('Transaction query already complete');
+      });
+      const trx = transaction(root, async (query) =>
+        /version/.test(query) ? [[{ version: '10.6.28-MariaDB' }], []] : [[{ j: 'x' }], []],
+      );
+
+      await Promise.all([learnMySqlServer(ended), learnMySqlServer(trx)]);
+
+      expect(isMySqlServerUnknown(trx)).to.equal(false);
+      expect(isMariaDb(trx)).to.equal(true);
+      expect(driverParsesJson(trx)).to.equal(true);
+    });
+
     it('should ask again when the question fails', async () => {
       let asked = 0;
       const trx = transaction(mysql2Client(), async () => {

@@ -162,6 +162,33 @@ module.exports = (session) => {
       expect(await data(1)).to.eql({ a: { b: 5 }, tags: ['z'] });
     });
 
+    it('should learn the server when the query that asks first fails', async () => {
+      const { knex, queries } = connect();
+      const ended = await knex.transaction();
+      await ended.rollback();
+      const trx = await knex.transaction();
+
+      try {
+        const [error, numUpdated] = await Promise.all([
+          Doc.query(ended)
+            .findById(1)
+            .then(
+              () => null,
+              (err) => err,
+            ),
+          Doc.query(trx)
+            .findById(1)
+            .patch({ 'data:a': { b: 6 } }),
+        ]);
+
+        expect(error.message).to.match(/Transaction query already complete/);
+        expect(numUpdated).to.equal(1);
+        expectJsonSql(own(queries).find((sql) => /^update/i.test(sql)));
+      } finally {
+        await trx.rollback();
+      }
+    });
+
     it('should wait for the server in queries that start at the same time', async () => {
       const { knex, queries } = connect();
 

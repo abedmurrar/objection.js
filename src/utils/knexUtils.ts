@@ -324,13 +324,18 @@ function checkMySqlServerUnknown(knex: KnexLike): boolean {
 // the query is built for MySQL, and the next query asks again.
 function learnMySqlServer(knex: unknown): Promise<void> {
   const config = (knex as KnexLike).client!.config!;
-  let promise = learning.get(config);
+  const pending = learning.get(config);
 
-  if (promise === undefined) {
-    promise = askMySqlServer(knex as KnexLike).finally(() => learning.delete(config));
-    learning.set(config, promise);
+  if (pending !== undefined) {
+    // The question of another query can fail for a reason of its own, like a
+    // transaction that has ended. Then this query asks itself.
+    return pending.then(() =>
+      isMySqlServerUnknown(knex as KnexLike) ? askMySqlServer(knex as KnexLike) : undefined,
+    );
   }
 
+  const promise = askMySqlServer(knex as KnexLike).finally(() => learning.delete(config));
+  learning.set(config, promise);
   return promise;
 }
 
