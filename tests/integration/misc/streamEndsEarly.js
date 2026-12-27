@@ -81,6 +81,41 @@ module.exports = (session) => {
       await expectFree(knex);
     });
 
+    // knex gives the connection of a stream back when the stream closes, and
+    // again when its query settles. The second time could take it from the
+    // query that got it in between, and give it to one more.
+    describe('gives its connection back once', () => {
+      async function expectOneAtATime(endStream) {
+        const lines = Line.query(knex).orderBy('id').limit(50).stream();
+        await lines.next();
+
+        let running = 0;
+        let most = 0;
+        const others = Array.from({ length: 4 }, () =>
+          knex.transaction(async (trx) => {
+            most = Math.max(most, ++running);
+            await Line.query(trx).findById(1);
+            await sleep(20);
+            await Line.query(trx).findById(2);
+            --running;
+          }),
+        );
+
+        await endStream(lines);
+        await Promise.all(others);
+        expect(most).to.equal(1);
+      }
+
+      it('when the loop reads every row', () =>
+        expectOneAtATime(async (lines) => {
+          for await (const line of lines) {
+            expect(line.id).to.be.greaterThan(1);
+          }
+        }));
+
+      it('when the loop stops', () => expectOneAtATime((lines) => lines.return()));
+    });
+
     it('should free its connection when the signal is aborted between two rows', async () => {
       const controller = new AbortController();
       const reason = new Error('nobody waits');
