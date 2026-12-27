@@ -34,6 +34,12 @@ const CONTENDERS = {
     clients: ['mysql2', 'pg'],
     optIn: true,
   },
+  'fork-prepared': {
+    file: 'objection.js',
+    options: { variant: 'fork', sqlCache: true, prepared: true },
+    label: '@abedmurrar/objection, cached and prepared',
+    optIn: true,
+  },
   'objection-4.4.2': {
     file: 'objection.js',
     options: { variant: 'objection-4.4.2' },
