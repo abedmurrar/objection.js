@@ -319,6 +319,74 @@ module.exports = (session) => {
       expect(count).to.equal(305);
     });
 
+    it('should end at once when the query finds no rows', async () => {
+      expect(await collect(Model1.query().where('id', -1))).to.eql([]);
+
+      await transaction(Model1.knex(), async (trx) => {
+        expect(await collect(Model1.query(trx).where('id', -1))).to.eql([]);
+        expect(await Model1.query(trx).resultSize()).to.equal(5);
+      });
+    });
+
+    // knex calls it with each row of a stream, and not with the array of them.
+    describe('with the postProcessResponse of the knex config', () => {
+      let knex;
+      let processRow;
+
+      beforeEach(() => {
+        processRow = (row) => row;
+        knex = Knex({
+          ...session.opt.knexConfig,
+          postProcessResponse: (response, queryContext) =>
+            response?.model1Prop1 === undefined ? response : processRow(response, queryContext),
+        });
+      });
+
+      afterEach(() => knex.destroy());
+
+      it('should yield the rows it returns, and give it the context of the query', async () => {
+        const contexts = [];
+        processRow = (row, queryContext) => {
+          contexts.push(queryContext);
+          return { ...row, model1Prop1: row.model1Prop1.toUpperCase() };
+        };
+
+        const query = Model1.query(knex)
+          .where('id', '<', 3)
+          .orderBy('id')
+          .onBuildKnex((knexBuilder) => {
+            knexBuilder.queryContext({ tenant: 7 });
+          });
+
+        const models = await collect(query);
+        expect(models.map((it) => it.model1Prop1)).to.eql(['HELLO 1', 'HELLO 2']);
+        expect(contexts).to.eql([{ tenant: 7 }, { tenant: 7 }]);
+      });
+
+      it('should leave out the rows it returns nothing for', async () => {
+        const rows = Array.from({ length: 300 }, (_, i) => ({ id: 100 + i, model1Prop1: `p${i}` }));
+        await session.knex.batchInsert('Model1', rows, 100);
+
+        // Several batches in a row without a model, and then the last rows.
+        processRow = (row) => (row.id < 3 || row.id >= 398 ? row : undefined);
+
+        const models = await collect(Model1.query(knex).orderBy('id'));
+        expect(models.map((it) => it.id)).to.eql([1, 2, 398, 399]);
+      });
+
+      it('should reject with the error it throws, and release the connection', async () => {
+        processRow = (row) => {
+          if (row.id === 3) throw new Error('bad row');
+          return row;
+        };
+
+        const error = await streamError(Model1.query(knex).orderBy('id'));
+        expect(error.message).to.equal('bad row');
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(knex.client.pool.numUsed()).to.equal(0);
+      });
+    });
+
     it('should pass its options to the stream of the driver', async () => {
       const seen = [];
       const query = Model1.query()
