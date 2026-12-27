@@ -4,6 +4,19 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements) on MySQL, which is off by default, could match rows that it shouldn't, since 5.9.0. MySQL keeps the type of a value from one run of a prepared statement to the next: after `where('name', 0)`, a `where('name', 'x')` on the same connection compared the names as numbers too, and found every name that isn't a number. So did the `where()` of a patch or a delete. A request that puts a number from a JSON body into a `where()` could do that to the queries of other requests. Strings and numbers now have a prepared statement each. MariaDB wasn't affected. If you can't update, turn `usePreparedStatements` off.
+
+### Fixes
+
+- A `patch()` with `usePreparedStatements` stores the same as without it. Integers from 1e15 on became `1e15` in a text column, a string after a number could become another value of an `ENUM` column or fail for a `JSON` column on MySQL, and with `mysql2` on MariaDB a `bigint` in a `BIT` column was stored as text.
+- A class instance inside the value of a JSON column, like `{ price: new Money() }`, is written with its own `toJSON()`, not with that of a copy. The copy had no private fields, so a `toJSON()` that reads one threw. A model inside the value now leaves out what `$omitFromJson()` was called with on it.
+
+### Performance
+
+- A JSON column is written without a copy of its value. Inserts and updates copied every object and array of a model, and then turned those of the JSON columns into strings, which left the copies unused. An update also converted its model twice, the first time only to see whether it has anything to write. The strings are the same as before. A class with its own `$formatDatabaseJson()` still gets a copy that it can change. See [What is faster](/fork/performance.md#what-is-faster).
+
 ## 5.19.2 (2026-12-27)
 
 ### Fixes

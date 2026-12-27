@@ -130,6 +130,31 @@ module.exports = {
     return () => Person.query().deleteById(1);
   },
 
+  'execute: patch by id': async (objection) => {
+    const { Person } = defineModels(objection);
+    bind(objection, { Person });
+
+    return () => Person.query().findById(1).patch({ age: 41 });
+  },
+
+  // `settings` is a JSON column, of about 2 kB here.
+  'execute: patch by id with a JSON value': async (objection) => {
+    const { Person } = defineModels(objection);
+    bind(objection, { Person });
+
+    const settings = {
+      theme: 'dark',
+      widgets: Array.from({ length: 20 }, (_, i) => ({
+        id: i,
+        name: `Widget number ${i}`,
+        position: { row: i, column: i % 3 },
+        visible: i % 2 === 0,
+      })),
+    };
+
+    return () => Person.query().findById(1).patch({ settings });
+  },
+
   // Per-row work.
 
   'rows: find 1000 rows': async (objection) => {
