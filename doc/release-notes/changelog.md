@@ -7,7 +7,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Fixes
 
 - A [stream()](/api/query-builder/other-methods.md#stream) gives its connection back once, and only when the server has answered its whole query:
-  - After a loop that read every row, knex gave the connection back twice. With other queries waiting for a connection, the pool could then lend it to two of them at once, also to two transactions, which then ran as one: a rollback or commit of one ended both.
+  - After a loop that read every row, knex gave the connection back twice. With other queries waiting for a connection, the pool could then lend it to two of them at once, also to two transactions. On MySQL and MariaDB, the `begin` of the second one commits what the first one wrote so far.
   - After a loop that stopped early, the next query of the connection waited until the server had sent all the other rows. With knex's `mariadb` client it waited forever. Now the rest of the query is cancelled when it takes longer than 50 milliseconds.
   - An abort of the [signal()](/api/query-builder/other-methods.md#signal) of a stream stops its query on the server, as for other queries. It only ended the loop, and the query ran on.
   - With mysql2, an error that the server found in the rest of the rows failed the next query of the connection. Now it's dropped with the rows.
