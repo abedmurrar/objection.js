@@ -130,6 +130,13 @@ module.exports = {
     return () => Person.query().deleteById(1);
   },
 
+  'execute: patch by id': async (objection) => {
+    const { Person } = defineModels(objection);
+    bind(objection, { Person });
+
+    return () => Person.query().findById(1).patch({ age: 41 });
+  },
+
   // Per-row work.
 
   'rows: find 1000 rows': async (objection) => {
