@@ -1,7 +1,8 @@
 import { isInternalProp } from '../utils/internalPropUtils';
-import { mergeQueryProps } from './modelQueryProps';
+import { getQueryPropKeys, mergeQueryProps } from './modelQueryProps';
 import { isObject, cloneDeep, isFunction } from '../utils/objectUtils';
 import { hasModelMarker } from '../utils/markers';
+import { getKeyMapper } from '../utils/identifierMapping';
 import type * as ParseFieldExpressionModule from '../utils/parseFieldExpression';
 import type { Model, ModelClass, ModelJson, ToJsonOptions } from './Model';
 import type { QueryBuilder } from '../queryBuilder/QueryBuilder';
@@ -14,6 +15,9 @@ interface ToJsonImplOptions {
   pick: Record<string, unknown> | null;
   omitFromJson: string[] | null;
   cloneObjects: boolean;
+  // The JSON attributes, if the values are turned into strings right after
+  // this, and nothing else can see them before that.
+  stringified: string[] | null;
 }
 
 function toJson(model: Model, optIn: ToJsonOptions | undefined): ModelJson {
@@ -26,6 +30,7 @@ function toJson(model: Model, optIn: ToJsonOptions | undefined): ModelJson {
     pick: null,
     omitFromJson: model.$omitFromJson() || null,
     cloneObjects: modelClass.cloneObjectAttributes,
+    stringified: null,
   };
 
   let json = toExternalJsonImpl(model, opt);
@@ -36,15 +41,7 @@ function toJson(model: Model, optIn: ToJsonOptions | undefined): ModelJson {
 
 function toDatabaseJson(model: Model, builder: QueryBuilder | undefined): ModelJson {
   const modelClass = model.constructor as ModelClass;
-
-  const opt: ToJsonImplOptions = {
-    virtuals: false,
-    shallow: true,
-    omit: modelClass.getRelationNames(),
-    pick: getPick(modelClass),
-    omitFromJson: model.$omitFromDatabaseJson() || null,
-    cloneObjects: modelClass.cloneObjectAttributes,
-  };
+  const opt = getDatabaseJsonOptions(model, modelClass);
 
   let json = toDatabaseJsonImpl(model, opt);
   json = model.$formatDatabaseJson(json);
@@ -61,6 +58,65 @@ function toDatabaseJson(model: Model, builder: QueryBuilder | undefined): ModelJ
   }
 
   return json;
+}
+
+function getDatabaseJsonOptions(model: Model, modelClass: ModelClass): ToJsonImplOptions {
+  return {
+    virtuals: false,
+    shallow: true,
+    omit: modelClass.getRelationNames(),
+    pick: getPick(modelClass),
+    omitFromJson: model.$omitFromDatabaseJson() || null,
+    cloneObjects: modelClass.cloneObjectAttributes,
+    stringified: hasDefaultFormat(model) ? modelClass.getJsonAttributes() : null,
+  };
+}
+
+// Whether the class of `model` keeps the default `$formatDatabaseJson()`.
+function hasDefaultFormat(model: Model): boolean {
+  return model.$formatDatabaseJson === model.$objectionModelClass.prototype.$formatDatabaseJson;
+}
+
+// Whether `$toDatabaseJson()` gives `model` at least one column, found without
+// converting its values, which takes long for a large JSON column. `false` when
+// only the conversion can tell: for a `$formatDatabaseJson()` or a column name
+// mapper of the user, which can drop columns, and for generated columns.
+function surelyHasColumns(model: Model): boolean {
+  const modelClass = model.constructor as ModelClass;
+
+  if (
+    model.$toDatabaseJson !== model.$objectionModelClass.prototype.$toDatabaseJson ||
+    !hasDefaultFormat(model) ||
+    modelClass.generatedColumns
+  ) {
+    return false;
+  }
+
+  const mappers = modelClass.getColumnNameMappers();
+  const toColumn = mappers ? getKeyMapper(mappers.format) : null;
+
+  if (toColumn === undefined) {
+    return false;
+  }
+
+  const opt = getDatabaseJsonOptions(model, modelClass);
+  const keys = Object.keys(model);
+
+  for (let i = 0, l = keys.length; i < l; ++i) {
+    const key = keys[i];
+
+    if (hasJsonValue(key, model[key], opt)) {
+      // Assigning a `__proto__` key adds no column.
+      return (toColumn === null ? key : toColumn(key)) !== '__proto__';
+    }
+  }
+
+  const queryPropKeys = getQueryPropKeys(model);
+
+  return (
+    queryPropKeys !== null &&
+    queryPropKeys.some((key) => opt.omitFromJson === null || !opt.omitFromJson.includes(key))
+  );
 }
 
 function getVirtuals(opt: ToJsonOptions | undefined): boolean | string[] {
@@ -135,21 +191,45 @@ function assignJsonValue(
   value: unknown,
   opt: ToJsonImplOptions,
 ): void {
-  const type = typeof value;
-
-  if (
-    type !== 'function' &&
-    type !== 'undefined' &&
-    !isInternalProp(key) &&
-    !shouldOmit(opt, key) &&
-    shouldPick(opt, key)
-  ) {
-    if (isObject(value)) {
+  if (hasJsonValue(key, value, opt)) {
+    if (isObject(value) && !isStringifiedAsIs(key, value, opt)) {
       json[key] = toJsonObject(value as object, opt);
     } else {
       json[key] = value;
     }
   }
+}
+
+function hasJsonValue(key: string, value: unknown, opt: ToJsonImplOptions): boolean {
+  const type = typeof value;
+
+  return (
+    type !== 'function' &&
+    type !== 'undefined' &&
+    !isInternalProp(key) &&
+    !shouldOmit(opt, key) &&
+    shouldPick(opt, key)
+  );
+}
+
+// Whether `value` is turned into the string of a JSON column right after this,
+// and doesn't need a copy for it: the string of the copy would be the same.
+function isStringifiedAsIs(key: string, value: object, opt: ToJsonImplOptions): boolean {
+  return opt.stringified !== null && opt.stringified.includes(key) && isPlainJson(value);
+}
+
+// Whether `value` is a plain object, or an array whose objects are. The copies
+// of others have another string: an `Error` is copied as `{}`, and a model is
+// converted with `$toJson()`. Inside a plain object, both are left as they are.
+function isPlainJson(value: object): boolean {
+  if (Array.isArray(value)) {
+    return value.every((item) => !isObject(item) || isPlainJson(item));
+  }
+
+  const proto = Object.getPrototypeOf(value);
+  return (
+    (proto === Object.prototype || proto === null) && !Object.hasOwn(value, Symbol.toStringTag)
+  );
 }
 
 function shouldOmit(opt: ToJsonImplOptions, key: string): boolean {
@@ -232,4 +312,4 @@ function toJsonArray(value: unknown[], opt: ToJsonImplOptions): unknown[] {
   return ret;
 }
 
-export { toJson, toDatabaseJson };
+export { toJson, toDatabaseJson, surelyHasColumns };

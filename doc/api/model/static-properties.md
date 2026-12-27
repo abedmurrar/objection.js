@@ -520,6 +520,8 @@ class Person extends Model {
 If `true` (the default) object attributes (for example jsonb columns) are cloned when `$toDatabaseJson`, `$toJson` or `toJSON` is called. If this is set to `false`, they are not cloned. Note that nested `Model` instances inside relations etc. are still effectively cloned, because `$toJson` is called for them recursively, but their jsonb columns, again,
 are not :)
 
+`$toDatabaseJson` doesn't clone the plain objects and arrays of the [jsonAttributes](/api/model/static-properties.html#static-jsonattributes) in any case, since it turns them into strings right away. It does in a class with its own [\$formatDatabaseJson](/api/model/instance-methods.html#formatdatabasejson), which can change what it's given.
+
 Usually you don't need to care about this setting, but if you have large object fields (for example large objects in jsonb columns) cloning the data can become slow and play a significant part in your server's performance. There's rarely a need to to clone this data, but since it has historically been copied, we cannot change the default behaviour
 easily.
 
