@@ -19,9 +19,9 @@ class WhereInListOperation extends KnexOperation {
   }
 }
 
-// The operation of `whereIn()` and its variants. The other classes keep knex's:
-// V8 is slower with each class of operation that a query has, and with a fifth
-// one, building a find took 2.4% more CPU instructions.
+// The operation of `whereIn()` and its variants. Models without the cache keep
+// `KnexOperation`: with a second class that has a `getKnexArgs()`, V8 no longer
+// inlined it, and building a find took 2.4% more CPU instructions.
 function createWhereInOperation(
   builder: Pick<QueryBuilder, 'modelClass'>,
   name: string,
