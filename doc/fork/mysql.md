@@ -488,6 +488,18 @@ What breaks or changes, checked with knex 3.3.0 and mysql2 3.24:
 - **`connection` and `connectionPool` can't be used together.** knex throws: `'connectionPool' and 'connection' are mutually exclusive`.
 - **knex 3.3.0 or newer is required.**
 
+## Driver versions with security fixes
+
+Use `mysql2` 3.26.5 or newer, or `mariadb` 3.5.6 or newer (3.4.9 for 3.4). objection sends each value as a binding, and these drivers write the bindings into the SQL themselves, so a bug in how a driver escapes a value is an SQL injection in every query with that value. Older versions have such bugs, in some setups:
+
+| Setup | Fixed in `mysql2` | Fixed in `mariadb` |
+| --- | --- | --- |
+| A `charset` of the connection other than UTF-8, like `latin1`, `sjis` or `big5` | [3.26.0](https://github.com/sidorares/node-mysql2/security/advisories/GHSA-jxvc-9hcf-fw42) | [3.5.6](https://github.com/mariadb-corporation/mariadb-connector-nodejs/releases/tag/3.5.6) |
+| `SET NAMES` after connecting, through ProxySQL or to TiDB | [3.26.2](https://github.com/sidorares/node-mysql2/security/advisories/GHSA-g674-6p6p-289q) | [3.5.6](https://github.com/mariadb-corporation/mariadb-connector-nodejs/releases/tag/3.5.6) |
+| The SQL mode `NO_BACKSLASH_ESCAPES` | [3.25.0](https://github.com/sidorares/node-mysql2/security/advisories/GHSA-f763-mv98-7rv9) | [3.5.4](https://github.com/mariadb-corporation/mariadb-connector-nodejs/security/advisories/GHSA-r3rv-jm3r-62q2) |
+
+A connection in `utf8mb4`, the default of both drivers, without that SQL mode has none of the three. The versions above also fix how the drivers sign in and read what a server sends. `npm ls mysql2 mariadb` shows the versions an app has.
+
 ## A `?` in a name, with older drivers
 
 knex leaves a `?` of a name inside its quotes ([knex #6632](https://github.com/knex/knex/issues/6632)). The `mysql` driver and mysql2 before 3.17.0 put the values into the SQL themselves, with `sqlstring`, which takes every `?` for a value, also inside a quoted name. The first value then lands in the name, and a value from a request is SQL:

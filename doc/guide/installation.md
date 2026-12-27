@@ -26,6 +26,8 @@ npm install mariadb  # MariaDB
 
 MySQL is tested with the `mysql2` driver and MariaDB with the `mariadb` driver. See [MariaDB](/fork/mysql#connecting) for how to connect to MariaDB.
 
+Use `mysql2` 3.26.5 or newer, or `mariadb` 3.5.6 or newer. Older versions have SQL injections in some setups, like a `latin1` connection: see [driver versions with security fixes](/fork/mysql#driver-versions-with-security-fixes).
+
 You can use the `next` tag to install a prerelease, when there is one:
 
 ```bash

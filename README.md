@@ -97,7 +97,7 @@ await Person.query().insertGraph({
 | ---------- | --------------------------------------------------------------------------------------- |
 | Node.js    | 22 or newer (22, 24 and 26 are tested)                                                  |
 | knex       | 3.3 or newer                                                                            |
-| MySQL      | 8.0.17 or newer (tested on 8.4 with `mysql2`)                                           |
+| MySQL      | 8.0.17 or newer (tested on 8.4 with `mysql2`; use 3.26.5 or newer, which [fixes SQL injections](https://abedmurrar.github.io/objection.js/fork/mysql#driver-versions-with-security-fixes)) |
 | MariaDB    | 10.6 or newer (tested on 10.6, 11.4 and 13.1 with `mariadb`, and on 10.6 with `mysql2`) |
 | SQLite     | 3.35 or newer for batch inserts                                                         |
 

@@ -59,6 +59,8 @@ for (const query of queries) {
 
 **A request can send an object where you expect a string**, as its body is JSON: `{ "title": { "title": 1, "studioId": 2 } }`. The `mysql` driver and mysql2 before 3.17.0 write an object into the SQL as `` `key` = value ``, so objection throws for it with those drivers. See [an object as a value, with older drivers](/fork/mysql.md#an-object-as-a-value-with-older-drivers). A [jsonSchema](/guide/validation.md) with `title: { type: 'string' }` rejects it on every database, before the query is built.
 
+**The driver has to escape right.** `mysql2` and `mariadb` write the bindings into the SQL on the client, and older versions do it wrong for some connections, like those in `latin1`. See [driver versions with security fixes](/fork/mysql.md#driver-versions-with-security-fixes).
+
 ## A number matches text on MySQL
 
 A binding can still find the wrong rows. MySQL and MariaDB compare a number with text as numbers, and text that doesn't start with a digit is `0`. So where your code expects a string, a request that sends the number `0` finds every row whose text isn't a number:
