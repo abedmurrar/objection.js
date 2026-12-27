@@ -13,6 +13,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
   - With mysql2, an error that the server found in the rest of the rows failed the next query of the connection. Now it's dropped with the rows.
 
   See [Stopping early](/recipes/streaming.md#stopping-early).
+- A [stream()](/api/query-builder/other-methods.md#stream) rejects when its connection is lost, as when the server restarts or an admin ends the connection. mysql2 only tells the connection, and PostgreSQL's stream waited for an answer of the server, so the loop waited forever, and its place in the pool was lost too.
 
 ## 5.18.1 (2026-12-27)
 
