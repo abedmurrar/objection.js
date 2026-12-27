@@ -12,7 +12,7 @@ name: benchmark
 # - stream: every row of a large result on MySQL 8.4, `stream()` against awaiting
 #   the query (bench/stream.js);
 # - orms: head against knex, kysely and the other ORMs on MySQL 8.4, without
-#   base (bench/orms/run.js), which takes about 10 minutes a round;
+#   base (bench/orms/run.js), which takes about 7 minutes a round;
 # - cold: objection's own time for a query on the mocked knex, hot and after
 #   a pause, as after the answer of a database (bench/cold.js).
 #
@@ -97,6 +97,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$SCRIPT" = orms ]; then
             npm --prefix bench/orms ci
+            # A commit doesn't wait for the disk, whose times differ by half
+            # from round to round on a runner.
+            docker compose exec -T mysql mysql -h127.0.0.1 -e 'set global innodb_flush_log_at_trx_commit = 0; set global sync_binlog = 0'
             echo '```' >> "$GITHUB_STEP_SUMMARY"
             node bench/orms/run.js --lib "$RUNNER_TEMP/h" --rounds "$ROUNDS" | tee -a "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
