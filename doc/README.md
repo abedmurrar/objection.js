@@ -39,7 +39,7 @@ features:
     details: "Person.transaction(callback, { isolationLevel: 'serializable' }), and readOnly, in every way to start a transaction, with a clear error where knex would ignore the level or send SQL that MySQL rejects."
     link: /guide/transactions#setting-the-isolation-level
   - title: Transactions that run again after a deadlock
-    details: "Person.transaction(callback, { attempts: 3 }) runs the callback again in a new transaction after a deadlock on MySQL and MariaDB, or a deadlock or a serialization failure on Postgres. Other errors reject at once."
+    details: "Person.transaction(callback, { attempts: 3 }) runs the callback again in a new transaction after a deadlock on MySQL and MariaDB, a write conflict on MariaDB 11.6.2+, or a deadlock or a serialization failure on Postgres. Other errors reject at once."
     link: /guide/transactions#running-again-after-a-deadlock
   - title: Tracing built in
     details: Every query is published on Node's diagnostics_channel with its model, relation and SQL, never its values, for OpenTelemetry and APM tools. Nothing to install or configure.

@@ -140,11 +140,19 @@ type TransactionConfig = Knex.TransactionConfig & {
 type TransactionSettings = Record<string, string | number | boolean>;
 
 // The errors after which the whole transaction can run again: the database
-// rolled it back to end a deadlock, or because it couldn't be serialized.
+// rolled it back to end a deadlock, or because another transaction changed the
+// same rows.
 const CONFLICT_CODES = new Set([
   // MySQL and MariaDB: a deadlock, also how InnoDB fails a serializable
   // transaction.
   'ER_LOCK_DEADLOCK',
+  // MariaDB: the transaction writes or locks a row that another one changed
+  // after its first read, with `innodb_snapshot_isolation`, the default since
+  // 11.6.2.
+  'ER_CHECKREAD',
+  // MySQL's Group Replication: another member of the group changed the same
+  // rows, which the commit finds out.
+  'ER_TRANSACTION_ROLLBACK_DURING_COMMIT',
   // Postgres: a deadlock.
   '40P01',
   // Postgres: a serialization failure.

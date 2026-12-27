@@ -341,45 +341,31 @@ class TestSession {
         .then(() => trx('Model1').delete())
         .then(() => trx('model3').delete())
         .then(() => this.models.Model1.query(trx).insertGraph(data))
-        .then(() => {
-          return Promise.all(
-            ['Model1', 'model2', 'model3', 'Model1Model2'].map((table) => {
-              const idCol = (
-                Object.values(this.models).find((it) => it.getTableName() === table) || {
-                  getIdColumn: () => 'id',
-                }
-              ).getIdColumn();
-
-              return trx(table)
-                .max(idCol)
-                .then((res) => {
-                  const maxId = parseInt(res[0][Object.keys(res[0])[0]], 10) || 0;
-
-                  // Reset sequence.
-                  if (knexUtils.isSqlite(trx)) {
-                    return trx.raw(
-                      'UPDATE sqlite_sequence SET seq = ' + maxId + ' WHERE name = "' + table + '"',
-                    );
-                  } else if (knexUtils.isPostgres(trx)) {
-                    return trx.raw(
-                      'ALTER SEQUENCE "' +
-                        table +
-                        '_' +
-                        idCol +
-                        '_seq" RESTART WITH ' +
-                        (maxId + 1),
-                    );
-                  } else if (knexUtils.isMySql(trx)) {
-                    return trx.raw('ALTER TABLE ' + table + ' AUTO_INCREMENT = ' + (maxId + 1));
-                  } else {
-                    throw new Error('sequence truncate not implemented for the given database');
-                  }
-                });
-            }),
-          );
+        .then(async () => {
+          // One at a time: pg 9 rejects a query while the connection runs another.
+          for (const table of ['Model1', 'model2', 'model3', 'Model1Model2']) {
+            await this.resetSequence(trx, table);
+          }
         })
         .then(() => data);
     });
+  }
+
+  async resetSequence(trx, table) {
+    const modelClass = Object.values(this.models).find((it) => it.getTableName() === table);
+    const idCol = modelClass ? modelClass.getIdColumn() : 'id';
+    const [row] = await trx(table).max(idCol);
+    const maxId = parseInt(Object.values(row)[0], 10) || 0;
+
+    if (knexUtils.isSqlite(trx)) {
+      await trx.raw(`UPDATE sqlite_sequence SET seq = ${maxId} WHERE name = "${table}"`);
+    } else if (knexUtils.isPostgres(trx)) {
+      await trx.raw(`ALTER SEQUENCE "${table}_${idCol}_seq" RESTART WITH ${maxId + 1}`);
+    } else if (knexUtils.isMySql(trx)) {
+      await trx.raw(`ALTER TABLE ${table} AUTO_INCREMENT = ${maxId + 1}`);
+    } else {
+      throw new Error('sequence truncate not implemented for the given database');
+    }
   }
 
   destroy() {

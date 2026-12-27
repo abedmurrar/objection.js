@@ -285,7 +285,7 @@ if (runs !== 3 || result !== 'done') {
 }
 -->
 
-It runs again after a deadlock on MySQL and MariaDB (`ER_LOCK_DEADLOCK`, also how InnoDB fails a `serializable` transaction), and after a deadlock (`40P01`) or a serialization failure (`40001`) on Postgres. Any other error is thrown at once, and so is the conflict of the last attempt. Between the attempts it waits a few milliseconds, a random time, so that the two transactions don't meet again at once. See [Running again after a deadlock](/guide/transactions.md#running-again-after-a-deadlock).
+It runs again after a deadlock on MySQL and MariaDB (`ER_LOCK_DEADLOCK`, also how InnoDB fails a `serializable` transaction), after a write of a row that another transaction changed on MariaDB 11.6.2 and newer (`ER_CHECKREAD`), and after a deadlock (`40P01`) or a serialization failure (`40001`) on Postgres. Any other error is thrown at once, and so is the conflict of the last attempt. Between the attempts it waits a few milliseconds, a random time, so that the two transactions don't meet again at once. See [Running again after a deadlock](/guide/transactions.md#running-again-after-a-deadlock).
 
 The whole callback runs again, not only the query that failed, since its earlier queries were rolled back. Don't send emails or call other services inside, as they'd happen twice: use [`trx.afterCommit()`](/guide/transactions.md#after-commit-and-after-rollback), which runs once, after the commit that succeeded.
 

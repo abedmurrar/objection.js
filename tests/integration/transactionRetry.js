@@ -116,6 +116,47 @@ module.exports = (session) => {
       });
     }
 
+    if (isMySql) {
+      // MariaDB with `innodb_snapshot_isolation`, the default since 11.6.2, fails
+      // the write of a row that another transaction changed after the first read
+      // of this one. MySQL and older versions of MariaDB write it.
+      it('with attempts, a transaction that writes a changed row runs again', async () => {
+        const [variables] = await session.knex.raw(
+          "show variables like 'innodb_snapshot_isolation'",
+        );
+        const failsWrite = variables.some((row) => Object.values(row)[1] === 'ON');
+        let runs = 0;
+        let others = 0;
+
+        const work = async (trx) => {
+          runs += 1;
+          await Model1.query(trx).findById(1);
+
+          if (runs === 1) {
+            // Commits on another connection.
+            await Model1.query()
+              .findById(1)
+              .patch({ model1Prop1: `other ${++others}` });
+          }
+
+          await Model1.query(trx).findById(1).patch({ model1Prop2: runs });
+        };
+
+        if (failsWrite) {
+          const err = await rejection(Model1.transaction(work));
+          expect(err.nativeError.code).to.equal('ER_CHECKREAD');
+          expect(runs).to.equal(1);
+          runs = 0;
+        }
+
+        await Model1.transaction(work, { attempts: 2 });
+        expect(runs).to.equal(failsWrite ? 2 : 1);
+
+        const row = await Model1.query().findById(1);
+        expect([row.model1Prop1, row.model1Prop2]).to.eql([`other ${others}`, runs]);
+      });
+    }
+
     if (isPostgres) {
       // Write skew: each reads the row the other writes. Postgres fails one of
       // two serializable transactions like these with 40001.
@@ -163,7 +204,13 @@ module.exports = (session) => {
     }
 
     describe('which errors run it again', () => {
-      for (const code of ['ER_LOCK_DEADLOCK', '40P01', '40001']) {
+      for (const code of [
+        'ER_LOCK_DEADLOCK',
+        'ER_CHECKREAD',
+        'ER_TRANSACTION_ROLLBACK_DURING_COMMIT',
+        '40P01',
+        '40001',
+      ]) {
         it(`${code} runs the callback again, with a new transaction`, async () => {
           const transactions = [];
 
