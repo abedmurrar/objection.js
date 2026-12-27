@@ -284,14 +284,27 @@ interface PreparedQuery {
   response?: unknown;
 }
 
+type ExecuteCallback = (err: unknown, rows?: unknown, fields?: unknown) => void;
+
 interface ExecutingConnection {
   // The settings of a mysql2 connection, also of one from a pool of its own.
   config?: { typeCast?: unknown };
+  execute(options: object, values: unknown[], callback: ExecuteCallback): void;
+}
+
+// The callback API of mariadb, which knex uses.
+interface MariaDbConnection {
+  prepare(options: object, callback: (err: unknown, statement: MariaDbStatement) => void): void;
+}
+
+interface MariaDbStatement {
   execute(
-    options: object,
     values: unknown[],
-    callback: (err: unknown, rows: unknown, fields: unknown) => void,
+    options: object,
+    callback: (err: unknown, result?: [rows: unknown, fields: unknown]) => void,
   ): void;
+  // Gives the statement back to the driver's cache, which keeps it prepared.
+  close(): void;
 }
 
 // A column of a result. Only mariadb has a `scale`.
@@ -388,6 +401,38 @@ function textQuery(client: MySqlClient, connection: unknown, obj: unknown): Prom
   return client.constructor.prototype._query.call(client, connection, obj);
 }
 
+// Runs a prepared statement with the driver.
+//
+// mariadb's own `execute()` sends the prepare and the execute together to a
+// MariaDB server, before it knows the id of the statement, so the execute asks
+// for the last one of the connection. When the server had no room for another
+// statement, that was the one before: a find by id ran an earlier delete with
+// its id. So here the execute waits until the statement exists.
+function executeStatement(
+  driverName: string | undefined,
+  connection: unknown,
+  options: object,
+  values: unknown[],
+  callback: ExecuteCallback,
+): void {
+  if (driverName !== 'mariadb') {
+    (connection as ExecutingConnection).execute(options, values, callback);
+    return;
+  }
+
+  (connection as MariaDbConnection).prepare(options, (prepareError, statement) => {
+    if (prepareError) {
+      callback(prepareError);
+      return;
+    }
+
+    statement.execute(values, { ...options, metaAsArray: true }, (err, result) => {
+      statement.close();
+      callback(err, result?.[0], result?.[1]);
+    });
+  });
+}
+
 function preparedQuery(this: MySqlClient, connection: unknown, obj: unknown): Promise<unknown> {
   const query = obj as PreparedQuery | null;
   const prepared =
@@ -400,7 +445,9 @@ function preparedQuery(this: MySqlClient, connection: unknown, obj: unknown): Pr
   const { types, compiled } = prepared;
 
   return new Promise((resolve, reject) => {
-    (connection as ExecutingConnection).execute(
+    executeStatement(
+      this.driverName,
+      connection,
       { ...query!.options, sql: query!.sql + types },
       query!.bindings,
       (err, rows, fields) => {

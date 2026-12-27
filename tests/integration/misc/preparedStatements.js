@@ -673,8 +673,9 @@ module.exports = (session) => {
         expect(await knex('prepared_items').orderBy('id').pluck('num')).to.eql([1, 2, 3]);
       });
 
-      // The mariadb driver sends the prepare and the execute together, and the
-      // execute names the last statement of the connection.
+      // The `execute()` of mariadb sends the prepare and the execute together,
+      // and the execute asks for the last statement of the connection: here the
+      // delete, which deleted the rows that the finds looked for.
       it('should not run the statement before it', async () => {
         for (const id of [97, 98, 99]) {
           expect(await Item.query(db).delete().where('id', id)).to.equal(0);

@@ -4,10 +4,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- With [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements) on MariaDB with the `mariadb` driver, a query could run another one's statement. When the server had no room for another prepared statement (`max_prepared_stmt_count`, 16,382 by default), it ran the last statement of the connection with the values of the new query, which then failed: a `findById(2)` after a `delete().where('id', 1)` deleted row 2. The queries now wait until their statement exists, and run without one when there's no room. If you can't update, turn `usePreparedStatements` off for this driver. MySQL and `mysql2` weren't affected.
+
 ### Fixes
 
 - [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements) reads the same rows as without it on a connection with a `typeCast` function. With `mysql2`, a `typeCast` that calls `field.string()` for an integer column made the query fail, or could read another value. The queries of such a connection now run without prepared statements, and so do those that select a `FLOAT` column, where `0.1` was read as `0.10000000149011612`, or a `TIME(3)` column with `mariadb`, where `12:34:56.789` was read as `12:34:56.789000`. See [Prepared statements](/recipes/sql-cache.md#prepared-statements).
-- With [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements), a query no longer fails with `Can't create more than max_prepared_stmt_count statements` when the server has no room for another prepared statement. It runs without one.
+- With [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements) and `mysql2`, a query no longer fails with `Can't create more than max_prepared_stmt_count statements` when the server has no room for another prepared statement. It runs without one.
 
 ### Performance
 
