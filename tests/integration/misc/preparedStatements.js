@@ -642,6 +642,98 @@ module.exports = (session) => {
       }
     });
 
+    describe('when the server has no room for another statement', () => {
+      let db;
+      let limit;
+
+      // One connection, so that every query sees the statements of the others.
+      before(async () => {
+        const result = await knex.raw('select @@global.max_prepared_stmt_count as `limit`');
+        limit = Number(result[0][0].limit);
+        db = Knex({ ...session.opt.knexConfig, pool: { min: 0, max: 1 } });
+      });
+
+      afterEach(() => knex.raw(`set global max_prepared_stmt_count = ${limit}`));
+      after(() => db.destroy());
+
+      const noRoom = () => knex.raw('set global max_prepared_stmt_count = 0');
+
+      it('should run a query with the text protocol', async () => {
+        await noRoom();
+
+        for (const id of [1, 2, 3]) {
+          const item = await Item.query(db).findById(id).select('name');
+          expect(item.name).to.equal('abc'[id - 1]);
+        }
+
+        for (const id of [1, 2, 3]) {
+          expect(await Item.query(db).findById(id).patch({ num: id })).to.equal(1);
+        }
+
+        expect(await knex('prepared_items').orderBy('id').pluck('num')).to.eql([1, 2, 3]);
+      });
+
+      // The mariadb driver sends the prepare and the execute together, and the
+      // execute names the last statement of the connection.
+      it('should not run the statement before it', async () => {
+        for (const id of [97, 98, 99]) {
+          expect(await Item.query(db).delete().where('id', id)).to.equal(0);
+        }
+
+        await noRoom();
+
+        for (const id of [1, 2, 3]) {
+          const item = await Item.query(db).findById(id).select('id', 'name');
+          expect(item.name).to.equal('abc'[id - 1]);
+        }
+
+        expect(await knex('prepared_items').orderBy('id').pluck('id')).to.eql([1, 2, 3]);
+      });
+
+      it('should stay in the transaction', async () => {
+        await noRoom();
+
+        const error = await db
+          .transaction(async (trx) => {
+            for (const id of [1, 2, 3]) {
+              await Item.query(trx).patch({ num: 0 }).where('id', id).where('num', '>', 0);
+            }
+
+            throw new Error('roll back');
+          })
+          .catch((err) => err);
+
+        expect(error.message).to.equal('roll back');
+        expect(await knex('prepared_items').orderBy('id').pluck('num')).to.eql([10, 20, 30]);
+      });
+    });
+
+    it('should read the columns of a table that changed', async () => {
+      const db = Knex({ ...session.opt.knexConfig, pool: { min: 0, max: 1 } });
+      const alter = (sql) => knex.raw(`alter table prepared_items ${sql}`);
+
+      const compare = async () => {
+        for (const id of [1, 2, 3]) {
+          const prepared = await Item.query(db).findById(id);
+          const text = await TextItem.query(db).findById(id);
+          expect(prepared.toJSON()).to.eql(text.toJSON());
+        }
+      };
+
+      try {
+        await compare();
+        await alter("add column added varchar(20) default 'new' after id");
+        await compare();
+        await alter('modify column num varchar(20)');
+        await compare();
+        await alter('drop column added');
+        await alter('modify column num int');
+        await compare();
+      } finally {
+        await db.destroy();
+      }
+    });
+
     it('should run in a transaction, and roll back with it', async () => {
       // The same shape, for a row that doesn't exist.
       await Item.query(knex).patch({ num: 1 }).where('id', 99);
