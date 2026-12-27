@@ -4,7 +4,7 @@
 // `--rounds` rounds. Each round runs each checkout in its own process, one
 // after the other, so that a change in the load of the machine affects both
 // alike. The benchmarks of the manual `benchmark` workflow use it: `real-db.js`,
-// `cold.js`, `graph.js` and `in-lists.js`.
+// `cold.js`, `graph.js`, `in-lists.js` and `stream.js`.
 
 const { execFileSync } = require('node:child_process');
 const { Session } = require('node:inspector/promises');
@@ -180,6 +180,29 @@ async function profileOf(op, count) {
   return { packages: top(packages, 12), functions: top(functions, 30), steps: top(steps, 60) };
 }
 
+// The CPU time of each query by package, side by side, and the functions with
+// the most time of their own.
+function printPackages(profiles) {
+  const ops = Object.keys(profiles);
+  const packages = new Set(ops.flatMap((op) => profiles[op].packages.map(([name]) => name)));
+  const row = (cells) => console.log(`| ${cells.join(' | ')} |`);
+
+  console.log('\nThe CPU time by package, head, µs per query:\n');
+  row(['package', ...ops]);
+  row(['---', ...ops.map(() => '---:')]);
+
+  for (const name of packages) {
+    const times = ops.map((op) => profiles[op].packages.find((it) => it[0] === name)?.[1] ?? 0);
+    row([name, ...times.map((time) => time.toFixed(1))]);
+  }
+
+  for (const op of ops) {
+    const functions = profiles[op].functions.slice(0, 15);
+    console.log(`\nThe functions of ${op}, µs of their own:\n`);
+    console.log(functions.map(([name, time]) => `- ${time.toFixed(1)} ${name}`).join('\n'));
+  }
+}
+
 function shortPath(url) {
   return url.replace(/^.*\/node_modules\//, '').replace(/^.*\/lib\//, 'lib/');
 }
@@ -229,6 +252,7 @@ module.exports = {
   compareCheckouts,
   printTimes,
   printStatements,
+  printPackages,
   timeOps,
   statementsOf,
   mysqlKnex,
