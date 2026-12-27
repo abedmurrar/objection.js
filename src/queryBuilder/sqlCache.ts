@@ -304,6 +304,10 @@ interface ResultColumn {
 const FLOAT_TYPE = 4;
 const TIME_TYPE = 11;
 
+// ER_MAX_PREPARED_STMT_COUNT_REACHED: the server has as many statements as its
+// `max_prepared_stmt_count` allows. The query didn't run.
+const MAX_STATEMENTS_ERROR = 1461;
+
 // The shapes that select a column of `readsOtherValue()`. They always run with
 // the text protocol, like the first run of every shape.
 const textOnly = new WeakSet<CompiledSql>();
@@ -401,7 +405,12 @@ function preparedQuery(this: MySqlClient, connection: unknown, obj: unknown): Pr
       query!.bindings,
       (err, rows, fields) => {
         if (err) {
-          reject(err);
+          if ((err as { errno?: number }).errno === MAX_STATEMENTS_ERROR) {
+            resolve(textQuery(this, connection, obj));
+          } else {
+            reject(err);
+          }
+
           return;
         }
 
