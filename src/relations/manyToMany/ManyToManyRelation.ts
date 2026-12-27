@@ -1,5 +1,6 @@
 import { withWhereScope } from '../../queryBuilder/whereScopes';
 import { hasFiltersToApply } from '../../queryBuilder/filters';
+import { setJoinedColumns } from '../../queryBuilder/joinedColumns';
 import { getModel } from '../../model/getModel';
 import {
   Relation,
@@ -36,6 +37,7 @@ import type {
   RelationQueryBuilder,
 } from '../Relation';
 import type { RelationOwner } from '../RelationOwner';
+import type { ReferenceBuilder } from '../../queryBuilder/ReferenceBuilder';
 
 interface MappingContext {
   // The user's relation mapping, which is validated here.
@@ -120,14 +122,25 @@ class ManyToManyRelation extends Relation {
       joinTableSelect = aliasedTableName(joinTable, joinTableAlias);
     }
 
-    builder.join(joinTableSelect, (join: RelationQueryBuilder) => {
+    const onRelatedProp = (join: RelationQueryBuilder) => {
       this.relatedProp.forEach((i) => {
         const relatedRef = this.relatedProp.ref(builder, i);
         const joinTableRelatedRef = this.joinTableRelatedProp.ref(builder, i);
 
         join.on(relatedRef, joinTableRelatedRef);
       });
-    });
+    };
+
+    if (builder.modelClass().useSqlCache) {
+      setJoinedColumns(onRelatedProp, () =>
+        plainColumns(
+          [...this.relatedProp.refs(builder), ...this.joinTableRelatedProp.refs(builder)],
+          builder,
+        ),
+      );
+    }
+
+    builder.join(joinTableSelect, onRelatedProp);
 
     withWhereScope(builder, () => {
       owner.buildFindQuery(builder, this, joinTableOwnerRefs);
@@ -473,6 +486,12 @@ function finalizeJoinModelClass(ctx: MappingContext): MappingContext {
   }
 
   return ctx;
+}
+
+function plainColumns(refs: ReferenceBuilder[], builder: RelationQueryBuilder): string[] | null {
+  return refs.every((ref) => ref.isPlainColumnRef)
+    ? refs.map((ref) => ref.fullColumn(builder))
+    : null;
 }
 
 export { ManyToManyRelation };
