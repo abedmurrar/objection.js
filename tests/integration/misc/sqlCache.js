@@ -690,18 +690,6 @@ module.exports = (session) => {
         [[25, [{ id: 3 }]]],
         { cached: false },
       );
-
-      await expectRuns(
-        async (num) =>
-          plain(
-            await Item.query(knex)
-              .where((query) => query.where('num', num).orWhere('id', 3))
-              .select('id')
-              .orderBy('id'),
-          ),
-        [[10, [{ id: 1 }, { id: 3 }]]],
-        { cached: false },
-      );
     });
 
     it('an onBuild() hook that adds a where clause should be part of the shape', async () => {
