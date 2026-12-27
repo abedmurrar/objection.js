@@ -172,6 +172,14 @@ module.exports = {
     return () => person.$relatedQuery('pets').insert({ name: 'Fluffy', species: 'dog' });
   },
 
+  'sql cache: load a many-to-many relation of 1 row': async (objection) => {
+    const { Person, Movie } = defineModels(objection);
+    Movie.useSqlCache = true;
+    bind(objection, { Person, Movie }, { compiles: true });
+
+    return () => Person.fetchGraph([Person.fromDatabaseJson({ id: 1 })], 'movies');
+  },
+
   // `settings` is a JSON column, of about 2 kB here.
   'execute: patch by id with a JSON value': async (objection) => {
     const { Person } = defineModels(objection);

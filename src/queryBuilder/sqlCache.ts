@@ -12,7 +12,8 @@
 // `patch()`, `update()` and the `insert()` of one row with plain values or
 // `null`, also through `$query()`, and `whereInComposite()` of one column with a
 // list of plain values, which eager loading builds: the list is padded to one of
-// a few lengths (see `inListPadding.ts`), each a shape of its own. A query with
+// a few lengths (see `inListPadding.ts`), each a shape of its own. The join of
+// a many-to-many relation with its join table is cached too. A query with
 // any other operation that builds SQL, or with a value that changes the SQL (an
 // array, `raw()`, a subquery, an object, a `null` in a where clause), is built
 // as usual.
@@ -30,6 +31,7 @@ import { BoundedCache } from '../utils/boundedCache';
 import { isPostgres } from '../utils/knexUtils';
 import { HookBits } from './operations/QueryBuilderOperation';
 import { KnexOperation } from './operations/KnexOperation';
+import { JoinOperation } from './operations/JoinOperation';
 import { WhereCompositeOperation } from './operations/WhereCompositeOperation';
 import {
   WhereInCompositeOperation,
@@ -44,6 +46,7 @@ import { UpdateOperation } from './operations/UpdateOperation';
 import { InstanceUpdateOperation } from './operations/InstanceUpdateOperation';
 import { InsertOperation } from './operations/InsertOperation';
 import { InstanceInsertOperation } from './operations/InstanceInsertOperation';
+import { getJoinedColumns } from './joinedColumns';
 import { flatten } from '../utils/objectUtils';
 import type { QueryBuilderOperation } from './operations/QueryBuilderOperation';
 import type { ReferenceBuilder } from './ReferenceBuilder';
@@ -528,12 +531,14 @@ function readOperation(builder: QueryBuilder, op: QueryBuilderOperation, shape: 
 
   if (ctor === KnexOperation) {
     return readKnexOperation(op as KnexOperation, shape);
+  } else if (ctor === JoinOperation) {
+    return readJoin(op as JoinOperation, shape);
   } else if (ctor === WhereCompositeOperation) {
     return readWhereComposite(op as WhereCompositeOperation, shape);
   } else if (ctor === WhereInCompositeOperation || ctor === WhereInCompositeSqliteOperation) {
     return readWhereInComposite(builder, op as WhereInCompositeOperation, shape);
   } else if (ctor === SelectOperation) {
-    return readSelect(op as SelectOperation, shape);
+    return readSelect(builder, op as SelectOperation, shape);
   } else if (ctor === FirstOperation) {
     // `first()` adds `limit(1)` only with `useLimitInFirst`, and only to finds.
     if (builder.modelClass().useLimitInFirst && builder.isFind()) {
@@ -562,6 +567,25 @@ function readOperation(builder: QueryBuilder, op: QueryBuilderOperation, shape: 
   }
 
   return false;
+}
+
+// Only the join of a many-to-many relation with its join table: the columns that
+// the callback of another join compares aren't known.
+function readJoin(op: JoinOperation, shape: Shape): boolean {
+  const args = op.args;
+
+  if (op.name !== 'join' || args === null || args.length !== 2 || !isSource(args[0])) {
+    return false;
+  }
+
+  const columns = getJoinedColumns(args[1]);
+
+  if (columns === null || !columns.every(isColumn)) {
+    return false;
+  }
+
+  shape.parts.push(`join:${args[0] as string}:${columns.join(',')}`);
+  return true;
 }
 
 function readKnexOperation(op: KnexOperation, shape: Shape): boolean {
@@ -819,22 +843,47 @@ function readRow(
   return true;
 }
 
-function readSelect(op: SelectOperation, shape: Shape): boolean {
+function readSelect(builder: QueryBuilder, op: SelectOperation, shape: Shape): boolean {
   if (op.name !== 'select' || op.args === null) {
     return false;
   }
 
   const columns: unknown[] = flatten(op.args);
 
-  if (columns.length === 0 || !columns.every(isColumn)) {
+  if (columns.length === 0) {
     return false;
   }
 
-  shape.parts.push(`select:${columns.join(',')}`);
+  const selections = columns.map((column) => selectedColumn(builder, column));
+
+  if (selections.includes(null)) {
+    return false;
+  }
+
+  shape.parts.push(`select:${selections.join(',')}`);
   return true;
 }
 
+// A selected column with its alias, or `null` if it isn't a plain column.
+function selectedColumn(builder: QueryBuilder, column: unknown): string | null {
+  if ((column as ReferenceBuilder | null)?.isObjectionReferenceBuilder === true) {
+    const ref = column as ReferenceBuilder;
+    const fullColumn = ref.isPlainColumnRef ? ref.fullColumn(builder) : null;
+
+    return isColumn(fullColumn) && (ref.alias === null || isColumn(ref.alias))
+      ? `ref:${fullColumn as string}:${ref.alias ?? ''}`
+      : null;
+  }
+
+  return isSource(column) ? (column as string) : null;
+}
+
 // A column name, like `id`, `persons.id` or `persons.*`. Not an alias or raw SQL.
+// A column or a table, with or without an alias.
+function isSource(value: unknown): boolean {
+  return typeof value === 'string' && /^[\w$.*]+( as [\w$]+)?$/.test(value);
+}
+
 function isColumn(value: unknown): boolean {
   return typeof value === 'string' && /^[\w$.*]+$/.test(value);
 }
