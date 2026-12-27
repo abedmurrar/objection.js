@@ -514,9 +514,27 @@ create table reviews (
 insert into reviews (id, movieId) values (1, 99);
 ```
 
-An update that sets `movieId` to a missing movie is stored too. A second index on `movieId` alone doesn't help. Deleting a movie that has such reviews is still rejected, or cascades. objection sends the same SQL on every version, so this happens with any library.
+An update that sets `movieId` to a missing movie is stored too. A second index on `movieId` alone isn't a sure way out: in our tests the server checked the key with it next to a normal index, but not next to a unique one. Deleting a movie that has such reviews is still rejected, or cascades. objection sends the same SQL on every version, so this happens with any library.
 
-Start the server with [`innodb_native_foreign_keys=ON`](https://dev.mysql.com/doc/relnotes/mysql/9.7/en/news-9-6-0.html) to let InnoDB check them as before: it rejects all of these rows. Where you can't set it, put the column that can be `NULL` first in the index, if your queries can use it in that order. This finds the rows without a parent:
+Start the server with [`innodb_native_foreign_keys=ON`](https://dev.mysql.com/doc/relnotes/mysql/9.7/en/news-9-6-0.html) to let InnoDB check them as before: it rejects all of these rows. Where you can't set it, put the column that can be `NULL` first in the index, if your queries can use it in that order.
+
+This lists the foreign keys of a database with such an index, also on 8.4, before an upgrade:
+
+```sql
+select k.table_name, k.constraint_name, first.index_name,
+  group_concat(other.column_name order by other.seq_in_index) as nullable_columns
+from information_schema.key_column_usage k
+join information_schema.statistics first
+  on first.table_schema = k.table_schema and first.table_name = k.table_name
+  and first.column_name = k.column_name and first.seq_in_index = 1
+join information_schema.statistics other
+  on other.table_schema = first.table_schema and other.table_name = first.table_name
+  and other.index_name = first.index_name and other.seq_in_index > 1 and other.nullable = 'YES'
+where k.table_schema = database() and k.referenced_table_name is not null
+group by k.table_name, k.constraint_name, first.index_name;
+```
+
+And this finds the rows without a parent:
 
 ```js
 const orphans = await Review.query()

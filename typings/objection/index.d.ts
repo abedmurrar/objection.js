@@ -995,11 +995,11 @@ declare namespace Objection {
     aesEncrypt(str: FnArg, key: FnArg, ...options: FnArg[]): FunctionBuilder<Buffer | null>;
     /** `COMPRESS()` (MySQL) */
     compress(str: FnArg): FunctionBuilder<Buffer | null>;
-    /** `MD5()` (portable, not on SQLite; MySQL 9.6 and newer need a component for it) */
+    /** `MD5()` (portable, not on SQLite) */
     md5(str: FnArg): FunctionBuilder<string | null>;
     /** `RANDOM_BYTES()` (MySQL) */
     randomBytes(length: FnArg): FunctionBuilder<Buffer | null>;
-    /** `SHA1()` (MySQL; 9.6 and newer need a component for it) */
+    /** `SHA1()` (MySQL) */
     sha1(str: FnArg): FunctionBuilder<string | null>;
     /** `SHA2()` (MySQL) */
     sha2(str: FnArg, hashLength: FnArg): FunctionBuilder<string | null>;

@@ -10,7 +10,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Docs
 
-- [MySQL 9.6 and newer](/fork/mysql.md#mysql-9-6-and-newer): what an upgrade from 8.4 changes. MySQL 9.7.4 and 26.10.0 store a row whose parent doesn't exist, in spite of its foreign key, when an index like `(movieId, deletedAt)` has a `NULL` in the row. The section has the setting that prevents it and a query that finds such rows. `fn.md5()` and `fn.sha1()` need a component of the server.
+- [MySQL 9.6 and newer](/fork/mysql.md#mysql-9-6-and-newer): what an upgrade from 8.4 changes. MySQL 9.7.4 and 26.10.0 store a row whose parent doesn't exist, in spite of its foreign key, when an index like `(movieId, deletedAt)` has a `NULL` in the row. The section has the setting that prevents it, and queries that find such indexes and rows. `fn.md5()` and `fn.sha1()` need a component of the server.
 
 ### Internal
 
