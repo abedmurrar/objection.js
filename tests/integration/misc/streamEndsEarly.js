@@ -130,6 +130,22 @@ module.exports = (session) => {
     });
 
     if (!session.isSqlite()) {
+      it('should leave out an error that the server sends after the loop has stopped', async () => {
+        // Two rows in place of one value, for the line 3000 only.
+        const TWO_ROWS =
+          '(select other.id from stream_line as other where other.id <= 2 and stream_line.id = 3000)';
+
+        for await (const line of Line.query(knex)
+          .whereRaw(`${TWO_ROWS} is null`)
+          .orderBy('id')
+          .stream()) {
+          expect(line.id).to.equal(1);
+          break;
+        }
+
+        await expectFree(knex);
+      });
+
       it('should free its connection when the signal is aborted before the first row', async () => {
         const controller = new AbortController();
         const reason = new Error('nobody waits');
@@ -139,6 +155,8 @@ module.exports = (session) => {
         controller.abort(reason);
 
         expect(await first).to.be(reason);
+        // The error of the cancelled query isn't the next one of the loop.
+        expect(await rows.next()).to.eql({ value: undefined, done: true });
         await expectFree(knex);
       });
     }
