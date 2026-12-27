@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.19.2 (2026-12-27)
+
 ### Fixes
 
 - [explain()](/api/query-builder/other-methods.md#explain) resolves to one row per table on MySQL 9.5 and newer too. The server made a tree its default format there, so `explain()` resolved to one row with the plan as text. `explain({ format: 'tree' })` still does that on every version.
