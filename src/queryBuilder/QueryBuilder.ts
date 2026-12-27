@@ -742,6 +742,45 @@ class QueryBuilder extends QueryBuilderBase {
     return result[0] && result[0].count ? parseInt(result[0].count, 10) : 0;
   }
 
+  // What `resultSize()` would count, when the `rowCount` rows that the query
+  // found tell it: with fewer rows than the limit, there are none after them.
+  // Otherwise null, also when the limit isn't a plain `limit()`.
+  _totalOfRows(rowCount: number): number | null {
+    if (
+      this.resultSize !== QueryBuilder.prototype.resultSize ||
+      this.isExplicitlyResolvedOrRejected() ||
+      this.has(FirstOperation) ||
+      // Its rows aren't one per model.
+      this.has(JoinEagerOperation)
+    ) {
+      return null;
+    }
+
+    const counts: { limit?: number; offset?: number } = {};
+    let isPlain = true;
+
+    // The operations that `resultSize()` leaves out, `limitPerParent()` too.
+    this.forEachOperation(/offset|limit/, (op) => {
+      const name = op.name as 'limit' | 'offset';
+      const count = Number((op as KnexOperation).args[0]);
+
+      if (
+        op.constructor !== KnexOperation ||
+        counts[name] !== undefined ||
+        !Number.isSafeInteger(count)
+      ) {
+        isPlain = false;
+      }
+
+      counts[name] = count;
+    });
+
+    const { limit = 0, offset = 0 } = counts;
+
+    // An empty page after the first one can be after the last row.
+    return isPlain && rowCount < limit && (rowCount > 0 || offset === 0) ? offset + rowCount : null;
+  }
+
   toKnexQuery(knexBuilder: KnexLike = this.knex().queryBuilder()): KnexLike {
     const builder = this.clone();
 

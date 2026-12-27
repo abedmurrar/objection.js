@@ -1113,7 +1113,7 @@ console.log(result.results.length); // --> 100
 console.log(result.total); // --> 3341
 ```
 
-Two queries are performed by this method: the actual query and a query to get the `total` count.
+Two queries are performed by this method: the actual query and a query to get the `total` count. The second one is left out when the page has the answer: a page with fewer rows than `pageSize` is the last one, so the total is the rows before it plus its own. It still runs for a full page, for an empty page after the first one, with [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined), and in a query builder class with a `resultSize()` of its own.
 
 `page` and `pageSize` must be numbers that aren't negative, or strings of them, like the `'2'` of a query string. Anything else, like `page('abc', 20)` or `page(undefined, 20)`, throws, where it used to leave the limit out and read every row.
 
@@ -1187,7 +1187,7 @@ queryBuilder = queryBuilder.range(start, end);
 
 Only returns the given range of results. `start` must be a number that isn't negative and `end` at least `start - 1`, or it throws.
 
-Two queries are performed by this method: the actual query and a query to get the `total` count.
+Two queries are performed by this method: the actual query and a query to get the `total` count, which is left out when the range has the answer, as in [page()](#page).
 
 `range()` throws in an update or a delete, as it counts the rows that the query finds. Use `limit()` and `offset()` there. See [Updates and deletes with a limit or an offset](/fork/knex.md#updates-and-deletes-with-a-limit-or-an-offset).
 

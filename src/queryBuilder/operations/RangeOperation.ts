@@ -3,10 +3,13 @@ import type { OperationOptions, QueryBuilder } from './types';
 
 class RangeOperation extends QueryBuilderOperation {
   declare resultSizeBuilder: QueryBuilder | null;
+  // The total, when the rows of the page tell it.
+  declare total: number | null;
 
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
     this.resultSizeBuilder = null;
+    this.total = null;
   }
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
@@ -44,8 +47,14 @@ class RangeOperation extends QueryBuilderOperation {
     return super.onBefore1(builder, result);
   }
 
+  // Before the hooks of the query, which can add and remove rows.
+  onAfter1(builder: QueryBuilder, result: unknown): unknown {
+    this.total = Array.isArray(result) ? builder._totalOfRows(result.length) : null;
+    return result;
+  }
+
   async onAfter3(_: QueryBuilder, results: unknown): Promise<{ results: unknown; total: number }> {
-    const resultSize = await (this.resultSizeBuilder as QueryBuilder).resultSize();
+    const resultSize = this.total ?? (await (this.resultSizeBuilder as QueryBuilder).resultSize());
 
     return {
       results,
@@ -57,6 +66,7 @@ class RangeOperation extends QueryBuilderOperation {
   clone(): this {
     const clone = super.clone();
     clone.resultSizeBuilder = this.resultSizeBuilder;
+    clone.total = this.total;
     return clone;
   }
 }
