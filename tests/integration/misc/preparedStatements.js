@@ -544,9 +544,15 @@ module.exports = (session) => {
         }
       }
 
-      async function read(M, db, id) {
+      // `FLOAT`, and `TIME(3)` with mariadb, are read with the text protocol.
+      const TEXT_COLUMNS = ['float', 'time3'];
+      const PREPARED_COLUMNS = Object.keys(COLUMNS).filter((it) => !TEXT_COLUMNS.includes(it));
+
+      async function read(M, db, id, columns) {
         try {
-          return await M.query(db).findById(id);
+          return await M.query(db)
+            .findById(id)
+            .select('id', ...columns);
         } catch (err) {
           return { error: String(err.message).slice(0, 80) };
         }
@@ -562,22 +568,39 @@ module.exports = (session) => {
           });
           const differences = [];
 
-          try {
+          // Reads every row twice, and returns how many reads used `execute()`.
+          async function compare(columns) {
             // The first run of the shape uses the text protocol.
-            await read(PreparedRow, db, 1);
+            await read(PreparedRow, db, 1, columns);
 
-            for (let id = 1; id <= ROWS.length; ++id) {
-              const text = await read(TextRow, db, id);
-              const prepared = await read(PreparedRow, db, id);
+            return executesOf(async () => {
+              for (let id = 1; id <= ROWS.length; ++id) {
+                const text = await read(TextRow, db, id, columns);
+                const prepared = await read(PreparedRow, db, id, columns);
 
-              for (const column of new Set([...Object.keys(text), ...Object.keys(prepared)])) {
-                if (show(prepared[column]) !== show(text[column])) {
-                  differences.push(
-                    `row ${id} ${column}: ${show(text[column])} became ${show(prepared[column])}`,
-                  );
+                for (const column of new Set([...Object.keys(text), ...Object.keys(prepared)])) {
+                  const isZeroDate =
+                    column === 'date' && ROWS[id - 1].date === '0000-00-00' && isMySql2;
+
+                  // mysql2 reads it as 1899-11-30 or as an invalid date.
+                  if (!isZeroDate && show(prepared[column]) !== show(text[column])) {
+                    differences.push(
+                      `row ${id} ${column}: ${show(text[column])} became ${show(prepared[column])}`,
+                    );
+                  }
                 }
               }
-            }
+            });
+          }
+
+          try {
+            const prepares = !('typeCast' in setting);
+            expect(await compare(PREPARED_COLUMNS)).to.equal(prepares ? ROWS.length : 0);
+            // The first `execute()` finds the column.
+            expect(await compare(['float', 'last'])).to.equal(prepares ? 1 : 0);
+            expect(await compare(['time3', 'last'])).to.equal(
+              prepares ? (isMySql2 ? ROWS.length : 1) : 0,
+            );
           } finally {
             await db.destroy();
           }
