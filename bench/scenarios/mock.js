@@ -138,10 +138,11 @@ module.exports = {
   },
 
   // Queries whose SQL comes from the cache of `useSqlCache`, after the first run.
+  // `compiles` counts what the cache saves: knex compiling the query.
   'sql cache: findById': async (objection) => {
     const { Person } = defineModels(objection);
     Person.useSqlCache = true;
-    bind(objection, { Person }, { personCount: 1 });
+    bind(objection, { Person }, { personCount: 1, compiles: true });
 
     return () => Person.query().findById(1);
   },
@@ -149,7 +150,7 @@ module.exports = {
   'sql cache: patch by id': async (objection) => {
     const { Person } = defineModels(objection);
     Person.useSqlCache = true;
-    bind(objection, { Person });
+    bind(objection, { Person }, { compiles: true });
 
     return () => Person.query().findById(1).patch({ age: 41 });
   },
@@ -157,7 +158,7 @@ module.exports = {
   'sql cache: insert 1 row': async (objection) => {
     const { Person } = defineModels(objection);
     Person.useSqlCache = true;
-    bind(objection, { Person });
+    bind(objection, { Person }, { compiles: true });
 
     return () => Person.query().insert({ firstName: 'Jennifer', lastName: 'Aniston', age: 40 });
   },
