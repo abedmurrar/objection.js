@@ -1,0 +1,295 @@
+const expect = require('expect.js');
+const { Model, raw } = require('../../../');
+
+// `Model.useSqlCache` with where clauses. How a clause is written depends on the
+// others: an `or` in one scope puts its clauses in parentheses when there are
+// more scopes, like the owner condition of a relation. So besides each clause,
+// random combinations of them are compared with the same query without a cache.
+module.exports = (session) => {
+  describe('Model.useSqlCache with where clauses', () => {
+    const knex = session.knex;
+    let compiles;
+    let queries;
+    let restoreCompiler;
+
+    function defineModels(useSqlCache) {
+      class Item extends Model {
+        static tableName = 'scwItem';
+        static useSqlCache = useSqlCache;
+        static modifiers = {
+          small: (query) => query.where('num', '<', 3).orWhereNull('num'),
+        };
+      }
+
+      class Owner extends Model {
+        static tableName = 'scwOwner';
+        static useSqlCache = useSqlCache;
+        static relationMappings = {
+          items: {
+            relation: Model.HasManyRelation,
+            modelClass: Item,
+            join: { from: 'scwOwner.id', to: 'scwItem.ownerId' },
+          },
+        };
+      }
+
+      return { Item, Owner };
+    }
+
+    const { Item: Cached } = defineModels(true);
+    const { Item: Uncached, Owner: UncachedOwner } = defineModels(false);
+
+    before(async () => {
+      await knex.schema.dropTableIfExists('scwItem');
+      await knex.schema.dropTableIfExists('scwOwner');
+      await knex.schema.createTable('scwOwner', (table) => {
+        table.integer('id').primary();
+      });
+      await knex.schema.createTable('scwItem', (table) => {
+        table.integer('id').primary();
+        table.integer('ownerId');
+        table.string('name');
+        table.integer('num');
+      });
+      await knex('scwOwner').insert([{ id: 1 }, { id: 2 }, { id: 3 }]);
+      await knex('scwItem').insert(
+        Array.from({ length: 24 }, (_, i) => ({
+          id: i + 1,
+          ownerId: (i % 3) + 1,
+          name: i % 4 === 0 ? null : `n${i % 4}`,
+          num: i % 7 === 0 ? null : i % 6,
+        })),
+      );
+    });
+
+    after(async () => {
+      await knex.schema.dropTableIfExists('scwItem');
+      await knex.schema.dropTableIfExists('scwOwner');
+    });
+
+    beforeEach(() => {
+      compiles = 0;
+      queries = [];
+      const client = knex.client;
+      const queryCompiler = client.queryCompiler;
+      client.queryCompiler = function (...args) {
+        compiles++;
+        return queryCompiler.apply(this, args);
+      };
+      restoreCompiler = () => {
+        client.queryCompiler = queryCompiler;
+      };
+      knex.on('query', onQuery);
+    });
+
+    afterEach(() => {
+      restoreCompiler();
+      knex.off('query', onQuery);
+    });
+
+    function onQuery(query) {
+      queries.push({ sql: query.sql, bindings: query.bindings });
+    }
+
+    const idsOf = (rows) => rows.map((row) => row.id).sort((a, b) => a - b);
+
+    // Runs the query of `build` with each of the values, which have one shape:
+    // only the first run compiles it, and each finds what it finds without the
+    // cache.
+    async function expectCached(build, values) {
+      const expected = [];
+
+      for (const value of values) {
+        expected.push(idsOf(await build(Uncached.query(knex), value)));
+      }
+
+      await build(Cached.query(knex), values[0]);
+      compiles = 0;
+
+      for (const [i, value] of values.entries()) {
+        expect(idsOf(await build(Cached.query(knex), value))).to.eql(expected[i]);
+      }
+
+      expect(compiles).to.be(0);
+    }
+
+    it('caches where() of an object', async () => {
+      await expectCached(
+        (query, [name, num]) => query.where({ name, num }),
+        [
+          ['n1', 1],
+          ['n2', 2],
+          ['n3', 9],
+        ],
+      );
+      await expectCached((query, num) => query.where({ name: null, num }), [4, 2, 0]);
+      await expectCached((query, num) => query.whereNot({ name: 'n1', num }), [1, 5]);
+      await expectCached((query, num) => query.where('id', 1).orWhere({ name: 'n1', num }), [1, 5]);
+    });
+
+    it('caches a null and the clauses that look for one', async () => {
+      await expectCached((query, num) => query.where('name', null).where('num', num), [4, 2]);
+      await expectCached((query, num) => query.whereNull('name').where('num', num), [4, 2]);
+      await expectCached((query, num) => query.whereNotNull('name').where('num', num), [4, 2]);
+      await expectCached((query, num) => query.where('num', num).orWhereNull('name'), [4, 2]);
+      await expectCached((query, num) => query.where('num', num).orWhereNotNull('name'), [4, 2]);
+    });
+
+    it('caches whereNot(), orWhere(), whereBetween() and whereIn()', async () => {
+      await expectCached((query, num) => query.whereNot('num', num), [4, 2]);
+      await expectCached((query, num) => query.where('num', num).orWhere('num', '>', num), [4, 2]);
+      await expectCached((query, num) => query.where('id', num).orWhereNot('num', num), [4, 2]);
+
+      const ranges = [
+        [1, 2],
+        [3, 9],
+        [5, 1],
+      ];
+      await expectCached((query, range) => query.whereBetween('num', range), ranges);
+      await expectCached((query, range) => query.whereNotBetween('num', range), ranges);
+      await expectCached(
+        (query, range) => query.where('id', 1).orWhereBetween('num', range),
+        ranges,
+      );
+
+      const lists = [
+        [1, 2, 3, 4, 5, 6, 7, 8, 9],
+        [2, 4, 6, 8, 10, 12, 14, 16, 18, 20],
+      ];
+      await expectCached((query, ids) => query.whereIn('id', ids), lists);
+      await expectCached((query, ids) => query.whereNotIn('id', ids), lists);
+      await expectCached((query, ids) => query.where('num', 1).orWhereIn('id', ids), lists);
+      await expectCached((query, ids) => query.where('num', 1).orWhereNotIn('id', ids), lists);
+    });
+
+    it('caches a delete and a patch with these clauses', async () => {
+      const { Item } = defineModels(true);
+      await knex('scwItem').insert([101, 102, 103, 104].map((id) => ({ id, num: 50 })));
+
+      expect(await Item.query(knex).patch({ num: 51 }).whereIn('id', [101, 102])).to.be(2);
+      compiles = 0;
+      expect(await Item.query(knex).patch({ num: 52 }).whereIn('id', [102, 103])).to.be(2);
+      expect(compiles).to.be(0);
+
+      expect(await Item.query(knex).delete().where({ id: 101, num: 51 })).to.be(1);
+      compiles = 0;
+      expect(await Item.query(knex).delete().where({ id: 102, num: 51 })).to.be(0);
+      expect(await Item.query(knex).delete().where({ id: 102, num: 52 })).to.be(1);
+      expect(compiles).to.be(0);
+      expect(idsOf(await knex('scwItem').where('id', '>', 100))).to.eql([103, 104]);
+      await knex('scwItem').where('id', '>', 100).delete();
+    });
+
+    it('does not cache lists and objects whose SQL depends on their values', async () => {
+      const builds = [
+        (query) => query.whereIn('id', []),
+        (query) => query.whereNotIn('id', []),
+        (query) => query.whereIn('num', [1, null]),
+        (query) => query.whereIn('id', knex('scwItem').select('id').where('num', 1)),
+        (query) => query.where({ num: raw('1 + ?', 1) }),
+        (query) => query.where((q) => q.where('num', 1).orWhere('num', 2)),
+        (query) => query.orWhere((q) => q.where('num', 1)),
+      ];
+
+      for (const build of builds) {
+        const expected = idsOf(await build(Uncached.query(knex)));
+        await build(Cached.query(knex));
+        compiles = 0;
+        expect(idsOf(await build(Cached.query(knex)))).to.eql(expected);
+        expect(compiles).to.be.greaterThan(0);
+      }
+    });
+
+    it('does not pad a list without useSqlCache', async () => {
+      await Uncached.query(knex).whereIn('id', [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      expect(queries.at(-1).bindings).to.have.length(9);
+    });
+
+    // A generator of numbers from 0 to 1 that gives the same ones in each run.
+    function random(seed) {
+      let state = seed;
+      return () => {
+        state = (state * 48271) % 2147483647;
+        return state / 2147483647;
+      };
+    }
+
+    // Clauses with the values that `next()` gives them.
+    const clauses = [
+      (query, next) => query.where('num', next(6)),
+      (query, next) => query.where('num', ['<', '>', '<>', '>='][next(4)], next(6)),
+      (query, next) => query.where('name', [null, 'n1', 'n2'][next(3)]),
+      (query, next) => query.where({ num: next(6), name: [null, 'n3'][next(2)] }),
+      (query, next) => query.where({ name: 'n2', num: next(6) }),
+      (query, next) => query.andWhere('id', '<', next(24)),
+      (query, next) => query.whereNot('num', next(6)),
+      (query, next) => query.whereNot({ num: next(6), name: 'n1' }),
+      (query, next) => query.orWhere('num', next(6)),
+      (query, next) => query.orWhere({ num: next(6), name: 'n1' }),
+      (query, next) => query.orWhereNot('id', '>', next(24)),
+      (query, next) => query[['whereNull', 'whereNotNull'][next(2)]]('name'),
+      (query, next) => query[['orWhereNull', 'orWhereNotNull'][next(2)]]('num'),
+      (query, next) => query.whereBetween('id', [next(12), 12 + next(12)]),
+      (query, next) => query.orWhereNotBetween('id', [next(12), 12 + next(12)]),
+      (query, next) => query.whereIn('id', list(next)),
+      (query, next) => query.whereNotIn('id', list(next)),
+      (query, next) => query.orWhereIn('id', list(next)),
+      (query, next) => query.findByIds(list(next)),
+      (query) => query.modify('small'),
+      (query, next) => query.onBuild((it) => it.where('num', '<', next.fixed)),
+      (query, next) => query.onBuild((it) => it.orWhere('num', next.fixed)),
+      (query, next) => query.where((it) => it.where('num', next(6)).orWhere('id', next(24))),
+    ];
+
+    const list = (next) => Array.from({ length: 1 + next(11) }, () => 1 + next(24));
+
+    // A query of an item, of the items of an owner, or of the items of a query
+    // for owners, with 1 to 4 clauses.
+    function buildQuery({ Item, Owner }, seed) {
+      const value = random(seed);
+      const next = (count) => Math.floor(value() * count);
+      next.fixed = next(6);
+      let query = [
+        () => Item.query(knex),
+        () => Owner.fromJson({ id: 1 + next(3) }).$relatedQuery('items', knex),
+        () => Owner.relatedQuery('items', knex).for([1 + next(3), 1 + next(3)]),
+      ][next(3)]();
+
+      for (let i = 0, count = 1 + next(4); i < count; ++i) {
+        query = clauses[next(clauses.length)](query, next);
+      }
+
+      return query;
+    }
+
+    it('random queries find the same rows, with the SQL of their own shape', async () => {
+      const shared = defineModels(true);
+      let shapes = 0;
+      let runs = 0;
+
+      for (let seed = 1; seed <= 400; ++seed) {
+        const expected = idsOf(
+          await buildQuery({ Item: Uncached, Owner: UncachedOwner }, seed * 7919),
+        );
+
+        queries = [];
+        await buildQuery(defineModels(true), seed * 7919);
+        const compiled = queries;
+
+        // The second run always comes from the cache, if the shape is cached.
+        for (let run = 0; run < 2; ++run) {
+          queries = [];
+          compiles = 0;
+          const actual = idsOf(await buildQuery(shared, seed * 7919));
+          expect({ seed, actual, queries }).to.eql({ seed, actual: expected, queries: compiled });
+          shapes += run === 1 && compiles === 0 ? 1 : 0;
+        }
+
+        runs++;
+      }
+
+      // Most of them have only clauses that are cached.
+      expect(shapes).to.be.greaterThan(runs / 2);
+    });
+  });
+};

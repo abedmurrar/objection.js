@@ -32,6 +32,8 @@ import { isPostgres } from '../utils/knexUtils';
 import { HookBits } from './operations/QueryBuilderOperation';
 import { KnexOperation } from './operations/KnexOperation';
 import { JoinOperation } from './operations/JoinOperation';
+import { WhereInListOperation, isPlainValue, plainInList } from './operations/WhereInListOperation';
+import { isAndOnlyName, whereScopeKey } from './whereScopes';
 import { WhereCompositeOperation } from './operations/WhereCompositeOperation';
 import {
   WhereInCompositeOperation,
@@ -47,7 +49,7 @@ import { InstanceUpdateOperation } from './operations/InstanceUpdateOperation';
 import { InsertOperation } from './operations/InsertOperation';
 import { InstanceInsertOperation } from './operations/InstanceInsertOperation';
 import { getJoinedColumns } from './joinedColumns';
-import { flatten } from '../utils/objectUtils';
+import { flatten, isPlainObject } from '../utils/objectUtils';
 import type { QueryBuilderOperation } from './operations/QueryBuilderOperation';
 import type { ReferenceBuilder } from './ReferenceBuilder';
 import type { QueryBuilder } from './operations/types';
@@ -77,6 +79,7 @@ class Shape {
   offsetValues: unknown[] = [];
   hasWrite = false;
   hasOrderOrRange = false;
+  hasOr = false;
 
   values(): unknown[] {
     return this.rowValues.concat(this.whereValues, this.limitValues, this.offsetValues);
@@ -522,6 +525,10 @@ function readShape(builder: QueryBuilder): Shape | null {
     return null;
   }
 
+  if (shape.hasOr) {
+    shape.parts.push(`scopes:${whereScopeKey(builder)}`);
+  }
+
   return shape;
 }
 
@@ -533,6 +540,8 @@ function readOperation(builder: QueryBuilder, op: QueryBuilderOperation, shape: 
     return readKnexOperation(op as KnexOperation, shape);
   } else if (ctor === JoinOperation) {
     return readJoin(op as JoinOperation, shape);
+  } else if (ctor === WhereInListOperation) {
+    return readWhereIn(op as WhereInListOperation, shape);
   } else if (ctor === WhereCompositeOperation) {
     return readWhereComposite(op as WhereCompositeOperation, shape);
   } else if (ctor === WhereInCompositeOperation || ctor === WhereInCompositeSqliteOperation) {
@@ -597,24 +606,42 @@ function readKnexOperation(op: KnexOperation, shape: Shape): boolean {
 
   switch (op.name) {
     case 'where':
-    case 'andWhere': {
-      // `orWhere()` isn't cached: it can make objection group where clauses
-      // by their scope.
-      if (args.length === 2 && isColumn(args[0]) && isPlainValue(args[1])) {
-        shape.parts.push(`where:${args[0] as string}:=:${typeof args[1]}`);
-        shape.whereValues.push(args[1]);
+    case 'andWhere':
+    case 'orWhere':
+    case 'whereNot':
+    case 'andWhereNot':
+    case 'orWhereNot':
+      return readWhere(op.name, args, shape);
+
+    case 'whereNull':
+    case 'whereNotNull':
+    case 'orWhereNull':
+    case 'orWhereNotNull': {
+      if (args.length === 1 && isColumn(args[0])) {
+        pushWhere(shape, op.name, args[0] as string);
         return true;
       }
 
+      return false;
+    }
+
+    case 'whereBetween':
+    case 'andWhereBetween':
+    case 'orWhereBetween':
+    case 'whereNotBetween':
+    case 'andWhereNotBetween':
+    case 'orWhereNotBetween': {
+      const range = args[1];
+
       if (
-        args.length === 3 &&
+        args.length === 2 &&
         isColumn(args[0]) &&
-        typeof args[1] === 'string' &&
-        WHERE_OPERATORS.has(args[1].toLowerCase()) &&
-        isPlainValue(args[2])
+        Array.isArray(range) &&
+        range.length === 2 &&
+        range.every(isPlainValue)
       ) {
-        shape.parts.push(`where:${args[0] as string}:${args[1]}:${typeof args[2]}`);
-        shape.whereValues.push(args[2]);
+        pushWhere(shape, op.name, `${args[0] as string}:${typeof range[0]}:${typeof range[1]}`);
+        shape.whereValues.push(range[0], range[1]);
         return true;
       }
 
@@ -661,6 +688,92 @@ function readKnexOperation(op: KnexOperation, shape: Shape): boolean {
     default:
       return false;
   }
+}
+
+// `where(column, value)`, `where(column, operator, value)` and `where({ column:
+// value })`, and their variants. A `null` is a part of the shape: knex writes
+// `is null` for it, without a binding.
+function readWhere(name: string, args: unknown[], shape: Shape): boolean {
+  const [column, operator] = args;
+
+  if (args.length === 1 && isPlainObject(column)) {
+    const columns = Object.keys(column as object);
+    const values: unknown[] = Object.values(column as object);
+
+    if (columns.length === 0 || !columns.every(isColumn) || !values.every(isValueOrNull)) {
+      return false;
+    }
+
+    const parts = columns.map((it, i) => `${it}:${whereType(values[i])}`);
+    pushWhere(shape, name, `{${parts.join(',')}}`);
+    shape.whereValues.push(...values.filter((value) => value !== null));
+    return true;
+  }
+
+  if (!isColumn(column)) {
+    return false;
+  }
+
+  if (args.length === 2 && isValueOrNull(operator)) {
+    pushWhere(shape, name, `${column as string}:=:${whereType(operator)}`);
+
+    if (operator !== null) {
+      shape.whereValues.push(operator);
+    }
+
+    return true;
+  }
+
+  if (
+    args.length === 3 &&
+    typeof operator === 'string' &&
+    WHERE_OPERATORS.has(operator.toLowerCase()) &&
+    isPlainValue(args[2])
+  ) {
+    pushWhere(shape, name, `${column as string}:${operator}:${typeof args[2]}`);
+    shape.whereValues.push(args[2]);
+    return true;
+  }
+
+  return false;
+}
+
+// `whereIn(column, values)` and its variants, whose list the query pads to the
+// same length.
+function readWhereIn(op: WhereInListOperation, shape: Shape): boolean {
+  const list = plainInList(op.args);
+  const column = op.args?.[0];
+
+  if (list === null || !isColumn(column)) {
+    return false;
+  }
+
+  const values = padInList(list);
+  const clause = `${column as string}:${typeof values[0]}:${values.length}`;
+  pushWhere(shape, op.name as string, clause);
+
+  for (const value of values) {
+    shape.whereValues.push(value);
+  }
+
+  return true;
+}
+
+function pushWhere(shape: Shape, name: string, clause: string): void {
+  shape.parts.push(`${name}:${clause}`);
+
+  // An `or` can make objection put the clauses of a scope in parentheses.
+  if (!isAndOnlyName(name)) {
+    shape.hasOr = true;
+  }
+}
+
+function isValueOrNull(value: unknown): boolean {
+  return value === null || isPlainValue(value);
+}
+
+function whereType(value: unknown): string {
+  return value === null ? 'null' : typeof value;
 }
 
 function readWhereComposite(op: WhereCompositeOperation, shape: Shape): boolean {
@@ -886,20 +999,6 @@ function isSource(value: unknown): boolean {
 
 function isColumn(value: unknown): boolean {
   return typeof value === 'string' && /^[\w$.*]+$/.test(value);
-}
-
-// A value that knex binds as it is, the same SQL for every value of the type.
-function isPlainValue(value: unknown): boolean {
-  switch (typeof value) {
-    case 'string':
-    case 'boolean':
-    case 'bigint':
-      return true;
-    case 'number':
-      return Number.isFinite(value);
-    default:
-      return value instanceof Date;
-  }
 }
 
 export { buildCachedKnexQuery };
