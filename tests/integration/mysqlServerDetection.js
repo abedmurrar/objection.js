@@ -162,6 +162,33 @@ module.exports = (session) => {
       expect(await data(1)).to.eql({ a: { b: 5 }, tags: ['z'] });
     });
 
+    it('should learn the server when the query that asks first fails', async () => {
+      const { knex, queries } = connect();
+      const ended = await knex.transaction();
+      await ended.rollback();
+      const trx = await knex.transaction();
+
+      try {
+        const [error, numUpdated] = await Promise.all([
+          Doc.query(ended)
+            .findById(1)
+            .then(
+              () => null,
+              (err) => err,
+            ),
+          Doc.query(trx)
+            .findById(1)
+            .patch({ 'data:a': { b: 6 } }),
+        ]);
+
+        expect(error.message).to.match(/Transaction query already complete/);
+        expect(numUpdated).to.equal(1);
+        expectJsonSql(own(queries).find((sql) => /^update/i.test(sql)));
+      } finally {
+        await trx.rollback();
+      }
+    });
+
     it('should wait for the server in queries that start at the same time', async () => {
       const { knex, queries } = connect();
 
@@ -280,6 +307,24 @@ module.exports = (session) => {
 
       it('should read it as it was written with the jsonStrings option of mysql2', async () => {
         expect(await read(connect({}, { jsonStrings: true }).knex)).to.eql(values);
+      });
+
+      it('should read it as it was written after a first query that got no connection', async () => {
+        const { knex } = connect({ acquireConnectionTimeout: 300, log: { warn() {} } });
+        // All connections of the pool, so the question about JSON columns fails.
+        const transactions = await Promise.all([1, 2, 3].map(() => knex.transaction()));
+        let error;
+
+        try {
+          await read(knex);
+        } catch (err) {
+          error = err;
+        } finally {
+          await Promise.all(transactions.map((trx) => trx.rollback()));
+        }
+
+        expect(error.message).to.match(/Timeout acquiring a connection/);
+        expect(await read(knex)).to.eql(values);
       });
 
       it('should read it as it was written in a transaction that is the first query', async () => {
