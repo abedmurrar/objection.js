@@ -990,7 +990,7 @@ for await (const person of Person.query().whereNotNull('birthDate').orderBy('id'
 }
 ```
 
-The query runs on the first iteration. The models are created and their `$afterFind()` hooks run as with `execute()`. Breaking out of the loop, or an error, ends the query and releases the connection. A stream that is closed while it waits for a connection of the pool never runs its query.
+The query runs on the first iteration. The models are created and their `$afterFind()` hooks run as with `execute()`. Breaking out of the loop, or an error, ends the query and releases the connection, see [stopping early](/recipes/streaming.html#stopping-early). A stream that is closed while it waits for a connection of the pool never runs its query.
 
 `stream()` throws for queries that need the whole result: writes, `first()` (and `findById()`, `findOne()`), `page()`, `range()`, `runAfter()` and `throwIfNotFound()`, `withGraphFetched()` and `withGraphJoined()`, a model class with a static `afterFind()` hook, and `$relatedQuery()` of a model class with [relatedFindQueryMutates](/api/model/static-properties.html#static-relatedfindquerymutates). See the [streaming recipe](/recipes/streaming.html) for the drivers and for streaming in a transaction.
 

@@ -269,6 +269,22 @@ module.exports = (session) => {
       expect(names).to.eql(['Ada']);
     });
 
+    it('rejects a stream that is aborted while the hooks of its models run', async () => {
+      const controller = new AbortController();
+
+      class Aborting extends Owner {
+        async $afterFind() {
+          controller.abort();
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+      }
+
+      const owners = Aborting.query().signal(controller.signal).stream();
+
+      expect((await rejection(owners.next())).name).to.equal('AbortError');
+      expect(await owners.next()).to.eql({ value: undefined, done: true });
+    });
+
     if (canCancel) {
       it('cancels a running query on the server', async () => {
         const started = Date.now();

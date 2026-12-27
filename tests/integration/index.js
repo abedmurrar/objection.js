@@ -54,6 +54,22 @@ function mariaDbConfig(name, version, port) {
   };
 }
 
+// Makes a query fail when its connection still runs another one, as pg 9 will.
+// pg 8 lets it wait, and only warns, once per process, when a third one comes.
+// In pipeline mode, a connection takes several queries at once.
+function rejectQueriesAtOnce(conn) {
+  const { query } = conn;
+
+  conn.query = function (...args) {
+    if (!this.pipeline && (this._activeQuery || this._queryQueue.length > 0)) {
+      const text = typeof args[0] === 'string' ? args[0] : args[0].text;
+      throw new Error(`the connection still runs a query, and pg 9 would reject this one: ${text}`);
+    }
+
+    return query.apply(this, args);
+  };
+}
+
 describe('integration tests', () => {
   const testDatabaseConfigs = [
     {
@@ -124,6 +140,14 @@ describe('integration tests', () => {
         host: '127.0.0.1',
         user: 'objection',
         database: 'objection_test',
+      },
+      pool: {
+        min: 2,
+        max: 10,
+        afterCreate: (conn, cb) => {
+          rejectQueriesAtOnce(conn);
+          cb(null, conn);
+        },
       },
     },
   ]
