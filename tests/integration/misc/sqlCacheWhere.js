@@ -1,3 +1,4 @@
+const fc = require('fast-check');
 const expect = require('expect.js');
 const { Model, raw } = require('../../../');
 
@@ -5,6 +6,12 @@ const { Model, raw } = require('../../../');
 // others: an `or` in one scope puts its clauses in parentheses when there are
 // more scopes, like the owner condition of a relation. So besides each clause,
 // random combinations of them are compared with the same query without a cache.
+//
+// SQL_CACHE_FUZZ_RUNS sets the number of random queries (400 by default), and
+// SQL_CACHE_FUZZ_SEED the seed. A failure prints the seed and the smallest case.
+const SEED = Number(process.env.SQL_CACHE_FUZZ_SEED || 4242);
+const RUNS = Number(process.env.SQL_CACHE_FUZZ_RUNS || 400);
+
 module.exports = (session) => {
   describe('Model.useSqlCache with where clauses', () => {
     const knex = session.knex;
@@ -253,15 +260,6 @@ module.exports = (session) => {
       expect(queries.at(-1).bindings).to.have.length(9);
     });
 
-    // A generator of numbers from 0 to 1 that gives the same ones in each run.
-    function random(seed) {
-      let state = seed;
-      return () => {
-        state = (state * 48271) % 2147483647;
-        return state / 2147483647;
-      };
-    }
-
     // Clauses with the values that `next()` gives them.
     const clauses = [
       (query, next) => query.where('num', next(6)),
@@ -291,20 +289,38 @@ module.exports = (session) => {
 
     const list = (next) => Array.from({ length: 1 + next(11) }, () => 1 + next(24));
 
+    // The numbers that a clause asks for, each smaller than what it gives
+    // `next()`.
+    const numbersArb = fc.array(fc.nat(9999), { minLength: 13, maxLength: 13 });
+    const queryArb = fc.record({
+      source: fc.nat(2),
+      owners: numbersArb,
+      fixed: fc.nat(5),
+      steps: fc.array(fc.record({ clause: fc.nat(clauses.length - 1), numbers: numbersArb }), {
+        minLength: 1,
+        maxLength: 4,
+      }),
+    });
+
+    function reader(numbers, fixed) {
+      let i = 0;
+      const next = (count) => numbers[i++ % numbers.length] % count;
+      next.fixed = fixed;
+      return next;
+    }
+
     // A query of an item, of the items of an owner, or of the items of a query
     // for owners, with 1 to 4 clauses.
-    function buildQuery({ Item, Owner }, seed) {
-      const value = random(seed);
-      const next = (count) => Math.floor(value() * count);
-      next.fixed = next(6);
+    function buildQuery({ Item, Owner }, { source, owners, fixed, steps }) {
+      const next = reader(owners, fixed);
       let query = [
         () => Item.query(knex),
         () => Owner.fromJson({ id: 1 + next(3) }).$relatedQuery('items', knex),
         () => Owner.relatedQuery('items', knex).for([1 + next(3), 1 + next(3)]),
-      ][next(3)]();
+      ][source]();
 
-      for (let i = 0, count = 1 + next(4); i < count; ++i) {
-        query = clauses[next(clauses.length)](query, next);
+      for (const { clause, numbers } of steps) {
+        query = clauses[clause](query, reader(numbers, fixed));
       }
 
       return query;
@@ -312,39 +328,37 @@ module.exports = (session) => {
 
     it('random queries find the same rows, with the SQL of their own shape', async () => {
       const shared = defineModels(true);
-      let shapes = 0;
+      let cached = 0;
       let runs = 0;
 
-      for (let seed = 1; seed <= 400; ++seed) {
-        const uncached = () => buildQuery({ Item: Uncached, Owner: UncachedOwner }, seed * 7919);
-        const expected = idsOf(await uncached());
-        const total = await uncached().resultSize();
+      await fc.assert(
+        fc.asyncProperty(queryArb, async (spec) => {
+          const uncached = () => buildQuery({ Item: Uncached, Owner: UncachedOwner }, spec);
+          const expected = { ids: idsOf(await uncached()), count: await uncached().resultSize() };
 
-        queries = [];
-        await buildQuery(defineModels(true), seed * 7919);
-        await buildQuery(defineModels(true), seed * 7919).resultSize();
-        const compiled = queries;
-
-        // The second run always comes from the cache, if the shape is cached.
-        for (let run = 0; run < 2; ++run) {
+          const fresh = defineModels(true);
           queries = [];
-          compiles = 0;
-          const actual = idsOf(await buildQuery(shared, seed * 7919));
-          const count = await buildQuery(shared, seed * 7919).resultSize();
-          expect({ seed, actual, count, queries }).to.eql({
-            seed,
-            actual: expected,
-            count: total,
-            queries: compiled,
-          });
-          shapes += run === 1 && compiles === 0 ? 1 : 0;
-        }
+          await buildQuery(fresh, spec);
+          await buildQuery(fresh, spec).resultSize();
+          const compiled = queries;
 
-        runs++;
-      }
+          // The second run always comes from the cache, if the shape is cached.
+          for (let run = 0; run < 2; ++run) {
+            queries = [];
+            compiles = 0;
+            const ids = idsOf(await buildQuery(shared, spec));
+            const count = await buildQuery(shared, spec).resultSize();
+            expect({ ids, count, queries }).to.eql({ ...expected, queries: compiled });
+            cached += run === 1 && compiles === 0 ? 1 : 0;
+          }
+
+          runs++;
+        }),
+        { numRuns: RUNS, seed: SEED },
+      );
 
       // Most of them have only clauses that are cached.
-      expect(shapes).to.be.greaterThan(runs / 2);
+      expect(cached).to.be.greaterThan(runs / 2);
     });
   });
 };
