@@ -14,6 +14,7 @@ const {
   compareCheckouts,
   printTimes,
   printStatements,
+  printPackages,
   timeOps,
   statementsOf,
   mysqlKnex,
@@ -28,7 +29,7 @@ compareCheckouts({
     console.log(`Medians of ${rounds} rounds, µs per query, on MySQL 8.4.\n`);
     printTimes(results);
     printStatements(results.head[0].statements);
-    printProfiles(results.head[0].profiles);
+    printPackages(results.head[0].profiles);
   },
 });
 
@@ -98,27 +99,4 @@ async function worker(lib, isFirst) {
   await knex.schema.dropTableIfExists(table);
   await knex.destroy();
   return { times, statements, profiles };
-}
-
-// The CPU time of each query by package, side by side, and the functions with
-// the most time of their own.
-function printProfiles(profiles) {
-  const ops = Object.keys(profiles);
-  const packages = new Set(ops.flatMap((op) => profiles[op].packages.map(([name]) => name)));
-  const row = (cells) => console.log(`| ${cells.join(' | ')} |`);
-
-  console.log('\nThe CPU time by package, head, µs per query:\n');
-  row(['package', ...ops]);
-  row(['---', ...ops.map(() => '---:')]);
-
-  for (const name of packages) {
-    const times = ops.map((op) => profiles[op].packages.find((it) => it[0] === name)?.[1] ?? 0);
-    row([name, ...times.map((time) => time.toFixed(1))]);
-  }
-
-  for (const op of ops) {
-    const functions = profiles[op].functions.slice(0, 15);
-    console.log(`\nThe functions of ${op}, µs of their own:\n`);
-    console.log(functions.map(([name, time]) => `- ${time.toFixed(1)} ${name}`).join('\n'));
-  }
 }
