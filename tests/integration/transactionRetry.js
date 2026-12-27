@@ -204,7 +204,13 @@ module.exports = (session) => {
     }
 
     describe('which errors run it again', () => {
-      for (const code of ['ER_LOCK_DEADLOCK', 'ER_CHECKREAD', '40P01', '40001']) {
+      for (const code of [
+        'ER_LOCK_DEADLOCK',
+        'ER_CHECKREAD',
+        'ER_TRANSACTION_ROLLBACK_DURING_COMMIT',
+        '40P01',
+        '40001',
+      ]) {
         it(`${code} runs the callback again, with a new transaction`, async () => {
           const transactions = [];
 

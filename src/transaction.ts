@@ -150,6 +150,9 @@ const CONFLICT_CODES = new Set([
   // after its first read, with `innodb_snapshot_isolation`, the default since
   // 11.6.2.
   'ER_CHECKREAD',
+  // MySQL's Group Replication: another member of the group changed the same
+  // rows, which the commit finds out.
+  'ER_TRANSACTION_ROLLBACK_DURING_COMMIT',
   // Postgres: a deadlock.
   '40P01',
   // Postgres: a serialization failure.
