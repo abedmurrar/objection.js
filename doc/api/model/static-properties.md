@@ -715,6 +715,7 @@ Only these are cached, after the `onBuild()` hooks have run:
 - `whereIn()` and `whereNotIn()` of a column with a list of up to 512 values of one type, which is padded like the one of `findByIds()`, also on PostgreSQL
 - the `and` and `or` variants of these, like `orWhere()` and `orWhereIn()`
 - `select()` of columns, with or without an alias, `orderBy()` of a column, `limit()`, `offset()` and `first()`
+- `count()`, `countDistinct()`, `min()`, `max()`, `sum()`, `sumDistinct()`, `avg()` and `avgDistinct()` of one column, with or without an alias like `max('age as oldest')`, and `groupBy()` of columns
 - `delete()` and `deleteById()`, without an order, a limit or an offset
 - `patch()` and `update()`, also through `$query()`, without an order, a limit or an offset, when every value of the row is a string, number, bigint, boolean, `Date` or `null`. The row is read after the `$beforeUpdate()` hooks, so the columns that they set are part of the shape
 - `insert()` of one row, also through `$query()` and through a relation, like `$relatedQuery('pets').insert()`, with the same values, without `returning()` or `onConflict()`. The row is read after the `$beforeInsert()` hooks, and rows with the same columns in another order have the same shape

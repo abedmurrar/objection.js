@@ -118,11 +118,12 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 Planned:
 
 - `[ ]` **Optimization 24: `withGraphJoined()` in the SQL cache.** Finding one row by id with a joined relation spends 26 of its 268 µs building the SQL on MySQL 8.4, and with two relations 39 of 292 µs, against 7 of 128 µs for `findById()` alone. **Size:** large. Only for expressions without modifiers, of relations without a `modify` or a `filter`: those can add any clause. The key needs the expression, the graph options and the columns of each table, which `fetchColumnInfo()` looks up.
-- `[ ]` **Optimization 25: `count()`, `max()` and the other aggregates of a column, and `groupBy()`, in the SQL cache.** Building them takes 7 of 160 µs and 8 of 140 µs. **Size:** small.
 
 Optimization 16, the comparison with the other ORMs in the benchmark workflow, shipped on 2026-12-27.
 
 Optimizations 21 to 23 are done (#443, #444, #445): the common where clauses in the SQL cache, `page()` without a count when the page tells the total, and the count of `resultSize()` in the cache.
+
+Optimization 25, `count()`, `max()` and the other aggregates of a column and `groupBy()` in the SQL cache, is done: 266 instead of 277 µs for a `count()` on MySQL 8.4, and 216 instead of 237 µs for a `max()` for each group.
 
 Optimization 18, what a transaction adds, is answered (#438). `Model.transaction()` asked Node.js for a loaded module each time, 10 to 18 µs of a transaction on MySQL 8.4, which is gone. What is left next to a transaction of knex is about 7 µs, and the rest of the 60 µs was the order in which the benchmark ran them.
 
@@ -198,6 +199,6 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-Optimization 25, then optimization 24. Every item of the twelfth roadmap is done.
+Optimization 24. Every item of the twelfth roadmap is done.
 
 The check of the issues of knex, mysql2 and objection on 2026-12-27 found nothing new: the knex issues since 2026-12-18 are the fork's own or fixed here already, and [mysql2 #4830](https://github.com/sidorares/node-mysql2/issues/4830), a callback of `execute()` that runs twice, doesn't reach objection, which settles a promise in it.
