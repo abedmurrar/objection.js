@@ -80,7 +80,13 @@ function fetchTableMetadata(
   // tableMetadata returns null.
   metadata = cache.get(table);
 
-  if (!force && metadata) {
+  if (!force && isPromise(metadata)) {
+    // Another query is looking them up, maybe in a transaction that has ended
+    // or failed. Its error isn't the one of this query, which looks again.
+    return (metadata as Promise<TableMetadata>).catch(() =>
+      fetchTableMetadata(modelClass, { parentBuilder, knex, table }),
+    );
+  } else if (!force && metadata) {
     return Promise.resolve(metadata);
   } else {
     const builder = modelClass.query(knex).childQueryOf(parentBuilder);
