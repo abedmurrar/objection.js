@@ -167,6 +167,30 @@ module.exports = (session) => {
       ]);
     });
 
+    it('a string should be compared as a string after a number', async () => {
+      // On one connection, whose statement MySQL keeps the types of.
+      await Item.transaction(knex, async (trx) => {
+        const idsOf = async (name) =>
+          (await Item.query(trx).where('name', name).orderBy('id')).map((item) => item.id);
+
+        for (let run = 0; run < 3; ++run) {
+          // MySQL compares a text column with a number as numbers, and 'a' is 0.
+          expect(await idsOf(0)).to.eql([1, 2, 3]);
+          expect(await idsOf('b')).to.eql([2]);
+          expect(await idsOf('zzz')).to.eql([]);
+          expect(await idsOf('0')).to.eql([]);
+        }
+
+        for (let run = 0; run < 3; ++run) {
+          expect(await Item.query(trx).patch({ num: run }).where('name', 0)).to.equal(3);
+          expect(await Item.query(trx).patch({ num: 50 }).where('name', 'zzz')).to.equal(0);
+          expect(await Item.query(trx).delete().where('name', 'zzz')).to.equal(0);
+        }
+
+        expect(await trx('prepared_items').orderBy('id').pluck('num')).to.eql([2, 2, 2]);
+      });
+    });
+
     // The drivers send the values of a prepared statement with types, a number
     // as a double, which a column can store in another way than the same number
     // in the SQL.

@@ -220,6 +220,7 @@ function cachedKnexQuery(
 ): KnexLike {
   const knexQuery = (knex as { queryBuilder(): KnexLike }).queryBuilder();
   const client = (knexQuery as { client: KnexClient }).client;
+  const types = prepared ? typesComment(client.driverName, values) : null;
 
   (knexQuery as { toSQL(): unknown }).toSQL = () => {
     // knex's runner changes the object it's given, like the SQL into `$1`
@@ -231,8 +232,8 @@ function cachedKnexQuery(
       __knexQueryUid: `objection-sql-cache-${++uid}`,
     };
 
-    if (prepared) {
-      query.objectionPrepared = true;
+    if (types !== null) {
+      query.objectionPrepared = types;
     }
 
     // Reads the query's SQL when called, as knex's does, so that it has what
@@ -249,6 +250,7 @@ function cachedKnexQuery(
 }
 
 interface KnexClient {
+  driverName?: string;
   positionBindings(sql: string): string;
   prepBindings(bindings: unknown[]): unknown[];
 }
@@ -275,7 +277,8 @@ interface PreparedQuery {
   sql: string;
   bindings: unknown[];
   options?: object;
-  objectionPrepared?: boolean;
+  // The comment of `typesComment()`.
+  objectionPrepared?: string;
   response?: unknown;
 }
 
@@ -303,10 +306,40 @@ function preparesStatements(knex: KnexLike): boolean {
   return true;
 }
 
+// The types of `values`, as the comment that the SQL of their prepared statement
+// ends with, or `null` for values that need the text protocol.
+//
+// MySQL keeps the type of a parameter from one run of a statement to the next.
+// After a number, it turned a string into a number too, so `name = 'x'` matched
+// every name that isn't a number, and `ENUM` and `JSON` columns stored another
+// value or none. With the comment, each list of types is a statement of its own.
+//
+// The drivers send a number as a double, and MySQL writes a double from 1e15 on
+// with an exponent: a text column got `1e15`, not `1000000000000000`. mysql2
+// sends a bigint as a string when the server doesn't ask for an integer, and a
+// `BIT` column stores the bytes of a string.
+function typesComment(driverName: string | undefined, values: unknown[]): string | null {
+  let types = '';
+
+  for (const value of values) {
+    if (typeof value === 'number' && Math.abs(value) >= 1e15) {
+      return null;
+    }
+
+    if (typeof value === 'bigint' && driverName !== 'mariadb') {
+      return null;
+    }
+
+    types += value === null ? ' null' : ` ${typeof value}`;
+  }
+
+  return ` /*${types} */`;
+}
+
 function preparedQuery(this: MySqlClient, connection: unknown, obj: unknown): Promise<unknown> {
   const query = obj as PreparedQuery | null;
 
-  if (query === null || typeof query !== 'object' || query.objectionPrepared !== true) {
+  if (query === null || typeof query !== 'object' || typeof query.objectionPrepared !== 'string') {
     // knex's own `_query()`. A transaction's client is created from the
     // prototype, not from the knex's client, so this never finds itself.
     return this.constructor.prototype._query.call(this, connection, obj);
@@ -314,7 +347,7 @@ function preparedQuery(this: MySqlClient, connection: unknown, obj: unknown): Pr
 
   return new Promise((resolve, reject) => {
     (connection as ExecutingConnection).execute(
-      { ...query.options, sql: query.sql },
+      { ...query.options, sql: query.sql + query.objectionPrepared },
       query.bindings,
       (err, rows, fields) => {
         if (err) {
