@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.17.0 (2026-12-27)
+
 ### Security
 
 - [offset()](/api/query-builder/find-methods.md#offset) throws for an object or an array that isn't a `raw()` or a query, as `limit()` does. knex left it out of the query, so a page that a JSON body sends as `{ "offset": {} }` got the first rows instead of an error.
