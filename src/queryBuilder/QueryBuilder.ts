@@ -762,7 +762,7 @@ class QueryBuilder extends QueryBuilderBase {
     // The operations that `resultSize()` leaves out, `limitPerParent()` too.
     this.forEachOperation(/offset|limit/, (op) => {
       const name = op.name as 'limit' | 'offset';
-      const count = Number((op as KnexOperation).args[0]);
+      const count = Number((op as KnexOperation).args?.[0]);
 
       if (
         op.constructor !== KnexOperation ||
