@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.18.1 (2026-12-27)
+
 ### Fixes
 
 - Batch inserts give the models the right ids after a MySQL group (Group Replication, InnoDB Cluster) is switched to multi-primary mode while the app runs, or back. The switch changes `@@auto_increment_increment` from 1 to 7 for new connections only, and objection read it once per knex instance. So models got ids of other rows, and `insertGraph()` saved children below the wrong parent, until the process restarted. On a member of a group, objection reads it once per connection now. Other servers get no extra query. If you made such a switch, check the rows that were inserted after it. See [Batch inserts](/fork/mysql.md#batch-inserts).
