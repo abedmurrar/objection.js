@@ -24,7 +24,7 @@ On MySQL 8.4, a `findById()` with the cache took 247 µs instead of 278 µs, 12%
 
 ## Keeping queries cacheable
 
-Only plain queries are cached: `findById()`, `where()` of a column with a value, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, and `patch()` and `update()` of plain values. A query with anything else is built as usual, with no error and no difference in its result. So the frequent queries of a class are the ones to keep plain:
+Only plain queries are cached: `findById()`, `where()` of a column with a value, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, `patch()` and `update()` of plain values, and `insert()` of one row. A query with anything else is built as usual, with no error and no difference in its result. So the frequent queries of a class are the ones to keep plain:
 
 ```js
 // Cached: a where of a column with a value, an order and a limit.
@@ -37,7 +37,15 @@ const recent = await CachedMovie.query()
 const some = await CachedMovie.query().whereIn('id', [1, 2]);
 ```
 
-A `null` value makes another shape, `IS NULL`, which isn't cached either, and so does a patch with a `null`. Inserts aren't cached. The full list is in the [useSqlCache](/api/model/static-properties.html#static-usesqlcache) reference.
+A `null` in a `where()` makes another shape, `IS NULL`, which isn't cached either. In an insert or a patch it is: a row with a `null` is a shape of its own, next to the one with a value. The order of the columns of an insert doesn't matter. Inserts of several rows aren't cached, since each number of rows is SQL of its own:
+
+```js
+// Two inserts of one shape: the second runs the SQL of the first.
+await CachedMovie.query().insert({ title: 'Heat', releaseYear: 1995 });
+await CachedMovie.query().insert({ releaseYear: 1999, title: 'The Insider' });
+```
+
+The full list is in the [useSqlCache](/api/model/static-properties.html#static-usesqlcache) reference.
 
 ## Prepared statements
 
