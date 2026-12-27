@@ -181,7 +181,12 @@ function createMockKnex(
   const mock = mockKnex(knex, function (_mock, _oldImpl, args) {
     if (global.benchRecordQuery) {
       const { sql, bindings } = this.toSQL();
-      global.benchRecordQuery({ sql, bindings });
+      // The scenarios run no raw queries of their own, so this is a question that
+      // objection asks the server. `sql-check.js` compares how many there are,
+      // and the unit tests check their SQL.
+      global.benchRecordQuery(
+        this.isRawInstance ? { sql: 'a question to the server', bindings: [] } : { sql, bindings },
+      );
     }
 
     const result = respond(this);
