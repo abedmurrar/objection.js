@@ -6,6 +6,13 @@ const { createRejectionReflection } = require('../../testUtils/testUtils');
 const { FetchStrategy } = require('../../lib/queryBuilder/graph/GraphOptions');
 const mockKnexFactory = require('../../testUtils/mockKnex');
 
+// The rows of the two tables, one query after the other: a transaction has one
+// connection.
+async function fetchRows(trx) {
+  const model1Rows = await trx('Model1');
+  return [model1Rows, await trx('model2')];
+}
+
 module.exports = (session) => {
   const Model1 = session.unboundModels.Model1;
   const Model2 = session.unboundModels.Model2;
@@ -397,18 +404,16 @@ module.exports = (session) => {
                       ],
                     });
 
-                    return Promise.all([trx('Model1'), trx('model2')]).then(
-                      ([model1Rows, model2Rows]) => {
-                        // Row 5 should be deleted.
-                        expect(model1Rows.find((it) => it.id == 5)).to.equal(undefined);
-                        // Row 6 should NOT be deleted even thought its parent is.
-                        expect(model1Rows.find((it) => it.id == 6)).to.be.an(Object);
-                        // Row 7 should NOT be deleted  even thought its parent is.
-                        expect(model1Rows.find((it) => it.id == 7)).to.be.an(Object);
-                        // Row 2 should be deleted.
-                        expect(model2Rows.find((it) => it.id_col == 2)).to.equal(undefined);
-                      },
-                    );
+                    return fetchRows(trx).then(([model1Rows, model2Rows]) => {
+                      // Row 5 should be deleted.
+                      expect(model1Rows.find((it) => it.id == 5)).to.equal(undefined);
+                      // Row 6 should NOT be deleted even thought its parent is.
+                      expect(model1Rows.find((it) => it.id == 6)).to.be.an(Object);
+                      // Row 7 should NOT be deleted  even thought its parent is.
+                      expect(model1Rows.find((it) => it.id == 7)).to.be.an(Object);
+                      // Row 2 should be deleted.
+                      expect(model2Rows.find((it) => it.id_col == 2)).to.equal(undefined);
+                    });
                   })
               );
             });
@@ -580,18 +585,16 @@ module.exports = (session) => {
                 ],
               });
 
-              return Promise.all([trx('Model1'), trx('model2')]).then(
-                ([model1Rows, model2Rows]) => {
-                  // Row 5 should be deleted.
-                  expect(model1Rows.find((it) => it.id == 5)).to.equal(undefined);
-                  // Row 6 should NOT be deleted even thought its parent is.
-                  expect(model1Rows.find((it) => it.id == 6)).to.be.an(Object);
-                  // Row 7 should NOT be deleted  even thought its parent is.
-                  expect(model1Rows.find((it) => it.id == 7)).to.be.an(Object);
-                  // Row 2 should NOT be deleted because of `noDelete`.
-                  expect(model2Rows.find((it) => it.id_col == 2)).to.be.an(Object);
-                },
-              );
+              return fetchRows(trx).then(([model1Rows, model2Rows]) => {
+                // Row 5 should be deleted.
+                expect(model1Rows.find((it) => it.id == 5)).to.equal(undefined);
+                // Row 6 should NOT be deleted even thought its parent is.
+                expect(model1Rows.find((it) => it.id == 6)).to.be.an(Object);
+                // Row 7 should NOT be deleted  even thought its parent is.
+                expect(model1Rows.find((it) => it.id == 7)).to.be.an(Object);
+                // Row 2 should NOT be deleted because of `noDelete`.
+                expect(model2Rows.find((it) => it.id_col == 2)).to.be.an(Object);
+              });
             });
         });
       });
@@ -919,33 +922,31 @@ module.exports = (session) => {
                   ],
                 });
 
-                return Promise.all([trx('Model1'), trx('model2')]).then(
-                  ([model1Rows, model2Rows]) => {
-                    // Row 3 should NOT be deleted.
-                    expect(model1Rows.find((it) => it.id == 3)).to.eql({
-                      id: 3,
-                      model1Id: null,
-                      model1Prop1: 'belongsToOne',
-                      model1Prop2: null,
-                    });
+                return fetchRows(trx).then(([model1Rows, model2Rows]) => {
+                  // Row 3 should NOT be deleted.
+                  expect(model1Rows.find((it) => it.id == 3)).to.eql({
+                    id: 3,
+                    model1Id: null,
+                    model1Prop1: 'belongsToOne',
+                    model1Prop2: null,
+                  });
 
-                    // Row 5 should NOT be deleted.
-                    expect(model1Rows.find((it) => it.id == 5)).to.eql({
-                      id: 5,
-                      model1Id: null,
-                      model1Prop1: 'manyToMany 2',
-                      model1Prop2: null,
-                    });
+                  // Row 5 should NOT be deleted.
+                  expect(model1Rows.find((it) => it.id == 5)).to.eql({
+                    id: 5,
+                    model1Id: null,
+                    model1Prop1: 'manyToMany 2',
+                    model1Prop2: null,
+                  });
 
-                    // Row 2 should NOT be deleted.
-                    expect(model2Rows.find((it) => it.id_col == 2)).to.eql({
-                      id_col: 2,
-                      model1_id: null,
-                      model2_prop1: 'hasMany 2',
-                      model2_prop2: null,
-                    });
-                  },
-                );
+                  // Row 2 should NOT be deleted.
+                  expect(model2Rows.find((it) => it.id_col == 2)).to.eql({
+                    id_col: 2,
+                    model1_id: null,
+                    model2_prop1: 'hasMany 2',
+                    model2_prop2: null,
+                  });
+                });
               })
           );
         });
@@ -1374,33 +1375,31 @@ module.exports = (session) => {
                 ],
               });
 
-              return Promise.all([trx('Model1'), trx('model2')]).then(
-                ([model1Rows, model2Rows]) => {
-                  // Row 3 should NOT be deleted.
-                  expect(model1Rows.find((it) => it.id == 3)).to.eql({
-                    id: 3,
-                    model1Id: null,
-                    model1Prop1: 'belongsToOne',
-                    model1Prop2: null,
-                  });
+              return fetchRows(trx).then(([model1Rows, model2Rows]) => {
+                // Row 3 should NOT be deleted.
+                expect(model1Rows.find((it) => it.id == 3)).to.eql({
+                  id: 3,
+                  model1Id: null,
+                  model1Prop1: 'belongsToOne',
+                  model1Prop2: null,
+                });
 
-                  // Row 5 should NOT be deleted.
-                  expect(model1Rows.find((it) => it.id == 5)).to.eql({
-                    id: 5,
-                    model1Id: null,
-                    model1Prop1: 'manyToMany 2',
-                    model1Prop2: null,
-                  });
+                // Row 5 should NOT be deleted.
+                expect(model1Rows.find((it) => it.id == 5)).to.eql({
+                  id: 5,
+                  model1Id: null,
+                  model1Prop1: 'manyToMany 2',
+                  model1Prop2: null,
+                });
 
-                  // Row 2 should NOT be deleted.
-                  expect(model2Rows.find((it) => it.id_col == 2)).to.eql({
-                    id_col: 2,
-                    model1_id: 2,
-                    model2_prop1: 'hasMany 2',
-                    model2_prop2: null,
-                  });
-                },
-              );
+                // Row 2 should NOT be deleted.
+                expect(model2Rows.find((it) => it.id_col == 2)).to.eql({
+                  id_col: 2,
+                  model1_id: 2,
+                  model2_prop1: 'hasMany 2',
+                  model2_prop2: null,
+                });
+              });
             });
         });
       });
@@ -1506,28 +1505,26 @@ module.exports = (session) => {
                 ],
               });
 
-              return Promise.all([trx('Model1'), trx('model2')]).then(
-                ([model1Rows, model2Rows]) => {
-                  // Row 3 should NOT be deleted.
-                  expect(model1Rows.find((it) => it.id == 3)).to.eql({
-                    id: 3,
-                    model1Id: null,
-                    model1Prop1: 'belongsToOne',
-                    model1Prop2: null,
-                  });
+              return fetchRows(trx).then(([model1Rows, model2Rows]) => {
+                // Row 3 should NOT be deleted.
+                expect(model1Rows.find((it) => it.id == 3)).to.eql({
+                  id: 3,
+                  model1Id: null,
+                  model1Prop1: 'belongsToOne',
+                  model1Prop2: null,
+                });
 
-                  // Row 5 should NOT be deleted.
-                  expect(model1Rows.find((it) => it.id == 5)).to.eql({
-                    id: 5,
-                    model1Id: null,
-                    model1Prop1: 'manyToMany 2',
-                    model1Prop2: null,
-                  });
+                // Row 5 should NOT be deleted.
+                expect(model1Rows.find((it) => it.id == 5)).to.eql({
+                  id: 5,
+                  model1Id: null,
+                  model1Prop1: 'manyToMany 2',
+                  model1Prop2: null,
+                });
 
-                  // Row 2 should be deleted.
-                  expect(model2Rows.find((it) => it.id_col == 2)).to.equal(undefined);
-                },
-              );
+                // Row 2 should be deleted.
+                expect(model2Rows.find((it) => it.id_col == 2)).to.equal(undefined);
+              });
             });
         });
       });
@@ -1626,7 +1623,7 @@ module.exports = (session) => {
                 },
               });
 
-              return Promise.all([trx('Model1'), trx('model2')]).then(([model1Rows]) => {
+              return fetchRows(trx).then(([model1Rows]) => {
                 // Row 3 should be deleted.
                 expect(model1Rows.find((it) => it.id == 3)).to.equal(undefined);
               });
@@ -1663,12 +1660,10 @@ module.exports = (session) => {
                 },
               });
 
-              return Promise.all([trx('Model1'), trx('model2')]).then(
-                ([model1Rows, model2Rows]) => {
-                  // Row 3 should be deleted.
-                  expect(model1Rows.find((it) => it.id == 3)).to.equal(undefined);
-                },
-              );
+              return fetchRows(trx).then(([model1Rows, model2Rows]) => {
+                // Row 3 should be deleted.
+                expect(model1Rows.find((it) => it.id == 3)).to.equal(undefined);
+              });
             });
         });
       });
@@ -1773,12 +1768,10 @@ module.exports = (session) => {
                 },
               });
 
-              return Promise.all([trx('Model1'), trx('model2')]).then(
-                ([model1Rows, model2Rows]) => {
-                  // Row 3 should not be deleted.
-                  expect(model1Rows.find((it) => it.id == 3)).to.not.equal(undefined);
-                },
-              );
+              return fetchRows(trx).then(([model1Rows, model2Rows]) => {
+                // Row 3 should not be deleted.
+                expect(model1Rows.find((it) => it.id == 3)).to.not.equal(undefined);
+              });
             });
         });
       });
@@ -2539,18 +2532,16 @@ module.exports = (session) => {
                 ],
               });
 
-              return Promise.all([trx('Model1'), trx('model2')]).then(
-                ([model1Rows, model2Rows]) => {
-                  // Row 5 should be deleted.
-                  expect(model1Rows.find((it) => it.id == 5)).to.equal(undefined);
-                  // Row 6 should NOT be deleted even thought its parent is.
-                  expect(model1Rows.find((it) => it.id == 6)).to.be.an(Object);
-                  // Row 7 should NOT be deleted  even thought its parent is.
-                  expect(model1Rows.find((it) => it.id == 7)).to.be.an(Object);
-                  // Row 2 should be deleted.
-                  expect(model2Rows.find((it) => it.id_col == 2)).to.equal(undefined);
-                },
-              );
+              return fetchRows(trx).then(([model1Rows, model2Rows]) => {
+                // Row 5 should be deleted.
+                expect(model1Rows.find((it) => it.id == 5)).to.equal(undefined);
+                // Row 6 should NOT be deleted even thought its parent is.
+                expect(model1Rows.find((it) => it.id == 6)).to.be.an(Object);
+                // Row 7 should NOT be deleted  even thought its parent is.
+                expect(model1Rows.find((it) => it.id == 7)).to.be.an(Object);
+                // Row 2 should be deleted.
+                expect(model2Rows.find((it) => it.id_col == 2)).to.equal(undefined);
+              });
             });
         });
       });
@@ -4197,18 +4188,16 @@ module.exports = (session) => {
                       ],
                     });
 
-                    return Promise.all([trx('Model1'), trx('model2')]).then(
-                      ([model1Rows, model2Rows]) => {
-                        // Row 5 should be deleted.
-                        expect(model1Rows.find((it) => it.id == 5)).to.equal(undefined);
-                        // Row 6 should NOT be deleted even thought its parent is.
-                        expect(model1Rows.find((it) => it.id == 6)).to.be.an(Object);
-                        // Row 7 should NOT be deleted  even thought its parent is.
-                        expect(model1Rows.find((it) => it.id == 7)).to.be.an(Object);
-                        // Row 2 should be deleted.
-                        expect(model2Rows.find((it) => it.id_col == 2)).to.equal(undefined);
-                      },
-                    );
+                    return fetchRows(trx).then(([model1Rows, model2Rows]) => {
+                      // Row 5 should be deleted.
+                      expect(model1Rows.find((it) => it.id == 5)).to.equal(undefined);
+                      // Row 6 should NOT be deleted even thought its parent is.
+                      expect(model1Rows.find((it) => it.id == 6)).to.be.an(Object);
+                      // Row 7 should NOT be deleted  even thought its parent is.
+                      expect(model1Rows.find((it) => it.id == 7)).to.be.an(Object);
+                      // Row 2 should be deleted.
+                      expect(model2Rows.find((it) => it.id_col == 2)).to.equal(undefined);
+                    });
                   });
               });
             });

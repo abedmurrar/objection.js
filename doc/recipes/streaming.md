@@ -76,6 +76,23 @@ await exportMovies(batch);
 
 The connection of the stream is busy until the loop ends, so the other queries inside the loop use other connections of the pool. Make sure the pool has more than one connection.
 
+## Stopping early
+
+A loop can stop before the last row, with a `break`, a `return` or an error:
+
+```js
+for await (const movie of Movie.query().orderBy('releaseYear').stream()) {
+  if (movie.title.startsWith('The')) {
+    console.log(movie.title);
+    break;
+  }
+}
+```
+
+The loop ends when the connection is ready for its next query. On MySQL and MariaDB the server sends all the rows of a query, however many the loop has read. The rest of a short result is read and dropped, which takes a moment. After 50 milliseconds, the query is cancelled with `KILL QUERY`, and the pool opens a new connection in place of the old one, as for an [aborted query](/recipes/cancelling-queries.html#what-happens-to-the-connection). PostgreSQL sends the rows in batches, and closes the query between two of them.
+
+In a transaction the query isn't cancelled, as the transaction goes on with the same connection. So a `break` waits there until MySQL or MariaDB has sent the rest of the rows. When you know how many rows you need, `limit()` is faster than a `break`.
+
 ## In a transaction
 
 A stream can run in a transaction like any other query. It uses the connection of the transaction until the loop ends, and the database driver queues the other queries of that connection until then. So a query of the same transaction inside the loop waits for the loop, which waits for the query: it hangs, on MySQL, MariaDB and PostgreSQL alike.

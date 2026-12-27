@@ -178,4 +178,5 @@ function runOnConnection(knexQuery: KnexLike, onConnection: OnConnection): Promi
   return runWithSignal(knexQuery, new AbortController().signal, onConnection);
 }
 
-export { checkSignal, runOnConnection, runWithSignal, waitBeforeQuery };
+export { canCancel, checkSignal, runOnConnection, runWithSignal, waitBeforeQuery };
+export type { CancellingClient, KnexQueryLike };

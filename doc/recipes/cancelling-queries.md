@@ -146,6 +146,8 @@ On MySQL and MariaDB the cancel is `KILL QUERY`, on PostgreSQL `pg_cancel_backen
 Connection Error: objection cancelled a query on this connection because its AbortSignal was aborted
 ```
 
+The line of a `stream()` ends with "because its stream() ended before its last row". A loop that [stops early](/recipes/streaming.html#stopping-early) can cause it too, without a signal.
+
 The `log.warn` option of the knex config receives these lines, to send them elsewhere or leave them out.
 
 SQLite and the other databases can't cancel a running query: it finishes, and then the query rejects with the reason. The queries that haven't started still don't run.
