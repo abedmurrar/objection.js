@@ -30,6 +30,18 @@ The models are created and their `$afterFind()` hooks run as when the query is a
 [`examples/jobs`](https://github.com/abedmurrar/objection.js/tree/main/examples/jobs) exports 200,000 movies with their reviews this way, with tests, and measures it: the export used 146 MB where one query with `withGraphFetched()` used 600 MB.
 :::
 
+## Larger batches
+
+`stream()` reads as many rows at a time as the stream of the driver holds, 16 with `mysql2` and `mariadb`, and 100 with `pg-query-stream`. More of them take less time, and more memory:
+
+```js
+for await (const movie of Movie.query().orderBy('id').stream({ highWaterMark: 100 })) {
+  // ...
+}
+```
+
+On MySQL 8.4, 10,000 rows took 4.5 ms with 100 at a time instead of 5.1 ms, and 4.3 ms with 1,000 (medians of 5 rounds on a GitHub runner). Keep the default for rows that are large, like those with a long text or a JSON document.
+
 ## Drivers
 
 | Driver                         | Notes                                                                                                   |
