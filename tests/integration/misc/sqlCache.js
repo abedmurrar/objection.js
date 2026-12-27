@@ -465,6 +465,142 @@ module.exports = (session) => {
       }
     });
 
+    describe('inserts through a relation', () => {
+      class Related extends Model {
+        static get tableName() {
+          return 'sql_cache_items';
+        }
+
+        static get relationMappings() {
+          const id = 'sql_cache_items.id';
+
+          return {
+            many: {
+              relation: Model.HasManyRelation,
+              modelClass: Row,
+              join: { from: id, to: 'sql_cache_rows.num' },
+            },
+            one: {
+              relation: Model.BelongsToOneRelation,
+              modelClass: Row,
+              join: { from: 'sql_cache_items.num', to: 'sql_cache_rows.id' },
+            },
+            manyToMany: {
+              relation: Model.ManyToManyRelation,
+              modelClass: Row,
+              join: {
+                from: id,
+                through: {
+                  from: 'sql_cache_pairs.a',
+                  to: 'sql_cache_pairs.b',
+                  extra: { extraName: 'name' },
+                },
+                to: 'sql_cache_rows.id',
+              },
+            },
+          };
+        }
+      }
+
+      // The compiled inserts of a row, without the queries of the owner and of
+      // the join table.
+      let rowCompiles;
+
+      beforeEach(async () => {
+        const client = knex.client;
+        const queryCompiler = client.queryCompiler;
+        rowCompiles = 0;
+        client.queryCompiler = function (...args) {
+          rowCompiles += args[0]._single.table === 'sql_cache_rows' ? 1 : 0;
+          return queryCompiler.apply(this, args);
+        };
+        await knex('sql_cache_pairs').delete();
+      });
+
+      // Inserts a row for each of the owners 1 to 3, and returns the rows.
+      async function insertRows(relation, toRow) {
+        const inserted = [];
+
+        for (const id of [1, 2, 3]) {
+          rowCompiles = 0;
+          inserted.push(await Related.relatedQuery(relation, knex).for(id).insert(toRow(id)));
+          expect(rowCompiles).to.equal(id === 1 ? 1 : 0);
+        }
+
+        return inserted;
+      }
+
+      it('HasManyRelation', async () => {
+        const rows = await insertRows('many', (id) => ({ name: `n${id}` }));
+
+        expect(await rowsOf(rows.map((row) => row.id))).to.eql([
+          { name: 'n1', num: 1, tags: null },
+          { name: 'n2', num: 2, tags: null },
+          { name: 'n3', num: 3, tags: null },
+        ]);
+
+        const owner = await Related.query(knex).findById(1);
+        rowCompiles = 0;
+        const row = await owner.$relatedQuery('many', knex).insert({ name: 'instance' });
+        expect(rowCompiles).to.equal(0);
+        expect(await rowsOf([row.id])).to.eql([{ name: 'instance', num: 1, tags: null }]);
+      });
+
+      it('BelongsToOneRelation', async () => {
+        const rows = await insertRows('one', (id) => ({ name: `n${id}`, tags: ['t'] }));
+
+        expect((await rowsOf(rows.map((row) => row.id))).map((row) => row.name)).to.eql([
+          'n1',
+          'n2',
+          'n3',
+        ]);
+        expect(await knex('sql_cache_items').orderBy('id').pluck('num')).to.eql(
+          rows.map((row) => row.id),
+        );
+      });
+
+      it('ManyToManyRelation, with an extra of the join table', async () => {
+        const rows = await insertRows('manyToMany', (id) => ({
+          name: `n${id}`,
+          extraName: `extra${id}`,
+        }));
+
+        expect((await rowsOf(rows.map((row) => row.id))).map((row) => row.name)).to.eql([
+          'n1',
+          'n2',
+          'n3',
+        ]);
+        expect(await knex('sql_cache_pairs').orderBy('a')).to.eql(
+          rows.map((row, i) => ({ a: i + 1, b: row.id, name: `extra${i + 1}` })),
+        );
+      });
+
+      it('a relation whose insert is a class of its own should not be cached', async () => {
+        const { HasManyRelation } = Model;
+
+        class OwnRelation extends HasManyRelation {
+          insert(builder, owner) {
+            const Operation = super.insert(builder, owner).constructor;
+            class OwnInsert extends Operation {}
+            return new OwnInsert('insert', { relation: this, owner });
+          }
+        }
+
+        class OwnRelated extends Related {
+          static get relationMappings() {
+            const { many } = super.relationMappings;
+            return { many: { ...many, relation: OwnRelation } };
+          }
+        }
+
+        for (const id of [1, 2]) {
+          rowCompiles = 0;
+          await OwnRelated.relatedQuery('many', knex).for(id).insert({ name: 'own' });
+          expect(rowCompiles).to.equal(1);
+        }
+      });
+    });
+
     it('an insert with a composite id should be cached', async () => {
       await expectRuns(
         async ([a, b]) => plain(await Pair.query(knex).insert({ a, b, name: 'p' })),
