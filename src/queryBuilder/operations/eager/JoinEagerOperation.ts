@@ -2,6 +2,7 @@ import { EagerOperation } from './EagerOperation';
 import { RelationJoiner } from '../../join/RelationJoiner';
 import { waitBeforeQuery } from '../../abortSignal';
 import { JoinedStaticHookArguments, hasStaticHook } from '../../StaticHookArguments';
+import { checkTableMetadata } from '../../../model/modelTableMetadata';
 import { asArray } from '../../../utils/objectUtils';
 import type { Model, OperationOptions, QueryBuilder } from '../types';
 import type { TableTree } from '../../join/TableTree';
@@ -52,6 +53,15 @@ class JoinEagerOperation extends EagerOperation {
       .setModifiers(this.buildFinalModifiers(builder))
       .setOptions(this.graphOptions)
       .setJoinOperations(this.joinOperations);
+  }
+
+  // The query selected the columns that its tables had when they were looked up.
+  onError(builder: QueryBuilder, error: unknown): never {
+    for (const { modelClass } of this.joiner!.tableTree?.nodes ?? []) {
+      checkTableMetadata(modelClass, builder, error);
+    }
+
+    throw error;
   }
 
   onRawResult(builder: QueryBuilder, rows: unknown): unknown {

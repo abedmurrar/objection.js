@@ -25,6 +25,11 @@ interface TableMetadata {
   columns: string[];
 }
 
+// The metadata with a column that the table doesn't have anymore, which the next
+// query that needs them looks up again. Until then, `tableMetadata()` returns
+// the old ones: `toKnexQuery()` needs some.
+const outdated = new WeakSet<object>();
+
 interface FetchTableMetadataOptions {
   parentBuilder?: QueryBuilder | null;
   knex?: Knex | null;
@@ -60,7 +65,7 @@ function fetchTableMetadata(
   let metadata: TableMetadata | Promise<TableMetadata> | null | undefined =
     modelClass.tableMetadata({ table });
 
-  if (!force && metadata) {
+  if (!force && metadata && !outdated.has(metadata)) {
     return Promise.resolve(metadata);
   }
 
@@ -86,7 +91,7 @@ function fetchTableMetadata(
     return (metadata as Promise<TableMetadata>).catch(() =>
       fetchTableMetadata(modelClass, { parentBuilder, knex, table }),
     );
-  } else if (!force && metadata) {
+  } else if (!force && metadata && !outdated.has(metadata)) {
     return Promise.resolve(metadata);
   } else {
     const builder = modelClass.query(knex).childQueryOf(parentBuilder);
@@ -110,6 +115,8 @@ function fetchTableMetadata(
   }
 }
 
+type MySqlKnex = Parameters<typeof invisibleMySqlColumns>[0];
+
 // The columns of `columnInfo()` without the INVISIBLE ones of MySQL and
 // MariaDB, which `select *` leaves out. The names of `columnInfo()` went
 // through the `postProcessResponse` of the knex config, so each is compared
@@ -119,18 +126,54 @@ async function visibleColumns(
   table: string,
   columns: string[],
 ): Promise<string[]> {
-  const knex = builder.knex() as unknown as Parameters<typeof invisibleMySqlColumns>[0];
+  const knex = builder.knex() as unknown as MySqlKnex;
   const invisible = await invisibleMySqlColumns(knex, table.split('.').at(-1)!);
 
   if (invisible.size === 0) {
     return columns;
   }
 
-  const client = knex.client!;
-  const databaseName = (column: string): string =>
-    client.customWrapIdentifier ? client.customWrapIdentifier(column, (value) => value) : column;
+  return columns.filter((column) => !invisible.has(databaseName(knex, column)));
+}
 
-  return columns.filter((column) => !invisible.has(databaseName(column)));
+function databaseName(knex: MySqlKnex, column: string): string {
+  const client = knex.client!;
+  return client.customWrapIdentifier
+    ? client.customWrapIdentifier(column, (value) => value)
+    : column;
+}
+
+// Called when a query that selected the columns of the metadata failed. If the
+// table doesn't have one of them anymore, because a migration dropped or renamed
+// it, the next query looks them up again. Not for a column that isn't one of
+// them, like a wrong one in `where()`, which would fail again.
+function checkTableMetadata(modelClass: ModelClass, builder: QueryBuilder, error: unknown): void {
+  const message = unknownColumnMessage(error);
+
+  if (message === null) {
+    return;
+  }
+
+  // Not `modelClass.tableMetadata()`, which can be the app's own.
+  const metadata = tableMetadata(modelClass, { table: builder.tableNameFor(modelClass) });
+  const knex = builder.knex() as unknown as MySqlKnex;
+
+  if (metadata?.columns.some((column) => message.includes(databaseName(knex, column)))) {
+    outdated.add(metadata);
+  }
+}
+
+// The message of the database for a column that doesn't exist, which has its
+// name, or `null` for any other error.
+function unknownColumnMessage(error: unknown): string | null {
+  const { nativeError = error } = Object(error) as { nativeError?: unknown };
+  const { errno, code, message } = Object(nativeError) as Record<string, unknown>;
+  // knex puts the SQL before the message of the database: `select ... - no such
+  // column: a`.
+  const text = String(message).split(' - ').at(-1)!;
+
+  // MySQL and MariaDB, PostgreSQL, and SQLite.
+  return errno === 1054 || code === '42703' || text.includes('no such column') ? text : null;
 }
 
 function tableMetadata(
@@ -152,5 +195,5 @@ function tableMetadata(
   }
 }
 
-export { fetchTableMetadata, tableMetadata, shareTableMetadata };
+export { fetchTableMetadata, tableMetadata, shareTableMetadata, checkTableMetadata };
 export type { TableMetadata, FetchTableMetadataOptions, TableMetadataOptions };

@@ -1269,6 +1269,8 @@ The columns are those that `select *` returns. On MySQL 8.0.23+ and MariaDB 10.3
 
 Most of the time objection doesn't need this metadata, but some methods like [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) do. This method is called by objection when the metadata is needed. The result is cached and after the first call the cached promise is returned and no queries are executed.
 
+A migration can drop or rename a column while the app runs. The next `withGraphJoined()` query of the table then fails, because it selects a column that's gone, and since 5.18 the one after it looks the columns up again. Before, they all failed until the process restarted. A column that a migration adds is in the results after a restart, or after `fetchTableMetadata({ force: true })`.
+
 Because objection uses this on demand, the first query that needs this information can have unpredicable performance. If that's a problem, you can call this method for each of your models during your app's startup.
 
 If you've implemented [tableMetadata](/api/model/static-methods.html#static-tablemetadata) method to return a custom metadata object, this method doesn't execute database queries, but returns `Promise.resolve(this.tableMetadata())` instead.

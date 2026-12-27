@@ -157,6 +157,66 @@ module.exports = (session) => {
       expect(queries).to.have.length(perFetch);
     });
 
+    describe('a column that is dropped while the app runs', () => {
+      class Item extends Model {
+        static tableName = 'metadata_item';
+      }
+
+      class Box extends Model {
+        static tableName = 'metadata_box';
+        static relationMappings = {
+          items: {
+            relation: Model.HasManyRelation,
+            modelClass: Item,
+            join: { from: 'metadata_box.id', to: 'metadata_item.box_id' },
+          },
+        };
+      }
+
+      const dropTables = () =>
+        session.knex.schema.dropTableIfExists('metadata_item').dropTableIfExists('metadata_box');
+      const boxes = () => Box.query(knex).withGraphJoined('items');
+
+      before(async () => {
+        await dropTables();
+        await session.knex.schema
+          .createTable('metadata_box', (table) => {
+            table.integer('id').primary();
+          })
+          .createTable('metadata_item', (table) => {
+            table.integer('id').primary();
+            table.integer('box_id');
+            table.string('note');
+          });
+        await session.knex('metadata_box').insert({ id: 1 });
+        await session.knex('metadata_item').insert({ id: 2, box_id: 1, note: 'a' });
+      });
+
+      after(dropTables);
+
+      it('should look the columns up again after withGraphJoined() failed', async () => {
+        expect((await boxes())[0].items[0].toJSON()).to.eql({ id: 2, box_id: 1, note: 'a' });
+
+        // A column that the table never had doesn't make it look again.
+        queries = [];
+        for (let i = 0; i < 2; ++i) {
+          const [{ reason }] = await Promise.allSettled([boxes().where('items.wrong', 1)]);
+          expect(reason.message).to.contain('wrong');
+        }
+        expect(queries).to.have.length(2);
+
+        await session.knex.schema.alterTable('metadata_item', (table) => table.dropColumn('note'));
+
+        const [{ reason }] = await Promise.allSettled([boxes()]);
+        expect(reason.message).to.contain('note');
+
+        queries = [];
+        expect((await boxes())[0].items[0].toJSON()).to.eql({ id: 2, box_id: 1 });
+        // The columns of the one table, and the query.
+        expect(queries).to.have.length(perFetch + 1);
+      });
+    });
+
     it('should share the metadata of a class with the classes bound from it', async () => {
       // Bound to another knex instance than Table1, and fetched through it.
       const OtherBoundTable1 = UnboundTable1.bindKnex(session.knex);
