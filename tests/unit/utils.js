@@ -394,6 +394,27 @@ describe('utils', () => {
       expect(jsonEquals({ a: 1, b: 2, c: 3 }, { a: 1, b: 2 })).to.equal(false);
     });
 
+    it('should compare the value of an object that has no keys', () => {
+      class OtherDate extends Date {}
+      const self = { toJSON: () => self };
+      const url = 'https://example.com/a';
+
+      expect(jsonEquals(new Date(1), new OtherDate(1))).to.equal(true);
+      expect(jsonEquals(new Date(1), new OtherDate(2))).to.equal(false);
+      expect(jsonEquals(new OtherDate(1), new OtherDate(2))).to.equal(false);
+      expect(jsonEquals(new Date(1), {})).to.equal(false);
+      expect(jsonEquals(Buffer.from('a'), Buffer.from('a'))).to.equal(true);
+      expect(jsonEquals(Buffer.from('a'), Buffer.from('b'))).to.equal(false);
+      expect(jsonEquals(Buffer.alloc(0), {})).to.equal(false);
+      expect(jsonEquals(new URL(url), new URL(url))).to.equal(true);
+      expect(jsonEquals(new URL(url), new URL('https://example.com/b'))).to.equal(false);
+      expect(jsonEquals({}, new URL(url))).to.equal(false);
+      expect(jsonEquals({ a: 1 }, { toJSON: () => ({ a: 1 }) })).to.equal(true);
+      expect(jsonEquals(self, self)).to.equal(true);
+      expect(jsonEquals(self, { toJSON: () => self })).to.equal(true);
+      expect(jsonEquals(self, { a: 1 })).to.equal(false);
+    });
+
     it('should work with nested stuff', () => {
       expect(
         jsonEquals(
