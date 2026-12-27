@@ -25,12 +25,20 @@ type InsertedId = number | bigint | string;
 
 // `@@auto_increment_increment` for each MySQL knex instance, keyed by the knex config,
 // which transactions share with the knex they were started from. `CHANGES` on a
-// Galera cluster.
+// Galera cluster, and `PER_CONNECTION` on a member of a MySQL group.
 const autoIncrementIncrements = new WeakMap<object, number>();
 
 // A Galera cluster sets `@@auto_increment_increment` to its number of nodes, and
 // again whenever a node joins or leaves (`wsrep_auto_increment_control`).
 const CHANGES = 0;
+
+// MySQL's Group Replication sets the global `@@auto_increment_increment` to 7
+// when a running group is switched to multi-primary mode, and back to 1. Open
+// connections keep the value they started with, so a pool can have both kinds.
+const PER_CONNECTION = -1;
+
+// `@@auto_increment_increment` of the connections to a member of a MySQL group.
+const connectionIncrements = new WeakMap<object, number>();
 
 // Whether a column of a table is `AUTO_INCREMENT`, for each MySQL knex instance
 // like `autoIncrementIncrements`, keyed by the table and the column.
@@ -239,7 +247,8 @@ class InsertOperation extends QueryBuilderOperation {
   // `@@auto_increment_increment`.
   // Only queries `@@auto_increment_increment` once per knex instance, and
   // returns synchronously after that. On a Galera cluster, where it changes, it
-  // queries it for every insert, or lets MariaDB return the ids.
+  // queries it for every insert, or lets MariaDB return the ids. On a member of a
+  // MySQL group, it queries it once per connection.
   prepareMySqlBatchInsert(builder: QueryBuilder): void | Promise<void> {
     const withId = this.models.filter((model) => model.$hasId()).length;
 
@@ -272,26 +281,47 @@ class InsertOperation extends QueryBuilderOperation {
       return;
     }
 
+    if (increment === PER_CONNECTION) {
+      this.readIncrementOfConnection(builder);
+      return;
+    }
+
     if (increment !== undefined && increment !== CHANGES) {
       this.autoIncrementIncrement = increment;
       return;
     }
 
-    // MySQL has no `wsrep_on`, and then returns no row for it.
-    return knex
-      .raw("show variables where `Variable_name` in ('auto_increment_increment', 'wsrep_on')")
-      .then(([rows]: any) => {
-        // Not by the names of the columns, which the `postProcessResponse` of
-        // the knex config can change.
-        const variables = new Map<string, string>(
-          rows.map((row: object) => Object.values(row) as [string, string]),
-        );
-        const increment = Number(variables.get('auto_increment_increment'));
-        const changes = variables.get('wsrep_on') === 'ON';
+    return readServerVariables(knex).then((variables) => {
+      if (variables.get('group_replication_group_name')) {
+        autoIncrementIncrements.set(knex.client.config, PER_CONNECTION);
+        this.readIncrementOfConnection(builder);
+        return;
+      }
 
-        autoIncrementIncrements.set(knex.client.config, changes ? CHANGES : increment);
-        this.autoIncrementIncrement = increment;
-      });
+      const increment = Number(variables.get('auto_increment_increment'));
+      const changes = variables.get('wsrep_on') === 'ON';
+
+      autoIncrementIncrements.set(knex.client.config, changes ? CHANGES : increment);
+      this.autoIncrementIncrement = increment;
+    });
+  }
+
+  // Reads `@@auto_increment_increment` of the connection that the insert runs on,
+  // just before it, unless an earlier insert has read it.
+  readIncrementOfConnection(builder: QueryBuilder): void {
+    const knex = builder.knex();
+
+    builder._onConnection = async (connection) => {
+      let increment = connectionIncrements.get(connection);
+
+      if (increment === undefined) {
+        const variables = await readServerVariables(knex, connection);
+        increment = Number(variables.get('auto_increment_increment'));
+        connectionIncrements.set(connection, increment);
+      }
+
+      this.autoIncrementIncrement = increment;
+    };
   }
 
   // MySQL reports the id of the existing row for `insert().onConflict().merge()`
@@ -568,6 +598,26 @@ class InsertOperation extends QueryBuilderOperation {
 
     return clone;
   }
+}
+
+// The variables of a MySQL or MariaDB server that tell how far apart the ids of
+// a batch insert are, by their names. MySQL returns no row for `wsrep_on`, and
+// only a server with the Group Replication plugin has the name of a group, which
+// is empty until it's set.
+async function readServerVariables(knex: any, connection?: object): Promise<Map<string, string>> {
+  const query = knex.raw(
+    "show variables where `Variable_name` in ('auto_increment_increment', 'wsrep_on', 'group_replication_group_name')",
+  );
+
+  if (connection !== undefined) {
+    query.connection(connection);
+  }
+
+  const [rows] = await query;
+
+  // Not by the names of the columns, which the `postProcessResponse` of the knex
+  // config can change.
+  return new Map(rows.map((row: object) => Object.values(row) as [string, string]));
 }
 
 // The id property that MySQL's insert id belongs to, for models with a

@@ -1,29 +1,34 @@
-name: galera
+name: cluster-ids
 
-# Checks the ids of batch inserts on a real Galera cluster of MariaDB nodes that
-# join and leave (scripts/check-galera.js). The databases of the other tests are
-# single servers.
+# Checks the ids of batch inserts on real clusters that change while an app runs
+# (scripts/check-cluster-ids.js): a Galera cluster of MariaDB nodes that join and
+# leave, and a MySQL group that is switched to multi-primary mode and back. The
+# databases of the other tests are single servers.
 #
 # Runs when the code of the inserts or this check changes, from the Actions tab,
 # or:
 #
-#   gh workflow run galera --ref my-branch
+#   gh workflow run cluster-ids --ref my-branch
 
 on:
   workflow_dispatch:
   pull_request:
     paths:
-      - .github/workflows/galera.yml
-      - scripts/check-galera.js
+      - .github/workflows/cluster-ids.yml
+      - scripts/check-cluster-ids.js
       - src/queryBuilder/operations/InsertOperation.ts
 
 permissions:
   contents: read
 
 jobs:
-  galera:
+  cluster-ids:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cluster: [galera, group]
 
     steps:
       - uses: actions/checkout@v7
@@ -46,4 +51,4 @@ jobs:
         # bash with pipefail, so that a failure isn't hidden by tee.
         shell: bash
         run: |
-          node scripts/check-galera.js --old "$RUNNER_TEMP/old/node_modules/@abedmurrar/objection" | tee -a "$GITHUB_STEP_SUMMARY"
+          node scripts/check-cluster-ids.js --cluster ${{ matrix.cluster }} --old "$RUNNER_TEMP/old/node_modules/@abedmurrar/objection" | tee -a "$GITHUB_STEP_SUMMARY"
