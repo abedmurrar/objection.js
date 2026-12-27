@@ -7,7 +7,6 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Fixes
 
 - [signal()](/api/query-builder/other-methods.md#signal) stops a query that waits for a connection. The abort was only noticed once the query had one, so with every connection of the pool in use, the query waited on, and rejected with knex's "Timeout acquiring a connection" instead of the signal's reason. On SQLite it even ran before it rejected.
-- An aborted `withGraphJoined()` query no longer rejects other queries. The first query that needs the columns of a table looks them up for all, and aborting it with [signal()](/api/query-builder/other-methods.md#signal) rejected every query that waited for them.
 
 ## 5.17.0 (2026-12-27)
 
