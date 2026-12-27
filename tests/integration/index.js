@@ -57,12 +57,19 @@ function mariaDbConfig(name, version, port) {
 // Makes a query fail when its connection still runs another one, as pg 9 will.
 // pg 8 lets it wait, and only warns, once per process, when a third one comes.
 // In pipeline mode, a connection takes several queries at once.
+//
+// A `ROLLBACK` may wait: knex sends it as soon as the callback of a transaction
+// rejects, also while a query runs that the callback didn't wait for, like the
+// others of a `Promise.all()`. Without it, the connection would go back to the
+// pool with the transaction open.
 function rejectQueriesAtOnce(conn) {
   const { query } = conn;
 
   conn.query = function (...args) {
-    if (!this.pipeline && (this._activeQuery || this._queryQueue.length > 0)) {
-      const text = typeof args[0] === 'string' ? args[0] : args[0].text;
+    const text = typeof args[0] === 'string' ? args[0] : args[0].text;
+    const isBusy = !this.pipeline && (this._activeQuery || this._queryQueue.length > 0);
+
+    if (isBusy && !/^rollback\b/i.test(text)) {
       throw new Error(`the connection still runs a query, and pg 9 would reject this one: ${text}`);
     }
 

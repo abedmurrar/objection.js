@@ -573,6 +573,8 @@ module.exports = (session) => {
     });
 
     it('should skip queries after rollback', (done) => {
+      const error = new Error('one of the queries');
+
       transaction(Model1, (Model1) => {
         return Model1.query()
           .insert({ model1Prop1: '123' })
@@ -580,14 +582,15 @@ module.exports = (session) => {
             return Promise.all(
               Array.from({ length: 2 }, (v, i) => i).map((i) => {
                 if (i === 1) {
-                  throw new Error();
+                  throw error;
                 }
                 return Model1.query().insert({ model1Prop1: i.toString() }).then();
               }),
             );
           });
       })
-        .catch(() => {
+        .catch((err) => {
+          expect(err).to.be(error);
           return sleep(5).then(() => {
             return session.knex('Model1');
           });
