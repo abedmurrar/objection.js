@@ -8,6 +8,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - On PostgreSQL, a transaction rejects when the database rolled it back instead of committing it. That happens after a query in it failed and the callback caught the error: PostgreSQL saves nothing then, and doesn't call that an error, so `Model.transaction()` resolved and the rows were gone. The new error has the one of the query as its `cause`. To go on after an error, run the query in a nested transaction, see [Going on after a query that failed](/guide/transactions.md#going-on-after-a-query-that-failed).
 
+### Fixes
+
+- [cursorPage()](/api/query-builder/other-methods.md#cursorpage) rejects a cursor of a query with other sort columns, as its docs say. It only compared how many columns there were, so a cursor of `orderBy('title')` that was sent after the order had changed to `orderBy('releaseYear')` compared the title with the year, and the page started at a wrong row, without an error. A cursor has a short hash of its columns now. Cursors from before still work.
+
 ## 5.17.0 (2026-12-27)
 
 ### Security
