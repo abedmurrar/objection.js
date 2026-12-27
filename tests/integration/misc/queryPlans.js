@@ -157,7 +157,7 @@ module.exports = (session) => {
 
     // The base tables that a statement reads in full.
     async function fullScansOf(sql, bindings) {
-      const [plan] = await knex.raw(`explain ${sql}`, bindings);
+      const [plan] = await knex.raw(`explain format=traditional ${sql}`, bindings);
 
       return plan
         .filter(

@@ -58,12 +58,12 @@ module.exports = (session) => {
     // statement.
     async function possibleKeys(builder) {
       const { sql, bindings } = builder.toKnexQuery().toSQL().toNative();
-      const [text] = await knex.raw(`explain ${sql}`, bindings);
+      const [text] = await knex.raw(`explain format=traditional ${sql}`, bindings);
 
       const connection = await knex.client.acquireConnection();
       try {
         const prepared = await new Promise((resolve, reject) => {
-          connection.execute(`explain ${sql}`, bindings, (err, rows) =>
+          connection.execute(`explain format=traditional ${sql}`, bindings, (err, rows) =>
             err ? reject(err) : resolve(rows),
           );
         });

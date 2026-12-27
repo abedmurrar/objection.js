@@ -1,6 +1,6 @@
 # MySQL
 
-Objection 3.1.5 treated a lot of features as postgres-only. On MySQL 8.0.17 or newer (tested on 8.4 with `mysql2`), the fork supports them too. MySQL 5.7 and older, which reached their end of life, aren't supported.
+Objection 3.1.5 treated a lot of features as postgres-only. On MySQL 8.0.17 or newer (tested on 8.4, 9.7 and 26.10 with `mysql2`), the fork supports them too. MySQL 5.7 and older, which reached their end of life, aren't supported.
 
 ## JSON field expressions
 
@@ -487,6 +487,70 @@ What breaks or changes, checked with knex 3.3.0 and mysql2 3.24:
 - **`knex.destroy()` doesn't end the pool.** End it yourself with `pool.end()`.
 - **`connection` and `connectionPool` can't be used together.** knex throws: `'connectionPool' and 'connection' are mutually exclusive`.
 - **knex 3.3.0 or newer is required.**
+
+## MySQL 9.6 and newer
+
+The integration tests run on MySQL 8.4, on 9.7, the long-term release after it, and on 26.10: since July 2026, MySQL [numbers its versions by year and month](https://blogs.oracle.com/mysql/a-more-predictable-mysql-release-model-calendar-versions-lts-and-innovation). An upgrade changes two things for an app.
+
+### Foreign keys on MySQL 9.6 and newer
+
+Since 9.6 the server checks foreign keys itself, [where InnoDB did it before](https://dev.mysql.com/doc/relnotes/mysql/9.7/en/news-9-6-0.html). On 9.7.4 and 26.10.0, it then stores a row whose parent doesn't exist when both are true:
+
+- an index, unique or not, starts with the column of the foreign key and has more columns, and
+- one of those other columns is `NULL` in the new row.
+
+An index like `(movieId, deletedAt)` of a table with [soft deletes](/recipes/soft-deletes.md) is such an index: every row that isn't deleted has a `NULL` in it.
+
+```sql
+create table reviews (
+  id int primary key,
+  movieId int,
+  deletedAt datetime,
+  index (movieId, deletedAt),
+  foreign key (movieId) references movies (id)
+);
+
+-- There is no movie 99. MySQL 8.4 rejects the row with error 1452, 9.7.4 stores it.
+insert into reviews (id, movieId) values (1, 99);
+```
+
+An update that sets `movieId` to a missing movie is stored too. A second index on `movieId` alone isn't a sure way out: in our tests the server checked the key with it next to a normal index, but not next to a unique one. Deleting a movie that has such reviews is still rejected, or cascades. objection sends the same SQL on every version, so this happens with any library.
+
+Start the server with [`innodb_native_foreign_keys=ON`](https://dev.mysql.com/doc/relnotes/mysql/9.7/en/news-9-6-0.html) to let InnoDB check them as before: it rejects all of these rows. Where you can't set it, put the column that can be `NULL` first in the index, if your queries can use it in that order.
+
+This lists the foreign keys of a database with such an index, also on 8.4, before an upgrade:
+
+```sql
+select k.table_name, k.constraint_name, first.index_name,
+  group_concat(other.column_name order by other.seq_in_index) as nullable_columns
+from information_schema.key_column_usage k
+join information_schema.statistics first
+  on first.table_schema = k.table_schema and first.table_name = k.table_name
+  and first.column_name = k.column_name and first.seq_in_index = 1
+join information_schema.statistics other
+  on other.table_schema = first.table_schema and other.table_name = first.table_name
+  and other.index_name = first.index_name and other.seq_in_index > 1 and other.nullable = 'YES'
+where k.table_schema = database() and k.referenced_table_name is not null
+group by k.table_name, k.constraint_name, first.index_name;
+```
+
+And this finds the rows without a parent:
+
+```js
+const orphans = await Review.query()
+  .whereNotNull('movieId')
+  .whereNotExists(Review.relatedQuery('movie'));
+```
+
+### `fn.md5()` and `fn.sha1()` need a component
+
+MySQL 9.6 moved `MD5()` and `SHA1()` out of the server, so both helpers fail with `FUNCTION app.MD5 does not exist`. Use `fn.sha2(value, 256)`, or install the component once for each server:
+
+```sql
+install component 'file://component_classic_hashing';
+```
+
+MySQL doesn't take them in a generated column, a functional index or a `check` any more, [with the component either](https://bugs.mysql.com/bug.php?id=120948). Change those before the upgrade.
 
 ## Driver versions with security fixes
 

@@ -61,6 +61,14 @@ DATABASES=sqlite3 npm test
 
 The names are `sqlite3`, `mysql`, `mariadb10`, `mariadb11`, `mariadb13` and `postgres`. `mariadb10-mysql2` runs the tests with the `mysql2` driver on MariaDB 10.6, without a `version` in the knex config. It only runs when `DATABASES` names it.
 
+`mysql` is MySQL 8.4. CI also runs the integration tests on 9.7 and 26.10, which `MYSQL_VERSION` starts instead:
+
+```bash
+MYSQL_VERSION=9.7 docker compose up -d --wait mysql
+DATABASES=mysql node setup-test-db.js
+DATABASES=mysql npm test
+```
+
 `OBJECTION_TEST_SQL_CACHE=1` runs the integration tests with [`useSqlCache`](/api/model/static-properties.md#static-usesqlcache) on for every model, so their plain queries go through the SQL cache. CI runs them this way on Node.js 24 too.
 
 `tests/integration/misc/graphFuzz.js` writes random graphs with `insertGraph()` and `upsertGraph()` and checks the database after each one, also through models whose `$beforeInsert()`, `$beforeUpdate()` and static `beforeInsert()` and `beforeUpdate()` hooks set columns, through a custom query builder that hides rows from every find query and overrides `findById()`, and with `#delete` and `#unrelate` markers on single rows under random `noDelete` and `unrelate` options, with rows moved between owners. It runs 50 graphs per property (20 on SQLite). `GRAPH_FUZZ_RUNS=1000` runs more, and `GRAPH_FUZZ_SEED` changes the seed. A failure prints the seed and the smallest graph that fails.
