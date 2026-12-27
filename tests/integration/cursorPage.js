@@ -282,6 +282,47 @@ module.exports = (session) => {
       expect(queries[0].bindings).to.contain("x' or 1=1 --");
     });
 
+    it('should take a cursor of the same columns, written in another way', async () => {
+      const query = () => BoundItem.query().orderBy('score');
+      const all = await query();
+      const { next } = await query().cursorPage(5);
+      const ids = (rows) => rows.map((it) => [it.k1, it.k2]);
+      // The cursors until 5.17 were only the values.
+      const { v } = JSON.parse(Buffer.from(next, 'base64url').toString());
+      const old = Buffer.from(JSON.stringify(v)).toString('base64url');
+
+      const pages = [
+        await query().cursorPage(5, old),
+        await BoundItem.query().orderBy('cursor_page_items.score').cursorPage(5, next),
+        await BoundItem.query()
+          .orderBy([{ column: 'score', order: 'asc' }])
+          .cursorPage(5, next),
+      ];
+
+      const [second] = pages;
+      expect(second.results).to.have.length(5);
+      expect(second.results.every((it) => it.score >= all[4].score)).to.equal(true);
+
+      for (const page of pages) {
+        expect(ids(page.results)).to.eql(ids(second.results));
+      }
+    });
+
+    it('should read the rows before a cursor with the opposite order', async () => {
+      const order = (direction) =>
+        ['score', 'k1', 'k2'].map((column) => ({ column, order: direction }));
+      const first = await BoundItem.query().orderBy(order('asc')).cursorPage(5);
+      const before = await BoundItem.query().orderBy(order('desc')).cursorPage(10, first.next);
+
+      expect(before.next).to.equal(null);
+      expect(before.results.map((it) => [it.k1, it.k2])).to.eql(
+        first.results
+          .slice(0, 4)
+          .reverse()
+          .map((it) => [it.k1, it.k2]),
+      );
+    });
+
     it('should load relations with withGraphFetched() for the page only', async () => {
       const page = await BoundItem.query().withGraphFetched('tags').orderBy('score').cursorPage(4);
 
@@ -298,6 +339,7 @@ module.exports = (session) => {
         ['with characters outside base64url', 'abc$'],
         ['that is not JSON', Buffer.from('not json').toString('base64url')],
         ['that is not an array', Buffer.from('{"a":1}').toString('base64url')],
+        ['without values', Buffer.from('{"k":"abc","v":null}').toString('base64url')],
         ['with too few values', Buffer.from('[1]').toString('base64url')],
         ['with an object value', Buffer.from('["g0",{"a":1},"k00"]').toString('base64url')],
         ['with an array value', Buffer.from('["g0",[1],"k00"]').toString('base64url')],
@@ -337,6 +379,22 @@ module.exports = (session) => {
           expect(queries).to.have.length(0);
         });
       }
+
+      it('should reject a cursor of a query with as many other sort columns', async () => {
+        const page = await BoundItem.query().orderBy('score').cursorPage(5);
+        queries.length = 0;
+        let error = null;
+
+        try {
+          await BoundItem.query().orderBy('rating').cursorPage(5, page.next);
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.be.a(ValidationError);
+        expect(error.type).to.equal('InvalidCursor');
+        expect(queries).to.have.length(0);
+      });
 
       it('should reject a cursor of a query with other sort columns', async () => {
         const page = await BoundItem.query().orderBy('score').cursorPage(5);

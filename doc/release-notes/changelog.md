@@ -16,6 +16,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `upsertGraph()` takes an `updateBatchSize` option: how many rows of a table one update statement writes. An upsert that changes 70 rows of three tables took 2.4 ms instead of 8.2 ms on MySQL 8.4. The default stays 1, a statement per changed row, as a statement of many rows updates them in the database's order, which can break a unique key whose values move between rows. Rows whose own update could do more are still updated one at a time, like those of models with update hooks or of the optimistic lock plugin. See [the batch size of graph updates](/fork/mysql.md#the-batch-size-of-graph-updates).
 
+### Fixes
+
+- [cursorPage()](/api/query-builder/other-methods.md#cursorpage) rejects a cursor of a query with other sort columns, as its docs say. It only compared how many columns there were, so a cursor of `orderBy('title')` that was sent after the order had changed to `orderBy('releaseYear')` compared the title with the year, and the page started at a wrong row, without an error. A cursor has a short hash of its columns now. Cursors from before still work.
+
 ## 5.16.2 (2026-12-26)
 
 ### Security
