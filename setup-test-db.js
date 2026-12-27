@@ -49,6 +49,20 @@ async function setup() {
     await mysql.raw('GRANT ALL PRIVILEGES ON *.* TO objection');
     await mysql.raw('CREATE DATABASE objection_test');
 
+    // MySQL 9.6 moved MD5() and SHA1() to a component.
+    const [[{ version }]] = await mysql.raw('SELECT VERSION() AS version');
+    const urn = 'file://component_classic_hashing';
+
+    if (Number.parseFloat(version) >= 9.6) {
+      const [installed] = await mysql.raw('SELECT 1 FROM mysql.component WHERE component_urn = ?', [
+        urn,
+      ]);
+
+      if (installed.length === 0) {
+        await mysql.raw(`INSTALL COMPONENT '${urn}'`);
+      }
+    }
+
     await mysql.destroy();
   }
 

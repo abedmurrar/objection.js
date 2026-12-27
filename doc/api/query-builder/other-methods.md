@@ -46,12 +46,14 @@ Resolves to the plan of the query: the rows of the database's `EXPLAIN` of the q
 
 | Database   | SQL                                           | `format`                        |
 | ---------- | --------------------------------------------- | ------------------------------- |
-| MySQL      | `EXPLAIN`, `EXPLAIN ANALYZE` (8.0.18+)        | `tree`, `json`, `traditional`   |
+| MySQL      | `EXPLAIN`, `EXPLAIN ANALYZE` (8.0.18+)        | `traditional` (default), `tree`, `json` |
 | MariaDB    | `EXPLAIN`, `ANALYZE`                          | `json`                          |
 | PostgreSQL | `EXPLAIN (ANALYZE, FORMAT ...)`               | `text`, `json`, `yaml`, `xml`   |
 | SQLite     | `EXPLAIN QUERY PLAN`                          | none                            |
 
 `analyze: true` runs the query and adds what happened, like the rows read and the time. It only takes selects, because it would run a write. Other formats and options throw, and only the names in the table reach the SQL.
+
+On MySQL, the plan is one row per table on every version, with columns like `table`, `type` and `key`. A plain `EXPLAIN` in the `mysql` client prints a tree since MySQL 9.5; pass `format: 'tree'` for that.
 
 ```js
 // EXPLAIN FORMAT=TREE select `movies`.* from `movies` where `releaseYear` = ?

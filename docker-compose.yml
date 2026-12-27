@@ -8,7 +8,8 @@ services:
     environment:
       - POSTGRES_HOST_AUTH_METHOD=trust
   mysql:
-    image: 'mysql:8.4'
+    # The tests also run on 9.7 and 26.10: `MYSQL_VERSION=9.7 docker compose up`.
+    image: 'mysql:${MYSQL_VERSION:-8.4}'
     container_name: 'objection_mysql'
     ports:
       - '3306:3306'

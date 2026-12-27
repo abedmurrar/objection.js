@@ -303,6 +303,7 @@ await knex.schema.dropView('active_reviews');
 
 - Raw SQL and `knex('reviews')` see the deleted rows, unless they read [a view](#with-a-view-instead).
 - The table keeps growing. Hard delete old rows with a scheduled job, and index `deletedAt` for it.
+- On MySQL 9.7, an index like `(movieId, deletedAt)` turns off the foreign key of `movieId` for the rows that aren't deleted. See [Foreign keys on MySQL 9.6 and newer](/fork/mysql.md#foreign-keys-on-mysql-9-6-and-newer).
 - When a person asks for their data to be erased, hiding it isn't enough.
 - When you only need a history, copying the row to an archive table before a real delete keeps the queries simple.
 

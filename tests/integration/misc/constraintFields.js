@@ -148,7 +148,9 @@ module.exports = (session) => {
         this.skip();
       }
 
-      const err = await rejection(User.query(knex).insert({ id: 2, orgId: 99 }));
+      // With a handle, because MySQL 9.7 and 26.10 accept the row without one:
+      // see "Foreign keys on MySQL 9.6 and newer" in doc/fork/mysql.md.
+      const err = await rejection(User.query(knex).insert({ id: 2, orgId: 99, handle: 'grace' }));
 
       expect(err.data).to.eql({
         orgId: [

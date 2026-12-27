@@ -63,6 +63,41 @@ jobs:
         if: matrix.node-version == '24.x'
         run: node bench/stress-graph-writes.js --rounds 5
 
+  newer-mysql:
+    # The integration tests on the versions of MySQL after 8.4: the LTS one and
+    # the newest innovation release.
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        mysql: ['9.7', '26.10']
+
+    env:
+      MYSQL_VERSION: ${{ matrix.mysql }}
+      DATABASES: mysql
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      - run: npm ci
+
+      - run: docker compose up -d --wait mysql
+
+      - run: node setup-test-db.js
+
+      - name: Run the integration tests
+        run: npx mocha --slow 10 --timeout 15000 tests/integration/index.js
+
+      - name: Run them with the SQL cache and prepared statements
+        run: npx mocha --slow 10 --timeout 15000 tests/integration/index.js
+        env:
+          OBJECTION_TEST_SQL_CACHE: '1'
+          OBJECTION_TEST_PREPARED_STATEMENTS: '1'
+
   example-movies:
     # examples/movies against this checkout: packed and installed the way an
     # app installs the package from npm, on the example's own MySQL.
