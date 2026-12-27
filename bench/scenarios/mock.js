@@ -100,6 +100,21 @@ module.exports = {
     return () => Person.query().findById(1);
   },
 
+  // The first page isn't full, so its rows tell the total.
+  'execute: page() of 10 with 7 rows': async (objection) => {
+    const { Person } = defineModels(objection);
+    bind(objection, { Person }, { personCount: 7 });
+
+    return () => Person.query().where('age', '>', 20).orderBy('id').page(0, 10);
+  },
+
+  'execute: page() of 7 with 7 rows, counted': async (objection) => {
+    const { Person } = defineModels(objection);
+    bind(objection, { Person }, { personCount: 7 });
+
+    return () => Person.query().where('age', '>', 20).orderBy('id').page(0, 7);
+  },
+
   'execute: insert 1 row': async (objection) => {
     const { Person } = defineModels(objection);
     bind(objection, { Person });
