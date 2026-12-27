@@ -7,7 +7,7 @@ const { Model, ref } = require('../../../');
 module.exports = (session) => {
   describe('Model.useSqlCache with joined relations', () => {
     const knex = session.knex;
-    const TABLES = ['scjCast', 'scjReview', 'scjMovie', 'scjPerson'];
+    const TABLES = ['scjCast', 'scjReview', 'scjMovie', 'scjPerson', 'scjNote'];
     let compiles;
     let queries;
     let restoreCompiler;
@@ -84,8 +84,6 @@ module.exports = (session) => {
         table.integer('id').primary();
         table.string('title');
         table.integer('directorId');
-        // Names that look like a part of a key.
-        table.integer('ref:id');
       });
       await knex.schema.createTable('scjReview', (table) => {
         table.integer('id').primary();
@@ -98,6 +96,11 @@ module.exports = (session) => {
         table.integer('personId');
         table.string('role');
       });
+      await knex.schema.createTable('scjNote', (table) => {
+        table.integer('id').primary();
+        // In a key, it must not look like `ref('id')`.
+        table.integer('ref:id');
+      });
 
       const ids = [1, 2, 3, 4];
       await knex('scjPerson').insert(ids.map((id) => ({ id, name: `p${id}` })));
@@ -106,9 +109,9 @@ module.exports = (session) => {
           id,
           title: `m${id}`,
           directorId: id === 4 ? null : id,
-          'ref:id': id * 10,
         })),
       );
+      await knex('scjNote').insert(ids.map((id) => ({ id, 'ref:id': id * 10 })));
       await knex('scjReview').insert(
         Array.from({ length: 9 }, (_, i) => ({
           id: i + 1,
@@ -170,7 +173,8 @@ module.exports = (session) => {
       }
 
       expect(expected.some(({ rows }) => rows !== '[]')).to.be(true);
-      // Looks the columns of the tables up.
+      // Also looks up the columns of the tables.
+      queries = [];
       await build(Movie.query(knex), values[0]);
       compiles = 0;
 
@@ -288,12 +292,16 @@ module.exports = (session) => {
     });
 
     it('does not take a column for a reference', async () => {
-      const Movie = defineModels(true);
+      class Note extends Model {
+        static tableName = 'scjNote';
+        static useSqlCache = true;
+      }
 
       for (let run = 0; run < 2; ++run) {
-        const [column] = await Movie.query(knex).select('ref:id as x').where('title', 'm2');
-        const [reference] = await Movie.query(knex).select(ref('id').as('x')).where('title', 'm2');
-        const byColumn = await Movie.query(knex).select('id').whereComposite('ref:id', 20);
+        const find = () => Note.query(knex).where('id', 2);
+        const [column] = await find().select('ref:id as x');
+        const [reference] = await find().select(ref('id').as('x'));
+        const byColumn = await Note.query(knex).select('id').whereComposite('ref:id', 20);
 
         expect([column.x, reference.x, byColumn[0].id]).to.eql([20, 2, 2]);
       }
