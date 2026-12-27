@@ -63,6 +63,8 @@ Known and left as they are, the same as upstream:
 
 - A custom query builder method or a modifier that reads `tableRefFor()` right after the static `relatedQuery()` gets the table name, not the alias, because the alias depends on the later `for()` or on its use as a subquery. `ref(column).model(ModelClass)` resolves the alias when the query is built (documented in #264).
 - `upsertGraph()` counts as a find query, so `$afterFind` runs on its results.
+- A JSON column that holds the string `"1"` is read as the number 1 by a model, on the databases whose driver parses JSON: the model parses the string again, since it can't know whether the driver did.
+- The `sqlite3` driver stores a `BigInt` as `NULL`, without an error.
 - Deleting related rows of a many-to-many relation leaves the join rows to the cascades of the database.
 
 Decided on 2026-12-26: `whereJsonObject()` on MySQL and MariaDB keeps finding objects with more keys. knex compiles `json_contains(column, value)`, so `{ year: 2005 }` finds `{"year":2005,"lang":"fr"}`, which PostgreSQL and SQLite don't. Code can rely on it, and the [find methods](doc/api/query-builder/find-methods.md) page says so.
