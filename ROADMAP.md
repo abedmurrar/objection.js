@@ -22,6 +22,8 @@ The items of the ninth roadmap come from: running the integration tests on versi
 
 The items of the tenth roadmap come from that comparison with 5.19.2, in which other ORMs are faster at the small writes (optimizations 17 and 18).
 
+The items of the eleventh roadmap come from the security bug of `usePreparedStatements` that 5.19.3 fixed. Reading the drivers for more of the kind gave fixes 50 and 51 and tests 13, and the same question for the rest of objection gave tests 14. The queries that the SQL cache still doesn't take gave optimizations 19 and 20.
+
 ## Rules for every item
 
 - **One item, one pull request.** A change to `src/` gets a release when it merges: a patch for a fix or a speed-up, a minor for a feature.
@@ -47,7 +49,7 @@ Shipped on 2026-12-25: cancelling queries with an `AbortSignal`, `signal()` in 5
 
 ## Fixes
 
-Fixes 1 to 49 shipped; see the changelog. Fix 49, the rows of `explain()` on MySQL 9.5 and newer, shipped in 5.19.2 (#430). Fixes 22 to 25 came from the knex issues opened since the last check that pass through objection, and shipped in 5.14.1 (#365 to #368): the `nulls` of `orderBy()`, named bindings of raw SQL, empty `havingIn()` lists, and a `?` in a name with older MySQL drivers. Fixes 26 to 28 came from the rows of the database checks that hadn't shipped, and shipped in 5.16.0 (#375 to #377): `whereJsonObject()`, `whereLike()` and `fn.now(precision)` on SQLite. Fix 29, a `?` in a name on PostgreSQL, was found by Tests 1 and shipped in 5.15.1 (#374); [knex #6632](https://github.com/knex/knex/issues/6632) is knex's open issue about a `?` in a name. Shipped in 5.16.2: fix 30, an object as a value with older MySQL drivers (#387), fix 32, the rows without a value in `cursorPage()` (#390), fix 33, JSON values that passed for models (#391), and fix 34, relation expressions that got past `allowGraph()` (#394 and #396): two found by reading the code, and an alias of another relation by a test with random requests. Shipped in 5.17.0: fix 31, a join whose conditions are empty (#388), fix 35, a commit that fails (#399), and fix 36, a stream closed while it waits for a connection (#400). Shipped in 5.18.0: fix 37, a commit that PostgreSQL turns into a rollback (#403), fix 38, `whereJsonPath()` with null (#405), fix 39, a cursor of another order (#402), fix 40, `signal()` while a query waits for a connection (#404), fix 41, a column lookup that failed for the queries that waited for it (#406), fix 42, a question to a MariaDB server that failed and was taken as answered (#408), which showed in the CI log of fix 40, fix 43, the ids of a batch insert after a Galera cluster changed size (#409), and fix 44, `withGraphJoined()` after a migration dropped a column (#410). Fixes 43 and 44 came from reading what objection remembers about the server and the tables. Shipped in 5.18.1: fix 45, transactions that run again after a write conflict (#411), and fix 46, the ids of a batch insert after a MySQL group changed its mode (#414). On a real MySQL 8.4 group, 34 of 80 models got a wrong id after the switch, and 16 of 40 children were saved below the wrong parent. Shipped in 5.18.2: fix 47, a `stream()` that gave its connection back twice, or before the server had answered (#416), and fix 48, a `stream()` that waited forever when its connection was lost (#418).
+Fixes 1 to 51 shipped; see the changelog. Fixes 50 and 51 are of `usePreparedStatements`: the rows on a connection with a `typeCast` and of `FLOAT` columns, and a server at its `max_prepared_stmt_count` (tests 13). Fix 49, the rows of `explain()` on MySQL 9.5 and newer, shipped in 5.19.2 (#430). Fixes 22 to 25 came from the knex issues opened since the last check that pass through objection, and shipped in 5.14.1 (#365 to #368): the `nulls` of `orderBy()`, named bindings of raw SQL, empty `havingIn()` lists, and a `?` in a name with older MySQL drivers. Fixes 26 to 28 came from the rows of the database checks that hadn't shipped, and shipped in 5.16.0 (#375 to #377): `whereJsonObject()`, `whereLike()` and `fn.now(precision)` on SQLite. Fix 29, a `?` in a name on PostgreSQL, was found by Tests 1 and shipped in 5.15.1 (#374); [knex #6632](https://github.com/knex/knex/issues/6632) is knex's open issue about a `?` in a name. Shipped in 5.16.2: fix 30, an object as a value with older MySQL drivers (#387), fix 32, the rows without a value in `cursorPage()` (#390), fix 33, JSON values that passed for models (#391), and fix 34, relation expressions that got past `allowGraph()` (#394 and #396): two found by reading the code, and an alias of another relation by a test with random requests. Shipped in 5.17.0: fix 31, a join whose conditions are empty (#388), fix 35, a commit that fails (#399), and fix 36, a stream closed while it waits for a connection (#400). Shipped in 5.18.0: fix 37, a commit that PostgreSQL turns into a rollback (#403), fix 38, `whereJsonPath()` with null (#405), fix 39, a cursor of another order (#402), fix 40, `signal()` while a query waits for a connection (#404), fix 41, a column lookup that failed for the queries that waited for it (#406), fix 42, a question to a MariaDB server that failed and was taken as answered (#408), which showed in the CI log of fix 40, fix 43, the ids of a batch insert after a Galera cluster changed size (#409), and fix 44, `withGraphJoined()` after a migration dropped a column (#410). Fixes 43 and 44 came from reading what objection remembers about the server and the tables. Shipped in 5.18.1: fix 45, transactions that run again after a write conflict (#411), and fix 46, the ids of a batch insert after a MySQL group changed its mode (#414). On a real MySQL 8.4 group, 34 of 80 models got a wrong id after the switch, and 16 of 40 children were saved below the wrong parent. Shipped in 5.18.2: fix 47, a `stream()` that gave its connection back twice, or before the server had answered (#416), and fix 48, a `stream()` that waited forever when its connection was lost (#418).
 
 Not reachable through objection: [knex #6629](https://github.com/knex/knex/issues/6629), the directions of knex's `rowNumber()` and `rank()`, which objection's builder doesn't have; the fork's `over()` takes only `asc` and `desc`.
 
@@ -107,9 +109,12 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 
 Planned:
 
-- `[ ]` **Optimization 18: what a transaction adds.** An insert and an update in a transaction take 190 µs more than with knex, and the two alone 130 µs. Find where the other 60 µs go, with the profile that the update got. **Size:** small. **Checked:** measured.
+- `[ ]` **Optimization 19: many-to-many relations in the SQL cache.** `withGraphFetched()` runs cached SQL for every relation but these, whose query joins the join table. Measure first what building that query takes of a load on MySQL. **Size:** medium. **Checked:** the [useSqlCache](doc/api/model/static-properties.md#static-usesqlcache) reference lists it as not cached.
+- `[ ]` **Optimization 20: inserts through a relation in the SQL cache.** `$relatedQuery('pets').insert()` of one row writes the same SQL as `Pet.query().insert()`, which is cached since optimization 17. **Size:** small. **Checked:** the same list.
 
 Optimization 16, the comparison with the other ORMs in the benchmark workflow, shipped on 2026-12-27.
+
+Optimization 18, what a transaction adds, is answered (#438). `Model.transaction()` asked Node.js for a loaded module each time, 10 to 18 µs of a transaction on MySQL 8.4, which is gone. What is left next to a transaction of knex is about 7 µs, and the rest of the 60 µs was the order in which the benchmark ran them.
 
 Optimization 13, the updates of `upsertGraph()` in batches with `updateBatchSize`, shipped in 5.17.0 (#385): 70 changed rows took 2.4 ms instead of 8.2 ms on MySQL 8.4. Optimization 15, `stream()` without the second stream of knex, shipped in 5.19.1 (#426): 10,000 rows took 7.9 ms instead of 10.4 ms, about as long as mysql2's own stream.
 
@@ -153,9 +158,11 @@ Tests 11, MySQL 9.7 and 26.10, is merged (#430). The tests ran on 8.4 only. The 
 
 Tests 12, the databases that apps run and the tests didn't, is merged (#431): MySQL 8.0, PostgreSQL 15 and knex's `better-sqlite3` client. The first runs found no bug of the fork.
 
+Tests 13, the rows of prepared statements with each setting of the connection, is merged (#439). It reads 25 column types with every setting that changes how the drivers read rows, and found fix 50 in its first run. Fix 51 came with a test of a server without room for another statement, and of a table that changes while it has statements.
+
 Planned:
 
-Nothing now.
+- `[ ]` **Tests 14: writes and graphs on connections with other settings.** The integration tests run with the drivers' defaults. Apps set `bigNumberStrings`, `dateStrings`, `decimalNumbers` or a `typeCast`, which change the type of an id or a date that `upsertGraph()`, `$query()` and the relations compare. `tests/integration/misc/bigIds.js` covers large ids. **Size:** medium. **Checked:** by reading, not run.
 
 ## Docs and recipes
 
@@ -175,6 +182,6 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-Optimization 18. Every item of the ninth roadmap shipped.
+Tests 14, optimization 19, optimization 20. Every item of the tenth roadmap shipped.
 
 The check of the issues of knex, mysql2 and objection on 2026-12-27 found nothing new: the knex issues since 2026-12-18 are the fork's own or fixed here already, and [mysql2 #4830](https://github.com/sidorares/node-mysql2/issues/4830), a callback of `execute()` that runs twice, doesn't reach objection, which settles a promise in it.

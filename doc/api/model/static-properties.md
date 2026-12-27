@@ -731,7 +731,7 @@ class Person extends Model {
 
 If `true`, the queries that the [SQL cache](#static-usesqlcache) runs again are run as prepared statements, with the driver's `execute()`: the server parses and plans each shape once for each connection, and later runs only send the values. Only on MySQL and MariaDB with the `mysql2` or `mariadb` driver. Other databases and drivers ignore it, and so do the queries that the cache doesn't take. Defaults to `false`.
 
-On MySQL 8.4 and MariaDB 10.6, a `findById()` took 6% to 10% less with it. Mind the server's `max_prepared_stmt_count`, which limits the statements of all its connections together. See [Prepared statements](/recipes/sql-cache.md#prepared-statements) for the numbers and the limits.
+On MySQL 8.4 and MariaDB 10.6, a `findById()` took 6% to 10% less with it. Mind the server's `max_prepared_stmt_count`, which limits the statements of all its connections together: at the limit, queries run without a prepared statement, and take a round trip more. See [Prepared statements](/recipes/sql-cache.md#prepared-statements) for the numbers and the limits.
 
 ## `static` relatedFindQueryMutates
 

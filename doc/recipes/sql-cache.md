@@ -99,6 +99,8 @@ const knex = require('knex')({
 });
 ```
 
+When the server has no room for another statement, the query runs without one instead of failing. It then takes a round trip more, since the server is asked first, so raise the limit or lower the drivers' if you see `Prepared_stmt_count` close to it.
+
 ## Safety
 
 The values of a query are never part of the cache key, and they're always sent as bindings, as without the cache. The first run of each shape checks that knex bound exactly the values that the cache read, in the same order, or the shape isn't cached. Each model class and knex config keeps at most 10,000 shapes, so queries built from user input can't grow the cache without end.
