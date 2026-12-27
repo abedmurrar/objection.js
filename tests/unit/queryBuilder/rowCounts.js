@@ -1,6 +1,6 @@
 const expect = require('expect.js');
 const Knex = require('knex');
-const { Model } = require('../../../');
+const { Model, raw } = require('../../../');
 
 // A limit or an offset that knex can't read is left out of the query, with
 // only a warning, so `page(req.query.page, 20)` with 'abc' read every row.
@@ -29,6 +29,10 @@ describe('limit(), offset(), page() and range() with a value that is no count', 
         /^offset\(\): the offset must be a non-negative integer, got abc\.$/,
       ],
       [() => Movie.query(knex).offset(-1), /got -1\.$/],
+      [() => Movie.query(knex).offset({}), /got \[object Object\]\.$/],
+      [() => Movie.query(knex).offset({ toSQL: 'x', isRawInstance: true }), /non-negative integer/],
+      [() => Movie.query(knex).offset([]), /non-negative integer/],
+      [() => Movie.query(knex).offset([20]), /got 20\.$/],
       [
         () => Movie.query(knex).page('abc', 20),
         /^page\(\): the page and the page size must be non-negative integers, got abc and 20\.$/,
@@ -46,6 +50,20 @@ describe('limit(), offset(), page() and range() with a value that is no count', 
 
     for (const [build, message] of cases) {
       expect(build).to.throwException(message);
+    }
+  });
+
+  it('offset() takes a raw and a query', () => {
+    for (const offset of [raw('1 + 1'), knex.raw('1 + 1')]) {
+      expect(sql(Movie.query(knex).limit(1).offset(offset)).sql).to.match(
+        /limit \? offset 1 \+ 1$/,
+      );
+    }
+
+    for (const offset of [Movie.query(knex).count(), knex('movies').count()]) {
+      expect(sql(Movie.query(knex).limit(1).offset(offset)).sql).to.match(
+        /limit \? offset \(select count\(\*\).* from `movies`\)$/,
+      );
     }
   });
 

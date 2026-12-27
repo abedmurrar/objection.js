@@ -4,9 +4,17 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- [offset()](/api/query-builder/find-methods.md#offset) throws for an object or an array that isn't a `raw()` or a query, as `limit()` does. knex left it out of the query, so a page that a JSON body sends as `{ "offset": {} }` got the first rows instead of an error.
+
 ### Behaviour changes
 
 - [join()](/api/query-builder/join-methods.md#join) and its variants throw when their conditions are empty: `{}`, `null`, or a callback that adds none, like one with an `if`. knex writes the join without an `on`, and MySQL, MariaDB and SQLite run `inner join pets` as a cross join: a find returned each row once per pet, and a patch or a delete with the join could change every row. PostgreSQL rejected it. Use `crossJoin()` to join every row with every row. A table alone, like `join(raw('pets on ...'))`, works as before.
+
+### Features
+
+- `upsertGraph()` takes an `updateBatchSize` option: how many rows of a table one update statement writes. An upsert that changes 70 rows of three tables took 2.4 ms instead of 8.2 ms on MySQL 8.4. The default stays 1, a statement per changed row, as a statement of many rows updates them in the database's order, which can break a unique key whose values move between rows. Rows whose own update could do more are still updated one at a time, like those of models with update hooks or of the optimistic lock plugin. See [the batch size of graph updates](/fork/mysql.md#the-batch-size-of-graph-updates).
 
 ### Fixes
 

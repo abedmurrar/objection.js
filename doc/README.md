@@ -93,7 +93,7 @@ features:
     details: "Person.query().filters({ tenant: 7 }) applies the models' named filters to that query and every query it starts: eager loading, joins, upsertGraph() reads and writes, and subqueries. Explicit, never on by default."
     link: /recipes/named-filters
   - title: Graph upserts row by row
-    details: "{ id: 2, '#delete': true } or '#unrelate': true in an upsertGraph() deletes or unrelates that row, whatever the options say for the rest of the graph, and only if the relation holds it."
+    details: "{ id: 2, '#delete': true } or '#unrelate': true in an upsertGraph() deletes or unrelates that row, whatever the options say for the rest of the graph, and only if the relation holds it. With updateBatchSize, the changed rows of a table are updated in one statement."
     link: /guide/query-examples#deleting-or-unrelating-one-row
   - title: Bulk updates
     details: "patchMany([{ id: 1, runtimeMinutes: 131 }, { id: 2, title: 'Northern Lights' }]) updates each row by its id with its own values, in one statement with every value bound, and runs each row's validation and update hooks. 10,000 rows took 130 ms on MySQL 8.4."
