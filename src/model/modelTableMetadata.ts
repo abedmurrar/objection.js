@@ -83,10 +83,7 @@ function fetchTableMetadata(
   if (!force && metadata) {
     return Promise.resolve(metadata);
   } else {
-    const builder = modelClass.query(knex).childQueryOf(parentBuilder, { fork: true });
-    // Other queries wait for these columns too, so an abort of the query that
-    // was the first to need them doesn't stop this one.
-    builder.internalContext().signal = null;
+    const builder = modelClass.query(knex).childQueryOf(parentBuilder);
     const promise = builder
       .columnInfo({ table })
       .then(async (columnInfo: Record<string, unknown>) => {

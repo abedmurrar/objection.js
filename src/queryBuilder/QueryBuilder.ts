@@ -1950,7 +1950,14 @@ class ModelStream implements AsyncIterableIterator<unknown> {
       this.started = this.start();
     }
 
-    await this.started;
+    try {
+      await this.started;
+    } catch (error) {
+      // Rejects once, and then ends, like an error of the query.
+      this.started = Promise.resolve();
+      this.ended = true;
+      throw error;
+    }
 
     while (true) {
       if (this.index < this.models.length) {
