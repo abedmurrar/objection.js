@@ -1,4 +1,5 @@
 const expect = require('expect.js');
+const Knex = require('knex');
 const { Model, UniqueViolationError } = require('../../../');
 
 // `Model.usePreparedStatements`: the queries that the SQL cache runs again go
@@ -369,6 +370,216 @@ module.exports = (session) => {
                 differences.push(`${column} ${show(value)}: ${text} became ${prepared}`);
               }
             }
+          }
+
+          expect(differences).to.eql([]);
+        });
+      }
+    });
+
+    // The drivers read the rows of the two protocols with different code, which
+    // these settings change.
+    describe('the rows with each setting of the connection', () => {
+      const COLUMNS = {
+        tiny1: 'tinyint(1)',
+        tiny: 'tinyint unsigned',
+        small: 'smallint',
+        medium: 'mediumint',
+        int: 'int',
+        big: 'bigint',
+        ubig: 'bigint unsigned',
+        decimal: 'decimal(20, 4)',
+        float: 'float',
+        double: 'double',
+        year: 'year',
+        date: 'date',
+        datetime: 'datetime',
+        datetime3: 'datetime(3)',
+        timestamp6: 'timestamp(6) null',
+        time: 'time',
+        time3: 'time(3)',
+        varchar: 'varchar(100)',
+        text: 'text',
+        blob: 'blob',
+        bit: 'bit(8)',
+        enum: "enum('a', 'b')",
+        set: "set('a', 'b')",
+        json: 'json',
+        // After every other one: a column that is read wrong moves it.
+        last: 'varchar(100)',
+      };
+
+      const ROWS = [
+        {
+          tiny1: 1,
+          tiny: 200,
+          small: -300,
+          medium: 70000,
+          int: 123456789,
+          big: 1234567890,
+          ubig: 42,
+          decimal: '12.5000',
+          float: 0.1,
+          double: 0.1,
+          year: 2026,
+          date: '2026-01-02',
+          datetime: '2026-01-02 03:04:05',
+          datetime3: '2026-01-02 03:04:05.678',
+          timestamp6: '2026-01-02 03:04:05.678901',
+          time: '12:34:56',
+          time3: '12:34:56.789',
+          varchar: 'text',
+          text: 'täxt',
+          blob: Buffer.from([0, 1, 255]),
+          bit: 5,
+          enum: 'b',
+          set: 'a,b',
+          json: '{"a":[1,"b",null]}',
+          last: 'last',
+        },
+        {
+          tiny1: 0,
+          tiny: 0,
+          small: 0,
+          medium: -1,
+          int: -2147483648,
+          big: '-9223372036854775808',
+          ubig: '18446744073709551615',
+          decimal: '-1234567890123456.7891',
+          float: 16777216,
+          double: 1.7976931348623157e308,
+          year: 0,
+          date: '1000-01-01',
+          datetime: '2026-06-01 00:00:00',
+          datetime3: '2026-06-01 00:00:00.000',
+          timestamp6: '2026-06-01 00:00:00.000000',
+          time: '-838:59:59',
+          time3: '00:00:00.000',
+          varchar: '',
+          text: '',
+          blob: Buffer.alloc(0),
+          bit: 0,
+          enum: 'a',
+          set: '',
+          json: '"text"',
+          last: 'last',
+        },
+        // Zero dates, which `insert ignore` stores in the strict mode too.
+        {
+          date: '0000-00-00',
+          datetime: '0000-00-00 00:00:00',
+          big: '9007199254740993',
+          last: 'last',
+        },
+        { last: 'last' },
+      ];
+
+      const isMySql2 = driverName === 'mysql2';
+      const readString = (field) => field.string('utf8');
+
+      const SETTINGS = {
+        none: {},
+        'dateStrings: true': { dateStrings: true },
+        "timezone: 'Z'": { timezone: 'Z' },
+        "timezone: '+05:30'": { timezone: '+05:30' },
+        'supportBigNumbers: true': { supportBigNumbers: true },
+        'bigNumberStrings: true': { supportBigNumbers: true, bigNumberStrings: true },
+        'jsonStrings: true': { jsonStrings: true },
+        ...(isMySql2
+          ? {
+              'decimalNumbers: true': { decimalNumbers: true },
+              'typeCast: false': { typeCast: false },
+            }
+          : {
+              'bigIntAsNumber: true': { bigIntAsNumber: true },
+              'decimalAsNumber: true': { decimalAsNumber: true },
+              'autoJsonMap: false': { autoJsonMap: false },
+            }),
+        'a typeCast that calls next()': { typeCast: (_field, next) => next() },
+        'a typeCast for booleans': {
+          typeCast: (field, next) =>
+            field.type === 'TINY' && (field.length ?? field.columnLength) === 1
+              ? readString(field) === '1'
+              : next(),
+        },
+        'a typeCast that reads strings': { typeCast: readString },
+      };
+
+      const TABLE = 'prepared_rows';
+
+      class PreparedRow extends Item {
+        static get tableName() {
+          return TABLE;
+        }
+      }
+
+      class TextRow extends TextItem {
+        static get tableName() {
+          return TABLE;
+        }
+      }
+
+      before(async () => {
+        const columns = Object.entries(COLUMNS).map(([name, type]) => `\`${name}\` ${type}`);
+        await knex.schema.dropTableIfExists(TABLE);
+        await knex.raw(`create table ${TABLE} (id int primary key, ${columns.join(', ')})`);
+
+        for (const [i, row] of ROWS.entries()) {
+          await knex(TABLE)
+            .insert({ id: i + 1, ...row })
+            .onConflict()
+            .ignore();
+        }
+      });
+
+      after(() => knex.schema.dropTableIfExists(TABLE));
+
+      function show(value) {
+        if (value instanceof Date) {
+          return `date ${Number.isNaN(value.getTime()) ? 'invalid' : value.toISOString()}`;
+        } else if (Buffer.isBuffer(value)) {
+          return `buffer ${value.toString('hex')}`;
+        } else {
+          return `${typeof value} ${typeof value === 'object' ? JSON.stringify(value) : String(value)}`;
+        }
+      }
+
+      async function read(M, db, id) {
+        try {
+          return await M.query(db).findById(id);
+        } catch (err) {
+          return { error: String(err.message).slice(0, 80) };
+        }
+      }
+
+      for (const [name, setting] of Object.entries(SETTINGS)) {
+        it(name, async () => {
+          const config = session.opt.knexConfig;
+          const db = Knex({
+            ...config,
+            connection: { ...config.connection, ...setting },
+            pool: { min: 0, max: 1 },
+          });
+          const differences = [];
+
+          try {
+            // The first run of the shape uses the text protocol.
+            await read(PreparedRow, db, 1);
+
+            for (let id = 1; id <= ROWS.length; ++id) {
+              const text = await read(TextRow, db, id);
+              const prepared = await read(PreparedRow, db, id);
+
+              for (const column of new Set([...Object.keys(text), ...Object.keys(prepared)])) {
+                if (show(prepared[column]) !== show(text[column])) {
+                  differences.push(
+                    `row ${id} ${column}: ${show(text[column])} became ${show(prepared[column])}`,
+                  );
+                }
+              }
+            }
+          } finally {
+            await db.destroy();
           }
 
           expect(differences).to.eql([]);
