@@ -18,6 +18,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- `trx.commit()` of a transaction from [startTransaction()](/api/model/static-methods.md#static-starttransaction) or `transaction.start()` rejects when the database fails the commit: after a lost connection, a conflict in a Galera cluster or with MySQL's Group Replication, or a deferred constraint that doesn't hold. It resolved, as knex's does, so the code went on as if its rows were saved. `Model.transaction(callback)` rejected already. The idea came from [knex #6653](https://github.com/knex/knex/pull/6653).
+- A commit that fails on SQLite no longer leaves its transaction open on the connection. The next transaction failed with "cannot start a transaction within a transaction", and what other queries wrote belonged to the open one. This holds for every transaction that objection starts.
 - [cursorPage()](/api/query-builder/other-methods.md#cursorpage) rejects a cursor of a query with other sort columns, as its docs say. It only compared how many columns there were, so a cursor of `orderBy('title')` that was sent after the order had changed to `orderBy('releaseYear')` compared the title with the year, and the page started at a wrong row, without an error. A cursor has a short hash of its columns now. Cursors from before still work.
 
 ## 5.16.2 (2026-12-26)

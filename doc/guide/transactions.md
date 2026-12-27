@@ -58,6 +58,8 @@ try {
 }
 ```
 
+The promise of `trx.commit()` rejects when the database fails the commit, and the transaction is rolled back. That happens when the connection is lost, when another node of a Galera cluster or of MySQL's Group Replication changed the same rows, or when a deferred constraint doesn't hold. A `trx.rollback()` after it does nothing. The `commit()` of a transaction from `knex.transaction()` resolves then, and only the promise in `trx.executionPromise` rejects.
+
 A transaction that is neither committed nor rolled back keeps its connection and its locks: see [Transactions that are never finished](#transactions-that-are-never-finished).
 
 There's also a third way to use transactions, which is described in detail [later](#binding-models-to-a-transaction).
