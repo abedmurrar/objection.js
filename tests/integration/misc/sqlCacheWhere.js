@@ -235,6 +235,44 @@ module.exports = (session) => {
       }
     });
 
+    it('the same clauses in other scopes are another shape', async () => {
+      const { Item, Owner } = defineModels(true);
+      const uncached = { Item: Uncached, Owner: UncachedOwner };
+      // The first three have the same clauses in the same order, but objection
+      // writes `a and b or c`, `(a and b) and c` and `a and (b or c)`.
+      const builds = [
+        (models) => models.Item.query(knex).where('num', 1).where('id', '>', 3).orWhere('id', 5),
+        (models) =>
+          models.Item.query(knex)
+            .where('num', 1)
+            .where('id', '>', 3)
+            .onBuild((query) => query.orWhere('id', 5)),
+        (models) =>
+          models.Item.query(knex)
+            .where('num', 1)
+            .onBuild((query) => query.where('id', '>', 3).orWhere('id', 5)),
+        (models) =>
+          models.Owner.fromJson({ id: 1 })
+            .$relatedQuery('items', knex)
+            .where('num', 1)
+            .orWhere('id', 5),
+      ];
+      const sqls = new Set();
+
+      for (let run = 0; run < 2; ++run) {
+        for (const build of builds) {
+          const expected = idsOf(await build(uncached));
+          expect(idsOf(await build({ Item, Owner }))).to.eql(expected);
+          sqls.add(queries.at(-1).sql);
+        }
+      }
+
+      expect(sqls.size).to.be(builds.length);
+      compiles = 0;
+      await builds[2]({ Item, Owner });
+      expect(compiles).to.be(0);
+    });
+
     it('does not cache lists and objects whose SQL depends on their values', async () => {
       const builds = [
         (query) => query.whereIn('id', []),
@@ -310,8 +348,9 @@ module.exports = (session) => {
     }
 
     // A query of an item, of the items of an owner, or of the items of a query
-    // for owners, with 1 to 4 clauses.
-    function buildQuery({ Item, Owner }, { source, owners, fixed, steps }) {
+    // for owners, with 1 to 4 clauses. With `lastInHook`, a hook adds the last
+    // one, so it's in a scope of its own.
+    function buildQuery({ Item, Owner }, { source, owners, fixed, steps }, lastInHook) {
       const next = reader(owners, fixed);
       let query = [
         () => Item.query(knex),
@@ -319,8 +358,10 @@ module.exports = (session) => {
         () => Owner.relatedQuery('items', knex).for([1 + next(3), 1 + next(3)]),
       ][source]();
 
-      for (const { clause, numbers } of steps) {
-        query = clauses[clause](query, reader(numbers, fixed));
+      for (const [i, { clause, numbers }] of steps.entries()) {
+        const add = (it) => clauses[clause](it, reader(numbers, fixed));
+        query =
+          lastInHook && i === steps.length - 1 ? query.onBuild((it) => void add(it)) : add(query);
       }
 
       return query;
@@ -331,27 +372,37 @@ module.exports = (session) => {
       let cached = 0;
       let runs = 0;
 
+      // Runs a query and its count, and expects what they are without a cache.
+      async function expectOwnShape(spec, lastInHook) {
+        const build = (models) => buildQuery(models, spec, lastInHook);
+        const uncached = { Item: Uncached, Owner: UncachedOwner };
+        const expected = {
+          ids: idsOf(await build(uncached)),
+          count: await build(uncached).resultSize(),
+        };
+
+        const fresh = defineModels(true);
+        queries = [];
+        await build(fresh);
+        await build(fresh).resultSize();
+        expected.queries = queries;
+
+        queries = [];
+        compiles = 0;
+        const ids = idsOf(await build(shared));
+        const count = await build(shared).resultSize();
+        expect({ lastInHook, ids, count, queries }).to.eql({ lastInHook, ...expected });
+      }
+
       await fc.assert(
         fc.asyncProperty(queryArb, async (spec) => {
-          const uncached = () => buildQuery({ Item: Uncached, Owner: UncachedOwner }, spec);
-          const expected = { ids: idsOf(await uncached()), count: await uncached().resultSize() };
-
-          const fresh = defineModels(true);
-          queries = [];
-          await buildQuery(fresh, spec);
-          await buildQuery(fresh, spec).resultSize();
-          const compiled = queries;
-
-          // The second run always comes from the cache, if the shape is cached.
-          for (let run = 0; run < 2; ++run) {
-            queries = [];
-            compiles = 0;
-            const ids = idsOf(await buildQuery(shared, spec));
-            const count = await buildQuery(shared, spec).resultSize();
-            expect({ ids, count, queries }).to.eql({ ...expected, queries: compiled });
-            cached += run === 1 && compiles === 0 ? 1 : 0;
+          // The two have the same clauses, in the same order. So the second run
+          // of each would find the SQL of the other one, if they had one shape.
+          for (const lastInHook of [false, true, false, true]) {
+            await expectOwnShape(spec, lastInHook);
           }
 
+          cached += compiles === 0 ? 1 : 0;
           runs++;
         }),
         { numRuns: RUNS, seed: SEED },
