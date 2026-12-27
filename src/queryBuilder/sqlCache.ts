@@ -9,12 +9,13 @@
 // on their values are cached: `where()` and `andWhere()` of a column with a
 // plain value, `whereComposite()` (`findById()`), `select()` of columns,
 // `orderBy()` of a column, `limit()`, `offset()`, `first()`, `delete()`,
-// `patch()` and `update()` of plain values, also through `$query()`, and
-// `whereInComposite()` of one column with a list of plain values, which eager
-// loading builds: the list is padded to one of a few lengths (see
-// `inListPadding.ts`), each a shape of its own. A
-// query with any other operation that builds SQL, or with a value that changes
-// the SQL (`null`, an array, `raw()`, a subquery, an object), is built as usual.
+// `patch()`, `update()` and the `insert()` of one row with plain values or
+// `null`, also through `$query()`, and `whereInComposite()` of one column with a
+// list of plain values, which eager loading builds: the list is padded to one of
+// a few lengths (see `inListPadding.ts`), each a shape of its own. A query with
+// any other operation that builds SQL, or with a value that changes the SQL (an
+// array, `raw()`, a subquery, an object, a `null` in a where clause), is built
+// as usual.
 //
 // Values never go into the key. The key is the operations' names and their
 // non-value arguments, the table and its alias, the model class and the knex
@@ -41,6 +42,8 @@ import { FirstOperation } from './operations/FirstOperation';
 import { DeleteOperation } from './operations/DeleteOperation';
 import { UpdateOperation } from './operations/UpdateOperation';
 import { InstanceUpdateOperation } from './operations/InstanceUpdateOperation';
+import { InsertOperation } from './operations/InsertOperation';
+import { InstanceInsertOperation } from './operations/InstanceInsertOperation';
 import { flatten } from '../utils/objectUtils';
 import type { QueryBuilderOperation } from './operations/QueryBuilderOperation';
 import type { ReferenceBuilder } from './ReferenceBuilder';
@@ -65,7 +68,7 @@ let uid = 0;
 // The shape of a query and the values in the order knex binds them.
 class Shape {
   parts: string[] = [];
-  updateValues: unknown[] = [];
+  rowValues: unknown[] = [];
   whereValues: unknown[] = [];
   limitValues: unknown[] = [];
   offsetValues: unknown[] = [];
@@ -73,7 +76,7 @@ class Shape {
   hasOrderOrRange = false;
 
   values(): unknown[] {
-    return this.updateValues.concat(this.whereValues, this.limitValues, this.offsetValues);
+    return this.rowValues.concat(this.whereValues, this.limitValues, this.offsetValues);
   }
 }
 
@@ -492,6 +495,8 @@ function readOperation(builder: QueryBuilder, op: QueryBuilderOperation, shape: 
     return true;
   } else if (ctor === UpdateOperation || ctor === InstanceUpdateOperation) {
     return readUpdate(builder, op as UpdateOperation, shape);
+  } else if (ctor === InsertOperation || ctor === InstanceInsertOperation) {
+    return readInsert(builder, op as InsertOperation, shape);
   }
 
   return false;
@@ -697,27 +702,54 @@ function inColumn(builder: QueryBuilder, columns: unknown): string | null {
 // shape, and their values are bound before the where values.
 function readUpdate(builder: QueryBuilder, op: UpdateOperation, shape: Shape): boolean {
   const row = op.model.$toDatabaseJson(builder);
-  const columns = Object.keys(row);
+  // The where clause of `$query()` is in a scope of its own, so its SQL
+  // isn't shared with the same where clause of `query()`.
+  const name = `${op.constructor === InstanceUpdateOperation ? 'instance-' : ''}${op.name}`;
 
+  return readRow(name, row, Object.keys(row), shape);
+}
+
+// The row of an `insert()` of one model, after its hooks. knex sorts the columns
+// of an insert, so rows with the same columns in another order share a shape.
+// Inserts of more rows aren't cached: each number of rows is SQL of its own.
+function readInsert(builder: QueryBuilder, op: InsertOperation, shape: Shape): boolean {
+  if (op.models.length !== 1) {
+    return false;
+  }
+
+  const row = op.models[0].$toDatabaseJson(builder);
+  // The `returning` clause for the id, which depends on the model on SQLite, and
+  // on the table on MariaDB. One of the user is an operation that isn't cached.
+  const name = op.returnsIds(builder.knex()) ? 'insert-returning' : 'insert';
+
+  return readRow(name, row, Object.keys(row).sort(), shape);
+}
+
+// Adds the `columns` of a written row to the shape, and its values, which knex
+// binds in their order.
+function readRow(
+  name: string,
+  row: Record<string, unknown>,
+  columns: string[],
+  shape: Shape,
+): boolean {
   if (columns.length === 0) {
     return false;
   }
 
-  // The where clause of `$query()` is in a scope of its own, so its SQL
-  // isn't shared with the same where clause of `query()`.
-  let part = `${op.constructor === InstanceUpdateOperation ? 'instance-' : ''}${op.name}:`;
+  let part = `${name}:`;
 
   for (const column of columns) {
     const value = row[column];
 
-    // A field expression like `json:attr`, `null`, `raw()` or an object
-    // changes the SQL.
-    if (!isColumn(column) || !isPlainValue(value)) {
+    // A field expression like `json:attr`, `raw()` or an object changes the SQL.
+    // knex binds a `null` like the other values here, unlike in a where clause.
+    if (!isColumn(column) || (value !== null && !isPlainValue(value))) {
       return false;
     }
 
-    part += `${column}:${typeof value},`;
-    shape.updateValues.push(value);
+    part += `${column}:${value === null ? 'null' : typeof value},`;
+    shape.rowValues.push(value);
   }
 
   shape.parts.push(part);

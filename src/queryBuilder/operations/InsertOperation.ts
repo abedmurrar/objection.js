@@ -348,20 +348,24 @@ class InsertOperation extends QueryBuilderOperation {
     });
   }
 
-  onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
-    const knex = builder.knex();
-    // Without a `returning` clause, SQLite returns the rowid of the last row,
-    // which is the id only if the id column is the rowid (`integer primary
-    // key`). A table with another key, like a text id with a default, would
-    // give the model the rowid. That isn't needed if every row has an id.
-    // MySQL has no `returning` clause. MariaDB has one, see
-    // `prepareMySqlInsertIds()`.
-    const returnsIds = isMySql(knex)
+  // Whether the insert gets a `returning` clause for the ids when the user
+  // hasn't given it one. Without the clause, SQLite returns the rowid of the
+  // last row, which is the id only if the id column is the rowid (`integer
+  // primary key`). A table with another key, like a text id with a default,
+  // would give the model the rowid. That isn't needed if every row has an id.
+  // MySQL has no `returning` clause. MariaDB has one, see
+  // `prepareMySqlInsertIds()`.
+  returnsIds(knex: unknown): boolean {
+    return isMySql(knex)
       ? this.returnsRows
       : !isSqlite(knex) || !this.models.every((model) => model.$hasId());
+  }
+
+  onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
+    const knex = builder.knex();
 
     if (!builder.has(/returning/)) {
-      if (returnsIds) {
+      if (this.returnsIds(knex)) {
         // If the user hasn't specified a `returning` clause, we make sure
         // that at least the identifier is returned. SQLite only returns the
         // id of the last row without one. With `onConflict()` the conflict

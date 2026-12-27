@@ -35,7 +35,7 @@ gh workflow run benchmark -f head=my-branch -f script=real-db   # base defaults 
 gh workflow run benchmark -f head=my-branch -f script=cold -f rounds=3
 ```
 
-- `real-db.js`: find by id and delete by id on MySQL 8.4 of `docker-compose.yml`, with mysql2 alone, with knex, and with objection on the same knex, also with `useSqlCache`, and a CPU profile of each by package. The difference between knex and objection is objection's time on a real database.
+- `real-db.js`: a find, an update and a delete by id and an insert of a row on MySQL 8.4 of `docker-compose.yml`, with mysql2 alone, with knex, and with objection on the same knex, also with `useSqlCache`, and a CPU profile of each by package. The difference between knex and objection is objection's time on a real database. MySQL doesn't wait for the disk at a commit in it.
 - `graph.js`: `insertGraph()` of a person with 2 pets with 2 toys each, in a transaction on MySQL 8.4, against knex with the same 3 inserts and with an insert per parent, also with a JSON value of 1.7 kB in each row, and a CPU profile of it by package, by function and by step. MySQL doesn't wait for the disk at a commit in it.
 - `in-lists.js`: the query that loads a relation, `where key in (...)`, on MySQL 8.4 with 2 to 1,000 values, with old and with new table statistics, as it is, with hints that make MySQL look up all or none of the values, and with `force index`. It doesn't time objection.
 - `stream.js`: every row of a result of 10,000 rows on MySQL 8.4, with the streams of mysql2 and knex and with `stream()`, against awaiting the query with knex and with objection, and a CPU profile of each by package.

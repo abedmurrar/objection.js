@@ -117,6 +117,15 @@ type StaticHookResult = {} | null | void;
 
 type TransactionCallback = (trx: Knex.Transaction) => void | Promise<unknown>;
 
+let loadedTransaction: typeof TransactionModule | undefined;
+
+// Loaded by the first transaction, and kept: `require()` looks a loaded module
+// up again on every call.
+function transactionModule(): typeof TransactionModule {
+  loadedTransaction ??= require('../transaction') as typeof TransactionModule;
+  return loadedTransaction;
+}
+
 type TraverseFilter = ModelClass | null;
 type Traverser = (model: Model, parent: Model | null, relationName: string | null) => unknown;
 type TraverseModels = Model | Model[] | null | undefined;
@@ -749,8 +758,10 @@ class Model {
       config = cbOrConfig as Knex.TransactionConfig | undefined;
     }
 
-    const { runInTransaction } = require('../transaction') as typeof TransactionModule;
-    return runInTransaction(knex || this.knex(), config === undefined ? [cb] : [cb, config]);
+    return transactionModule().runInTransaction(
+      knex || this.knex(),
+      config === undefined ? [cb] : [cb, config],
+    );
   }
 
   // `startTransaction(config)` or `startTransaction(knex, config)`.
@@ -765,8 +776,7 @@ class Model {
       config = knexOrConfig as Knex.TransactionConfig;
     }
 
-    const { transaction } = require('../transaction') as typeof TransactionModule;
-    return transaction.start(knex || this.knex(), config);
+    return transactionModule().transaction.start(knex || this.knex(), config);
   }
 
   static get raw(): typeof raw {

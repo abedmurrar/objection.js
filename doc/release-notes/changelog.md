@@ -8,6 +8,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements) reads the same rows as without it on a connection with a `typeCast` function. With `mysql2`, a `typeCast` that calls `field.string()` for an integer column made the query fail, or could read another value. The queries of such a connection now run without prepared statements, and so do those that select a `FLOAT` column, where `0.1` was read as `0.10000000149011612`, or a `TIME(3)` column with `mariadb`, where `12:34:56.789` was read as `12:34:56.789000`. See [Prepared statements](/recipes/sql-cache.md#prepared-statements).
 
+### Performance
+
+- A transaction of `Model.transaction()` or `Model.startTransaction()` starts faster. Each one asked Node.js to load objection's transaction module again, which looks it up even when it's loaded. An empty transaction took 10 to 18 µs less on MySQL 8.4, of 273 and 285 µs. The [expression methods](/fork/expressions.md#expression-methods), like `plus()`, and `limitPerParent()` did the same for their modules.
+- [useSqlCache](/api/model/static-properties.md#static-usesqlcache) also caches the `insert()` of one row, and a `patch()` that sets a column to `null`. An insert took 270 µs instead of 277 µs on MySQL 8.4. With [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements), they run as prepared statements. An insert of several rows, or with a `raw()`, a subquery or an object that knex writes in its own way, is built as before.
+
 ## 5.19.3 (2026-12-27)
 
 ### Security

@@ -138,6 +138,36 @@ module.exports = (session) => {
       expect(await knex('prepared_items').orderBy('id').pluck('num')).to.eql([12, 20]);
     });
 
+    it('insert() should write with execute(), and set the id', async () => {
+      await Item.query(knex).insert({ id: 10, name: 'j', num: 100, price: null });
+
+      const executes = await executesOf(async () => {
+        const item = await Item.query(knex).insert({ price: '2.50', num: 110, name: 'k', id: 11 });
+        expect(item.id).to.equal(11);
+      });
+
+      expect(executes).to.equal(0);
+
+      // The price of the first two was `null` and a string, which are two shapes.
+      const cached = await executesOf(async () => {
+        await Item.query(knex).insert({ id: 12, name: 'l', num: 120, price: '3.50' });
+        await Item.query(knex).insert({ id: 13, name: 'm', num: 130, price: null });
+      });
+
+      expect(cached).to.equal(2);
+      expect(
+        await knex('prepared_items')
+          .where('id', '>', 9)
+          .orderBy('id')
+          .select('name', 'num', 'price'),
+      ).to.eql([
+        { name: 'j', num: 100, price: null },
+        { name: 'k', num: 110, price: '2.50' },
+        { name: 'l', num: 120, price: '3.50' },
+        { name: 'm', num: 130, price: null },
+      ]);
+    });
+
     it('a string should be compared as a string after a number', async () => {
       // On one connection, whose statement MySQL keeps the types of.
       await Item.transaction(knex, async (trx) => {
@@ -343,6 +373,8 @@ module.exports = (session) => {
         value instanceof Date ? value.toISOString() : `${typeof value} ${String(value)}`;
 
       const WRITES = {
+        'insert()': (column, value) => async () =>
+          (await Value.query(knex).insert({ [column]: value })).id,
         'patch()': (column, value) => async () => {
           const id = await insertedRow();
           await Value.query(knex)
