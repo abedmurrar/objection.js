@@ -6,17 +6,21 @@
 //
 // The shape is read from the operations after the `onBuild()` hooks have run,
 // so it's what knex is given. Only operations whose SQL is known not to depend
-// on their values are cached: `where()` and `andWhere()` of a column with a
-// plain value, `whereComposite()` (`findById()`), `select()` of columns,
+// on their values are cached: `where()`, `whereNot()`, `whereNull()`,
+// `whereBetween()`, `whereIn()` and their variants of columns with plain values
+// or `null`, `whereComposite()` (`findById()`), `select()` of columns,
 // `orderBy()` of a column, `limit()`, `offset()`, `first()`, `delete()`,
 // `patch()`, `update()` and the `insert()` of one row with plain values or
 // `null`, also through `$query()`, and `whereInComposite()` of one column with a
 // list of plain values, which eager loading builds: the list is padded to one of
 // a few lengths (see `inListPadding.ts`), each a shape of its own. The join of
 // a many-to-many relation with its join table is cached too. A query with
-// any other operation that builds SQL, or with a value that changes the SQL (an
-// array, `raw()`, a subquery, an object, a `null` in a where clause), is built
-// as usual.
+// any other operation that builds SQL, or with a value that changes the SQL
+// (`raw()`, a subquery, an object, a callback), is built as usual.
+//
+// An `orWhere()` can make objection put where clauses in parentheses, by the
+// scope they are in (see `whereScopes.ts`), so the key of a query with one says
+// which of its clauses are in the same scope.
 //
 // Values never go into the key. The key is the operations' names and their
 // non-value arguments, the table and its alias, the model class and the knex
