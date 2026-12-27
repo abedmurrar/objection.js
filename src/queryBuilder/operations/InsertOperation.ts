@@ -24,8 +24,13 @@ import {
 type InsertedId = number | bigint | string;
 
 // `@@auto_increment_increment` for each MySQL knex instance, keyed by the knex config,
-// which transactions share with the knex they were started from.
+// which transactions share with the knex they were started from. `CHANGES` on a
+// Galera cluster.
 const autoIncrementIncrements = new WeakMap<object, number>();
+
+// A Galera cluster sets `@@auto_increment_increment` to its number of nodes, and
+// again whenever a node joins or leaves (`wsrep_auto_increment_control`).
+const CHANGES = 0;
 
 // Whether a column of a table is `AUTO_INCREMENT`, for each MySQL knex instance
 // like `autoIncrementIncrements`, keyed by the table and the column.
@@ -233,7 +238,8 @@ class InsertOperation extends QueryBuilderOperation {
   // `innodb_autoinc_lock_mode`), so the other ids can be computed from it and
   // `@@auto_increment_increment`.
   // Only queries `@@auto_increment_increment` once per knex instance, and
-  // returns synchronously after that.
+  // returns synchronously after that. On a Galera cluster, where it changes, it
+  // queries it for every insert, or lets MariaDB return the ids.
   prepareMySqlBatchInsert(builder: QueryBuilder): void | Promise<void> {
     const withId = this.models.filter((model) => model.$hasId()).length;
 
@@ -261,16 +267,31 @@ class InsertOperation extends QueryBuilderOperation {
     const knex = builder.knex();
     const increment = autoIncrementIncrements.get(knex.client.config);
 
-    if (increment !== undefined) {
+    if (increment === CHANGES && mariaDbReturnsInsertedRows(knex)) {
+      this.returnsRows = true;
+      return;
+    }
+
+    if (increment !== undefined && increment !== CHANGES) {
       this.autoIncrementIncrement = increment;
       return;
     }
 
-    return knex.raw('select @@auto_increment_increment as increment').then(([rows]: any) => {
-      const increment = Number(rows[0].increment);
-      autoIncrementIncrements.set(knex.client.config, increment);
-      this.autoIncrementIncrement = increment;
-    });
+    // MySQL has no `wsrep_on`, and then returns no row for it.
+    return knex
+      .raw("show variables where `Variable_name` in ('auto_increment_increment', 'wsrep_on')")
+      .then(([rows]: any) => {
+        // Not by the names of the columns, which the `postProcessResponse` of
+        // the knex config can change.
+        const variables = new Map<string, string>(
+          rows.map((row: object) => Object.values(row) as [string, string]),
+        );
+        const increment = Number(variables.get('auto_increment_increment'));
+        const changes = variables.get('wsrep_on') === 'ON';
+
+        autoIncrementIncrements.set(knex.client.config, changes ? CHANGES : increment);
+        this.autoIncrementIncrement = increment;
+      });
   }
 
   // MySQL reports the id of the existing row for `insert().onConflict().merge()`

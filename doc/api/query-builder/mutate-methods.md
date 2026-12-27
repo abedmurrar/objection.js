@@ -27,7 +27,8 @@ of columns, so that the columns a row leaves out get their defaults. The models 
 order you gave them, each with the id of its row, but the ids follow the statements: in
 `[{ name: 'a' }, { name: 'b', age: 3 }, { name: 'c' }]`, `c` gets id 2 and `b` id 3. MySQL only
 returns the id of the first row, so objection computes the other ids. InnoDB gives the rows of
-one multi-row insert consecutive ids, `@@auto_increment_increment` apart. On MySQL:
+one multi-row insert consecutive ids, `@@auto_increment_increment` apart, also when the number
+of nodes of a Galera cluster changes (since 5.18). On MySQL:
 
 - Set the id of either all rows or none of them. A batch where only some rows have an id
   fails before anything is inserted, because the ids of the other rows can't be known.

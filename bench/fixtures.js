@@ -181,7 +181,12 @@ function createMockKnex(
   const mock = mockKnex(knex, function (_mock, _oldImpl, args) {
     if (global.benchRecordQuery) {
       const { sql, bindings } = this.toSQL();
-      global.benchRecordQuery({ sql, bindings });
+      // The scenarios run no raw queries of their own, so this is a question that
+      // objection asks the server. `sql-check.js` compares how many there are,
+      // and the unit tests check their SQL.
+      global.benchRecordQuery(
+        this.isRawInstance ? { sql: 'a question to the server', bindings: [] } : { sql, bindings },
+      );
     }
 
     const result = respond(this);
@@ -196,8 +201,9 @@ function createMockKnex(
 
   function respond(builder) {
     if (builder.isRawInstance) {
-      // `select @@auto_increment_increment` of MySQL batch inserts.
-      return [[{ increment: 1 }], []];
+      // The `auto_increment_increment` of MySQL batch inserts. Versions before
+      // 5.18 read it as `increment`.
+      return [[{ Variable_name: 'auto_increment_increment', Value: '1', increment: 1 }], []];
     }
 
     const method = builder._method;
