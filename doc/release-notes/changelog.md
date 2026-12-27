@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- `{ attempts: 3 }` in the config of a transaction also runs the callback again after `ER_CHECKREAD`, "Record has changed since last read". MariaDB 11.6.2 and newer fail a transaction with it, by default, when it writes a row that another transaction changed after its first read, where older versions wrote the row. The same for `ER_TRANSACTION_ROLLBACK_DURING_COMMIT`, with which MySQL's Group Replication fails the commit of a transaction when another member changed the same rows. See [Running again after a deadlock](/guide/transactions.md#running-again-after-a-deadlock).
+
 ## 5.18.0 (2026-12-27)
 
 ### Behaviour changes

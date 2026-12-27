@@ -4198,7 +4198,8 @@ declare namespace Objection {
   export interface TransactionConfig extends StartTransactionConfig {
     /**
      * How many times to run the callback at most. After a deadlock or a
-     * serialization failure (MySQL and MariaDB `ER_LOCK_DEADLOCK`, Postgres
+     * serialization failure (MySQL and MariaDB `ER_LOCK_DEADLOCK`, MariaDB
+     * `ER_CHECKREAD`, MySQL `ER_TRANSACTION_ROLLBACK_DURING_COMMIT`, Postgres
      * `40P01` and `40001`), the database has rolled the transaction back, and
      * objection runs the callback again in a new transaction. Any other error,
      * or the conflict of the last attempt, rejects. Defaults to 1. Not for a
