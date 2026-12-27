@@ -26,6 +26,8 @@ The items of the eleventh roadmap come from the security bug of `usePreparedStat
 
 The items of the twelfth roadmap come from the SQL cache too: which common queries it still builds each time (optimizations 21 and 23), how to test clauses that can be combined without end (tests 15), and the count of `page()`, which was read for optimization 23 and often isn't needed at all (optimization 22).
 
+The items of the thirteenth roadmap come from the tests of the twelfth one. Random queries found nothing in the SQL cache, and showed that random graphs were only tested when they are written (tests 16). Timing what building the SQL takes of each query on MySQL gave optimizations 24 and 25.
+
 ## Rules for every item
 
 - **One item, one pull request.** A change to `src/` gets a release when it merges: a patch for a fix or a speed-up, a minor for a feature.
@@ -115,11 +117,12 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 
 Planned:
 
-- `[~]` **Optimization 21: the common where clauses in the SQL cache.** `where({ ... })`, `whereIn()`, `whereNull()`, `whereBetween()`, `whereNot()`, a `null` and the `or` variants were built each time. **Size:** medium.
-- `[~]` **Optimization 22: `page()` and `range()` without a count when the page has the answer.** They counted the rows with a second query each time. When a page has fewer rows than it asked for, and at least one or no offset, the total is the offset plus those rows. **Size:** small.
-- `[~]` **Optimization 23: the count of `resultSize()` in the SQL cache.** It wraps the query in `select count(*) from (...)`, which was built each time, also for `page()`. **Size:** medium.
+- `[ ]` **Optimization 24: `withGraphJoined()` in the SQL cache.** Finding one row by id with a joined relation spends 26 of its 268 µs building the SQL on MySQL 8.4, and with two relations 39 of 292 µs, against 7 of 128 µs for `findById()` alone. **Size:** large. Only for expressions without modifiers, of relations without a `modify` or a `filter`: those can add any clause. The key needs the expression, the graph options and the columns of each table, which `fetchColumnInfo()` looks up.
+- `[ ]` **Optimization 25: `count()`, `max()` and the other aggregates of a column, and `groupBy()`, in the SQL cache.** Building them takes 7 of 160 µs and 8 of 140 µs. **Size:** small.
 
 Optimization 16, the comparison with the other ORMs in the benchmark workflow, shipped on 2026-12-27.
+
+Optimizations 21 to 23 are done (#443, #444, #445): the common where clauses in the SQL cache, `page()` without a count when the page tells the total, and the count of `resultSize()` in the cache.
 
 Optimization 18, what a transaction adds, is answered (#438). `Model.transaction()` asked Node.js for a loaded module each time, 10 to 18 µs of a transaction on MySQL 8.4, which is gone. What is left next to a transaction of knex is about 7 µs, and the rest of the 60 µs was the order in which the benchmark ran them.
 
@@ -169,7 +172,9 @@ Tests 13, the rows of prepared statements with each setting of the connection, i
 
 Tests 14, writes on connections with other settings, is merged (`tests/integration/misc/upsertValues.js`). It changes a column of each type from each value to each other one, with `patch()` and with `upsertGraph()`, and compares the rows, with the drivers' defaults and with settings that read dates, large numbers, decimals and JSON as other types. It found fix 52: `upsertGraph()` left out changes that `==` calls equal, and dates of another class.
 
-Tests 15, random queries with and without the SQL cache, comes with optimization 21 (`tests/integration/misc/sqlCacheWhere.js`). It builds 400 queries of 1 to 4 random clauses, also through relations, always the same ones. Each finds the rows that it finds without the cache, and runs the SQL and the values of a class whose cache is empty.
+Tests 15, random queries with and without the SQL cache, came with optimization 21 (`tests/integration/misc/sqlCacheWhere.js`). It builds 400 queries of 1 to 4 random clauses, also through relations. Each finds the rows that it finds without the cache, and runs the SQL and the values of a class whose cache is empty. Each also runs with its last clause in a hook, which can need other parentheses: the first version didn't do that, and passed when the cache left the scopes out of its key.
+
+Tests 16, random graphs that a query loads, is in `tests/integration/misc/graphReadFuzz.js`. It makes up rows and an expression of up to 5 relations, with aliases and modifiers, and computes the graph from the rows. `withGraphFetched()`, also in batches, `withGraphJoined()` and `fetchGraph()` must load it, the first two also with the SQL cache. It found nothing in 400 graphs on SQLite and MySQL.
 
 Planned:
 
@@ -193,6 +198,6 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-Optimization 21 with tests 15, optimization 22, optimization 23. Every item of the eleventh roadmap shipped.
+Optimization 25, then optimization 24. Every item of the twelfth roadmap is done.
 
 The check of the issues of knex, mysql2 and objection on 2026-12-27 found nothing new: the knex issues since 2026-12-18 are the fork's own or fixed here already, and [mysql2 #4830](https://github.com/sidorares/node-mysql2/issues/4830), a callback of `execute()` that runs twice, doesn't reach objection, which settles a promise in it.
