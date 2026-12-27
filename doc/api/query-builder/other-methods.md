@@ -1327,6 +1327,7 @@ queryBuilder = queryBuilder.signal(abortSignal);
 Stops the query when the [AbortSignal](https://nodejs.org/api/globals.html#class-abortsignal) is aborted, and rejects it with `signal.reason`, like `fetch()` does: an `AbortError` from `controller.abort()`, or the value given to `controller.abort(reason)`.
 
 - A signal that is already aborted rejects the query before it runs anything, its hooks included.
+- A query that waits for a connection when the signal is aborted rejects right away, and never runs.
 - A query that runs when the signal is aborted is cancelled in the database on MySQL, MariaDB and PostgreSQL (with the `pg` driver): `KILL QUERY` or `pg_cancel_backend()`, sent on a connection of its own. The query rejects once the database has stopped it. On SQLite and the other databases the query finishes first, and then rejects.
 - The signal reaches the queries that the query starts, like [timeout()](#timeout): the queries of [insertGraph()](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph()](/api/query-builder/mutate-methods.html#upsertgraph), those of the relations of [withGraphFetched()](/api/query-builder/eager-methods.html#withgraphfetched), the fetch of the `*AndFetch()` methods, and the count of [page()](#page) and [resultSize()](#resultsize). The ones that haven't started don't run.
 - [stream()](#stream) ends its query when the signal is aborted, and the loop rejects with the reason.

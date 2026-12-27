@@ -1,5 +1,6 @@
 import { EagerOperation } from './EagerOperation';
 import { RelationJoiner } from '../../join/RelationJoiner';
+import { waitBeforeQuery } from '../../abortSignal';
 import { JoinedStaticHookArguments, hasStaticHook } from '../../StaticHookArguments';
 import { asArray } from '../../../utils/objectUtils';
 import type { Model, OperationOptions, QueryBuilder } from '../types';
@@ -34,7 +35,7 @@ class JoinEagerOperation extends EagerOperation {
     }
 
     const joiner = this.configureJoiner(builder);
-    const fetched = joiner.fetchColumnInfo(builder);
+    const fetched = waitBeforeQuery(builder, joiner.fetchColumnInfo(builder));
 
     warnOnSideBySideToMany(joiner.tableTree!, builder.modelClass().name);
     return fetched;

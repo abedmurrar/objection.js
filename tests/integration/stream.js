@@ -149,6 +149,25 @@ module.exports = (session) => {
       expect(models).to.have.length(5);
     });
 
+    it('should end after an error before the query', async () => {
+      const error = new Error('from a hook');
+      const rows = Model1.query()
+        .runBefore(() => {
+          throw error;
+        })
+        .stream();
+      let rejected;
+
+      try {
+        await rows.next();
+      } catch (err) {
+        rejected = err;
+      }
+
+      expect(rejected).to.be(error);
+      expect(await rows.next()).to.eql({ value: undefined, done: true });
+    });
+
     describe('closed while the query waits for a connection', () => {
       let knex;
       let queries;
