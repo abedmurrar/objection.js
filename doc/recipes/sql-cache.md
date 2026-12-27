@@ -37,7 +37,7 @@ const recent = await CachedMovie.query()
 const some = await CachedMovie.query().whereIn('id', [1, 2]);
 ```
 
-A `null` in a `where()` makes another shape, `IS NULL`, which isn't cached either. In an insert or a patch it is: a row with a `null` is a shape of its own, next to the one with a value. The order of the columns of an insert doesn't matter. Inserts of several rows aren't cached, since each number of rows is SQL of its own:
+A `null` in a `where()` makes another shape, `IS NULL`, which isn't cached either. In an insert or a patch it is: a row with a `null` is a shape of its own, next to the one with a value. The order of the columns of an insert doesn't matter. An insert through a relation, like `movie.$relatedQuery('reviews').insert()`, is cached too, when the class of the related rows has the setting. Inserts of several rows aren't cached, since each number of rows is SQL of its own:
 
 ```js
 // Two inserts of one shape: the second runs the SQL of the first.

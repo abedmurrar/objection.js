@@ -107,12 +107,11 @@ The goal is the fastest ORM on Node.js. Where the time of a small query goes tod
 
 So there is no hot spot of our own left in small queries. The large gain that remained was not building the same SQL again, which `static useSqlCache` (4.12.0) does for plain queries; see [the SQL cache](doc/fork/performance.md#the-sql-cache).
 
-Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sql-cache) and [Prepared statements](doc/fork/performance.md#prepared-statements). Optimizations 6 to 10 shipped in 5.13.0 and 5.14.0, and Optimization 12, the copies of a graph write that nothing used, in 5.16.1 (#382). Optimization 17, one-row inserts in the SQL cache, saves 7 µs of an insert on MySQL.
+Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sql-cache) and [Prepared statements](doc/fork/performance.md#prepared-statements). Optimizations 6 to 10 shipped in 5.13.0 and 5.14.0, and Optimization 12, the copies of a graph write that nothing used, in 5.16.1 (#382). Optimization 17, one-row inserts in the SQL cache, saves 7 µs of an insert on MySQL. Optimization 20 does the same for inserts through a relation.
 
 Planned:
 
 - `[ ]` **Optimization 19: many-to-many relations in the SQL cache.** `withGraphFetched()` runs cached SQL for every relation but these, whose query joins the join table. Measure first what building that query takes of a load on MySQL. **Size:** medium. **Checked:** the [useSqlCache](doc/api/model/static-properties.md#static-usesqlcache) reference lists it as not cached.
-- `[ ]` **Optimization 20: inserts through a relation in the SQL cache.** `$relatedQuery('pets').insert()` of one row writes the same SQL as `Pet.query().insert()`, which is cached since optimization 17. **Size:** small. **Checked:** the same list.
 
 Optimization 16, the comparison with the other ORMs in the benchmark workflow, shipped on 2026-12-27.
 
@@ -184,6 +183,6 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-Tests 14, optimization 19, optimization 20. Every item of the tenth roadmap shipped.
+Tests 14, optimization 19. Every item of the tenth roadmap shipped.
 
 The check of the issues of knex, mysql2 and objection on 2026-12-27 found nothing new: the knex issues since 2026-12-18 are the fork's own or fixed here already, and [mysql2 #4830](https://github.com/sidorares/node-mysql2/issues/4830), a callback of `execute()` that runs twice, doesn't reach objection, which settles a promise in it.
