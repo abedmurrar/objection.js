@@ -45,6 +45,12 @@
     "link": "doc/api/query-builder/mutate-methods.md#insert"
   },
   {
+    "scenario": "sql cache: insert 1 row",
+    "client": "sqlite3",
+    "reason": "SQLite inserts of a row without an id read the id with returning: without it, SQLite gives the rowid, which is the id only for an integer primary key",
+    "link": "doc/api/query-builder/mutate-methods.md#insert"
+  },
+  {
     "scenario": "write: insertGraph 50 persons with pets (validated)",
     "client": "sqlite3",
     "reason": "SQLite inserts of a row without an id read the id with returning: without it, SQLite gives the rowid, which is the id only for an integer primary key; since 5.14, the new rows of a table are inserted together, 100 at a time, and rows with different columns in statements of their own",
