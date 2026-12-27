@@ -162,32 +162,6 @@ module.exports = (session) => {
       expect(await data(1)).to.eql({ a: { b: 5 }, tags: ['z'] });
     });
 
-    it('should read json columns as they were written after a first query without a connection', async () => {
-      class JsonDoc extends Doc {
-        static get jsonAttributes() {
-          return ['data'];
-        }
-      }
-
-      await session.knex('MysqlServerDetection').insert({ id: 3, data: '"123"' });
-      const { knex } = connect({ acquireConnectionTimeout: 300, log: { warn() {} } });
-      // All connections of the pool.
-      const transactions = await Promise.all([1, 2, 3].map(() => knex.transaction()));
-      let error;
-
-      try {
-        await JsonDoc.query(knex).findById(3);
-      } catch (err) {
-        error = err;
-      } finally {
-        await Promise.all(transactions.map((trx) => trx.rollback()));
-      }
-
-      expect(error.message).to.match(/Timeout acquiring a connection/);
-      // Parsed once: the text 123, not the number.
-      expect((await JsonDoc.query(knex).findById(3)).data).to.equal('123');
-    });
-
     it('should wait for the server in queries that start at the same time', async () => {
       const { knex, queries } = connect();
 
@@ -306,6 +280,24 @@ module.exports = (session) => {
 
       it('should read it as it was written with the jsonStrings option of mysql2', async () => {
         expect(await read(connect({}, { jsonStrings: true }).knex)).to.eql(values);
+      });
+
+      it('should read it as it was written after a first query that got no connection', async () => {
+        const { knex } = connect({ acquireConnectionTimeout: 300, log: { warn() {} } });
+        // All connections of the pool, so the question about JSON columns fails.
+        const transactions = await Promise.all([1, 2, 3].map(() => knex.transaction()));
+        let error;
+
+        try {
+          await read(knex);
+        } catch (err) {
+          error = err;
+        } finally {
+          await Promise.all(transactions.map((trx) => trx.rollback()));
+        }
+
+        expect(error.message).to.match(/Timeout acquiring a connection/);
+        expect(await read(knex)).to.eql(values);
       });
 
       it('should read it as it was written in a transaction that is the first query', async () => {
