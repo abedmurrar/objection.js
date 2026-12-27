@@ -114,7 +114,7 @@ function createPerson(objection, knex) {
   return Person.bindKnex(knex);
 }
 
-// Inserts a batch and a graph, and counts the models without the id of their
+// Inserts a batch and a graph, with names that start with `tag`, and counts the models without the id of their
 // row, and the children whose row isn't below their parent's.
 async function countWrongIds(Person, tag) {
   const names = ['a', 'b', 'c', 'd', 'e'].map((it) => `${tag} ${it}`);
@@ -166,19 +166,19 @@ async function main() {
   let oldWrong = 0;
 
   // The knex instances stay the same, as in an app that runs all the time.
-  async function check(size) {
+  async function check(size, step) {
     await waitForSize(admin, size);
 
     for (const { name, Person, isOld } of checks) {
-      const wrong = await countWrongIds(Person, `${size} nodes, ${name},`);
+      const wrong = await countWrongIds(Person, `${step}, ${name},`);
       console.log(
-        `| ${size} | ${name} | ${wrong.ids} of 20 models | ${wrong.parents} of 10 children |`,
+        `| ${step} | ${name} | ${wrong.ids} of 20 models | ${wrong.parents} of 10 children |`,
       );
 
       if (isOld) {
         oldWrong += wrong.ids;
       } else if (wrong.ids + wrong.parents > 0) {
-        problems.push(`${name} gave wrong ids with ${size} nodes`);
+        problems.push(`${name} gave wrong ids: ${step}`);
       }
     }
   }
@@ -197,15 +197,15 @@ async function main() {
 
     console.log('| Nodes | Version and client | Wrong ids | Wrong parents |');
     console.log('| --- | --- | --- | --- |');
-    await check(1);
+    await check(1, '1 node');
 
     // One after the other: a node that gives its data to a new one is busy.
     startNode(NODES[1]);
-    await check(2);
+    await check(2, '2 nodes');
     startNode(NODES[2]);
-    await check(3);
+    await check(3, '3 nodes');
     docker('stop', NODES[2]);
-    await check(2);
+    await check(2, '2 nodes, after one left');
   } catch (err) {
     for (const name of NODES) {
       try {
