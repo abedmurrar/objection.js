@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Performance
+
+- [useSqlCache](/api/model/static-properties.md#static-usesqlcache) also caches the `insert()` of one row through a relation, like `$relatedQuery('pets').insert()`, which writes the same SQL as `Pet.query().insert()`. The setting is read from the class of the related row.
+
 ## 5.19.4 (2026-12-27)
 
 ### Security

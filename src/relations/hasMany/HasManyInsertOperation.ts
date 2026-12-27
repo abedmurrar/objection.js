@@ -4,6 +4,9 @@ import { assertOwnerModelsHaveProps, assertSingleOwner } from '../RelationOwner'
 import { removeOverriddenQueryProps } from '../../model/modelQueryProps';
 
 class HasManyInsertOperation extends RelationInsertOperation {
+  // Its query is the insert of its rows alone, so the SQL cache takes it.
+  static readonly insertsRowsOnly = true;
+
   onAdd(builder: RelationQueryBuilder, args: unknown[]): boolean {
     const retVal = super.onAdd(builder, args);
     assertSingleOwner(this.owner, this.relation, 'insert', 'HasManyRelation', 'insert');
