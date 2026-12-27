@@ -526,6 +526,7 @@ class GraphPatchAction extends GraphAction {
     const currentObj: Record<string, unknown> = (currentNode && currentNode.obj) || {};
     const relationNames = node.modelClass.getRelationNames();
     const idProps = node.modelClass.getIdPropertyArray();
+    const jsonAttributes = node.modelClass.getJsonAttributes();
     // The extras of a ManyToManyRelation are written to the join row.
     const relation = node.parentEdge?.relation;
     const extraProps = relation?.isObjectionManyToManyRelation
@@ -545,8 +546,8 @@ class GraphPatchAction extends GraphAction {
       const value = obj[prop];
       const currentValue = currentObj[prop];
 
-      // If the object does have the property, we test non-strict equality.
-      // See issue #732. Ids are never written, e.g. those of related rows that
+      // If the object does have the property, the types may differ, see
+      // `isSameValue()` and issue #732. Ids are never written, e.g. those of related rows that
       // have no current object. Join table extras and query props are
       // written in any case.
       if (currentValue === undefined) {
@@ -557,7 +558,7 @@ class GraphPatchAction extends GraphAction {
         } else {
           unknownProps.push(prop);
         }
-      } else if (nonStrictEquals(currentValue, value)) {
+      } else if (isSameValue(currentValue, value, jsonAttributes.includes(prop))) {
         unchangedProps.push(prop);
       } else {
         changedProps.push(prop);
@@ -714,12 +715,46 @@ function identityProps(node: GraphNode): string[] {
     : idProps;
 }
 
-function nonStrictEquals(val1: unknown, val2: unknown): boolean {
-  if (val1 == val2) {
+// Whether a column that has the value `current` would keep it when `value` is
+// written. The drivers read a DECIMAL as a string and a BOOLEAN of MySQL as a
+// number, so a number is the same as its text, and `true` the same as 1. When
+// in doubt the answer is no: that only writes a value again, and a wrong yes
+// loses the update. So it isn't `==`, where `''` is 0 and `['a']` is `'a'`. In
+// a JSON column, values of two types are never the same.
+function isSameValue(current: unknown, value: unknown, isJson: boolean): boolean {
+  if (current === value) {
     return true;
   }
 
-  return jsonEquals(val1, val2);
+  if (isJson || (isObject(current) && isObject(value))) {
+    return jsonEquals(current, value);
+  }
+
+  if (typeof current === typeof value) {
+    return false;
+  }
+
+  const number = numberOf(current);
+  return number !== null && number === numberOf(value);
+}
+
+// A number as a driver writes it in a string. Up to 15 digits are exact.
+const NUMBER_REGEX = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
+const MAX_NUMBER_LENGTH = 15;
+
+function numberOf(value: unknown): number | bigint | null {
+  switch (typeof value) {
+    case 'number':
+      return value;
+    case 'boolean':
+      return value ? 1 : 0;
+    case 'bigint':
+      return Number.isSafeInteger(Number(value)) ? Number(value) : value;
+    case 'string':
+      return value.length <= MAX_NUMBER_LENGTH && NUMBER_REGEX.test(value) ? Number(value) : null;
+    default:
+      return null;
+  }
 }
 
 // A relation key that a patch writes: the index:th property of `prop`.
