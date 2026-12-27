@@ -35,7 +35,7 @@ How to read the marks:
 
 ## In review
 
-- `[~]` **Tests 10: values on connections that escape differently.** `mysql2` and `mariadb` write the bindings into the SQL themselves, and older versions did it wrong with the SQL mode `NO_BACKSLASH_ESCAPES` and in charsets like `latin1`. No test had such a connection, so none could fail. It sends hostile values through finds, writes and relations on them.
+- `[~]` **Tests 10: values on connections that escape differently** (#428). `mysql2` and `mariadb` write the bindings into the SQL themselves, and older versions did it wrong with the SQL mode `NO_BACKSLASH_ESCAPES` and in charsets like `latin1`. No test had such a connection, so none could fail. It sends hostile values through finds, writes and relations on them: with the drivers of before tests 9, 117 of its 400 tests fail, and with the new ones none.
 
 Features 16 and 17 shipped in 5.19.0: `await using` for transactions and streams (#421), and a `signal` for a whole transaction (#422).
 
