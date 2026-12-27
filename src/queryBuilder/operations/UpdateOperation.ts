@@ -15,6 +15,7 @@ import type {
   RawBinding,
 } from './types';
 import { removeOverriddenValues } from '../../model/modelQueryProps';
+import { surelyHasColumns } from '../../model/modelToJson';
 import { ValidationErrorType } from '../../model/ValidationError';
 
 class UpdateOperation extends QueryBuilderOperation {
@@ -59,9 +60,13 @@ class UpdateOperation extends QueryBuilderOperation {
   }
 
   onBefore3(builder: QueryBuilder): void {
-    const row = this.model.$toDatabaseJson(builder);
+    // Most updates have a column, which shows without converting the model an
+    // extra time before `onBuildKnex()` does.
+    if (surelyHasColumns(this.model)) {
+      return;
+    }
 
-    if (isEmpty(row)) {
+    if (isEmpty(this.model.$toDatabaseJson(builder))) {
       // Resolve the query if there is nothing to update.
       this.hasNothingToUpdate = !builder.isExplicitlyResolvedOrRejected();
       builder.resolve(0);
