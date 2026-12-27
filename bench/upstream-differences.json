@@ -87,6 +87,11 @@
     "link": "doc/fork/performance.md#what-is-faster"
   },
   {
+    "scenario": "execute: page() of 10 with 7 rows",
+    "reason": "a page with fewer rows than it asked for tells the total, so the rows aren't counted with a second query",
+    "link": "doc/api/query-builder/other-methods.md#page"
+  },
+  {
     "scenario": "rows: stream 1000 rows",
     "reason": "objection.js 3.1.5 has no stream()",
     "link": "doc/recipes/streaming.md"
