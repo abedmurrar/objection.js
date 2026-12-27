@@ -300,6 +300,29 @@ const theLongNight = await Person.transaction(
 - Everything in the callback runs again, so keep emails and calls to other services out of it, or in `afterCommit()`.
 - Every way to run a callback takes it: `Person.transaction(knex, callback, config)`, `transaction(Person, Movie, callback, config)`, `transaction(knex, callback, config)` and `$transaction()`. `Person.startTransaction()` and `transaction.start()` reject it: a transaction that you commit yourself has no callback to run again. So does a transaction in a transaction with `attempts` above 1, since the conflict rolls back the outer transaction too.
 
+## Stopping a transaction
+
+`signal` in the config takes an [AbortSignal](https://nodejs.org/api/globals.html#class-abortsignal), and an abort rolls the transaction back. `AbortSignal.timeout()` gives a transaction a time limit, so that it can't hold its connection and its locks for longer:
+
+```js
+const paperTrain = await Person.transaction(
+  async (trx) => {
+    const mia = await Person.query(trx).insert({ name: 'Mia Lund' });
+    return mia.$relatedQuery('directedMovies', trx).insert({ title: 'Paper Train' });
+  },
+  { signal: AbortSignal.timeout(5000) }
+);
+```
+
+- Every query of the transaction, and of the transactions in it, gets the signal, as with [signal()](/api/query-builder/other-methods.md#signal): on MySQL, MariaDB and PostgreSQL an abort cancels the running query in the database, and the next ones don't run. A query can have a `signal()` of its own too, and stops with the first of the two.
+- The transaction rejects with the reason of the signal, and rolls back, also when the callback handled the error of its query, or when the abort came after its last query. An abort after the callback has ended changes nothing.
+- A transaction that waits for a connection stops waiting, and its callback never runs.
+- The callback itself can't be stopped. If it waits for something else, the transaction ends after that, so give the same signal to `fetch()` and the like. knex's own queries, like `trx.raw()`, finish first too.
+- With `attempts`, the signal is one limit for all the attempts.
+- Every way to run a callback takes it, also for a transaction in a transaction, where only the inner one rolls back. `Person.startTransaction()` and `transaction.start()` reject it: give the signal to the queries, with `signal()`.
+
+See [Cancelling queries](/recipes/cancelling-queries.md) for a request whose client went away.
+
 ## Settings for one transaction
 
 On PostgreSQL, `settings` in the config sets settings of the database for this transaction only, like the tenant that a row-level security policy reads, or a timeout:

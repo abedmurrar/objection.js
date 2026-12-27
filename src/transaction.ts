@@ -1,5 +1,6 @@
 import { isFunction, isPlainObject } from './utils/objectUtils';
 import { isModelClass } from './utils/resolveModel';
+import { setTransactionSignal } from './queryBuilder/abortSignal';
 import { getDialect, isMsSql, isMySql, isPostgres, isSqlite } from './utils/knexUtils';
 import {
   afterCommit,
@@ -94,22 +95,32 @@ function runInTransaction(knex: Knex, args: unknown[]): Promise<unknown> {
       const attempts = attemptsOf(config);
       const settings = settingsOf(config);
       const immediate = immediateOf(config);
+      const signal = signalOfConfig(config);
 
-      if (attempts === undefined && settings === undefined && immediate === undefined) {
+      if (
+        attempts === undefined &&
+        settings === undefined &&
+        immediate === undefined &&
+        signal === undefined
+      ) {
         return startWithHooks(
           (container) => start.call(knex, container, ...rest),
           callback as (trx: Knex.Transaction) => unknown,
         );
       }
 
-      // knex gets its own keys of the config, without `attempts`, `settings`
-      // and `immediate`.
+      // knex gets its own keys of the config, without the ones of objection.
       const knexRest = [knexConfigOf(config as TransactionConfig), ...rest.slice(1)];
-      const run = () =>
+      const runCallback = withSettings(callback as (trx: Knex.Transaction) => unknown, settings);
+      const startWith = (callback: (trx: Knex.Transaction) => unknown) =>
         startWithHooks(
           (container) => beginImmediately(start.call(knex, container, ...knexRest), immediate),
-          withSettings(callback as (trx: Knex.Transaction) => unknown, settings),
+          callback,
         );
+      const run = () =>
+        signal === undefined
+          ? startWith(runCallback)
+          : runUnlessAborted(startWith, runCallback, signal);
 
       return attempts === undefined ? run() : runAgainOnConflict(run, attempts);
     }
@@ -130,11 +141,13 @@ function runInTransaction(knex: Knex, args: unknown[]): Promise<unknown> {
 
 // knex's config, `attempts`: how many times objection runs the callback at
 // most when the transaction fails with a deadlock or a serialization failure,
-// and `settings`: the settings of the database for this transaction only.
+// `settings`: the settings of the database for this transaction only, and
+// `signal`: the AbortSignal that stops the transaction.
 type TransactionConfig = Knex.TransactionConfig & {
   attempts?: number;
   settings?: TransactionSettings;
   immediate?: boolean;
+  signal?: AbortSignal;
 };
 
 type TransactionSettings = Record<string, string | number | boolean>;
@@ -172,9 +185,53 @@ function immediateOf(config: unknown): boolean | undefined {
   return (config as TransactionConfig | null | undefined)?.immediate;
 }
 
+function signalOfConfig(config: unknown): AbortSignal | undefined {
+  return (config as TransactionConfig | null | undefined)?.signal;
+}
+
 function knexConfigOf(config: TransactionConfig): Knex.TransactionConfig {
-  const { attempts: _attempts, settings: _settings, immediate: _immediate, ...knexConfig } = config;
+  const {
+    attempts: _attempts,
+    settings: _settings,
+    immediate: _immediate,
+    signal: _signal,
+    ...knexConfig
+  } = config;
   return knexConfig;
+}
+
+// `signal`: starts a transaction that an AbortSignal can stop. An abort ends
+// the wait for a connection, and later the queries of the transaction, which
+// then rolls back and rejects with the reason, also when the callback handled
+// the error of its query. The callback itself can't be stopped: the
+// transaction ends when it does.
+function runUnlessAborted(
+  start: (callback: (trx: Knex.Transaction) => unknown) => Promise<unknown>,
+  callback: (trx: Knex.Transaction) => unknown,
+  signal: AbortSignal,
+): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+
+    // knex has no way to leave the queue of the pool. When its turn comes after
+    // an abort, the transaction rolls back without running the callback.
+    const abort = (): void => reject(signal.reason);
+    const stopListening = (): void => signal.removeEventListener('abort', abort);
+
+    // knex calls the callback with the transaction as `this` too.
+    const running = start(async function (this: unknown, trx: Knex.Transaction) {
+      stopListening();
+      signal.throwIfAborted();
+      setTransactionSignal(trx, signal);
+
+      const result = await callback.call(this, trx);
+      signal.throwIfAborted();
+      return result;
+    });
+
+    signal.addEventListener('abort', abort, { once: true });
+    running.finally(stopListening).then(resolve, reject);
+  });
 }
 
 // `immediate: true` on SQLite: the transaction starts with `BEGIN IMMEDIATE`,
@@ -315,7 +372,8 @@ function checkConfig(knex: Knex, config: unknown, hasCallback: boolean): Error |
     );
   }
 
-  const { isolationLevel, readOnly, attempts, settings, immediate } = config as TransactionConfig;
+  const { isolationLevel, readOnly, attempts, settings, immediate, signal } =
+    config as TransactionConfig;
   const isNested = (knex as { isTransaction?: boolean }).isTransaction === true;
 
   if (immediate !== undefined) {
@@ -355,6 +413,20 @@ function checkConfig(knex: Knex, config: unknown, hasCallback: boolean): Error |
       return new Error(
         'objection.transaction: a transaction started in a transaction is a savepoint, which ' +
           "can't run again on its own after a deadlock. Set attempts on the outer transaction",
+      );
+    }
+  }
+
+  if (signal !== undefined) {
+    if (!(signal instanceof AbortSignal)) {
+      return new TypeError('objection.transaction: signal must be an AbortSignal');
+    }
+
+    if (!hasCallback) {
+      return new Error(
+        'objection.transaction: signal needs a callback, whose transaction rolls back after an ' +
+          'abort. For a transaction that you commit or roll back yourself, give the signal to ' +
+          'its queries, with signal()',
       );
     }
   }

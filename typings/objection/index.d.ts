@@ -4193,7 +4193,7 @@ declare namespace Objection {
 
   /**
    * The config of a transaction that runs a callback: knex's, like
-   * `{ isolationLevel: 'serializable' }`, `attempts`, `settings` and `immediate`.
+   * `{ isolationLevel: 'serializable' }`, `attempts`, `signal`, `settings` and `immediate`.
    */
   export interface TransactionConfig extends StartTransactionConfig {
     /**
@@ -4208,6 +4208,16 @@ declare namespace Objection {
      * Guide: {@link https://abedmurrar.github.io/objection.js/guide/transactions#running-again-after-a-deadlock | Running again after a deadlock}
      */
     attempts?: number;
+    /**
+     * Stops the transaction when the signal is aborted, like
+     * `AbortSignal.timeout(5000)`: it stops waiting for a connection, every query of the
+     * transaction gets the signal, as with `signal()`, and the transaction rolls back and
+     * rejects with the reason of the signal. The callback itself isn't stopped: give the
+     * signal to what else it waits for, like `fetch()`.
+     *
+     * Guide: {@link https://abedmurrar.github.io/objection.js/guide/transactions#stopping-a-transaction | Stopping a transaction}
+     */
+    signal?: AbortSignal;
   }
 
   /**

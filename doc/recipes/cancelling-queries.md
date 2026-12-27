@@ -85,17 +85,20 @@ try {
 
 ## Writes
 
-A cancelled write may have been done already: the database could have finished it before the cancel arrived. Writes that must happen together go in a transaction, which rolls back when one of them rejects:
+A cancelled write may have been done already: the database could have finished it before the cancel arrived. Writes that must happen together go in a transaction. With the signal in its config, the signal reaches every query of the transaction, and an abort [rolls it back](/guide/transactions.md#stopping-a-transaction):
 
 ```js
 const controller = new AbortController();
 
 try {
-  await Person.transaction(async (trx) => {
-    const person = await Person.query(trx).insert({ name: 'Mia Lund' }).signal(controller.signal);
-    controller.abort();
-    await person.$relatedQuery('actedIn', trx).relate(1).signal(controller.signal);
-  });
+  await Person.transaction(
+    async (trx) => {
+      const person = await Person.query(trx).insert({ name: 'Mia Lund' });
+      controller.abort();
+      await person.$relatedQuery('actedIn', trx).relate(1);
+    },
+    { signal: controller.signal }
+  );
 } catch (err) {
   console.log(err.name); // AbortError
 }

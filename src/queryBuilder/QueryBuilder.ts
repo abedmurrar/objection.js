@@ -26,7 +26,7 @@ import { FindOperation, callInstanceAfterFind } from './operations/FindOperation
 import { RelationFindOperation } from '../relations/RelationFindOperation';
 import { hasStaticHook } from './StaticHookArguments';
 import { isTracing, traceQuery, startStreamTrace, finishStreamTrace } from './tracing';
-import { runOnConnection, runWithSignal, waitBeforeQuery } from './abortSignal';
+import { runOnConnection, runWithSignal, signalOf, waitBeforeQuery } from './abortSignal';
 import type { OnConnection } from './abortSignal';
 import { RowStream } from './rowStream';
 import { tagKnexQuery } from './sqlTags';
@@ -793,7 +793,7 @@ class QueryBuilder extends QueryBuilderBase {
       // This needs to be checked before any hooks are called.
       checkForUsage(builder);
 
-      const signal = builder.internalContext().signal;
+      const signal = signalOf(builder);
       if (signal !== null) signal.throwIfAborted();
       addImplicitOperations(builder);
       sendStartedQueriesToPrimary(builder);
@@ -1783,7 +1783,7 @@ class StreamRowsOperation extends QueryBuilderOperation {
       knexQuery,
       // A copy: the mysql drivers add `objectMode` to the options.
       this.options === undefined ? undefined : { ...this.options },
-      builder.internalContext().signal,
+      signalOf(builder),
     );
     return new StreamedRows(builder, rowStream, trace);
   }
@@ -2070,7 +2070,7 @@ class ModelStream implements AsyncIterableIterator<unknown> {
 
     // An abort ends the query like `return()`, and the next model rejects with
     // the reason, also when the rows have all been read.
-    const signal = this.builder.internalContext().signal;
+    const signal = signalOf(this.builder);
 
     if (signal !== null) {
       const abort = () => {
@@ -2253,7 +2253,8 @@ function executeKnexQuery(builder: QueryBuilder): unknown {
 
 // Runs a knex query of `builder`, with the tags of `sqlTags()` and
 // `withSqlTags()`, traced if anyone listens, under the AbortSignal of
-// `signal()`, if it has one, and after the `_onConnection` of the builder.
+// `signal()` or of its transaction, if it has one, and after the
+// `_onConnection` of the builder.
 function executeBuiltKnexQuery(
   builder: QueryBuilder,
   operation: QueryTraceOperation | null,
@@ -2262,7 +2263,7 @@ function executeBuiltKnexQuery(
   tagKnexQuery(builder, knexQuery);
   guardPlaceholders(knexQuery);
 
-  const signal = builder.internalContext().signal;
+  const signal = signalOf(builder);
   const onConnection = builder._onConnection;
   let run = () => (knexQuery as { then(): Promise<unknown> }).then();
 
