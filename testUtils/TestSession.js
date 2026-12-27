@@ -7,6 +7,24 @@ const { cloneDeep } = require('../lib/utils/cloneDeep');
 const chai = require('chai');
 chai.use(require('chai-subset'));
 
+// Makes a query fail that gives its connection back twice. knex's pool only
+// writes a debug line then, or, when another query has got the connection in
+// between, takes it from that query and lends it to one more.
+function failSecondRelease(knex) {
+  const { client } = knex;
+  const { releaseConnection } = client;
+
+  client.releaseConnection = function (connection) {
+    if (!this.pool.used.some(({ resource }) => resource === connection)) {
+      throw new Error('a query gave its connection back twice');
+    }
+
+    return releaseConnection.call(this, connection);
+  };
+
+  return knex;
+}
+
 class TestSession {
   static init() {
     if (this.staticInitCalled) {
@@ -30,7 +48,7 @@ class TestSession {
   }
 
   createKnex() {
-    return require('knex')(this.opt.knexConfig);
+    return failSecondRelease(require('knex')(this.opt.knexConfig));
   }
 
   createModels() {

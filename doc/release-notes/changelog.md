@@ -8,6 +8,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `await using trx = await Person.startTransaction()` rolls the transaction back at the end of the block when it's still open, after a `return` or an error too. It works for `transaction.start()`, the nested `await trx.transaction()` and [stream()](/api/query-builder/other-methods.md#stream) as well. The syntax needs Node.js 24, or TypeScript 5.2 or newer. See [Rolling back at the end of a block](/guide/transactions.md#rolling-back-at-the-end-of-a-block).
 
+## 5.18.2 (2026-12-27)
+
 ### Fixes
 
 - A [stream()](/api/query-builder/other-methods.md#stream) gives its connection back once, and only when the server has answered its whole query:
@@ -17,6 +19,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
   - With mysql2, an error that the server found in the rest of the rows failed the next query of the connection. Now it's dropped with the rows.
 
   See [Stopping early](/recipes/streaming.md#stopping-early).
+- A [stream()](/api/query-builder/other-methods.md#stream) rejects when its connection is lost, as when the server restarts or an admin ends the connection. mysql2 only tells the connection, and PostgreSQL's stream waited for an answer of the server, so the loop waited forever, and its place in the pool was lost too.
 
 ## 5.18.1 (2026-12-27)
 

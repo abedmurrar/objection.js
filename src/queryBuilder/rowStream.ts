@@ -18,9 +18,10 @@ interface StreamingClient extends CancellingClient {
   stream(connection: object, sql: unknown, rows: Readable, options: unknown): unknown;
 }
 
-interface PgConnection {
-  once(event: 'end', listener: () => void): unknown;
-  removeListener(event: 'end', listener: () => void): unknown;
+// The part of the connections of the drivers that is used here.
+interface Connection {
+  once(event: string, listener: (err?: Error) => void): unknown;
+  removeListener(event: string, listener: (err?: Error) => void): unknown;
 }
 
 // The rows of a knex query, as a stream that gives its connection back once,
@@ -44,7 +45,12 @@ class RowStream {
 
   // The stream of the driver, which knex pipes to `rows`.
   declare source: Readable | null;
+
+  // Whether the server has ended the query with an error, or the connection is
+  // lost. Resolves `whenFailed`.
   declare failed: boolean;
+  declare whenFailed: Promise<void>;
+  declare fail: () => void;
   declare ending: Promise<void> | null;
   declare releasing: Promise<unknown> | null;
 
@@ -58,6 +64,12 @@ class RowStream {
     this.connection = null;
     this.source = null;
     this.failed = false;
+    this.whenFailed = new Promise((resolve) => {
+      this.fail = () => {
+        this.failed = true;
+        resolve();
+      };
+    });
     this.ending = null;
     this.releasing = null;
 
@@ -102,9 +114,8 @@ class RowStream {
 
       rows.once('pipe', (source: Readable) => {
         this.source = source;
-        source.once('error', () => {
-          this.failed = true;
-        });
+        source.once('error', this.fail);
+        this.watchConnection(connection as Connection, source, rows);
       });
 
       return client.stream(connection, sql, rows, options);
@@ -123,6 +134,22 @@ class RowStream {
     return streaming;
   }
 
+  // Fails the rows when the connection is lost. The drivers only say so on the
+  // connection: mysql2 has no other place for a query without a callback, and
+  // the stream of PostgreSQL waits for the server to close its cursor.
+  watchConnection(connection: Connection, source: Readable, rows: Readable): void {
+    const lose = (err?: Error): void => {
+      this.fail();
+      // PostgreSQL may have said why before it closed the connection.
+      rows.destroy(source.errored ?? err);
+    };
+
+    connection.once('error', lose);
+    rows.once('close', () => {
+      this.end().then(() => connection.removeListener('error', lose));
+    });
+  }
+
   async finish(): Promise<void> {
     const { client, connection, rows, source } = this;
 
@@ -133,9 +160,10 @@ class RowStream {
 
     ignoreErrors(rows);
 
-    const answered = isMySqlClient(client)
-      ? skipRows(source)
-      : closeCursor(source, connection as PgConnection);
+    const answered = Promise.race([
+      this.whenFailed,
+      isMySqlClient(client) ? skipRows(source) : closeCursor(source, connection as Connection),
+    ]);
 
     if (this.mayCancel() && !(await settlesWithin(answered, TIME_TO_FINISH))) {
       await client.cancelQuery(connection).catch(() => {});
@@ -178,7 +206,6 @@ function ignoreErrors(rows: Readable): void {
 function skipRows(source: Readable): Promise<void> {
   return new Promise((resolve) => {
     source.once('end', resolve);
-    source.once('error', () => resolve());
     source.once('close', resolve);
     source.unpipe();
     source.on('data', () => {});
@@ -187,8 +214,8 @@ function skipRows(source: Readable): Promise<void> {
 }
 
 // The stream of PostgreSQL reads a cursor. It's closed when the server has
-// closed the cursor, but not when the connection is lost.
-function closeCursor(source: Readable, connection: PgConnection): Promise<void> {
+// closed the cursor, but not when the connection has ended.
+function closeCursor(source: Readable, connection: Connection): Promise<void> {
   return new Promise((resolve) => {
     const settle = (): void => {
       connection.removeListener('end', settle);
