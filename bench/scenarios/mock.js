@@ -229,6 +229,18 @@ module.exports = {
     return () => Person.fetchGraph([Person.fromDatabaseJson({ id: 1 })], 'movies');
   },
 
+  'sql cache: withGraphJoined [pets] of 1 row': async (objection) => {
+    const models = defineModels(objection);
+    models.Person.useSqlCache = true;
+    const rows = joinedRows(1);
+    bind(objection, models, { rows: () => rows.map((row) => ({ ...row })), compiles: true });
+
+    // Fetches and caches the column info.
+    await models.Person.query().withGraphJoined('pets');
+
+    return () => models.Person.query().findById(1).withGraphJoined('pets');
+  },
+
   // `settings` is a JSON column, of about 2 kB here.
   'execute: patch by id with a JSON value': async (objection) => {
     const { Person } = defineModels(objection);

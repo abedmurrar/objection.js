@@ -254,11 +254,10 @@ module.exports = (session) => {
       expect(compiles).to.be(0);
     });
 
-    it('builds a count with a timeout, and one of a joined graph, as usual', async () => {
-      const { Item, Owner } = defineModels(true);
+    it('builds a count with a timeout or raw SQL as usual', async () => {
+      const { Item } = defineModels(true);
       const counts = [
         () => Item.query(knex).timeout(10000).resultSize(),
-        () => Owner.query(knex).withGraphJoined('items').resultSize(),
         () => Item.query(knex).whereRaw('num < ?', [3]).resultSize(),
       ];
 

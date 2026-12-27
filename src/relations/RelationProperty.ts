@@ -194,12 +194,14 @@ class RelationProperty {
     return !builder.hasSelects() && builder.tableRefFor(this.modelClass) === builder.tableRef();
   }
 
-  // Returns an array of reference builders. `ref(builder, i)` for each i.
-  refs(builder: RelationQueryBuilder): ReferenceBuilder[] {
+  // Returns an array of reference builders. `ref(builder, i)` for each i, of the
+  // table `tableRef` if it's given.
+  refs(builder: RelationQueryBuilder, tableRef?: string): ReferenceBuilder[] {
     const refs = new Array<ReferenceBuilder>(this.size);
 
     for (let i = 0, l = refs.length; i < l; ++i) {
-      refs[i] = this.ref(builder, i);
+      const ref = this.ref(builder, i);
+      refs[i] = tableRef === undefined ? ref : ref.table(tableRef);
     }
 
     return refs;

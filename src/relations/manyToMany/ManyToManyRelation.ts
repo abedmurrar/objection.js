@@ -37,7 +37,6 @@ import type {
   RelationQueryBuilder,
 } from '../Relation';
 import type { RelationOwner } from '../RelationOwner';
-import type { ReferenceBuilder } from '../../queryBuilder/ReferenceBuilder';
 
 interface MappingContext {
   // The user's relation mapping, which is validated here.
@@ -131,14 +130,10 @@ class ManyToManyRelation extends Relation {
       });
     };
 
-    if (builder.modelClass().useSqlCache) {
-      setJoinedColumns(onRelatedProp, () =>
-        plainColumns(
-          [...this.relatedProp.refs(builder), ...this.joinTableRelatedProp.refs(builder)],
-          builder,
-        ),
-      );
-    }
+    setJoinedColumns(onRelatedProp, builder, () => [
+      ...this.relatedProp.refs(builder),
+      ...this.joinTableRelatedProp.refs(builder),
+    ]);
 
     builder.join(joinTableSelect, onRelatedProp);
 
@@ -177,7 +172,7 @@ class ManyToManyRelation extends Relation {
       joinTableSelect = aliasedTableName(this.joinTable!, joinTableAlias);
     }
 
-    return builder[joinOperation](joinTableSelect, (join: RelationQueryBuilder) => {
+    const onOwnerProp = (join: RelationQueryBuilder) => {
       const ownerProp = this.ownerProp;
       const joinTableOwnerProp = this.joinTableOwnerProp;
 
@@ -187,7 +182,9 @@ class ManyToManyRelation extends Relation {
 
         join.on(joinTableOwnerRef, ownerRef);
       });
-    })[joinOperation](relatedJoinSelect, (join: RelationQueryBuilder) => {
+    };
+
+    const onRelatedProp = (join: RelationQueryBuilder) => {
       const relatedProp = this.relatedProp;
       const joinTableRelatedProp = this.joinTableRelatedProp;
 
@@ -199,7 +196,24 @@ class ManyToManyRelation extends Relation {
       });
 
       addJoinConditions(join, joinConditions);
-    });
+    };
+
+    setJoinedColumns(onOwnerProp, builder, () => [
+      ...this.joinTableOwnerProp.refs(builder, joinTableAlias),
+      ...this.ownerProp.refs(builder, ownerTable),
+    ]);
+
+    if (joinConditions === undefined) {
+      setJoinedColumns(onRelatedProp, builder, () => [
+        ...this.joinTableRelatedProp.refs(builder, joinTableAlias),
+        ...this.relatedProp.refs(builder, relatedTableAlias),
+      ]);
+    }
+
+    return builder[joinOperation](joinTableSelect, onOwnerProp)[joinOperation](
+      relatedJoinSelect,
+      onRelatedProp,
+    );
   }
 
   find(_: RelationQueryBuilder, owner: RelationOwner): ManyToManyFindOperation {
@@ -486,12 +500,6 @@ function finalizeJoinModelClass(ctx: MappingContext): MappingContext {
   }
 
   return ctx;
-}
-
-function plainColumns(refs: ReferenceBuilder[], builder: RelationQueryBuilder): string[] | null {
-  return refs.every((ref) => ref.isPlainColumnRef)
-    ? refs.map((ref) => ref.fullColumn(builder))
-    : null;
 }
 
 export { ManyToManyRelation };
