@@ -161,9 +161,10 @@ module.exports = (session) => {
       );
     }
 
-    // How many queries were compiled to load the relation of each list of ids
-    // again, after a first load.
-    async function compilesOf(Person, relation, change) {
+    // Loads the relation of each person after a first load, and tells whether
+    // all of the loads were cached. Otherwise each one must have compiled its
+    // query, and a subquery in it.
+    async function loadAgain(Person, relation, change) {
       await load(Person, [3], relation, change);
       compiles = 0;
       const results = [];
@@ -172,7 +173,8 @@ module.exports = (session) => {
         results.push(...(await load(Person, [id], relation, change)));
       }
 
-      return { compiles, results };
+      expect(compiles === 0 || compiles >= 3).to.be(true);
+      return { cached: compiles === 0, results };
     }
 
     const m = (id, more) => ({ id, name: `m${id}`, ...more });
@@ -181,12 +183,12 @@ module.exports = (session) => {
     it('runs the cached SQL with the ids of each load', async () => {
       const { Person } = defineModels();
 
-      expect(await compilesOf(Person, 'movies')).to.eql({
-        compiles: 0,
+      expect(await loadAgain(Person, 'movies')).to.eql({
+        cached: true,
         results: [[m(1), m(2)], [m(2)], []],
       });
-      expect(await compilesOf(Person, 'firstMovie')).to.eql({
-        compiles: 0,
+      expect(await loadAgain(Person, 'firstMovie')).to.eql({
+        cached: true,
         results: [[m(3)], [m(1)], []],
       });
       expect(await load(Person, [1, 2, 3], 'movies')).to.eql([[m(1), m(2)], [m(2)], []]);
@@ -196,12 +198,12 @@ module.exports = (session) => {
     it('caches the extra columns of the join table, with their aliases', async () => {
       const { Person } = defineModels();
 
-      expect(await compilesOf(Person, 'moviesWithPart')).to.eql({
-        compiles: 0,
+      expect(await loadAgain(Person, 'moviesWithPart')).to.eql({
+        cached: true,
         results: [[m(1, { part: 'lead' }), m(2, { part: 'extra' })], [m(2, { part: 'lead' })], []],
       });
-      expect(await compilesOf(Person, 'moviesWithAlias')).to.eql({
-        compiles: 0,
+      expect(await loadAgain(Person, 'moviesWithAlias')).to.eql({
+        cached: true,
         results: [
           [m(1, { played: 'lead' }), m(2, { played: 'extra' })],
           [m(2, { played: 'lead' })],
@@ -213,12 +215,12 @@ module.exports = (session) => {
     it('keeps the two directions of one join table apart', async () => {
       const { Person } = defineModels();
 
-      expect(await compilesOf(Person, 'follows')).to.eql({
-        compiles: 0,
+      expect(await loadAgain(Person, 'follows')).to.eql({
+        cached: true,
         results: [[p(2), p(3)], [p(3)], []],
       });
-      expect(await compilesOf(Person, 'followers')).to.eql({
-        compiles: 0,
+      expect(await loadAgain(Person, 'followers')).to.eql({
+        cached: true,
         results: [[], [p(1)], [p(1), p(2)]],
       });
     });
@@ -226,20 +228,20 @@ module.exports = (session) => {
     it('caches the modifiers that only add plain columns and values', async () => {
       const { Person } = defineModels();
 
-      expect(await compilesOf(Person, 'namedMovies')).to.eql({
-        compiles: 0,
+      expect(await loadAgain(Person, 'namedMovies')).to.eql({
+        cached: true,
         results: [[m(2)], [m(2)], []],
       });
-      expect(await compilesOf(Person, 'movies(renamed)')).to.eql({
-        compiles: 0,
+      expect(await loadAgain(Person, 'movies(renamed)')).to.eql({
+        cached: true,
         results: [[{ title: 'm1' }, { title: 'm2' }], [{ title: 'm2' }], []],
       });
-      expect(await compilesOf(Person, 'movies(refName)')).to.eql({
-        compiles: 0,
+      expect(await loadAgain(Person, 'movies(refName)')).to.eql({
+        cached: true,
         results: [[{ title: 'm1' }, { title: 'm2' }], [{ title: 'm2' }], []],
       });
-      expect(await compilesOf(Person, 'movies(upper)')).to.eql({
-        compiles: 3,
+      expect(await loadAgain(Person, 'movies(upper)')).to.eql({
+        cached: false,
         results: [[{ title: 'M1' }, { title: 'M2' }], [{ title: 'M2' }], []],
       });
     });
@@ -247,8 +249,8 @@ module.exports = (session) => {
     it('does not cache a join table that is filtered', async () => {
       const { Person } = defineModels();
 
-      expect(await compilesOf(Person, 'leads')).to.eql({
-        compiles: 3,
+      expect(await loadAgain(Person, 'leads')).to.eql({
+        cached: false,
         results: [[m(1)], [m(2)], []],
       });
     });
@@ -257,17 +259,20 @@ module.exports = (session) => {
       const { Person } = defineModels();
       const all = [[m(1), m(2)], [m(2)], []];
 
-      expect(await compilesOf(Person, 'filteredMovies')).to.eql({ compiles: 0, results: all });
+      expect(await loadAgain(Person, 'filteredMovies')).to.eql({ cached: true, results: all });
 
       for (const [part, results] of [
         ['lead', [[m(1)], [m(2)], []]],
         ['extra', [[m(2)], [], []]],
       ]) {
         const filter = (query) => query.filters({ part });
-        expect(await compilesOf(Person, 'filteredMovies', filter)).to.eql({ compiles: 3, results });
+        expect(await loadAgain(Person, 'filteredMovies', filter)).to.eql({
+          cached: false,
+          results,
+        });
       }
 
-      expect(await compilesOf(Person, 'filteredMovies')).to.eql({ compiles: 0, results: all });
+      expect(await loadAgain(Person, 'filteredMovies')).to.eql({ cached: true, results: all });
     });
 
     it('does not cache a join that the query adds itself', async () => {

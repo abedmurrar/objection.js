@@ -31,6 +31,7 @@ import { BoundedCache } from '../utils/boundedCache';
 import { isPostgres } from '../utils/knexUtils';
 import { HookBits } from './operations/QueryBuilderOperation';
 import { KnexOperation } from './operations/KnexOperation';
+import { JoinOperation } from './operations/JoinOperation';
 import { WhereCompositeOperation } from './operations/WhereCompositeOperation';
 import {
   WhereInCompositeOperation,
@@ -530,6 +531,8 @@ function readOperation(builder: QueryBuilder, op: QueryBuilderOperation, shape: 
 
   if (ctor === KnexOperation) {
     return readKnexOperation(op as KnexOperation, shape);
+  } else if (ctor === JoinOperation) {
+    return readJoin(op as JoinOperation, shape);
   } else if (ctor === WhereCompositeOperation) {
     return readWhereComposite(op as WhereCompositeOperation, shape);
   } else if (ctor === WhereInCompositeOperation || ctor === WhereInCompositeSqliteOperation) {
@@ -566,6 +569,25 @@ function readOperation(builder: QueryBuilder, op: QueryBuilderOperation, shape: 
   return false;
 }
 
+// Only the join of a many-to-many relation with its join table: the columns that
+// the callback of another join compares aren't known.
+function readJoin(op: JoinOperation, shape: Shape): boolean {
+  const args = op.args;
+
+  if (op.name !== 'join' || args === null || args.length !== 2 || !isSource(args[0])) {
+    return false;
+  }
+
+  const columns = getJoinedColumns(args[1]);
+
+  if (columns === null || !columns.every(isColumn)) {
+    return false;
+  }
+
+  shape.parts.push(`join:${args[0] as string}:${columns.join(',')}`);
+  return true;
+}
+
 function readKnexOperation(op: KnexOperation, shape: Shape): boolean {
   const args = op.args;
 
@@ -597,19 +619,6 @@ function readKnexOperation(op: KnexOperation, shape: Shape): boolean {
       }
 
       return false;
-    }
-
-    // Only the join of a many-to-many relation with its join table: the
-    // columns that the callback of another join compares aren't known.
-    case 'join': {
-      const columns = args.length === 2 && isSource(args[0]) ? getJoinedColumns(args[1]) : null;
-
-      if (columns === null || !columns.every(isColumn)) {
-        return false;
-      }
-
-      shape.parts.push(`join:${args[0] as string}:${columns.join(',')}`);
-      return true;
     }
 
     case 'orderBy': {
