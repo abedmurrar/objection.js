@@ -26,7 +26,8 @@ import { FindOperation, callInstanceAfterFind } from './operations/FindOperation
 import { RelationFindOperation } from '../relations/RelationFindOperation';
 import { hasStaticHook } from './StaticHookArguments';
 import { isTracing, traceQuery, startStreamTrace, finishStreamTrace } from './tracing';
-import { runWithSignal, waitBeforeQuery } from './abortSignal';
+import { runOnConnection, runWithSignal, waitBeforeQuery } from './abortSignal';
+import type { OnConnection } from './abortSignal';
 import { tagKnexQuery } from './sqlTags';
 import { buildCachedKnexQuery } from './sqlCache';
 import type { StreamTrace, QueryTraceOperation } from './tracing';
@@ -152,6 +153,9 @@ class QueryBuilder extends QueryBuilderBase {
   declare _resultModelClass: ModelClass | null;
   declare _explicitRejectValue: unknown;
   declare _explicitResolveValue: unknown;
+  // What an operation does on the connection of the query just before it runs.
+  // Set while the query executes, so clones don't get it.
+  declare _onConnection: OnConnection | null;
   declare _modifiers: Record<string, unknown>;
 
   declare _allowedGraphExpression: RelationExpression | null;
@@ -180,6 +184,7 @@ class QueryBuilder extends QueryBuilderBase {
     self._resultModelClass = null;
     self._explicitRejectValue = null;
     self._explicitResolveValue = null;
+    self._onConnection = null;
     self._modifiers = {};
 
     self._allowedGraphExpression = null;
@@ -2250,8 +2255,8 @@ function executeKnexQuery(builder: QueryBuilder): unknown {
 }
 
 // Runs a knex query of `builder`, with the tags of `sqlTags()` and
-// `withSqlTags()`, traced if anyone listens, and under the AbortSignal of
-// `signal()`, if it has one.
+// `withSqlTags()`, traced if anyone listens, under the AbortSignal of
+// `signal()`, if it has one, and after the `_onConnection` of the builder.
 function executeBuiltKnexQuery(
   builder: QueryBuilder,
   operation: QueryTraceOperation | null,
@@ -2261,16 +2266,20 @@ function executeBuiltKnexQuery(
   guardPlaceholders(knexQuery);
 
   const signal = builder.internalContext().signal;
-  const run =
-    signal === null
-      ? () => (knexQuery as { then(): Promise<unknown> }).then()
-      : () => runWithSignal(knexQuery, signal);
+  const onConnection = builder._onConnection;
+  let run = () => (knexQuery as { then(): Promise<unknown> }).then();
+
+  if (signal !== null) {
+    run = () => runWithSignal(knexQuery, signal, onConnection);
+  } else if (onConnection !== null) {
+    run = () => runOnConnection(knexQuery, onConnection);
+  }
 
   if (isTracing()) {
     return traceQuery(builder, operation, knexQuery, run);
   }
 
-  return signal === null ? knexQuery : run();
+  return signal === null && onConnection === null ? knexQuery : run();
 }
 
 // Runs the `onAfterBuild` hooks, then builds and executes the knex query, once
