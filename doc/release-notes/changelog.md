@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- A query of [withGraphJoined()](/api/query-builder/eager-methods.md#withgraphjoined) no longer fails with the error of another query. The first one that needs the columns of a table looks them up, in its transaction if it has one, and the queries that start meanwhile wait for the answer. When that transaction had failed or ended, they all rejected with its error. Now they look the columns up themselves.
+
 ## 5.17.0 (2026-12-27)
 
 ### Security
