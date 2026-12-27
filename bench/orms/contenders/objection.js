@@ -10,6 +10,7 @@ const {
   CLIENT,
   connection,
   personRow,
+  changedAge,
   nestedPerson,
   changedPerson,
   hundredRows,
@@ -26,7 +27,7 @@ async function load(variant, lib) {
   return mod.default && mod.default.Model ? mod.default : mod;
 }
 
-async function create({ variant, lib, nativePool, sqlCache }) {
+async function create({ variant, lib, nativePool, sqlCache, prepared }) {
   const { Model } = await load(variant, lib);
   const { knex, close } = createKnex(nativePool);
 
@@ -56,10 +57,12 @@ async function create({ variant, lib, nativePool, sqlCache }) {
     };
   }
 
-  // `useSqlCache` reuses the SQL of plain queries of the same shape.
+  // `useSqlCache` reuses the SQL of plain queries of the same shape, and
+  // `usePreparedStatements` runs it as a prepared statement.
   if (sqlCache) {
     for (const modelClass of [Toy, Pet, Person]) {
       modelClass.useSqlCache = true;
+      modelClass.usePreparedStatements = Boolean(prepared);
     }
   }
 
@@ -78,7 +81,7 @@ async function create({ variant, lib, nativePool, sqlCache }) {
     'update by id': () =>
       Person.query()
         .findById(nextId())
-        .patch({ age: 20 + (++n % 50) }),
+        .patch({ age: changedAge(++n) }),
     'delete by id (missing row)': () => Person.query().deleteById(0),
     'eager: 100 persons > pets > toys (separate queries)': () =>
       Person.query().where('id', '<=', 100).withGraphFetched('pets.toys'),

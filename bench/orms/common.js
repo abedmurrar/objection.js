@@ -63,6 +63,13 @@ function personRow(i) {
   return { firstName: `First ${i}`, lastName: `Last ${i % 50}`, age: 18 + (i % 60) };
 }
 
+// The age that `update by id` writes in its `n`th run. The persons are updated
+// in turn, and 47 doesn't divide their number, so a person always gets another
+// age than the one it has: MySQL writes nothing for an update to the same value.
+function changedAge(n) {
+  return 20 + (n % 47);
+}
+
 async function createDatabase() {
   const knex = knexFactory({
     client: CLIENT,
@@ -220,6 +227,7 @@ module.exports = {
   SCENARIOS,
   seed,
   personRow,
+  changedAge,
   nestedPerson,
   changedPerson,
   hundredRows,

@@ -39,6 +39,7 @@ gh workflow run benchmark -f head=my-branch -f script=cold -f rounds=3
 - `graph.js`: `insertGraph()` of a person with 2 pets with 2 toys each, in a transaction on MySQL 8.4, against knex with the same 3 inserts and with an insert per parent, also with a JSON value of 1.7 kB in each row, and a CPU profile of it by package, by function and by step. MySQL doesn't wait for the disk at a commit in it.
 - `in-lists.js`: the query that loads a relation, `where key in (...)`, on MySQL 8.4 with 2 to 1,000 values, with old and with new table statistics, as it is, with hints that make MySQL look up all or none of the values, and with `force index`. It doesn't time objection.
 - `stream.js`: every row of a result of 10,000 rows on MySQL 8.4, with the streams of mysql2 and knex and with `stream()`, against awaiting the query with knex and with objection, and a CPU profile of each by package.
+- `orms/run.js`, as `-f script=orms`: this fork against knex, kysely and the other ORMs, see [below](#against-other-orms-on-mysql). It only runs `head`, and takes about 7 minutes a round. MySQL doesn't wait for the disk at a commit in it.
 - `cold.js`: objection's own time for a query on the mocked knex, in a tight loop and after a pause: spinning 200 µs, spinning 200 µs over an 8 MB buffer (cold CPU caches), and sleeping 1 ms (as for the answer of a database). The mocked scenarios above run hot, so they show less than a real database does.
 
 ## Compared with objection.js 3.1.5
@@ -113,7 +114,7 @@ On `release/5.0`, `createModelsFromDatabaseRowsWithout()` grew from 146 to 198 b
 
 `fork-native-pool` is this checkout on mysql2's own pool, through knex's `connectionPool` option, instead of knex's pool. It isn't run by default: add it with `--contenders`. See [mysql2's own connection pool](../doc/fork/mysql.md#mysql2-s-own-connection-pool).
 
-`fork-sql-cache` is this checkout with [`useSqlCache`](../doc/api/model/static-properties.md#static-usesqlcache) on for every model, which runs the SQL of a query of the same shape again instead of building it. It isn't run by default either: compare it with `--contenders fork,fork-sql-cache`.
+`fork-sql-cache` is this checkout with [`useSqlCache`](../doc/api/model/static-properties.md#static-usesqlcache) on for every model, which runs the SQL of a query of the same shape again instead of building it. `fork-prepared` also runs that SQL as [prepared statements](../doc/api/model/static-properties.md#static-usepreparedstatements). They aren't run by default either: compare them with `--contenders fork,fork-sql-cache,fork-prepared`.
 
 `BENCH_CLIENT=pg` runs the benchmark on postgres instead of MySQL, on port 5432 as `postgres` unless `BENCH_PORT` and `BENCH_USER` say otherwise. Only this checkout runs there, with and without `useSqlCache`: `BENCH_CLIENT=pg npm run bench:orms -- --contenders fork,fork-sql-cache`.
 
@@ -124,7 +125,7 @@ npm run bench:orms                       # all contenders and scenarios
 npm run bench:orms -- --contenders fork,knex,kysely --filter "find" --rounds 5
 ```
 
-Every contender runs every scenario in a new process on tables copied from templates, so that each run starts from the same state. The rounds run the contenders in alternating order, and a contender's time is the median of its rounds. The database is `bench_orms` on 127.0.0.1:3306 as root; `BENCH_HOST`, `BENCH_PORT`, `BENCH_USER`, `BENCH_PASSWORD` and `BENCH_DB` change it. The writes include MySQL's commit to disk, so they are best run on an otherwise quiet machine.
+Every contender runs every scenario in a new process on tables copied from templates, so that each run starts from the same state. The rounds run the contenders in alternating order, and a contender's time is the median of its rounds. The database is `bench_orms` on 127.0.0.1:3306 as root; `BENCH_HOST`, `BENCH_PORT`, `BENCH_USER`, `BENCH_PASSWORD` and `BENCH_DB` change it. The writes include MySQL's commit to disk, except in the benchmark workflow, so they are best run on an otherwise quiet machine, or [in the workflow](https://github.com/abedmurrar/objection.js/actions/workflows/benchmark.yml).
 
 ## Results of the perf branch
 

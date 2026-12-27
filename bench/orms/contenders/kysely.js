@@ -1,6 +1,13 @@
 'use strict';
 
-const { connection, personRow, nestedPerson, hundredRows, idCycler } = require('../common');
+const {
+  connection,
+  personRow,
+  changedAge,
+  nestedPerson,
+  hundredRows,
+  idCycler,
+} = require('../common');
 
 async function create() {
   const { Kysely, MysqlDialect } = await import('kysely');
@@ -35,7 +42,7 @@ async function create() {
     'update by id': () =>
       db
         .updateTable('person')
-        .set({ age: 20 + (++n % 50) })
+        .set({ age: changedAge(++n) })
         .where('id', '=', nextId())
         .execute(),
     'delete by id (missing row)': () => db.deleteFrom('person').where('id', '=', 0).execute(),
