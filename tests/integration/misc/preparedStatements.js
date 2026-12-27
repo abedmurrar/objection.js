@@ -137,6 +137,139 @@ module.exports = (session) => {
       expect(await knex('prepared_items').orderBy('id').pluck('num')).to.eql([12, 20]);
     });
 
+    it('insert() should write with execute(), and set the id', async () => {
+      await Item.query(knex).insert({ id: 10, name: 'j', num: 100, price: null });
+
+      const executes = await executesOf(async () => {
+        const item = await Item.query(knex).insert({ price: '2.50', num: 110, name: 'k', id: 11 });
+        expect(item.id).to.equal(11);
+      });
+
+      expect(executes).to.equal(0);
+
+      // The price of the first two was `null` and a string, which are two shapes.
+      const cached = await executesOf(async () => {
+        await Item.query(knex).insert({ id: 12, name: 'l', num: 120, price: '3.50' });
+        await Item.query(knex).insert({ id: 13, name: 'm', num: 130, price: null });
+      });
+
+      expect(cached).to.equal(2);
+      expect(
+        await knex('prepared_items')
+          .where('id', '>', 9)
+          .orderBy('id')
+          .select('name', 'num', 'price'),
+      ).to.eql([
+        { name: 'j', num: 100, price: null },
+        { name: 'k', num: 110, price: '2.50' },
+        { name: 'l', num: 120, price: '3.50' },
+        { name: 'm', num: 130, price: null },
+      ]);
+    });
+
+    // The drivers send the values of a prepared statement with types, a number
+    // as a double, which a column can store in another way than the same number
+    // in the SQL.
+    describe('the values of a write', () => {
+      const VALUES = {
+        int: [7, -1, 0, true, false, '7', 7n, null],
+        bigint: [7, 9007199254740991, 9007199254740993n, '9007199254740993', null],
+        decimal: [7, 0.1, 1234567.8912, 1e15, '0.10', 10n, null],
+        double: [7, 0.1, 1e21, 1.7976931348623157e308, '0.1', null],
+        float: [7, 0.1, 16777217, null],
+        varchar: [7, 0.1, 1.5, 1e15, 123456789012345680, 1e21, 1e-7, true, 10n, 'text', '', null],
+        json: [7, 0.1, 1e15, 1e21, true, false, 10n, '7', '"x"', '{"a":[1,2.0,null]}', null],
+        bit: [7, 0, 255, true, 7n, null],
+        year: [2026, 0, 26, '26', null],
+        enum: [1, 2, '1', 'b', null],
+        datetime: [
+          new Date('2026-01-02T03:04:05.678Z'),
+          '2026-01-02 03:04:05',
+          20260102030405,
+          null,
+        ],
+        time: ['12:34:56', 123456, null],
+      };
+
+      before(async () => {
+        await knex.schema.dropTableIfExists('prepared_values');
+        await knex.raw(`
+          create table prepared_values (
+            id int primary key auto_increment, \`int\` int, \`bigint\` bigint,
+            \`decimal\` decimal(20, 4), \`double\` double, \`float\` float,
+            \`varchar\` varchar(100), \`json\` json, \`bit\` bit(8), \`year\` year,
+            \`enum\` enum('a', '1', 'b'), \`datetime\` datetime(3), \`time\` time
+          )`);
+      });
+
+      after(() => knex.schema.dropTableIfExists('prepared_values'));
+
+      class Value extends Item {
+        static get tableName() {
+          return 'prepared_values';
+        }
+      }
+
+      // What the column has after `write`, or the code of its error.
+      async function stored(column, write) {
+        try {
+          const id = await write();
+          const [rows] = await knex.raw('select hex(??) as h, ?? as v from ?? where id = ?', [
+            column,
+            column,
+            'prepared_values',
+            id,
+          ]);
+          return `${rows[0].h} ${rows[0].v instanceof Date ? rows[0].v.toISOString() : JSON.stringify(rows[0].v)}`;
+        } catch (err) {
+          return `${(err.nativeError ?? err).code}`;
+        }
+      }
+
+      async function insertedRow() {
+        return (await knex('prepared_values').insert({ id: null }))[0];
+      }
+
+      const show = (value) =>
+        value instanceof Date ? value.toISOString() : `${typeof value} ${String(value)}`;
+
+      const WRITES = {
+        'insert()': (column, value) => async () =>
+          (await Value.query(knex).insert({ [column]: value })).id,
+        'patch()': (column, value) => async () => {
+          const id = await insertedRow();
+          await Value.query(knex)
+            .findById(id)
+            .patch({ [column]: value });
+          return id;
+        },
+      };
+
+      for (const [name, write] of Object.entries(WRITES)) {
+        it(`${name} should store what the text protocol stores`, async () => {
+          const differences = [];
+
+          for (const [column, values] of Object.entries(VALUES)) {
+            for (const value of values) {
+              const text = await stored(
+                column,
+                async () => (await knex('prepared_values').insert({ [column]: value }))[0],
+              );
+              // The first run of the shape uses the text protocol.
+              await stored(column, write(column, value));
+              const prepared = await stored(column, write(column, value));
+
+              if (prepared !== text) {
+                differences.push(`${column} ${show(value)}: ${text} became ${prepared}`);
+              }
+            }
+          }
+
+          expect(differences).to.eql([]);
+        });
+      }
+    });
+
     it('should run in a transaction, and roll back with it', async () => {
       // The same shape, for a row that doesn't exist.
       await Item.query(knex).patch({ num: 1 }).where('id', 99);
