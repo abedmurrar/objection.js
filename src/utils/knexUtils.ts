@@ -222,6 +222,9 @@ interface MySqlServer {
 // what it learned from the server.
 const servers = new WeakMap<object, MySqlServer>();
 
+// The error of MySQL and MariaDB for a function that they don't have.
+const ER_SP_DOES_NOT_EXIST = 1305;
+
 // The pending `learnMySqlServer()` calls, so that the queries that start before
 // the first one finishes wait for it.
 const learning = new WeakMap<object, Promise<void>>();
@@ -437,7 +440,7 @@ function isKnexMySqlClient(knex: KnexLike): boolean {
 // `jsonStrings` option is set. Older versions return the text. A JSON string
 // tells the two apart: `json_extract('["x"]', '$[0]')` is `"x"`, which the
 // driver parses to `x`. Asked once for each knex config, by one query.
-async function mysql2ParsesJson(knex: KnexLike): Promise<boolean> {
+async function mysql2ParsesJson(knex: KnexLike): Promise<boolean | undefined> {
   if (!isKnexMySqlClient(knex)) {
     return false;
   }
@@ -447,8 +450,13 @@ async function mysql2ParsesJson(knex: KnexLike): Promise<boolean> {
       | [Array<{ j?: unknown }>]
       | undefined;
     return result?.[0]?.[0]?.j === 'x';
-  } catch {
-    return false;
+  } catch (error) {
+    // A server without the function has no JSON columns to parse. After any
+    // other error, like a pool without a free connection, it's still unknown,
+    // and the next query asks again.
+    return (error as { errno?: unknown } | null)?.errno === ER_SP_DOES_NOT_EXIST
+      ? false
+      : undefined;
   }
 }
 
