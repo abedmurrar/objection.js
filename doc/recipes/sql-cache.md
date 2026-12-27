@@ -72,7 +72,13 @@ It needs `useSqlCache`, and the `mysql2` or `mariadb` driver. Other databases an
 
 The results are the same as without it. Every column type tested returned the same values with `execute()` as with `query()`, on both drivers and both servers: integers, `BIGINT`, `DECIMAL` (a string), floats, `BIT`, `YEAR`, dates and times, strings, binary, `ENUM`, `SET`, `JSON` and `NULL`. Values of every type that the cache takes were also bound alike, in `where()`, `limit()` and `offset()`, and an `insert()` and a `patch()` stored them alike in columns of every type. Hooks, transactions, the `query` events of knex and the errors of the database work as without it.
 
-The SQL of a prepared statement ends with the types of its values, like `/* number string */`, which you see in the logs of the server. MySQL keeps the type of a parameter from one run of a statement to the next, so without the comment a string would be compared as a number after a run with a number. An integer of 1e15 or more, and a `bigint` with `mysql2`, runs without a prepared statement, because the drivers send them in a way that a text or a `BIT` column stores differently.
+The SQL of a prepared statement ends with the types of its values, like `/* number string */`, which you see in the logs of the server. MySQL keeps the type of a parameter from one run of a statement to the next, so without the comment a string would be compared as a number after a run with a number. A query with an integer of 1e15 or more, a `Date`, or a `bigint` with `mysql2` runs without a prepared statement, because the drivers send those in a way that a text or a `BIT` column stores or compares differently.
+
+MySQL takes the type of the column for some values, which makes three differences. MariaDB has none of them:
+
+- A date column compared with something that isn't a date, like `where('seenAt', 'x')` or `where('seenAt', '>', 5)`, finds no rows. Without prepared statements, the text is an error and the number is compared with the date as a number.
+- A `YEAR` column isn't compared with a year of two digits: `where('year', 26)` finds no rows of 2026. `where('year', 2026)` does.
+- A JSON column is ordered in another way against a boolean, like `where('json', '<', true)`. `where('json', true)` finds the same rows.
 
 Each connection keeps its statements until the driver drops the least used ones, and the server limits the statements of all its connections together with `max_prepared_stmt_count`, 16,382 by default. The drivers keep up to 16,000 statements a connection with `mysql2` (`maxPreparedStatements`) and 256 with `mariadb` (`prepareCacheLength`). So with `mysql2`, set its limit in the connection config so that the connections of all your apps stay below the server's:
 

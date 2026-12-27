@@ -191,6 +191,62 @@ module.exports = (session) => {
       });
     });
 
+    it('a where() should find what the text protocol finds, in any order of the types', async () => {
+      const VALUES = [
+        10,
+        10.4,
+        0,
+        -1,
+        12.5,
+        1e15,
+        true,
+        false,
+        10n,
+        'b',
+        'zzz',
+        '',
+        '10',
+        '10.4',
+        '12.50',
+        '1e1',
+        new Date('2026-01-02T03:04:05Z'),
+        '2026-06-01',
+      ];
+      const differences = [];
+
+      await Item.transaction(knex, async (trx) => {
+        const found = async (M, column, operator, value) => {
+          try {
+            const items = await M.query(trx).where(column, operator, value).orderBy('id');
+            return items.map((item) => item.id).join(',');
+          } catch (err) {
+            return err.nativeError?.code ?? err.message;
+          }
+        };
+
+        for (const column of ['id', 'name', 'num', 'price']) {
+          for (const operator of ['=', '>=', '<']) {
+            // The second and the third time, the statements have run before, the
+            // third time in the other order.
+            for (const values of [VALUES, VALUES, VALUES.toReversed()]) {
+              for (const value of values) {
+                const text = await found(TextItem, column, operator, value);
+                const prepared = await found(Item, column, operator, value);
+
+                if (prepared !== text) {
+                  differences.push(
+                    `${column} ${operator} ${typeof value} ${String(value)}: ${text} became ${prepared}`,
+                  );
+                }
+              }
+            }
+          }
+        }
+      });
+
+      expect(differences).to.eql([]);
+    });
+
     // The drivers send the values of a prepared statement with types, a number
     // as a double, which a column can store in another way than the same number
     // in the SQL.
@@ -234,6 +290,12 @@ module.exports = (session) => {
         }
       }
 
+      class TextValue extends TextItem {
+        static get tableName() {
+          return 'prepared_values';
+        }
+      }
+
       // What the column has after `write`, or the code of its error.
       async function stored(column, write) {
         try {
@@ -253,6 +315,58 @@ module.exports = (session) => {
       async function insertedRow() {
         return (await knex('prepared_values').insert({ id: null }))[0];
       }
+
+      // The differences that the recipe of the SQL cache lists: MySQL doesn't read
+      // two digits as a year, and orders JSON in another way against a boolean.
+      const differsOnMySql = (column, operator, value) =>
+        (column === 'year' && String(value) === '26') ||
+        (column === 'json' && typeof value === 'boolean' && operator !== '=' && operator !== '<>');
+
+      it('a where() should find what the text protocol finds', async () => {
+        const differences = [];
+        await knex('prepared_values').delete();
+
+        for (const [column, values] of Object.entries(VALUES)) {
+          for (const value of values) {
+            // Some values aren't valid JSON.
+            await knex('prepared_values')
+              .insert({ [column]: value })
+              .catch(() => {});
+          }
+        }
+
+        const found = async (M, column, operator, value) => {
+          try {
+            const rows = await M.query(knex).where(column, operator, value).orderBy('id');
+            return rows.map((row) => row.id).join(',');
+          } catch (err) {
+            return `${(err.nativeError ?? err).code}`;
+          }
+        };
+
+        for (const [column, values] of Object.entries(VALUES)) {
+          for (const operator of ['=', '>=', '<', '<>']) {
+            for (const value of [...values, ...values]) {
+              if (value === null || differsOnMySql(column, operator, value)) {
+                continue;
+              }
+
+              const text = await found(TextValue, column, operator, value);
+              // The first run of the shape uses the text protocol.
+              await found(Value, column, operator, value);
+              const prepared = await found(Value, column, operator, value);
+
+              if (prepared !== text) {
+                differences.push(
+                  `${column} ${operator} ${show(value)}: ${text} became ${prepared}`,
+                );
+              }
+            }
+          }
+        }
+
+        expect(differences).to.eql([]);
+      });
 
       const show = (value) =>
         value instanceof Date ? value.toISOString() : `${typeof value} ${String(value)}`;
