@@ -208,14 +208,15 @@ function createMockKnex(
       return [[{ Variable_name: 'auto_increment_increment', Value: '1', increment: 1 }], []];
     }
 
-    const method = builder._method;
-    const table = builder._single.table;
+    // A query of the SQL cache has only its SQL, not the fields of the builder.
+    const isCached = builder._single.table === undefined;
+    const { method, table, returning } = isCached ? compiledQuery(builder) : builtQuery(builder);
     const dialect = knex.client.dialect;
 
     if (method === 'insert') {
       const insert = builder._single.insert;
+      // The cache only has inserts of one row.
       const count = Array.isArray(insert) ? insert.length : 1;
-      const returning = builder._single.returning !== undefined;
       const firstId = nextId;
       nextId += count;
 
@@ -292,6 +293,17 @@ function createMockKnex(
   );
 
   return mock;
+}
+
+function builtQuery(builder) {
+  const { table, returning } = builder._single;
+  return { method: builder._method, table, returning: returning !== undefined };
+}
+
+function compiledQuery(builder) {
+  const { method, sql, returning } = builder.toSQL();
+  const table = /\b(?:from|into|update) [`"]?(\w+)/.exec(sql)?.[1];
+  return { method, table, returning: returning !== undefined };
 }
 
 // `stream()` doesn't call the `then()` that `mockKnex()` replaces: knex asks its
