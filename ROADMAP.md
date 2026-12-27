@@ -103,11 +103,10 @@ The goal is the fastest ORM on Node.js. Where the time of a small query goes tod
 
 So there is no hot spot of our own left in small queries. The large gain that remained was not building the same SQL again, which `static useSqlCache` (4.12.0) does for plain queries; see [the SQL cache](doc/fork/performance.md#the-sql-cache).
 
-Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sql-cache) and [Prepared statements](doc/fork/performance.md#prepared-statements). Optimizations 6 to 10 shipped in 5.13.0 and 5.14.0, and Optimization 12, the copies of a graph write that nothing used, in 5.16.1 (#382).
+Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sql-cache) and [Prepared statements](doc/fork/performance.md#prepared-statements). Optimizations 6 to 10 shipped in 5.13.0 and 5.14.0, and Optimization 12, the copies of a graph write that nothing used, in 5.16.1 (#382). Optimization 17, one-row inserts in the SQL cache, saves 7 µs of an insert on MySQL.
 
 Planned:
 
-- `[ ]` **Optimization 17: one-row inserts in the SQL cache.** `useSqlCache` caches finds, updates and deletes, but no insert, so knex builds and compiles the same `insert` every time. In the [comparison with the other ORMs](doc/fork/performance.md#compared-with-other-orms) an insert of one row takes 358 µs, 61 µs more than knex and 34 µs more than drizzle-orm. For finds, updates and deletes by id the cache saved 16 to 34 µs. The columns of the row are the shape, and a row with a `null`, `raw()` or an object that knex would write another way stays uncached. **Size:** medium. **Checked:** measured, except for what the cache would save.
 - `[ ]` **Optimization 18: what a transaction adds.** An insert and an update in a transaction take 190 µs more than with knex, and the two alone 130 µs. Find where the other 60 µs go, with the profile that the update got. **Size:** small. **Checked:** measured.
 
 Optimization 16, the comparison with the other ORMs in the benchmark workflow, shipped on 2026-12-27.

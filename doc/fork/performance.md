@@ -101,7 +101,7 @@ With the round trip, through `bench/orms` with `--contenders fork,fork-sql-cache
 | `deleteById()`   |       276.2 µs | 251.4 µs (-10%) |      184.9 µs | 173.1 µs (-6%) |
 | `upsertGraph()`  |       16.33 ms | 15.43 ms (-6%) |        2.72 ms |  2.72 ms (0%) |
 
-Inserts aren't cached, and took the same time with and without the cache over 9 rounds. The writes on MySQL wait for the disk, which hides what the cache saves there.
+An `insert()` of one row took 270 µs instead of 277 µs with the cache, on a MySQL 8.4 that doesn't wait for the disk at a commit (`bench/real-db.js` in the benchmark workflow, medians of 5 rounds). The same run had 260 instead of 272 µs for `findById()` and 300 instead of 316 µs for a `patch()` by id. When MySQL waits for the disk, that hides what the cache saves on a write.
 
 The queries of `withGraphFetched()` find the related rows of all the owners with `IN (...)`, one placeholder per owner, so each number of owners was SQL of its own and they weren't cached. The list is now padded by repeating its last value to one of 32 lengths, and each length is cached. With `useSqlCache` on every model, loading `pets.toys` of 91 to 100 people on MySQL 8.4, which pads the queries to 2 lengths each, took 6 to 11% less CPU time in Node per load: two builds in one process, alternating, 20 rounds of 100 loads each, in both orders (1.811 against 1.608 ms, and 2.034 against 1.919 ms). The machine was busy, so the exact figure is uncertain. On PostgreSQL the lists aren't padded since 5.14: they're one array, see `= any(?)` lists on PostgreSQL above.
 
