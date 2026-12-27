@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.18.2 (2026-12-27)
+
 ### Fixes
 
 - A [stream()](/api/query-builder/other-methods.md#stream) gives its connection back once, and only when the server has answered its whole query:
