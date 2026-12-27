@@ -420,6 +420,27 @@ Outside a transaction, the insert has already been written: `transaction.afterCo
 With a transaction from `knex.transaction(callback)`, the callbacks still run after the commit, but the promise of `knex.transaction()` doesn't wait for them. `trx.commit()` and `trx.rollback()` do.
 :::
 
+## Going on after a query that failed
+
+On MySQL, MariaDB and SQLite, a transaction can go on after most errors of a query, like a unique key that exists, and commit the rest. PostgreSQL can't: every query after the one that failed fails too, and a commit saves nothing. It doesn't call that an error, so objection does. A transaction whose callback caught the error of a query rejects with "The transaction was rolled back instead of committed", with the error of the query as its `cause`. A `trx.commit()` rejects the same way.
+
+Run a query whose error you handle in a nested transaction, which is a savepoint. That works on every database:
+
+```js
+await Person.transaction(async (trx) => {
+  try {
+    await trx.transaction((nested) => Person.query(nested).insert({ id: 1, name: 'Ada Brook' }));
+  } catch (err) {
+    if (!(err instanceof UniqueViolationError)) {
+      throw err;
+    }
+  }
+
+  // Still works, and is saved.
+  await Person.query(trx).insert({ name: 'Sam Ortiz' });
+});
+```
+
 ## Transactions that are never finished
 
 A transaction holds a connection of the pool from its start to its commit or rollback, and its row locks too. `Person.transaction(callback)` always ends it: it commits when the callback resolves, and rolls back when it throws. A transaction from `Person.startTransaction()` ends only when the code calls `trx.commit()` or `trx.rollback()`, so a path that returns or throws before them leaves it open:
