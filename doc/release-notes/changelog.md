@@ -17,6 +17,15 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - A JSON column is written without a copy of its value. Inserts and updates copied every object and array of a model, and then turned those of the JSON columns into strings, which left the copies unused. An update also converted its model twice, the first time only to see whether it has anything to write. The strings are the same as before. A class with its own `$formatDatabaseJson()` still gets a copy that it can change. See [What is faster](/fork/performance.md#what-is-faster).
 
+### Docs
+
+- [Compared with other ORMs](/fork/performance.md#compared-with-other-orms) has the results of 5.19.2, now with inserts, updates and transactions of single rows. The fork is the fastest ORM there at finding rows and at eager loading, and drizzle-orm and typeorm are faster at writing a single row. [With the cache and prepared statements](/fork/performance.md#with-the-cache-and-prepared-statements) shows what the two settings change about it.
+
+### Internal
+
+- The benchmark workflow compares the fork with the other ORMs, with `-f script=orms`.
+- Updates of development dependencies with security fixes: `vite`, `minimatch`, `glob` and `semver`. None of them is installed with the package.
+
 ## 5.19.2 (2026-12-27)
 
 ### Fixes

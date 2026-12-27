@@ -1,6 +1,13 @@
 'use strict';
 
-const { connection, personRow, nestedPerson, hundredRows, idCycler } = require('../common');
+const {
+  connection,
+  personRow,
+  changedAge,
+  nestedPerson,
+  hundredRows,
+  idCycler,
+} = require('../common');
 
 async function create() {
   const { drizzle } = await import('drizzle-orm/mysql2');
@@ -62,7 +69,7 @@ async function create() {
     'update by id': () =>
       db
         .update(person)
-        .set({ age: 20 + (++n % 50) })
+        .set({ age: changedAge(++n) })
         .where(eq(person.id, nextId())),
     'delete by id (missing row)': () => db.delete(person).where(eq(person.id, 0)),
     // The relational API runs one query; separate queries are written by hand.
