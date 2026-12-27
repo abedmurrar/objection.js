@@ -4,6 +4,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- A class instance inside the value of a JSON column, like `{ price: new Money() }`, is written with its own `toJSON()`, not with that of a copy. The copy had no private fields, so a `toJSON()` that reads one threw. A model inside the value now leaves out what `$omitFromJson()` was called with on it.
+
+### Performance
+
+- A JSON column is written without a copy of its value. Inserts and updates copied every object and array of a model, and then turned those of the JSON columns into strings, which left the copies unused. An update also converted its model twice, the first time only to see whether it has anything to write. The strings are the same as before. A class with its own `$formatDatabaseJson()` still gets a copy that it can change. See [What is faster](/fork/performance.md#what-is-faster).
+
 ## 5.19.2 (2026-12-27)
 
 ### Fixes
