@@ -1,4 +1,6 @@
+const { setTimeout: sleep } = require('node:timers/promises');
 const expect = require('expect.js');
+const Knex = require('knex');
 const { Model, raw } = require('../../../');
 
 // `signal()` stops a query, and the queries it starts, when its AbortSignal is
@@ -146,6 +148,85 @@ module.exports = (session) => {
       // An abort after the query has ended changes nothing for the next ones.
       controller.abort();
       expect(await Owner.query().resultSize()).to.equal(3);
+    });
+
+    describe('of a query that waits for a connection', () => {
+      const reason = new Error('nobody waits');
+      let one;
+      let queries;
+
+      // The pool has one connection. MySQL's kind of server isn't known for a
+      // new knex, so its first query also waits to find that out.
+      beforeEach(() => {
+        const config = session.opt.knexConfig;
+        one = Knex({
+          ...config,
+          pool: { ...config.pool, min: 0, max: 1 },
+          acquireConnectionTimeout: 4000,
+        });
+        queries = [];
+        one.on('query', ({ sql }) => queries.push(sql));
+      });
+
+      afterEach(() => one.destroy());
+
+      // Aborts the query while something else has the connection.
+      async function abortWaiting(startQuery) {
+        const trx = await one.transaction();
+
+        try {
+          const controller = new AbortController();
+          const error = rejection(startQuery().signal(controller.signal));
+          await sleep(20);
+          const aborted = Date.now();
+          controller.abort(reason);
+
+          expect(await error).to.be(reason);
+          expect(Date.now() - aborted).to.be.below(1000);
+        } finally {
+          await trx.rollback();
+        }
+      }
+
+      async function expectFreeConnection() {
+        const { pool } = one.client;
+
+        for (let i = 0; i < 100 && pool.numUsed() + pool.numPendingAcquires() > 0; ++i) {
+          await sleep(10);
+        }
+
+        expect([pool.numUsed(), pool.numPendingAcquires()]).to.eql([0, 0]);
+      }
+
+      it('rejects right away, and the query never runs', async () => {
+        await abortWaiting(() => Owner.query(one).where('name', 'first'));
+        await expectFreeConnection();
+        expect(await Owner.query(one).resultSize()).to.equal(3);
+
+        await abortWaiting(() => Owner.query(one).where('name', 'second'));
+        await expectFreeConnection();
+        expect(await Owner.query(one).resultSize()).to.equal(3);
+
+        expect(queries.filter((sql) => /where/.test(sql) && /abs_owner/.test(sql))).to.eql([]);
+      });
+
+      it('rejects a query of withGraphJoined(), but not one that waits for the same columns', async () => {
+        // Its columns aren't known yet, and the kind of server is.
+        class NewOwner extends Owner {}
+        await Owner.query(one).findById(1);
+        let other;
+
+        await abortWaiting(() => {
+          const query = NewOwner.query(one).withGraphJoined('pets');
+          // Starts just after the one that is aborted.
+          other = sleep(5).then(() => NewOwner.query(one).withGraphJoined('pets').orderBy('id'));
+          other.catch(() => {});
+          return query;
+        });
+
+        expect((await other).map((it) => it.pets.length)).to.eql([1, 0, 0]);
+        await expectFreeConnection();
+      });
     });
 
     it('stops the queries that a query starts after the abort', async () => {

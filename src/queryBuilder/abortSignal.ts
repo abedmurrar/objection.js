@@ -8,6 +8,11 @@ interface CancellingClient {
   cancelQuery(connection: object): Promise<unknown>;
 }
 
+interface SignalledBuilder {
+  internalContext(): { signal: AbortSignal | null };
+  unsafeKnex(): unknown;
+}
+
 interface KnexQueryLike {
   client: CancellingClient;
   _connection?: object;
@@ -41,27 +46,72 @@ function canCancel(client: CancellingClient): boolean {
   );
 }
 
+// Settles like `promise`, or rejects with the reason of the signal if it's
+// aborted first.
+function unlessAborted<T>(promise: PromiseLike<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = (): void => reject(signal.reason);
+    const stopListening = (): void => signal.removeEventListener('abort', abort);
+
+    signal.addEventListener('abort', abort, { once: true });
+
+    if (signal.aborted) {
+      abort();
+    }
+
+    promise.then(
+      (value) => {
+        stopListening();
+        resolve(value);
+      },
+      (error) => {
+        stopListening();
+        reject(error);
+      },
+    );
+  });
+}
+
+// What a query finds out before it can be built, like the columns of a table.
+// Other queries can wait for the same answer, so an abort doesn't stop the
+// search, only the wait of this query. In a transaction it still waits: the
+// transaction may end as soon as this query rejects, and the search with it.
+function waitBeforeQuery<T>(builder: SignalledBuilder, promise: PromiseLike<T>): PromiseLike<T> {
+  const signal = builder.internalContext().signal;
+  const knex = builder.unsafeKnex() as { isTransaction?: boolean } | null;
+
+  return signal === null || knex?.isTransaction ? promise : unlessAborted(promise, signal);
+}
+
+async function acquireConnection(client: CancellingClient, signal: AbortSignal): Promise<object> {
+  const acquiring = client.acquireConnection();
+
+  try {
+    return await unlessAborted(acquiring, signal);
+  } catch (err) {
+    // An aborted query keeps its place in the queue of the pool, and gives the
+    // connection back when its turn comes.
+    acquiring.then((connection) => client.releaseConnection(connection)).catch(() => {});
+    throw err;
+  }
+}
+
 // Runs a knex query that an AbortSignal can stop. An aborted signal rejects
-// with its reason before the query starts. During the query, the abort
-// cancels it on the server where knex can, on the connection that the query
-// gets here, and the query rejects with the reason once the server has
-// stopped it. Elsewhere the query finishes, and then rejects with the reason.
+// with its reason before the query starts, also while the query waits for a
+// connection, which it gets here for that. During the query, the abort cancels
+// it on the server where knex can, and the query rejects with the reason once
+// the server has stopped it. Elsewhere the query finishes, and then rejects
+// with the reason.
 async function runWithSignal(knexQuery: KnexLike, signal: AbortSignal): Promise<unknown> {
   signal.throwIfAborted();
 
   const query = knexQuery as unknown as KnexQueryLike;
   const client = query.client;
 
-  if (!canCancel(client)) {
-    const result = await query.then();
-    signal.throwIfAborted();
-    return result;
-  }
-
   // The connection of `connection()`, or of a transaction, whose client
   // returns the transaction's connection and doesn't release it.
   const givenConnection = query._connection;
-  const connection = givenConnection ?? (await client.acquireConnection());
+  const connection = givenConnection ?? (await acquireConnection(client, signal));
   let cancelling: Promise<unknown> | null = null;
 
   const cancel = (): void => {
@@ -69,14 +119,17 @@ async function runWithSignal(knexQuery: KnexLike, signal: AbortSignal): Promise<
   };
 
   try {
-    // The signal can be aborted while the query waits for a connection.
+    // The signal can be aborted just after the query got its connection.
     signal.throwIfAborted();
 
     if (givenConnection === undefined) {
       query.connection(connection);
     }
 
-    signal.addEventListener('abort', cancel, { once: true });
+    if (canCancel(client)) {
+      signal.addEventListener('abort', cancel, { once: true });
+    }
+
     let result: unknown;
 
     try {
@@ -106,4 +159,4 @@ async function runWithSignal(knexQuery: KnexLike, signal: AbortSignal): Promise<
   }
 }
 
-export { checkSignal, runWithSignal };
+export { checkSignal, runWithSignal, waitBeforeQuery };

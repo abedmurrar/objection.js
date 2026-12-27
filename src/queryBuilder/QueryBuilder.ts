@@ -26,7 +26,7 @@ import { FindOperation, callInstanceAfterFind } from './operations/FindOperation
 import { RelationFindOperation } from '../relations/RelationFindOperation';
 import { hasStaticHook } from './StaticHookArguments';
 import { isTracing, traceQuery, startStreamTrace, finishStreamTrace } from './tracing';
-import { runWithSignal } from './abortSignal';
+import { runWithSignal, waitBeforeQuery } from './abortSignal';
 import { tagKnexQuery } from './sqlTags';
 import { buildCachedKnexQuery } from './sqlCache';
 import type { StreamTrace, QueryTraceOperation } from './tracing';
@@ -2166,7 +2166,7 @@ function doExecute(builder: QueryBuilder): unknown {
   const knex = builder.unsafeKnex();
 
   if (knex !== null && isMySqlServerUnknown(knex)) {
-    return learnMySqlServer(knex).then(() => buildAndExecute(builder));
+    return waitBeforeQuery(builder, learnMySqlServer(knex)).then(() => buildAndExecute(builder));
   }
 
   return buildAndExecute(builder);
@@ -2182,7 +2182,7 @@ function buildAndExecute(builder: QueryBuilder): unknown {
     const knex = builder.unsafeKnex();
 
     if (knex !== null && isMySqlServerUnknown(knex)) {
-      return learnMySqlServer(knex).then(() => executeBuilt(builder));
+      return waitBeforeQuery(builder, learnMySqlServer(knex)).then(() => executeBuilt(builder));
     }
   }
 

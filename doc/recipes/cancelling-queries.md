@@ -138,6 +138,8 @@ if (names.length !== 2) {
 
 ## What happens to the connection
 
+When every connection of the pool is in use, a query waits for one. An abort ends that wait too: the query rejects right away and never runs, so the requests that were given up don't add to the load of a busy database.
+
 On MySQL and MariaDB the cancel is `KILL QUERY`, on PostgreSQL `pg_cancel_backend()`, each sent on a connection of its own. The connection of the cancelled query is closed afterwards instead of being lent again, because a cancel that reaches the database late could stop the next query on it. knex logs a line when its pool closes it:
 
 ```
