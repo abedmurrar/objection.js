@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements) reads the same rows as without it on a connection with a `typeCast` function. With `mysql2`, a `typeCast` that calls `field.string()` for an integer column made the query fail, or could read another value. The queries of such a connection now run without prepared statements, and so do those that select a `FLOAT` column, where `0.1` was read as `0.10000000149011612`, or a `TIME(3)` column with `mariadb`, where `12:34:56.789` was read as `12:34:56.789000`. See [Prepared statements](/recipes/sql-cache.md#prepared-statements).
+
 ## 5.19.3 (2026-12-27)
 
 ### Security
