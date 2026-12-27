@@ -462,7 +462,7 @@ function decodeCursor(builder: QueryBuilder, cursor: string, keys: CursorKey[]):
     }
   }
 
-  // Until 5.17, a cursor was only the array of the values.
+  // The cursors of older versions are only the array of the values.
   if (isObject(values) && !Array.isArray(values)) {
     const { k, v } = values as { k?: unknown; v?: unknown };
     values = k === hashOfColumns(keys) ? v : null;

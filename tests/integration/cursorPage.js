@@ -287,7 +287,7 @@ module.exports = (session) => {
       const all = await query();
       const { next } = await query().cursorPage(5);
       const ids = (rows) => rows.map((it) => [it.k1, it.k2]);
-      // The cursors until 5.17 were only the values.
+      // The cursors of older versions are only the values.
       const { v } = JSON.parse(Buffer.from(next, 'base64url').toString());
       const old = Buffer.from(JSON.stringify(v)).toString('base64url');
 
