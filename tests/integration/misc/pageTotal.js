@@ -108,7 +108,6 @@ module.exports = (session) => {
 
     it('another limit should not be taken for the end of the rows', async () => {
       await expectPage(items().page(0, 10).limit(2), [1, 2], 5, 2);
-      await expectPage(items().page(0, 10).first(), [1], 5, 2);
       await expectPage(items().page(0, 10).page(0, 2), [1, 2], 5, 2);
       await expectPage(items().page(0, 2).page(0, 10), [1, 2, 3, 4, 5], 5, 1);
       await expectPage(
@@ -119,13 +118,19 @@ module.exports = (session) => {
         3,
         2,
       );
+
+      class LimitedInFirst extends Item {
+        static useLimitInFirst = true;
+      }
+
+      await expectPage(LimitedInFirst.query(knex).orderBy('id').page(0, 10).first(), [1], 5, 2);
     });
 
     it('hooks that change the results should not change the total', async () => {
       await expectPage(
         items()
-          .page(0, 10)
-          .runAfter((rows) => rows.slice(3)),
+          .runAfter((rows) => rows.slice(3))
+          .page(0, 10),
         [4, 5],
         5,
         1,
