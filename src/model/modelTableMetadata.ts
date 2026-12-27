@@ -167,10 +167,11 @@ function checkTableMetadata(modelClass: ModelClass, builder: QueryBuilder, error
 // name, or `null` for any other error.
 function unknownColumnMessage(error: unknown): string | null {
   const { nativeError = error } = Object(error) as { nativeError?: unknown };
-  const { errno, code, message } = Object(nativeError) as Record<string, unknown>;
-  // knex puts the SQL before the message of the database: `select ... - no such
-  // column: a`.
-  const text = String(message).split(' - ').at(-1)!;
+  const { errno, code, message, sqlMessage } = Object(nativeError) as Record<string, unknown>;
+  // Without the SQL, which names the columns too. The MySQL and MariaDB drivers
+  // have the message of the server in `sqlMessage`. For the others, knex puts the
+  // SQL before it: `select ... - no such column: a`.
+  const text = String(sqlMessage ?? String(message).split(' - ').at(-1));
 
   // MySQL and MariaDB, PostgreSQL, and SQLite.
   return errno === 1054 || code === '42703' || text.includes('no such column') ? text : null;
