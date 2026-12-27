@@ -22,10 +22,10 @@ Releases are published under npm's `latest` dist-tag. Prereleases, when there ar
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | knex       | 3.3 or newer                                                                                                                          |
 | ajv        | 8.20 or newer (comes as a dependency)                                                                                                 |
-| MySQL      | 8.0.17 or newer (tested on 8.4, 9.7 and 26.10 with the `mysql2` driver). Newer than 8.4: see [MySQL 9.6 and newer](./mysql.md#mysql-9-6-and-newer). MySQL 5.7 and older aren't supported. Use `mysql2` 3.26.5 or newer: see [driver versions with security fixes](./mysql.md#driver-versions-with-security-fixes) |
+| MySQL      | 8.0.17 or newer (tested on 8.0, 8.4, 9.7 and 26.10 with the `mysql2` driver). Newer than 8.4: see [MySQL 9.6 and newer](./mysql.md#mysql-9-6-and-newer). MySQL 5.7 and older aren't supported. Use `mysql2` 3.26.5 or newer: see [driver versions with security fixes](./mysql.md#driver-versions-with-security-fixes) |
 | MariaDB    | 10.6 or newer (tested on 10.6, 11.4 and 13.1 with the `mariadb` driver, and on 10.6 with `mysql2`). See [MariaDB](./mysql.md#mariadb) |
-| PostgreSQL | Tested on 19 with the `pg` driver                                                                                                     |
-| SQLite     | 3.35 or newer for inserts that leave the id to the database, 3.25 or newer for window functions                                       |
+| PostgreSQL | Tested on 15 and 19 with the `pg` driver                                                                                                     |
+| SQLite     | 3.35 or newer for inserts that leave the id to the database, 3.25 or newer for window functions. Tested with `sqlite3` and `better-sqlite3`                                       |
 | Node.js    | 22 or newer (22, 24 and 26 are tested)                                                                                                |
 
 ## What the fork adds

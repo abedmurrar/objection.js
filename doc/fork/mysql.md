@@ -1,6 +1,6 @@
 # MySQL
 
-Objection 3.1.5 treated a lot of features as postgres-only. On MySQL 8.0.17 or newer (tested on 8.4, 9.7 and 26.10 with `mysql2`), the fork supports them too. MySQL 5.7 and older, which reached their end of life, aren't supported.
+Objection 3.1.5 treated a lot of features as postgres-only. On MySQL 8.0.17 or newer (tested on 8.0, 8.4, 9.7 and 26.10 with `mysql2`), the fork supports them too. MySQL 5.7 and older, which reached their end of life, aren't supported.
 
 ## JSON field expressions
 
@@ -490,7 +490,7 @@ What breaks or changes, checked with knex 3.3.0 and mysql2 3.24:
 
 ## MySQL 9.6 and newer
 
-The integration tests run on MySQL 8.4, on 9.7, the long-term release after it, and on 26.10: since July 2026, MySQL [numbers its versions by year and month](https://blogs.oracle.com/mysql/a-more-predictable-mysql-release-model-calendar-versions-lts-and-innovation). An upgrade changes two things for an app.
+The integration tests run on MySQL 8.0 and 8.4, on 9.7, the long-term release after them, and on 26.10: since July 2026, MySQL [numbers its versions by year and month](https://blogs.oracle.com/mysql/a-more-predictable-mysql-release-model-calendar-versions-lts-and-innovation). An upgrade changes two things for an app.
 
 ### Foreign keys on MySQL 9.6 and newer
 

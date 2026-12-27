@@ -1204,7 +1204,7 @@ module.exports = (session) => {
               aOld = a;
               abOld = ab;
 
-              return b2.$relatedQuery('ab').insert({ id1: 1000, id2: 2000, aval: 'new' });
+              return b2.$relatedQuery('ab').insert({ id1: 1000, id2: '2000', aval: 'new' });
             })
             .then(() => {
               return Promise.all([

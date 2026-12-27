@@ -64,9 +64,10 @@ jobs:
         run: node bench/stress-graph-writes.js --rounds 5
 
   other-versions:
-    # The integration tests on the versions of MySQL and PostgreSQL that
-    # `run-tests` doesn't have: the oldest that apps still run, and MySQL after
-    # 8.4, the LTS release and the newest innovation release.
+    # The integration tests on what `run-tests` doesn't have: MySQL 8.0, which
+    # many apps still run, and after 8.4 the LTS release and the newest
+    # innovation release, the oldest PostgreSQL that is still maintained, and
+    # the other SQLite driver of knex.
     runs-on: ubuntu-latest
 
     strategy:
@@ -77,6 +78,7 @@ jobs:
           - { database: mysql, version: '26.10' }
           # Without the code of the recipes, which has SQL of PostgreSQL 17 and 18.
           - { database: postgres, version: '15', args: --invert --grep "the code of the recipes" }
+          - { database: better-sqlite3, version: '13' }
 
     env:
       MYSQL_VERSION: ${{ matrix.database == 'mysql' && matrix.version || '' }}
@@ -92,9 +94,13 @@ jobs:
 
       - run: npm ci
 
-      - run: docker compose up -d --wait ${{ matrix.database }}
+      - if: matrix.database != 'better-sqlite3'
+        run: |
+          docker compose up -d --wait ${{ matrix.database }}
+          node setup-test-db.js
 
-      - run: node setup-test-db.js
+      - if: matrix.database == 'better-sqlite3'
+        run: npm install --no-save better-sqlite3@${{ matrix.version }}
 
       - name: Run the integration tests
         run: npx mocha --slow 10 --timeout 15000 ${{ matrix.args }} tests/integration/index.js

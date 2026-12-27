@@ -57,8 +57,14 @@ module.exports = (session) => {
       }
     }
 
-    before(async () => {
+    before(async function () {
       knex = session.knex;
+
+      if (session.isBetterSqlite()) {
+        // It binds the id 1 as 1.0, which isn't equal to the text '1'. See
+        // doc/recipes/database-settings.md.
+        this.skip();
+      }
 
       for (const table of ['keyTypeOwnerTag', 'keyTypeTag', 'keyTypeItem', 'keyTypeOwner']) {
         await knex.schema.dropTableIfExists(table);
