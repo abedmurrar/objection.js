@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- [whereJsonPath()](/api/query-builder/find-methods.md#wherejsonpath) with `null` finds the rows without a value at the path, JSON `null` included, and with `!=` the others. knex compared with `= null`, which is never true, so both found nothing. The same bug is described for knex in [knex #6649](https://github.com/knex/knex/pull/6649).
+
 ## 5.17.0 (2026-12-27)
 
 ### Security
