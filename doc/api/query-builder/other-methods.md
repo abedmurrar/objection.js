@@ -1004,7 +1004,7 @@ The query runs on the first iteration. The models are created and their `$afterF
 
 | Type                    | Description                                    |
 | ----------------------- | ---------------------------------------------- |
-| `AsyncIterableIterator` | Yields the found models, one at a time.        |
+| `AsyncIterableIterator` | Yields the found models, one at a time. With `await using people = Person.query().stream()`, the end of the block ends it. |
 
 ## then()
 
