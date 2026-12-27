@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.19.0 (2026-12-27)
+
 ### Features
 
 - `await using trx = await Person.startTransaction()` rolls the transaction back at the end of the block when it's still open, after a `return` or an error too. It works for `transaction.start()`, the nested `await trx.transaction()` and [stream()](/api/query-builder/other-methods.md#stream) as well. The syntax needs Node.js 24, or TypeScript 5.2 or newer. See [Rolling back at the end of a block](/guide/transactions.md#rolling-back-at-the-end-of-a-block).
