@@ -120,6 +120,12 @@ module.exports = {
     return () => models.Person.query().withGraphJoined('pets.toys');
   },
 
+  'sqlite: empty Model.transaction()': async (objection) => {
+    const { models } = await createDatabase(objection);
+
+    return () => models.Person.transaction(async () => {});
+  },
+
   'sqlite: insertGraph 20 persons in a transaction (validated)': async (objection) => {
     const { models } = await createDatabase(objection, { schema: true });
     const graph = personGraph(20);

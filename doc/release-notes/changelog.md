@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Performance
+
+- A transaction of `Model.transaction()` or `Model.startTransaction()` starts faster. Each one asked Node.js to load objection's transaction module again, which looks it up even when it's loaded. An empty transaction took 10 to 18 µs less on MySQL 8.4, of 273 and 285 µs. The [expression methods](/fork/expressions.md#expression-methods), like `plus()`, and `limitPerParent()` did the same for their modules.
+
 ## 5.19.3 (2026-12-27)
 
 ### Security
