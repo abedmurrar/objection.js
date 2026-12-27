@@ -29,7 +29,7 @@ module.exports = (session) => {
     }
 
     // `slow`: the query with a condition that takes 2 seconds. `fails`: a query
-    // that the database rejects, where another table isn't enough for that.
+    // that fails in the middle, instead of one of a schema that doesn't exist.
     const WAYS = {
       find: { run: () => Studio.query(), slow: () => Studio.query().whereRaw(SLOW) },
       'findById()': {
@@ -155,9 +155,7 @@ module.exports = (session) => {
         });
 
         it('that the database rejects', async () => {
-          await rejection(
-            fails ? fails() : run().onBuildKnex((query) => void query.table('pool_missing')),
-          );
+          await rejection(fails ? fails() : run().withSchema('pool_missing'));
         });
 
         it('that a hook rejects', async () => {
@@ -258,6 +256,18 @@ module.exports = (session) => {
 
       it('that the database rejects', async () => {
         await rejection(read(Studio.query().whereRaw('noColumn = 1')));
+      });
+
+      it('that is aborted while it waits for the connection', async () => {
+        const trx = await knex.transaction();
+        const controller = new AbortController();
+        const reason = new Error('nobody waits');
+        const error = rejection(read(Studio.query().signal(controller.signal)));
+        await sleep(5);
+        controller.abort(reason);
+
+        expect(await error).to.be(reason);
+        await trx.rollback();
       });
 
       if (canBeSlow) {
