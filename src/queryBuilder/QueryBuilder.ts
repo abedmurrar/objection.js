@@ -711,12 +711,11 @@ class QueryBuilder extends QueryBuilderBase {
     }
 
     // knex's types don't accept this `from()` callback or `debug()` without an argument.
-    const countQuery: KnexLike = (knex as KnexLike)
-      .count('* as count')
-      .from((knexBuilder: KnexLike) => {
+    const buildCount = (build: (knexBuilder: KnexLike) => KnexLike): KnexLike =>
+      (knex as KnexLike).count('* as count').from((knexBuilder: KnexLike) => {
         // The orders that the query adds when it's built, like those of a
         // relation's `modify`, are removed too.
-        knexBuilder = builder.toKnexQuery(knexBuilder).clearOrder();
+        knexBuilder = build(knexBuilder).clearOrder();
 
         if (joinEagerOp !== null) {
           // The joins of `withGraphJoined()` give a row per joined child.
@@ -729,7 +728,18 @@ class QueryBuilder extends QueryBuilderBase {
         knexBuilder.as('temp');
       });
 
-    if (this.internalOptions().debug) {
+    const debug = this.internalOptions().debug;
+    const countQuery =
+      builder.modelClass().useSqlCache && !debug
+        ? buildCachedKnexQuery(
+            prebuiltCopy(builder),
+            (it) => buildCount((knexBuilder) => buildKnexQuery(it, knexBuilder)),
+            knex as KnexLike,
+            'resultSize()',
+          )
+        : buildCount((knexBuilder) => builder.toKnexQuery(knexBuilder));
+
+    if (debug) {
       countQuery.debug();
     }
 
@@ -782,15 +792,7 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   toKnexQuery(knexBuilder: KnexLike = this.knex().queryBuilder()): KnexLike {
-    const builder = this.clone();
-
-    if (this._parentQuery !== null && !this._isPartialQuery) {
-      // A subquery gets the filters of the query it's in.
-      inheritFilters(builder, this._parentQuery);
-    }
-
-    const prebuiltQuery = prebuildQuery(builder);
-    return buildKnexQuery(prebuiltQuery, knexBuilder);
+    return buildKnexQuery(prebuiltCopy(this), knexBuilder);
   }
 
   // The plan of the query, as the rows of the database's `EXPLAIN`. See
@@ -2482,6 +2484,18 @@ function ensureJoinRelatedOperation(
   }
 
   return op;
+}
+
+// A copy of the query with everything that its `onBuild()` hooks add.
+function prebuiltCopy(query: QueryBuilder): QueryBuilder {
+  const builder = query.clone();
+
+  if (query._parentQuery !== null && !query._isPartialQuery) {
+    // A subquery gets the filters of the query it's in.
+    inheritFilters(builder, query._parentQuery);
+  }
+
+  return prebuildQuery(builder);
 }
 
 function prebuildQuery(builder: QueryBuilder): QueryBuilder {

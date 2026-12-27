@@ -18,6 +18,9 @@
 // any other operation that builds SQL, or with a value that changes the SQL
 // (`raw()`, a subquery, an object, a callback), is built as usual.
 //
+// The count of `resultSize()`, which `page()` runs too, is cached when the query
+// it counts would be.
+//
 // An `orWhere()` can make objection put where clauses in parentheses, by the
 // scope they are in (see `whereScopes.ts`), so the key of a query with one says
 // which of its clauses are in the same scope.
@@ -91,12 +94,14 @@ class Shape {
 }
 
 // The knex query of `builder`, from the cache when its shape is cached. `build`
-// builds it as usual.
+// builds it as usual. `kind` tells queries apart that `build` makes of the same
+// builder, like the count of `resultSize()`.
 function buildCachedKnexQuery(
   builder: QueryBuilder,
   build: (b: QueryBuilder) => KnexLike,
+  knex: KnexLike = builder.knex(),
+  kind: string | null = null,
 ): KnexLike {
-  const knex = builder.knex();
   const config = (knex as { client?: { config?: object } }).client?.config;
   const shape = config && !inheritsKnexSettings(builder) ? readShape(builder) : null;
 
@@ -105,6 +110,11 @@ function buildCachedKnexQuery(
   }
 
   const cache = cacheOf(config!, builder.modelClass());
+
+  if (kind !== null) {
+    shape.parts.push(kind);
+  }
+
   const key = shapeKey(builder, shape);
   const compiled = cache.get(key);
 

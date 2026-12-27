@@ -180,6 +180,54 @@ module.exports = (session) => {
       await knex('scwItem').where('id', '>', 100).delete();
     });
 
+    it('caches the count of resultSize() and page()', async () => {
+      const { Item, Owner } = defineModels(true);
+      const small = (num) => Item.query(knex).where('num', '<', num);
+      const totalOf = async (num) => (await Uncached.query(knex).where('num', '<', num)).length;
+
+      // The query and its count have the same clauses, and SQL of their own.
+      expect(await small(3)).to.have.length(await totalOf(3));
+      expect(await small(3).resultSize()).to.be(await totalOf(3));
+      compiles = 0;
+      expect(await small(5)).to.have.length(await totalOf(5));
+      expect(await small(5).resultSize()).to.be(await totalOf(5));
+      // An order, a limit and an offset aren't in the count.
+      expect(await small(4).orderBy('id').limit(2).offset(1).resultSize()).to.be(await totalOf(4));
+      expect(compiles).to.be(3);
+
+      const page = (num) => small(num).orderBy('id').page(1, 2);
+      await page(3);
+      compiles = 0;
+      expect((await page(5)).total).to.be(await totalOf(5));
+      expect(compiles).to.be(1);
+
+      const items = (id) => Owner.fromJson({ id }).$relatedQuery('items', knex);
+      expect(await items(1).resultSize()).to.be(8);
+      compiles = 0;
+      expect(await items(2).where('id', '<', 0).resultSize()).to.be(0);
+      expect(compiles).to.be.greaterThan(0);
+      compiles = 0;
+      expect(await items(3).resultSize()).to.be(8);
+      expect(compiles).to.be(0);
+    });
+
+    it('builds a count with a timeout, and one of a joined graph, as usual', async () => {
+      const { Item, Owner } = defineModels(true);
+      const counts = [
+        () => Item.query(knex).timeout(10000).resultSize(),
+        () => Owner.query(knex).withGraphJoined('items').resultSize(),
+        () => Item.query(knex).whereRaw('num < ?', [3]).resultSize(),
+      ];
+
+      for (const count of counts) {
+        const total = await count();
+        expect(total).to.be.greaterThan(0);
+        compiles = 0;
+        expect(await count()).to.be(total);
+        expect(compiles).to.be.greaterThan(0);
+      }
+    });
+
     it('does not cache lists and objects whose SQL depends on their values', async () => {
       const builds = [
         (query) => query.whereIn('id', []),
@@ -268,12 +316,13 @@ module.exports = (session) => {
       let runs = 0;
 
       for (let seed = 1; seed <= 400; ++seed) {
-        const expected = idsOf(
-          await buildQuery({ Item: Uncached, Owner: UncachedOwner }, seed * 7919),
-        );
+        const uncached = () => buildQuery({ Item: Uncached, Owner: UncachedOwner }, seed * 7919);
+        const expected = idsOf(await uncached());
+        const total = await uncached().resultSize();
 
         queries = [];
         await buildQuery(defineModels(true), seed * 7919);
+        await buildQuery(defineModels(true), seed * 7919).resultSize();
         const compiled = queries;
 
         // The second run always comes from the cache, if the shape is cached.
@@ -281,7 +330,13 @@ module.exports = (session) => {
           queries = [];
           compiles = 0;
           const actual = idsOf(await buildQuery(shared, seed * 7919));
-          expect({ seed, actual, queries }).to.eql({ seed, actual: expected, queries: compiled });
+          const count = await buildQuery(shared, seed * 7919).resultSize();
+          expect({ seed, actual, count, queries }).to.eql({
+            seed,
+            actual: expected,
+            count: total,
+            queries: compiled,
+          });
           shapes += run === 1 && compiles === 0 ? 1 : 0;
         }
 
