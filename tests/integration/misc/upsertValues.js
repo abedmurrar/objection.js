@@ -30,11 +30,14 @@ module.exports = (session) => {
     // The sqlite3 driver stores a BigInt as NULL.
     const bigInts = session.isMySql() || session.isPostgres() ? [1n, 9007199254740993n] : [];
     const booleans = session.isPostgres() ? [] : [true, false];
+    // The better-sqlite3 driver writes the number 7 to a text column as '7.0'.
+    const isBetterSqlite = session.knex.client.driverName === 'better-sqlite3';
+    const digits = isBetterSqlite ? [] : ['0', '1', '7'];
 
     // The values that a column has first, and those that it's changed to.
     const COLUMNS = {
       text: {
-        from: ['', '0', '1', '7', '007', '1e3', ' 5 ', '0x10', 'true', 'null', 'a', null],
+        from: ['', ...digits, '007', '1e3', ' 5 ', '0x10', 'true', 'null', 'a', null],
         to: ['', '0', '7', 'a', 'A', 0, 1, 5, 7, 16, 1000, null, ...booleans],
       },
       // Not from '1', which a model reads as the number 1.
