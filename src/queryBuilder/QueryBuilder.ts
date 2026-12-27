@@ -1990,6 +1990,11 @@ class ModelStream implements AsyncIterableIterator<unknown> {
     return { value: undefined, done: true };
   }
 
+  // The end of the block of `await using people = Person.query().stream()`.
+  async [Symbol.asyncDispose](): Promise<void> {
+    await this.return();
+  }
+
   async start(): Promise<void> {
     const query = this.builder;
     const { dontCallFindHooks, callAfterFindDeeply } = query.findOptions();

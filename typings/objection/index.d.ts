@@ -3627,7 +3627,7 @@ declare namespace Objection {
     stream(
       this: QueryBuilder<any, any[], any>,
       options?: StreamOptions,
-    ): AsyncIterableIterator<this['~state']['item']>;
+    ): AsyncIterableIterator<this['~state']['item']> & AsyncDisposable;
     // `castTo()` only changes the types. The relations of the graph methods are
     // still the relations of the original model, so they aren't checked after it.
     /**
@@ -4233,17 +4233,32 @@ declare namespace Objection {
      */
     afterRollback(callback: () => unknown): void;
 
-    transaction(config?: Knex.TransactionConfig): Promise<TransactionWithHooks>;
+    transaction(config?: Knex.TransactionConfig): Promise<StartedTransaction>;
     transaction(
       transactionScope?: null,
       config?: Knex.TransactionConfig,
-    ): Promise<TransactionWithHooks>;
+    ): Promise<StartedTransaction>;
     transaction<T>(
       transactionScope: (trx: TransactionWithHooks) => Promise<T> | void,
       config?: Knex.TransactionConfig,
     ): Promise<T>;
     savepoint<T = any>(transactionScope: (trx: TransactionWithHooks) => any): Promise<T>;
   }
+
+  /**
+   * The transaction of `Model.startTransaction()` and `transaction.start()`, which you
+   * commit or roll back yourself. With `await using`, the end of the block rolls it back
+   * when it's still open:
+   *
+   * ```ts
+   * await using trx = await Person.startTransaction();
+   * await Person.query(trx).insert({ name: 'Ada' });
+   * await trx.commit();
+   * ```
+   *
+   * Guide: {@link https://abedmurrar.github.io/objection.js/guide/transactions#rolling-back-at-the-end-of-a-block | Rolling back at the end of a block}
+   */
+  export interface StartedTransaction extends TransactionWithHooks, AsyncDisposable {}
 
   export interface RelationMappings {
     [relationName: string]: RelationMapping<any>;
@@ -4892,11 +4907,11 @@ declare namespace Objection {
      * Starts a transaction to commit or roll back yourself. The config is knex's, like
      * `{ isolationLevel: 'serializable' }`, and `settings` on PostgreSQL.
      */
-    startTransaction(config?: StartTransactionConfig): Promise<TransactionWithHooks>;
+    startTransaction(config?: StartTransactionConfig): Promise<StartedTransaction>;
     startTransaction(
       knexOrTransaction: TransactionOrKnex | null | undefined,
       config?: StartTransactionConfig,
-    ): Promise<TransactionWithHooks>;
+    ): Promise<StartedTransaction>;
 
     /**
      * Runs the callback in a transaction: commits when its promise resolves, and rolls
@@ -5170,11 +5185,11 @@ declare namespace Objection {
      * Starts a transaction to commit or roll back yourself. The config is knex's, like
      * `{ isolationLevel: 'serializable' }`, and `settings` on PostgreSQL.
      */
-    static startTransaction(config?: StartTransactionConfig): Promise<TransactionWithHooks>;
+    static startTransaction(config?: StartTransactionConfig): Promise<StartedTransaction>;
     static startTransaction(
       knexOrTransaction: TransactionOrKnex | null | undefined,
       config?: StartTransactionConfig,
-    ): Promise<TransactionWithHooks>;
+    ): Promise<StartedTransaction>;
 
     /**
      * Runs the callback in a transaction: commits when its promise resolves, and rolls
@@ -5359,7 +5374,7 @@ declare namespace Objection {
     start(
       knexOrModel: Knex | AnyModelConstructor,
       config?: StartTransactionConfig,
-    ): Promise<TransactionWithHooks>;
+    ): Promise<StartedTransaction>;
 
     /**
      * `trx.afterCommit(callback)` for code that may run in a transaction or not, and for

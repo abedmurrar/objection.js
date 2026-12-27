@@ -450,7 +450,7 @@ A transaction holds a connection of the pool from its start to its commit or rol
 - **Other writers wait.** The rows it changed stay locked. On MySQL and MariaDB, another transaction that writes them fails after `innodb_lock_wait_timeout`, 50 seconds by default, with "Lock wait timeout exceeded". PostgreSQL waits as long as it takes, unless `lock_timeout` is set. On SQLite, another process can still read, and its writes fail after its busy timeout.
 - **A query without `trx` waits for itself.** A query inside the callback that leaves out `trx` runs on another connection of the pool. With one connection left, it waits for the one its own transaction holds, and fails with the same `KnexTimeoutError`. Pass `trx` to every query, or [bind the models](#binding-models-to-a-transaction).
 
-So with `startTransaction()`, end the transaction in a `finally`. `trx.isCompleted()` tells whether it's already over:
+So with `startTransaction()`, end the transaction at the [end of the block](#rolling-back-at-the-end-of-a-block), or in a `finally`. `trx.isCompleted()` tells whether it's already over:
 
 ```js
 const trx = await Person.startTransaction();
@@ -464,6 +464,31 @@ try {
   }
 }
 ```
+
+### Rolling back at the end of a block
+
+With `await using` in place of `const`, a transaction from `startTransaction()` that is still open at the end of the block is rolled back, also after a `return` or an error:
+
+<!-- doc-test: skip: needs Node.js 24 -->
+
+```js
+async function rename(id, name) {
+  await using trx = await Person.startTransaction();
+  const person = await Person.query(trx).findById(id).forUpdate();
+
+  if (person === undefined) {
+    return null; // Rolls back.
+  }
+
+  await person.$query(trx).patch({ name });
+  await trx.commit();
+  return person;
+}
+```
+
+`await using` is part of JavaScript since Node.js 24. TypeScript 5.2 and newer compile it for older versions. It works for `Person.startTransaction()`, `transaction.start()`, the nested `await trx.transaction()`, and [stream()](/api/query-builder/other-methods.md#stream). A transaction with a callback doesn't need it, as it always ends with its callback.
+
+### Finding open transactions
 
 To find transactions that stay open:
 

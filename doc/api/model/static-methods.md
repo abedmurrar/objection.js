@@ -427,7 +427,7 @@ const trx = await Person.startTransaction(config);
 const trx = await Person.startTransaction(trxOrKnex, config);
 ```
 
-Shortcut for `objection.transaction.start(Person.knex())`. The transaction has `trx.afterCommit(callback)` and `trx.afterRollback(callback)`, and `trx.commit()` and `trx.rollback()` settle after their callbacks have run. `trx.commit()` rejects when the database fails the commit.
+Shortcut for `objection.transaction.start(Person.knex())`. The transaction has `trx.afterCommit(callback)` and `trx.afterRollback(callback)`, and `trx.commit()` and `trx.rollback()` settle after their callbacks have run. `trx.commit()` rejects when the database fails the commit. With `await using trx = await Person.startTransaction()`, the end of the block [rolls back](/guide/transactions.html#rolling-back-at-the-end-of-a-block) a transaction that is still open.
 
 See the [transaction guide](/guide/transactions.html) and [after commit and after rollback](/guide/transactions.html#after-commit-and-after-rollback).
 
