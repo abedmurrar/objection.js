@@ -137,6 +137,31 @@ module.exports = {
     return () => Person.query().findById(1).patch({ age: 41 });
   },
 
+  // Queries whose SQL comes from the cache of `useSqlCache`, after the first run.
+  'sql cache: findById': async (objection) => {
+    const { Person } = defineModels(objection);
+    Person.useSqlCache = true;
+    bind(objection, { Person }, { personCount: 1 });
+
+    return () => Person.query().findById(1);
+  },
+
+  'sql cache: patch by id': async (objection) => {
+    const { Person } = defineModels(objection);
+    Person.useSqlCache = true;
+    bind(objection, { Person });
+
+    return () => Person.query().findById(1).patch({ age: 41 });
+  },
+
+  'sql cache: insert 1 row': async (objection) => {
+    const { Person } = defineModels(objection);
+    Person.useSqlCache = true;
+    bind(objection, { Person });
+
+    return () => Person.query().insert({ firstName: 'Jennifer', lastName: 'Aniston', age: 40 });
+  },
+
   // `settings` is a JSON column, of about 2 kB here.
   'execute: patch by id with a JSON value': async (objection) => {
     const { Person } = defineModels(objection);
