@@ -11,7 +11,6 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Behaviour changes
 
 - [join()](/api/query-builder/join-methods.md#join) and its variants throw when their conditions are empty: `{}`, `null`, or a callback that adds none, like one with an `if`. knex writes the join without an `on`, and MySQL, MariaDB and SQLite run `inner join pets` as a cross join: a find returned each row once per pet, and a patch or a delete with the join could change every row. PostgreSQL rejected it. Use `crossJoin()` to join every row with every row. A table alone, like `join(raw('pets on ...'))`, works as before.
-
 - On PostgreSQL, a transaction rejects when the database rolled it back instead of committing it. That happens after a query in it failed and the callback caught the error: PostgreSQL saves nothing then, and doesn't call that an error, so `Model.transaction()` resolved and the rows were gone. The new error has the one of the query as its `cause`. To go on after an error, run the query in a nested transaction, see [Going on after a query that failed](/guide/transactions.md#going-on-after-a-query-that-failed).
 
 ### Features
