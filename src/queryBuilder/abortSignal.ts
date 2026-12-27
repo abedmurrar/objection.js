@@ -13,6 +13,9 @@ interface SignalledBuilder {
   unsafeKnex(): unknown;
 }
 
+// What a query does with its connection just before it runs on it.
+export type OnConnection = (connection: object) => PromiseLike<void> | void;
+
 interface KnexQueryLike {
   client: CancellingClient;
   _connection?: object;
@@ -102,7 +105,13 @@ async function acquireConnection(client: CancellingClient, signal: AbortSignal):
 // it on the server where knex can, and the query rejects with the reason once
 // the server has stopped it. Elsewhere the query finishes, and then rejects
 // with the reason.
-async function runWithSignal(knexQuery: KnexLike, signal: AbortSignal): Promise<unknown> {
+//
+// `onConnection` runs just before the query, with its connection.
+async function runWithSignal(
+  knexQuery: KnexLike,
+  signal: AbortSignal,
+  onConnection: OnConnection | null = null,
+): Promise<unknown> {
   signal.throwIfAborted();
 
   const query = knexQuery as unknown as KnexQueryLike;
@@ -124,6 +133,11 @@ async function runWithSignal(knexQuery: KnexLike, signal: AbortSignal): Promise<
 
     if (givenConnection === undefined) {
       query.connection(connection);
+    }
+
+    if (onConnection !== null) {
+      await onConnection(connection);
+      signal.throwIfAborted();
     }
 
     if (canCancel(client)) {
@@ -159,5 +173,10 @@ async function runWithSignal(knexQuery: KnexLike, signal: AbortSignal): Promise<
   }
 }
 
-export { canCancel, checkSignal, runWithSignal, waitBeforeQuery };
+// Runs a knex query after `onConnection`, on the same connection.
+function runOnConnection(knexQuery: KnexLike, onConnection: OnConnection): Promise<unknown> {
+  return runWithSignal(knexQuery, new AbortController().signal, onConnection);
+}
+
+export { canCancel, checkSignal, runOnConnection, runWithSignal, waitBeforeQuery };
 export type { CancellingClient, KnexQueryLike };

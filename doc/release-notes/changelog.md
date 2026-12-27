@@ -13,6 +13,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
   - With mysql2, an error of the server after the loop had ended was thrown where no code could catch it, which ends the process.
 
   See [Stopping early](/recipes/streaming.md#stopping-early).
+
+## 5.18.1 (2026-12-27)
+
+### Fixes
+
+- Batch inserts give the models the right ids after a MySQL group (Group Replication, InnoDB Cluster) is switched to multi-primary mode while the app runs, or back. The switch changes `@@auto_increment_increment` from 1 to 7 for new connections only, and objection read it once per knex instance. So models got ids of other rows, and `insertGraph()` saved children below the wrong parent, until the process restarted. On a member of a group, objection reads it once per connection now. Other servers get no extra query. If you made such a switch, check the rows that were inserted after it. See [Batch inserts](/fork/mysql.md#batch-inserts).
 - `{ attempts: 3 }` in the config of a transaction also runs the callback again after `ER_CHECKREAD`, "Record has changed since last read". MariaDB 11.6.2 and newer fail a transaction with it, by default, when it writes a row that another transaction changed after its first read, where older versions wrote the row. The same for `ER_TRANSACTION_ROLLBACK_DURING_COMMIT`, with which MySQL's Group Replication fails the commit of a transaction when another member changed the same rows. See [Running again after a deadlock](/guide/transactions.md#running-again-after-a-deadlock).
 
 ## 5.18.0 (2026-12-27)

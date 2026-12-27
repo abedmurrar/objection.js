@@ -5,14 +5,19 @@ const { Model } = require('../../../');
 const mockKnexFactory = require('../../../testUtils/mockKnex');
 
 const VARIABLES_SQL =
-  "show variables where `Variable_name` in ('auto_increment_increment', 'wsrep_on')";
+  "show variables where `Variable_name` in ('auto_increment_increment', 'wsrep_on', 'group_replication_group_name')";
 
-// What the drivers return for `VARIABLES_SQL`. MySQL has no `wsrep_on`.
-function variables(increment, wsrepOn) {
+// What the drivers return for `VARIABLES_SQL`. MySQL has no `wsrep_on`, and the
+// name of a group only with the Group Replication plugin.
+function variables(increment, wsrepOn, groupName) {
   const rows = [{ Variable_name: 'auto_increment_increment', Value: String(increment) }];
 
   if (wsrepOn !== undefined) {
     rows.push({ Variable_name: 'wsrep_on', Value: wsrepOn });
+  }
+
+  if (groupName !== undefined) {
+    rows.push({ Variable_name: 'group_replication_group_name', Value: groupName });
   }
 
   return [rows, []];
@@ -27,7 +32,13 @@ describe('batch insert', () => {
       Knex({ client, useNullAsDefault: true, ...config }),
       function (mock, oldImpl, args) {
         executedQueries.push(this.toString());
-        const promise = Promise.resolve(results.shift());
+        const result = results.shift();
+
+        if (result instanceof Error) {
+          return Promise.reject(result).then(...args);
+        }
+
+        const promise = Promise.resolve(result);
         return promise.then.apply(promise, args);
       },
     );
@@ -96,6 +107,101 @@ describe('batch insert', () => {
       expect(executedQueries.filter((sql) => sql === VARIABLES_SQL)).to.have.length(2);
       expect(first.map((it) => it.id)).to.eql([10, 11]);
       expect(second.map((it) => it.id)).to.eql([20, 23]);
+    });
+
+    it('should read auto_increment_increment once with an unused Group Replication plugin', async () => {
+      results = [variables(1, undefined, ''), [10], [20]];
+
+      await Person.query().insert([{ name: 'a' }, { name: 'b' }]);
+      const second = await Person.query().insert([{ name: 'c' }, { name: 'd' }]);
+
+      expect(executedQueries).to.have.length(3);
+      expect(second.map((it) => it.id)).to.eql([20, 21]);
+    });
+
+    // Switching a running group to multi-primary mode changes it for new
+    // connections only.
+    describe('on a member of a MySQL group', () => {
+      const GROUP = '5d0c1e4c-0d3f-4a57-9a55-6f1f0c8f6a11';
+      const OLD = { name: 'old connection' };
+      const NEW = { name: 'new connection' };
+      const people = [{ name: 'a' }, { name: 'b' }];
+      let acquired;
+      let released;
+
+      // The pool lends these connections, in this order.
+      function lend(...connections) {
+        const knex = createKnex('mysql2');
+        acquired = [];
+        released = [];
+        Object.assign(knex.client, {
+          acquireConnection: async () => {
+            acquired.push(connections[acquired.length]);
+            return acquired.at(-1);
+          },
+          releaseConnection: async (connection) => {
+            released.push(connection);
+          },
+        });
+        Person = createModel(knex);
+      }
+
+      const questions = () => executedQueries.filter((sql) => sql === VARIABLES_SQL);
+
+      it('should read auto_increment_increment once per connection', async () => {
+        const [old, added] = [{ ...OLD }, { ...NEW }];
+        lend(old, added, old, added);
+        results = [
+          // Which server it is, on any connection.
+          variables(1, undefined, GROUP),
+          ...[variables(1, undefined, GROUP), [10]],
+          ...[variables(7, undefined, GROUP), [21]],
+          ...[[30], [42]],
+        ];
+
+        const ids = [];
+
+        for (let i = 0; i < 4; ++i) {
+          ids.push((await Person.query().insert(people)).map((it) => it.id));
+        }
+
+        expect(ids).to.eql([
+          [10, 11],
+          [21, 28],
+          [30, 31],
+          [42, 49],
+        ]);
+        expect(questions()).to.have.length(3);
+        expect(acquired).to.eql([old, added, old, added]);
+        expect(released).to.eql(acquired);
+      });
+
+      it('should read it with a signal, on one connection', async () => {
+        const connection = { ...NEW };
+        lend(connection);
+        results = [variables(7, undefined, GROUP), variables(7, undefined, GROUP), [3]];
+
+        const inserted = await Person.query().insert(people).signal(new AbortController().signal);
+
+        expect(inserted.map((it) => it.id)).to.eql([3, 10]);
+        expect(released).to.eql([connection]);
+      });
+
+      it('should give the connection back when the question fails, and insert nothing', async () => {
+        lend({ ...NEW });
+        results = [variables(7, undefined, GROUP), new Error('server has gone away')];
+
+        let error;
+        await Person.query()
+          .insert(people)
+          .catch((err) => {
+            error = err;
+          });
+
+        expect(error.message).to.equal('server has gone away');
+        expect(executedQueries).to.eql([VARIABLES_SQL, VARIABLES_SQL]);
+        expect(released).to.have.length(1);
+      });
     });
 
     it('should read the variables with a postProcessResponse that changes the names', async () => {
