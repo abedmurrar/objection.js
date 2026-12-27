@@ -1,4 +1,5 @@
 const expect = require('expect.js');
+const { UniqueViolationError } = require('../../');
 
 // SQLite is in `tests/unit/failedCommit.js`, with a database of its own.
 module.exports = (session) => {
@@ -45,5 +46,82 @@ module.exports = (session) => {
         expect(await Model1.query().resultSize()).to.equal(0);
       });
     }
+  });
+
+  // PostgreSQL saves nothing of a transaction after a query in it failed, and
+  // says so in its answer to the commit, which isn't an error.
+  describe('a transaction with a query whose error was handled', () => {
+    beforeEach(() => session.populate([]));
+
+    const insert = (trx, id) => Model1.query(trx).insert({ id, model1Prop1: 'a' });
+    const ids = async () => (await Model1.query().orderBy('id')).map((it) => it.id);
+
+    // Inserts the row 1 twice, and goes on after the error.
+    async function work(trx, insertAgain) {
+      await insert(trx, 1);
+      let error = null;
+
+      try {
+        await insertAgain(trx);
+      } catch (err) {
+        error = err;
+      }
+
+      expect(error).to.be.a(UniqueViolationError);
+      return 'done';
+    }
+
+    async function outcome(promise) {
+      try {
+        return { value: await promise };
+      } catch (error) {
+        return { error };
+      }
+    }
+
+    function expectOutcome({ value, error }, expected) {
+      if (session.isPostgres()) {
+        expect(error.message).to.match(/^The transaction was rolled back instead of committed/);
+        expect(error.cause.code).to.equal('23505');
+      } else {
+        expect(error).to.equal(undefined);
+        expect(value).to.equal(expected);
+      }
+    }
+
+    it('only resolves when its rows are saved', async () => {
+      const events = [];
+      const result = await outcome(
+        Model1.transaction((trx) => {
+          trx.afterCommit(() => events.push('commit'));
+          trx.afterRollback(() => events.push('rollback'));
+          return work(trx, (it) => insert(it, 1));
+        }),
+      );
+
+      expectOutcome(result, 'done');
+      expect(events).to.eql([session.isPostgres() ? 'rollback' : 'commit']);
+      expect(await ids()).to.eql(session.isPostgres() ? [] : [1]);
+    });
+
+    it('only resolves commit() when its rows are saved', async () => {
+      const trx = await Model1.startTransaction();
+      await work(trx, (it) => insert(it, 1));
+      const { error } = await outcome(trx.commit());
+
+      expectOutcome({ error });
+      expect(await ids()).to.eql(session.isPostgres() ? [] : [1]);
+    });
+
+    it('commits when the query failed in a nested transaction', async () => {
+      const result = await Model1.transaction(async (trx) => {
+        await work(trx, (it) => it.transaction((nested) => insert(nested, 1)));
+        await insert(trx, 2);
+        return 'done';
+      });
+
+      expect(result).to.equal('done');
+      expect(await ids()).to.eql([1, 2]);
+    });
   });
 };

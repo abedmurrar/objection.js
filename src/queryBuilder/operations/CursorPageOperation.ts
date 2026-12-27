@@ -1,3 +1,4 @@
+import { hash } from 'node:crypto';
 import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { withWhereScope } from '../whereScopes';
 import { JoinEagerOperation } from './eager/JoinEagerOperation';
@@ -13,6 +14,8 @@ const MAX_CURSOR_LENGTH = 4096;
 interface CursorKey {
   // The column as the query sorts by it, maybe with the table.
   column: string;
+  // The column without the table.
+  name: string;
   // The property of the models that holds its value.
   property: string;
   desc: boolean;
@@ -321,6 +324,7 @@ function createKey(
 
   return {
     column,
+    name: columnName,
     property: modelClass.columnNameToPropertyName(columnName),
     desc,
     // `orderBy()` has checked `nulls`: 'first', 'last' or nothing.
@@ -389,8 +393,15 @@ function textColumn(i: number): string {
   return `objectioncursortext${i}`;
 }
 
-// A cursor is the values of the sort columns of the last row of a page, as
-// base64url-encoded JSON. Dates are kept as `{ "$date": iso string, "$text":
+// Tells the sort columns of a cursor from those of another query. Without the
+// names, which a client could read, and without the directions: a query with
+// the opposite ones reads the rows before the cursor.
+function hashOfColumns(keys: CursorKey[]): string {
+  return hash('sha256', JSON.stringify(keys.map((key) => key.name)), 'base64url').slice(0, 8);
+}
+
+// A cursor is `{ "k": hashOfColumns(), "v": the values of the sort columns of
+// the last row of a page }`, as base64url-encoded JSON. Dates are kept as `{ "$date": iso string, "$text":
 // the value as the database writes it }`: the text keeps the microseconds that
 // the `Date` loses, and is what the next page compares with.
 function encodeCursor(
@@ -437,7 +448,7 @@ function encodeCursor(
     return value;
   });
 
-  return Buffer.from(JSON.stringify(values)).toString('base64url');
+  return Buffer.from(JSON.stringify({ k: hashOfColumns(keys), v: values })).toString('base64url');
 }
 
 function decodeCursor(builder: QueryBuilder, cursor: string, keys: CursorKey[]): unknown[] {
@@ -449,6 +460,12 @@ function decodeCursor(builder: QueryBuilder, cursor: string, keys: CursorKey[]):
     } catch {
       values = null;
     }
+  }
+
+  // The cursors of older versions are only the array of the values.
+  if (isObject(values) && !Array.isArray(values)) {
+    const { k, v } = values as { k?: unknown; v?: unknown };
+    values = k === hashOfColumns(keys) ? v : null;
   }
 
   if (!Array.isArray(values) || values.length !== keys.length) {
