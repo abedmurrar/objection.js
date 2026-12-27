@@ -1,6 +1,6 @@
 # Roadmap
 
-What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Rewritten on 2026-12-25 for 5.13.0, after every item of the first roadmap shipped or was dropped. Every item of that second roadmap shipped in 5.13.0 and 5.14.0 on 2026-12-25 and 2026-12-26. The third roadmap was started on 2026-12-26 after 5.14.1 and shipped by 5.16.1 the same day. The fourth one, below, was started then.
+What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Rewritten on 2026-12-25 for 5.13.0, after every item of the first roadmap shipped or was dropped. Every item of that second roadmap shipped in 5.13.0 and 5.14.0 on 2026-12-25 and 2026-12-26. The third roadmap was started on 2026-12-26 after 5.14.1 and shipped by 5.16.1 the same day. The fourth one was started then, and shipped by 5.17.0 on 2026-12-27. The fifth one, below, was started then.
 
 What already shipped is in the [changelog](doc/release-notes/changelog.md).
 
@@ -9,6 +9,8 @@ Where the new items come from: three checks on 2026-12-25 of the features of MyS
 The items of the third roadmap came from: the rows of those three checks that hadn't shipped, run again on main after 5.14.1 against SQLite in memory and MySQL 8.4 (reproduced where marked); the comparison with other ORMs of 5.14.0 in [Performance](doc/fork/performance.md#compared-with-other-orms), which shows where the fork is slower than knex or than another ORM; and this week's four knex injections through names and options (fixes 22 to 25), which ask for a sweep of every method that writes a name into the SQL. No issue was opened on Vincit/objection.js since the triage of 2026-11-18, and the knex issues opened since 2026-12-20 are the ones the fork filed and fixes 22 to 25.
 
 The items of the fourth roadmap come from: the open pull requests of knex, for what objection passes on (fixes 30 and 31); the release notes of MikroORM 7.2, whose cursors handle sort keys that are null (fix 32); the graph benchmark on a real MySQL 8.4 (optimization 13); and reading how MySQL compares a number with text (docs 3). Fixes 31 to 33 and docs 3 come from reading the code and the manuals. Their pull requests have to show each one with a test on the databases.
+
+The items of the fifth roadmap come from: the open pull requests of knex, for what objection passes on (fixes 35, 36 and 38); how PostgreSQL ends a transaction that failed (fix 37); reading `cursorPage()` (fix 39); fix 36, which no test looked for (tests 4); and the first run of that test (fix 40). Fixes 37 to 39 and 41 come from reading code and manuals, and each pull request has to show its bug with a test.
 
 ## Rules for every item
 
@@ -27,15 +29,18 @@ How to read the marks:
 
 ## In review
 
-- `[~]` Fix 31, a join whose conditions are empty (#388).
-- `[~]` Optimization 13, the updates of `upsertGraph()` in batches (#385).
-- `[~]` Tests 2, a sweep of the methods that take a value (#392).
+- `[~]` Fix 37, a commit that PostgreSQL turns into a rollback (#403).
+- `[~]` Fix 38, `whereJsonPath()` with null (#405).
+- `[~]` Fix 39, a cursor of another order (#402).
+- `[~]` Fix 40, `signal()` while a query waits for a connection (#404).
+- `[~]` Fix 41, a column lookup that fails for the queries that wait for it (#406).
+- `[~]` Tests 4, no query keeps its connection (#401).
 
 Shipped on 2026-12-25: cancelling queries with an `AbortSignal`, `signal()` in 5.11.0 (#303), `@abedmurrar/objection-optimistic-lock` 1.0.0, an optimistic locking plugin (#305), SQL comment tags, `withSqlTags()` and `sqlTags()` in 5.12.0 (#307), and read replicas, `Model.replicas()`, `usePrimary()` and `withPrimary()` in 5.13.0 (#309).
 
 ## Fixes
 
-Fixes 1 to 30 and 32 to 34 shipped; see the changelog. Fixes 22 to 25 came from the knex issues opened since the last check that pass through objection, and shipped in 5.14.1 (#365 to #368): the `nulls` of `orderBy()`, named bindings of raw SQL, empty `havingIn()` lists, and a `?` in a name with older MySQL drivers. Fixes 26 to 28 came from the rows of the database checks that hadn't shipped, and shipped in 5.16.0 (#375 to #377): `whereJsonObject()`, `whereLike()` and `fn.now(precision)` on SQLite. Fix 29, a `?` in a name on PostgreSQL, was found by Tests 1 and shipped in 5.15.1 (#374); [knex #6632](https://github.com/knex/knex/issues/6632) is knex's open issue about a `?` in a name. Shipped in 5.16.2: fix 30, an object as a value with older MySQL drivers (#387), fix 32, the rows without a value in `cursorPage()` (#390), fix 33, JSON values that passed for models (#391), and fix 34, relation expressions that got past `allowGraph()` (#394 and #396): two found by reading the code, and an alias of another relation by a test with random requests.
+Fixes 1 to 36 shipped; see the changelog. Fixes 22 to 25 came from the knex issues opened since the last check that pass through objection, and shipped in 5.14.1 (#365 to #368): the `nulls` of `orderBy()`, named bindings of raw SQL, empty `havingIn()` lists, and a `?` in a name with older MySQL drivers. Fixes 26 to 28 came from the rows of the database checks that hadn't shipped, and shipped in 5.16.0 (#375 to #377): `whereJsonObject()`, `whereLike()` and `fn.now(precision)` on SQLite. Fix 29, a `?` in a name on PostgreSQL, was found by Tests 1 and shipped in 5.15.1 (#374); [knex #6632](https://github.com/knex/knex/issues/6632) is knex's open issue about a `?` in a name. Shipped in 5.16.2: fix 30, an object as a value with older MySQL drivers (#387), fix 32, the rows without a value in `cursorPage()` (#390), fix 33, JSON values that passed for models (#391), and fix 34, relation expressions that got past `allowGraph()` (#394 and #396): two found by reading the code, and an alias of another relation by a test with random requests. Shipped in 5.17.0: fix 31, a join whose conditions are empty (#388), fix 35, a commit that fails (#399), and fix 36, a stream closed while it waits for a connection (#400).
 
 Not reachable through objection: [knex #6629](https://github.com/knex/knex/issues/6629), the directions of knex's `rowNumber()` and `rank()`, which objection's builder doesn't have; the fork's `over()` takes only `asc` and `desc`.
 
@@ -51,7 +56,11 @@ Decided on 2026-12-26: `whereJsonObject()` on MySQL and MariaDB keeps finding ob
 
 Planned:
 
-- `[~]` **Fix 31: a join whose conditions are empty.** `join('reviews', {})`, or a callback that adds no condition, is a cross join on MySQL, MariaDB and SQLite, and a patch or a delete with it can change every row. It throws, in a minor release. In #388.
+- `[~]` **Fix 37: a commit that PostgreSQL turns into a rollback.** After a statement fails in a transaction, PostgreSQL answers `COMMIT` with `ROLLBACK`, without an error. So `Movie.transaction(callback)` resolved when the callback caught the error of a query, and none of its rows were saved. It rejects, in a minor release. MySQL, MariaDB and SQLite keep the transaction. In #403.
+- `[~]` **Fix 38: `whereJsonPath()` with null.** `whereJsonPath('details', '$.rating', '=', null)` compared with `= null`, which is never true, so it found nothing. It finds the rows without a value at the path, JSON `null` included. In #405.
+- `[~]` **Fix 39: a cursor of another order.** A cursor holds the values of the sort columns and not their names. When a page changed `orderBy()` and sent the old cursor, `cursorPage()` compared the values with other columns, without an error. The cursor says what it was made for now. In #402.
+- `[~]` **Fix 40: `signal()` while a query waits for a connection.** The abort was only noticed once the query had a connection. In #404.
+- `[~]` **Fix 41: a column lookup that fails for one query failed for the others.** The first `withGraphJoined()` of a class looks up the columns of its tables, in its transaction if it has one, and the queries that start meanwhile wait for its answer. When that transaction had ended or failed, the others rejected with its error. They look the columns up themselves now. In #406.
 
 ## Features
 
@@ -93,12 +102,13 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 
 Planned:
 
-- `[~]` **Optimization 13: the updates of `upsertGraph()` in batches.** With the `updateBatchSize` option, the rows that change the same columns of a table share one statement. 70 changed rows took 2.4 ms instead of 8.2 ms on MySQL 8.4. In #385.
+Nothing now. Optimization 13, the updates of `upsertGraph()` in batches with `updateBatchSize`, shipped in 5.17.0 (#385): 70 changed rows took 2.4 ms instead of 8.2 ms on MySQL 8.4.
 
 Left out: batching the rows of a belongs-to-one relation in `upsertGraph()`. Their updates go through the filter of the relation, so each one is a query of its own.
 
 Tried and dropped, so they aren't tried again:
 
+- **Pipelining of mysql2 3.27** (its `pipelining` option). Looked at on 2026-12-27, not measured: mysql2 pipelines nothing while a transaction is open, and knex takes a connection of the pool for each query outside one, so no two queries of objection share a connection.
 - **Skipping the tracing check when nobody listens.** Measured on 2026-12-02: between −0.5% and +0.1%, no gain.
 - **Folding `first()` into `findById()`.** It would change what `builder.has('first')` and `clear('first')` do on `findById()` queries.
 - **A cache of hook masks per class.** It cost more than it saved on queries with few operation classes.
@@ -112,9 +122,9 @@ Tried and dropped, so they aren't tried again:
 
 ## Tests
 
-Tests 3, random relation expressions of a request against `allowGraph()`, shipped in 5.16.2 (`tests/unit/queryBuilder/allowGraphFuzz.js`), and found a way past it in its first run. Tests 1, a sweep of every method that writes a name into the SQL, shipped in 5.15.0 (`tests/unit/queryBuilder/hostileNames.js` and `tests/integration/misc/hostileNames.js`).
+Tests 2, a sweep of every method that takes a value, shipped in 5.17.0 (`tests/unit/queryBuilder/hostileValues.js`, #392), and found that `offset({})` was left out of the query. Tests 3, random relation expressions of a request against `allowGraph()`, shipped in 5.16.2 (`tests/unit/queryBuilder/allowGraphFuzz.js`), and found a way past it in its first run. Tests 1, a sweep of every method that writes a name into the SQL, shipped in 5.15.0 (`tests/unit/queryBuilder/hostileNames.js` and `tests/integration/misc/hostileNames.js`).
 
-- `[~]` **Tests 2: the same sweep for values.** Every method that takes a value gets an object, an array, a nested array, an invalid date, `NaN` and a function, on each driver. Each either throws, or binds the value as a value. Fix 30 found that knex checks two methods out of dozens. Size: small to medium. Checked: idea.
+- `[~]` **Tests 4: no query keeps its connection.** Fix 36 took a connection from the pool each time, and no test noticed. Every way to run a query, with a pool of one connection, ends in every way: it succeeds, fails in the database, fails in a hook, is aborted while it waits and while it runs, and runs out of time. After each one the pool has its connection back. Its first run found fix 40. In #401.
 
 ## Docs and recipes
 
@@ -134,5 +144,5 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-1. Fix 31 and Optimization 13, in a minor release.
-2. Tests 2.
+1. Fixes 37 to 41, in a minor release.
+2. Tests 4.

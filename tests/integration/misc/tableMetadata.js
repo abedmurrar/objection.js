@@ -139,6 +139,24 @@ module.exports = (session) => {
         });
     });
 
+    it('should look again when the query that it waits for fails', async () => {
+      const trx = await session.knex.transaction();
+      await trx.rollback();
+
+      const [ended, second, third] = await Promise.allSettled([
+        // Can't run a query anymore.
+        UnboundTable1.fetchTableMetadata({ knex: trx }),
+        UnboundTable1.fetchTableMetadata({ knex }),
+        UnboundTable1.fetchTableMetadata({ knex }),
+      ]);
+
+      expect(ended.status).to.equal('rejected');
+      expect(ended.reason.message).to.match(/Transaction query already complete/);
+      expect(second.value.columns).to.eql(['id', 'relId', 'value']);
+      expect(third.value).to.equal(second.value);
+      expect(queries).to.have.length(perFetch);
+    });
+
     it('should share the metadata of a class with the classes bound from it', async () => {
       // Bound to another knex instance than Table1, and fetched through it.
       const OtherBoundTable1 = UnboundTable1.bindKnex(session.knex);

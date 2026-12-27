@@ -1,7 +1,7 @@
 const expect = require('expect.js');
 const { Model, ref } = require('../../../');
 
-// `whereJsonPathExists(column, path)`.
+// `whereJsonPathExists(column, path)`, and `whereJsonPath()` with null.
 module.exports = (session) => {
   describe('whereJsonPathExists()', () => {
     const knex = session.knex;
@@ -58,6 +58,21 @@ module.exports = (session) => {
       expect(
         await ids(Movie.query(knex).whereJsonPathExists('data', '$.tags[*] ? (@ == "space")')),
       ).to.eql([1]);
+    });
+
+    it('whereJsonPath() with null finds JSON null and no value', async () => {
+      const where = (operator) =>
+        ids(Movie.query(knex).whereJsonPath('data', '$.studio.city', operator, null));
+
+      expect(await where('=')).to.eql([2, 3]);
+      expect(await where('is')).to.eql([2, 3]);
+      expect(await where('!=')).to.eql([1]);
+      expect(await where('is not')).to.eql([1]);
+      // A list and an object are values.
+      expect(await ids(Movie.query(knex).whereJsonPath('data', '$.tags', '=', null))).to.eql([3]);
+      expect(
+        await ids(Movie.query(knex).where('id', 1).orWhereJsonPath('data', '$.studio', '=', null)),
+      ).to.eql([1, 3]);
     });
 
     it("a path with a quote is bound, so it can't change the SQL", async () => {

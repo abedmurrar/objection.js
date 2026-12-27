@@ -126,6 +126,26 @@ try {
 
 `Person.transaction(callback)` always rejected.
 
+## A PostgreSQL transaction that saved nothing rejects
+
+Since 5.18, a transaction that objection starts rejects when PostgreSQL rolls it back instead of committing it. That happens when a query in it failed and the callback caught the error. PostgreSQL saves nothing of the transaction then, and doesn't call that an error:
+
+```js
+await Person.transaction(async (trx) => {
+  await Person.query(trx).insert({ name: 'Ada Brook' });
+
+  try {
+    await Person.query(trx).insert({ id: 1, name: 'Sam Ortiz' });
+  } catch (err) {
+    // The id 1 exists.
+  }
+});
+// Before: resolved, and Ada Brook wasn't saved.
+// Now: rejects with "The transaction was rolled back instead of committed".
+```
+
+Run the query that can fail in a nested transaction, see [Going on after a query that failed](/guide/transactions.md#going-on-after-a-query-that-failed). MySQL, MariaDB and SQLite save the rest of the transaction, as before.
+
 ## `orWhere` no longer escapes the conditions objection adds
 
 Objection adds where clauses of its own: relation owner conditions, relation `filter`/`modify`, id conditions. Before, these were flattened into the same list as your own clauses. Since `and` binds tighter than `or`, an `orWhere` could match the rows of other owners ([#2191](https://github.com/Vincit/objection.js/issues/2191), [#1909](https://github.com/Vincit/objection.js/issues/1909)):

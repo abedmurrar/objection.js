@@ -4,8 +4,15 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Behaviour changes
+
+- On PostgreSQL, a transaction rejects when the database rolled it back instead of committing it. That happens after a query in it failed and the callback caught the error: PostgreSQL saves nothing then, and doesn't call that an error, so `Model.transaction()` resolved and the rows were gone. The new error has the one of the query as its `cause`. To go on after an error, run the query in a nested transaction, see [Going on after a query that failed](/guide/transactions.md#going-on-after-a-query-that-failed).
+
 ### Fixes
 
+- [cursorPage()](/api/query-builder/other-methods.md#cursorpage) rejects a cursor of a query with other sort columns, as its docs say. It only compared how many columns there were, so a cursor of `orderBy('title')` that was sent after the order had changed to `orderBy('releaseYear')` compared the title with the year, and the page started at a wrong row, without an error. A cursor has a short hash of its columns now. Cursors from before still work.
+- [whereJsonPath()](/api/query-builder/find-methods.md#wherejsonpath) with `null` finds the rows without a value at the path, JSON `null` included, and with `!=` the others. knex compared with `= null`, which is never true, so both found nothing. The same bug is described for knex in [knex #6649](https://github.com/knex/knex/pull/6649).
+- A query of [withGraphJoined()](/api/query-builder/eager-methods.md#withgraphjoined) no longer fails with the error of another query. The first one that needs the columns of a table looks them up, in its transaction if it has one, and the queries that start meanwhile wait for the answer. When that transaction had failed or ended, they all rejected with its error. Now they look the columns up themselves.
 - [signal()](/api/query-builder/other-methods.md#signal) stops a query that waits for a connection. The abort was only noticed once the query had one, so with every connection of the pool in use, the query waited on, and rejected with knex's "Timeout acquiring a connection" instead of the signal's reason. On SQLite it even ran before it rejected.
 
 ## 5.17.0 (2026-12-27)
