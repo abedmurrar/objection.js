@@ -6,6 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Performance
 
+- A transaction of `Model.transaction()` or `Model.startTransaction()` starts faster. Each one asked Node.js to load objection's transaction module again, which looks it up even when it's loaded. An empty transaction took 10 to 18 µs less on MySQL 8.4, of 273 and 285 µs. The [expression methods](/fork/expressions.md#expression-methods), like `plus()`, and `limitPerParent()` did the same for their modules.
 - [useSqlCache](/api/model/static-properties.md#static-usesqlcache) also caches the `insert()` of one row, and a `patch()` that sets a column to `null`. An insert took 270 µs instead of 277 µs on MySQL 8.4. With [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements), they run as prepared statements. An insert of several rows, or with a `raw()`, a subquery or an object that knex writes in its own way, is built as before.
 
 ## 5.19.3 (2026-12-27)

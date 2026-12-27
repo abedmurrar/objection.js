@@ -194,9 +194,13 @@ function expression(sql: string, args: unknown[]): FunctionBuilder {
   return new FunctionBuilder(sql, args);
 }
 
-// Required here because `FunctionBuilder` itself gets these methods.
+let loadedFunctionBuilder: typeof FunctionBuilderModule | undefined;
+
+// Required here because `FunctionBuilder` itself gets these methods, and kept,
+// since `require()` looks a loaded module up again on every call.
 function functionBuilderModule(): typeof FunctionBuilderModule {
-  return require('./FunctionBuilder') as typeof FunctionBuilderModule;
+  loadedFunctionBuilder ??= require('./FunctionBuilder') as typeof FunctionBuilderModule;
+  return loadedFunctionBuilder;
 }
 
 function addExpressionMethods(prototype: object): void {

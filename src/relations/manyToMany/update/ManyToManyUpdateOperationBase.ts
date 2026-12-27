@@ -10,6 +10,9 @@ import type { ManyToManyRelation } from '../ManyToManyRelation';
 const LimitSelector = /^(limit|offset)$/;
 const LimitAndOrderSelector = /^(orderBy\w*|limit|offset)$/;
 
+// Set by the first update that needs it.
+let windowOrderModule: typeof WindowOrderModule | undefined;
+
 // The related rows are updated by their ids, so the order, the limit and the
 // offset pick the ids, on every database: knex leaves them out of updates on
 // the databases without a limit in updates, which then changed every row.
@@ -132,8 +135,9 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
     // Loaded when it's first needed: importing it with this module made the
     // small queries of the benchmarks, like a find, run about 0.8% more
     // instructions, though they never call it.
-    const { getWindowOrder, rowNumberColumn } =
+    windowOrderModule ??=
       require('../../../queryBuilder/operations/windowOrder') as typeof WindowOrderModule;
+    const { getWindowOrder, rowNumberColumn } = windowOrderModule;
     const order = getWindowOrder(builder, builder.tableRef());
     const numberedQuery = filterQuery
       .select(idRefs)

@@ -248,14 +248,16 @@ function isPicked(pick: Record<string, unknown>, key: string): boolean {
   return Object.hasOwn(pick, key) || (key.includes(':') && isPickedFieldExpression(pick, key));
 }
 
+let parseFieldExpressionModule: typeof ParseFieldExpressionModule | undefined;
+
 // Pick field expressions like `'meta:a'` by their json column (dito #204).
 // Loaded on first use, as only models with `pickJsonSchemaProperties` get here.
 function isPickedFieldExpression(pick: Record<string, unknown>, key: string): boolean {
-  const { parseFieldExpression } =
+  parseFieldExpressionModule ??=
     require('../utils/parseFieldExpression') as typeof ParseFieldExpressionModule;
 
   try {
-    return Object.hasOwn(pick, parseFieldExpression(key).column);
+    return Object.hasOwn(pick, parseFieldExpressionModule.parseFieldExpression(key).column);
   } catch {
     // Not a valid field expression.
     return false;
