@@ -125,6 +125,12 @@ module.exports = (session) => {
           "show variables like 'innodb_snapshot_isolation'",
         );
         const failsWrite = variables.some((row) => Object.values(row)[1] === 'ON');
+
+        if (session.opt.knexConfig.name === 'mariadb13') {
+          // So that one of the servers really fails the write.
+          expect(failsWrite).to.equal(true);
+        }
+
         let runs = 0;
         let others = 0;
 
