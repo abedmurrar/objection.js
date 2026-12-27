@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.17.0 (2026-12-27)
+
 ### Security
 
 - [offset()](/api/query-builder/find-methods.md#offset) throws for an object or an array that isn't a `raw()` or a query, as `limit()` does. knex left it out of the query, so a page that a JSON body sends as `{ "offset": {} }` got the first rows instead of an error.
@@ -18,6 +20,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- `trx.commit()` of a transaction from [startTransaction()](/api/model/static-methods.md#static-starttransaction) or `transaction.start()` rejects when the database fails the commit: after a lost connection, a conflict in a Galera cluster or with MySQL's Group Replication, or a deferred constraint that doesn't hold. It resolved, as knex's does, so the code went on as if its rows were saved. `Model.transaction(callback)` rejected already. The idea came from [knex #6653](https://github.com/knex/knex/pull/6653).
+- A commit that fails on SQLite no longer leaves its transaction open on the connection. The next transaction failed with "cannot start a transaction within a transaction", and what other queries wrote belonged to the open one. This holds for every transaction that objection starts.
 - [stream()](/api/query-builder/other-methods.md#stream) gives its connection back when it's closed while the query still waits for one: when its [signal()](/api/query-builder/other-methods.md#signal) is aborted, or when what reads it stops, like a response whose client is gone. knex ran the query anyway and kept the connection, so each such stream took one from the pool for good. This happens when the pool is busy, which it made worse. The idea came from [knex #6652](https://github.com/knex/knex/pull/6652).
 
 ## 5.16.2 (2026-12-26)
