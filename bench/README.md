@@ -125,7 +125,7 @@ npm run bench:orms                       # all contenders and scenarios
 npm run bench:orms -- --contenders fork,knex,kysely --filter "find" --rounds 5
 ```
 
-Every contender runs every scenario in a new process on tables copied from templates, so that each run starts from the same state. The rounds run the contenders in alternating order, and a contender's time is the median of its rounds. The database is `bench_orms` on 127.0.0.1:3306 as root; `BENCH_HOST`, `BENCH_PORT`, `BENCH_USER`, `BENCH_PASSWORD` and `BENCH_DB` change it. The writes include MySQL's commit to disk, so they are best run on an otherwise quiet machine.
+Every contender runs every scenario in a new process on tables copied from templates, so that each run starts from the same state. The rounds run the contenders in alternating order, and a contender's time is the median of its rounds. The database is `bench_orms` on 127.0.0.1:3306 as root; `BENCH_HOST`, `BENCH_PORT`, `BENCH_USER`, `BENCH_PASSWORD` and `BENCH_DB` change it. The writes include MySQL's commit to disk, except in the benchmark workflow, so they are best run on an otherwise quiet machine, or [in the workflow](https://github.com/abedmurrar/objection.js/actions/workflows/benchmark.yml).
 
 ## Results of the perf branch
 

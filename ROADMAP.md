@@ -18,7 +18,9 @@ The items of the seventh roadmap come from the first run of tests 6, which faile
 
 The items of the eighth roadmap come from: tests 8, which showed that a stream of 1,000 rows costs 60% more than a find of them (optimization 15, docs 5), and the release notes of the MySQL drivers, which fix SQL injections that the versions of our tests still had (tests 9 and 10).
 
-The items of the ninth roadmap come from: running the integration tests on versions of the databases, and on a SQLite driver, that no test ran on (tests 11 and 12, fix 49, docs 6), and the comparison with the other ORMs, whose numbers are from 5.14.0 (optimization 16).
+The items of the ninth roadmap come from: running the integration tests on versions of the databases, and on a SQLite driver, that no test ran on (tests 11 and 12, fix 49, docs 6), and the comparison with the other ORMs, whose numbers were from 5.14.0 (optimization 16).
+
+The items of the tenth roadmap come from that comparison with 5.19.2, in which other ORMs are faster at the small writes (optimizations 17 and 18).
 
 ## Rules for every item
 
@@ -37,7 +39,7 @@ How to read the marks:
 
 ## In review
 
-- `[~]` **Optimization 16: the comparison with the other ORMs, on a GitHub runner.** The [numbers in the docs](doc/fork/performance.md#compared-with-other-orms) are of 5.14.0, from a laptop. The benchmark workflow gets a script `orms`, and the docs its results. It shows where another ORM is faster, for the next items. **Size:** small. **Checked:** measured with 5.14.0.
+Nothing now.
 
 Features 16 and 17 shipped in 5.19.0: `await using` for transactions and streams (#421), and a `signal` for a whole transaction (#422).
 
@@ -105,7 +107,12 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 
 Planned:
 
-Nothing now. Optimization 13, the updates of `upsertGraph()` in batches with `updateBatchSize`, shipped in 5.17.0 (#385): 70 changed rows took 2.4 ms instead of 8.2 ms on MySQL 8.4. Optimization 15, `stream()` without the second stream of knex, shipped in 5.19.1 (#426): 10,000 rows took 7.9 ms instead of 10.4 ms, about as long as mysql2's own stream.
+- `[ ]` **Optimization 17: one-row inserts in the SQL cache.** `useSqlCache` caches finds, updates and deletes, but no insert, so knex builds and compiles the same `insert` every time. In the [comparison with the other ORMs](doc/fork/performance.md#compared-with-other-orms) an insert of one row takes 358 µs, 61 µs more than knex and 34 µs more than drizzle-orm. For finds, updates and deletes by id the cache saved 16 to 34 µs. The columns of the row are the shape, and a row with a `null`, `raw()` or an object that knex would write another way stays uncached. **Size:** medium. **Checked:** measured, except for what the cache would save.
+- `[ ]` **Optimization 18: what a transaction adds.** An insert and an update in a transaction take 190 µs more than with knex, and the two alone 130 µs. Find where the other 60 µs go, with the profile that the update got. **Size:** small. **Checked:** measured.
+
+Optimization 16, the comparison with the other ORMs in the benchmark workflow, shipped on 2026-12-27.
+
+Optimization 13, the updates of `upsertGraph()` in batches with `updateBatchSize`, shipped in 5.17.0 (#385): 70 changed rows took 2.4 ms instead of 8.2 ms on MySQL 8.4. Optimization 15, `stream()` without the second stream of knex, shipped in 5.19.1 (#426): 10,000 rows took 7.9 ms instead of 10.4 ms, about as long as mysql2's own stream.
 
 Left out: a larger default `highWaterMark` for `stream()`. 100 rows at a time took 11% less time than the 16 of the drivers, but a hundred large rows can take a lot of memory, and `stream({ highWaterMark: 100 })` sets it. The [streaming recipe](doc/recipes/streaming.md#larger-batches) shows it (docs 5).
 
@@ -169,6 +176,6 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-Optimization 16. Every other item of the ninth roadmap shipped.
+Optimization 17, then 18. Every item of the ninth roadmap shipped.
 
 The check of the issues of knex, mysql2 and objection on 2026-12-27 found nothing new: the knex issues since 2026-12-18 are the fork's own or fixed here already, and [mysql2 #4830](https://github.com/sidorares/node-mysql2/issues/4830), a callback of `execute()` that runs twice, doesn't reach objection, which settles a promise in it.
