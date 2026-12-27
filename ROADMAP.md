@@ -1,6 +1,6 @@
 # Roadmap
 
-What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Rewritten on 2026-12-25 for 5.13.0, after every item of the first roadmap shipped or was dropped. Every item of that second roadmap shipped in 5.13.0 and 5.14.0 on 2026-12-25 and 2026-12-26. The third roadmap was started on 2026-12-26 after 5.14.1 and shipped by 5.16.1 the same day. The fourth one was started then, and shipped by 5.17.0 on 2026-12-27. The fifth one, below, was started then.
+What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Rewritten on 2026-12-25 for 5.13.0, after every item of the first roadmap shipped or was dropped. Every item of that second roadmap shipped in 5.13.0 and 5.14.0 on 2026-12-25 and 2026-12-26. The third roadmap was started on 2026-12-26 after 5.14.1 and shipped by 5.16.1 the same day. The fourth one was started then, and shipped by 5.17.0 on 2026-12-27. The fifth one was started then, and shipped in 5.18.0 the same day. The sixth one, below, was started then.
 
 What already shipped is in the [changelog](doc/release-notes/changelog.md).
 
@@ -11,6 +11,8 @@ The items of the third roadmap came from: the rows of those three checks that ha
 The items of the fourth roadmap come from: the open pull requests of knex, for what objection passes on (fixes 30 and 31); the release notes of MikroORM 7.2, whose cursors handle sort keys that are null (fix 32); the graph benchmark on a real MySQL 8.4 (optimization 13); and reading how MySQL compares a number with text (docs 3). Fixes 31 to 33 and docs 3 come from reading the code and the manuals. Their pull requests have to show each one with a test on the databases.
 
 The items of the fifth roadmap come from: the open pull requests of knex, for what objection passes on (fixes 35, 36 and 38); how PostgreSQL ends a transaction that failed (fix 37); reading `cursorPage()` (fix 39); fix 36, which no test looked for (tests 4); and the first run of that test (fix 40). Fixes 37 to 39 and 41 come from reading code and manuals, and each pull request has to show its bug with a test.
+
+The items of the sixth roadmap come from: the log of a green CI run, for warnings that no test fails on (tests 6); the errors with which MariaDB 11.6.2+ and MySQL's Group Replication end a transaction, against the ones that `attempts` knows (fix 45); and fix 43, which no real cluster had run (tests 5), and what does the same on MySQL (fix 46).
 
 ## Rules for every item
 
@@ -29,18 +31,15 @@ How to read the marks:
 
 ## In review
 
-- `[~]` Fix 37, a commit that PostgreSQL turns into a rollback (#403).
-- `[~]` Fix 38, `whereJsonPath()` with null (#405).
-- `[~]` Fix 39, a cursor of another order (#402).
-- `[~]` Fix 40, `signal()` while a query waits for a connection (#404).
-- `[~]` Fix 41, a column lookup that fails for the queries that wait for it (#406).
-- `[~]` Tests 4, no query keeps its connection (#401).
+- `[~]` Fix 45, transactions that run again after a write conflict (#411).
+- `[~]` Fix 46, ids of batch inserts after a MySQL group changes its mode (#414).
+- `[~]` Tests 6, no two queries at once on a PostgreSQL connection (#413).
 
 Shipped on 2026-12-25: cancelling queries with an `AbortSignal`, `signal()` in 5.11.0 (#303), `@abedmurrar/objection-optimistic-lock` 1.0.0, an optimistic locking plugin (#305), SQL comment tags, `withSqlTags()` and `sqlTags()` in 5.12.0 (#307), and read replicas, `Model.replicas()`, `usePrimary()` and `withPrimary()` in 5.13.0 (#309).
 
 ## Fixes
 
-Fixes 1 to 36 shipped; see the changelog. Fixes 22 to 25 came from the knex issues opened since the last check that pass through objection, and shipped in 5.14.1 (#365 to #368): the `nulls` of `orderBy()`, named bindings of raw SQL, empty `havingIn()` lists, and a `?` in a name with older MySQL drivers. Fixes 26 to 28 came from the rows of the database checks that hadn't shipped, and shipped in 5.16.0 (#375 to #377): `whereJsonObject()`, `whereLike()` and `fn.now(precision)` on SQLite. Fix 29, a `?` in a name on PostgreSQL, was found by Tests 1 and shipped in 5.15.1 (#374); [knex #6632](https://github.com/knex/knex/issues/6632) is knex's open issue about a `?` in a name. Shipped in 5.16.2: fix 30, an object as a value with older MySQL drivers (#387), fix 32, the rows without a value in `cursorPage()` (#390), fix 33, JSON values that passed for models (#391), and fix 34, relation expressions that got past `allowGraph()` (#394 and #396): two found by reading the code, and an alias of another relation by a test with random requests. Shipped in 5.17.0: fix 31, a join whose conditions are empty (#388), fix 35, a commit that fails (#399), and fix 36, a stream closed while it waits for a connection (#400).
+Fixes 1 to 44 shipped; see the changelog. Fixes 22 to 25 came from the knex issues opened since the last check that pass through objection, and shipped in 5.14.1 (#365 to #368): the `nulls` of `orderBy()`, named bindings of raw SQL, empty `havingIn()` lists, and a `?` in a name with older MySQL drivers. Fixes 26 to 28 came from the rows of the database checks that hadn't shipped, and shipped in 5.16.0 (#375 to #377): `whereJsonObject()`, `whereLike()` and `fn.now(precision)` on SQLite. Fix 29, a `?` in a name on PostgreSQL, was found by Tests 1 and shipped in 5.15.1 (#374); [knex #6632](https://github.com/knex/knex/issues/6632) is knex's open issue about a `?` in a name. Shipped in 5.16.2: fix 30, an object as a value with older MySQL drivers (#387), fix 32, the rows without a value in `cursorPage()` (#390), fix 33, JSON values that passed for models (#391), and fix 34, relation expressions that got past `allowGraph()` (#394 and #396): two found by reading the code, and an alias of another relation by a test with random requests. Shipped in 5.17.0: fix 31, a join whose conditions are empty (#388), fix 35, a commit that fails (#399), and fix 36, a stream closed while it waits for a connection (#400). Shipped in 5.18.0: fix 37, a commit that PostgreSQL turns into a rollback (#403), fix 38, `whereJsonPath()` with null (#405), fix 39, a cursor of another order (#402), fix 40, `signal()` while a query waits for a connection (#404), fix 41, a column lookup that failed for the queries that waited for it (#406), fix 42, a question to a MariaDB server that failed and was taken as answered (#408), which showed in the CI log of fix 40, fix 43, the ids of a batch insert after a Galera cluster changed size (#409), and fix 44, `withGraphJoined()` after a migration dropped a column (#410). Fixes 43 and 44 came from reading what objection remembers about the server and the tables.
 
 Not reachable through objection: [knex #6629](https://github.com/knex/knex/issues/6629), the directions of knex's `rowNumber()` and `rank()`, which objection's builder doesn't have; the fork's `over()` takes only `asc` and `desc`.
 
@@ -56,11 +55,8 @@ Decided on 2026-12-26: `whereJsonObject()` on MySQL and MariaDB keeps finding ob
 
 Planned:
 
-- `[~]` **Fix 37: a commit that PostgreSQL turns into a rollback.** After a statement fails in a transaction, PostgreSQL answers `COMMIT` with `ROLLBACK`, without an error. So `Movie.transaction(callback)` resolved when the callback caught the error of a query, and none of its rows were saved. It rejects, in a minor release. MySQL, MariaDB and SQLite keep the transaction. In #403.
-- `[~]` **Fix 38: `whereJsonPath()` with null.** `whereJsonPath('details', '$.rating', '=', null)` compared with `= null`, which is never true, so it found nothing. It finds the rows without a value at the path, JSON `null` included. In #405.
-- `[~]` **Fix 39: a cursor of another order.** A cursor holds the values of the sort columns and not their names. When a page changed `orderBy()` and sent the old cursor, `cursorPage()` compared the values with other columns, without an error. The cursor says what it was made for now. In #402.
-- `[~]` **Fix 40: `signal()` while a query waits for a connection.** The abort was only noticed once the query had a connection. In #404.
-- `[~]` **Fix 41: a column lookup that fails for one query failed for the others.** The first `withGraphJoined()` of a class looks up the columns of its tables, in its transaction if it has one, and the queries that start meanwhile wait for its answer. When that transaction had ended or failed, the others rejected with its error. They look the columns up themselves now. In #406.
+- `[~]` **Fix 45: transactions that run again after a write conflict.** `{ attempts: 3 }` ran a transaction again after a deadlock only, on MySQL and MariaDB. MariaDB 11.6.2 and newer fail a transaction with `ER_CHECKREAD`, by default, when it writes a row that another one changed after its first read, and MySQL's Group Replication fails the commit with `ER_TRANSACTION_ROLLBACK_DURING_COMMIT`. In #411.
+- `[~]` **Fix 46: ids of batch inserts after a MySQL group changes its mode.** objection read `@@auto_increment_increment` once per knex config on MySQL. Switching a running Group Replication group to multi-primary mode sets the global value from 1 to 7 ([its source](https://github.com/mysql/mysql-server/blob/8.4/plugin/group_replication/src/group_actions/multi_primary_migration_action.cc)), so new connections count in steps of 7 while the open ones keep 1. On a real MySQL 8.4 group, 34 of 80 models got a wrong id after the switch, and 16 of 40 children were saved below the wrong parent. In #414: on a member of a group, objection reads the value once per connection.
 
 ## Features
 
@@ -124,7 +120,13 @@ Tried and dropped, so they aren't tried again:
 
 Tests 2, a sweep of every method that takes a value, shipped in 5.17.0 (`tests/unit/queryBuilder/hostileValues.js`, #392), and found that `offset({})` was left out of the query. Tests 3, random relation expressions of a request against `allowGraph()`, shipped in 5.16.2 (`tests/unit/queryBuilder/allowGraphFuzz.js`), and found a way past it in its first run. Tests 1, a sweep of every method that writes a name into the SQL, shipped in 5.15.0 (`tests/unit/queryBuilder/hostileNames.js` and `tests/integration/misc/hostileNames.js`).
 
-- `[~]` **Tests 4: no query keeps its connection.** Fix 36 took a connection from the pool each time, and no test noticed. Every way to run a query, with a pool of one connection, ends in every way: it succeeds, fails in the database, fails in a hook, is aborted while it waits and while it runs, and runs out of time. After each one the pool has its connection back. Its first run found fix 40. In #401.
+Tests 4, no query keeps its connection, shipped in 5.18.0 (`tests/integration/misc/connectionsGoBack.js`, #401). Every way to run a query, with a pool of one connection, ends in every way, and the pool has its connection back after each one. Its first run found fix 40.
+
+Tests 5, a real Galera cluster, is merged (`scripts/check-galera.js`, #412; `scripts/check-cluster-ids.js` since #414, which adds a MySQL group). It goes from 1 to 3 MariaDB nodes and back to 2, inserts a batch and a graph at each size, and checks that every model has the id of its row. It proves fix 43, which was only tested with mocked answers: with 2 and 3 nodes, 5.17.0 gives 17 of 20 models a wrong id, and the current code none. It runs when the code of the inserts changes, or by hand.
+
+Planned:
+
+- `[~]` **Tests 6: no two queries at once on a PostgreSQL connection.** pg 9 will reject it, and pg 8 only warns, once per process, when a third query comes. The setup of the integration tests did it (fixed in #411), which hid whether objection does. Now a query that overlaps with another one fails in the tests. In #413.
 
 ## Docs and recipes
 
@@ -144,5 +146,7 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-1. Fixes 37 to 41, in a minor release.
-2. Tests 4.
+1. Fix 45 and fix 46, in a patch release.
+2. Tests 6.
+
+The check of the issues of knex, mysql2 and objection on 2026-12-27 found nothing new: the knex issues since 2026-12-18 are the fork's own or fixed here already, and [mysql2 #4830](https://github.com/sidorares/node-mysql2/issues/4830), a callback of `execute()` that runs twice, doesn't reach objection, which settles a promise in it.
