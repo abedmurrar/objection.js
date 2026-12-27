@@ -25,7 +25,10 @@ module.exports = (session) => {
     class OtherDate extends Date {}
 
     const DATES = ['2026-01-02T03:04:05.000Z', '2026-06-01T00:00:00.000Z'];
-    const numbers = [0, 1, 2, '0', '1', '1.0', '01', '', null];
+    // PostgreSQL doesn't take '1.0' for an integer, also when it's 1 already.
+    const numbers = [0, 1, 2, '0', '1', '01', '', null, ...(session.isPostgres() ? [] : ['1.0'])];
+    // The sqlite3 driver stores a BigInt as NULL.
+    const bigInts = session.isMySql() || session.isPostgres() ? [1n, 9007199254740993n] : [];
     const booleans = session.isPostgres() ? [] : [true, false];
 
     // The values that a column has first, and those that it's changed to.
@@ -34,14 +37,15 @@ module.exports = (session) => {
         from: ['', '0', '1', '7', '007', '1e3', ' 5 ', '0x10', 'true', 'null', 'a', null],
         to: ['', '0', '7', 'a', 'A', 0, 1, 5, 7, 16, 1000, null, ...booleans],
       },
+      // Not from '1', which a model reads as the number 1.
       json: {
-        from: [{}, [], ['a'], [1], [[]], { a: 1 }, { a: '1' }, 0, 1, true, false, 'a', '', '1'],
+        from: [{}, [], ['a'], [1], [[]], { a: 1 }, { a: '1' }, 0, 1, true, false, 'a', ''],
         to: [{}, [], ['a'], [1], ['1'], { a: 1 }, { a: '1' }, { b: 1 }, 0, 1, true, false, 'a', ''],
       },
       int: { from: [0, 1, 7, null], to: [...numbers, ...booleans] },
       big: {
         from: ['0', '1', '9007199254740993', null],
-        to: [...numbers, 9007199254740992, '9007199254740993', 1n, 9007199254740993n],
+        to: [...numbers, 9007199254740992, '9007199254740993', ...bigInts],
       },
       decimal: {
         from: ['0.00', '1.00', '12.50', null],

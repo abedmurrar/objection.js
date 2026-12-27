@@ -726,10 +726,6 @@ function isSameValue(current: unknown, value: unknown, isJson: boolean): boolean
     return true;
   }
 
-  if (Buffer.isBuffer(current) && typeof value === 'string') {
-    return current.equals(Buffer.from(value));
-  }
-
   if (isJson || (isObject(current) && isObject(value))) {
     return jsonEquals(current, value);
   }
@@ -744,7 +740,7 @@ function isSameValue(current: unknown, value: unknown, isJson: boolean): boolean
 
 // A number as a driver writes it in a string. Up to 15 digits are exact.
 const NUMBER_REGEX = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
-const MAX_NUMBER_LENGTH = 16;
+const MAX_NUMBER_LENGTH = 15;
 
 function numberOf(value: unknown): number | bigint | null {
   switch (typeof value) {
