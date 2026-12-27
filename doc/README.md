@@ -41,6 +41,12 @@ features:
   - title: Transactions that run again after a deadlock
     details: "Person.transaction(callback, { attempts: 3 }) runs the callback again in a new transaction after a deadlock on MySQL and MariaDB, a write conflict on MariaDB 11.6.2+, or a deadlock or a serialization failure on Postgres. Other errors reject at once."
     link: /guide/transactions#running-again-after-a-deadlock
+  - title: Transactions with a time limit
+    details: "Person.transaction(callback, { signal: AbortSignal.timeout(5000) }) rolls back when the signal is aborted. Every query in the transaction gets the signal, and so does its wait for a connection."
+    link: /guide/transactions#stopping-a-transaction
+  - title: Transactions that end with their block
+    details: "await using trx = await Person.startTransaction() rolls back at the end of the block when nothing committed it, after a return or an error too. It also ends a stream()."
+    link: /guide/transactions#rolling-back-at-the-end-of-a-block
   - title: Tracing built in
     details: Every query is published on Node's diagnostics_channel with its model, relation and SQL, never its values, for OpenTelemetry and APM tools. Nothing to install or configure.
     link: /recipes/tracing

@@ -47,6 +47,6 @@ async () => {
   }
 
   const iterator = Person.query().stream();
-  expectType<AsyncIterableIterator<ModelRow<Person>>>()(iterator);
+  expectType<AsyncIterableIterator<ModelRow<Person>> & AsyncDisposable>()(iterator);
   await iterator.return?.();
 };

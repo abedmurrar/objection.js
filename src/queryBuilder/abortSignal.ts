@@ -36,6 +36,55 @@ function checkSignal(signal: unknown): AbortSignal {
   return signal;
 }
 
+interface TransactionLike {
+  isTransaction?: boolean;
+  parentTransaction?: TransactionLike;
+}
+
+// The signals of the transactions that have one: of their own, of the
+// transaction they are in, or of both. Queries only look here once a
+// transaction has had a signal.
+const transactionSignals = new WeakMap<TransactionLike, AbortSignal | null>();
+let hasTransactionSignals = false;
+
+// Gives every query of the transaction the signal.
+function setTransactionSignal(trx: TransactionLike, signal: AbortSignal): void {
+  const outer = trx.parentTransaction ? transactionSignal(trx.parentTransaction) : null;
+  hasTransactionSignals = true;
+  transactionSignals.set(trx, eitherSignal(outer, signal));
+}
+
+function transactionSignal(trx: TransactionLike): AbortSignal | null {
+  let signal = transactionSignals.get(trx);
+
+  if (signal === undefined) {
+    signal = trx.parentTransaction ? transactionSignal(trx.parentTransaction) : null;
+    transactionSignals.set(trx, signal);
+  }
+
+  return signal;
+}
+
+function eitherSignal(a: AbortSignal | null, b: AbortSignal | null): AbortSignal | null {
+  if (a === null || b === null || a === b) {
+    return a ?? b;
+  }
+
+  return AbortSignal.any([a, b]);
+}
+
+// The signal of a query: the one of `signal()`, of its transaction, or of both.
+function signalOf(builder: SignalledBuilder): AbortSignal | null {
+  const { signal } = builder.internalContext();
+
+  if (!hasTransactionSignals) {
+    return signal;
+  }
+
+  const knex = builder.unsafeKnex() as TransactionLike | null;
+  return knex?.isTransaction ? eitherSignal(signal, transactionSignal(knex)) : signal;
+}
+
 // knex cancels a running query with `KILL QUERY` on MySQL and MariaDB, and
 // with `pg_cancel_backend()` on PostgreSQL with the `pg` driver. Its other
 // clients throw, or would send that to servers that don't have it.
@@ -178,5 +227,13 @@ function runOnConnection(knexQuery: KnexLike, onConnection: OnConnection): Promi
   return runWithSignal(knexQuery, new AbortController().signal, onConnection);
 }
 
-export { canCancel, checkSignal, runOnConnection, runWithSignal, waitBeforeQuery };
+export {
+  canCancel,
+  checkSignal,
+  runOnConnection,
+  runWithSignal,
+  setTransactionSignal,
+  signalOf,
+  waitBeforeQuery,
+};
 export type { CancellingClient, KnexQueryLike };

@@ -393,7 +393,7 @@ See the [transaction guide](/guide/transactions.html) and [after commit and afte
 | --------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | trxOrKnex | knex or Transaction | Optional existing transaction or knex instance. Defaults to `Person.knex()`.                                                  |
 | callback  | function            | Called with the transaction. The transaction is committed when the returned promise resolves and rolled back when it rejects. |
-| config    | Object              | Optional. knex's config of the transaction: `isolationLevel` and `readOnly`. See [setting the isolation level](/guide/transactions.html#setting-the-isolation-level). And `attempts`, the number of times to run the callback at most after a deadlock or a serialization failure: see [running again after a deadlock](/guide/transactions.html#running-again-after-a-deadlock). |
+| config    | Object              | Optional. knex's config of the transaction: `isolationLevel` and `readOnly`. See [setting the isolation level](/guide/transactions.html#setting-the-isolation-level). And `attempts`, the number of times to run the callback at most after a deadlock or a serialization failure: see [running again after a deadlock](/guide/transactions.html#running-again-after-a-deadlock). And `signal`, an `AbortSignal` that rolls the transaction back when it's aborted: see [stopping a transaction](/guide/transactions.html#stopping-a-transaction). |
 
 ##### Examples
 
@@ -427,7 +427,7 @@ const trx = await Person.startTransaction(config);
 const trx = await Person.startTransaction(trxOrKnex, config);
 ```
 
-Shortcut for `objection.transaction.start(Person.knex())`. The transaction has `trx.afterCommit(callback)` and `trx.afterRollback(callback)`, and `trx.commit()` and `trx.rollback()` settle after their callbacks have run. `trx.commit()` rejects when the database fails the commit.
+Shortcut for `objection.transaction.start(Person.knex())`. The transaction has `trx.afterCommit(callback)` and `trx.afterRollback(callback)`, and `trx.commit()` and `trx.rollback()` settle after their callbacks have run. `trx.commit()` rejects when the database fails the commit. With `await using trx = await Person.startTransaction()`, the end of the block [rolls back](/guide/transactions.html#rolling-back-at-the-end-of-a-block) a transaction that is still open.
 
 See the [transaction guide](/guide/transactions.html) and [after commit and after rollback](/guide/transactions.html#after-commit-and-after-rollback).
 

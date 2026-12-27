@@ -96,7 +96,16 @@ function installHooksOfStarted(trx: Knex.Transaction): Knex.Transaction {
       .then((response: unknown) => trx.executionPromise.then(() => response));
   } as Knex.Transaction['commit'];
 
+  (trx as Partial<AsyncDisposable>)[Symbol.asyncDispose] = rollBackUnlessOver;
+
   return trx;
+}
+
+// The end of the block of `await using trx = await Model.startTransaction()`.
+async function rollBackUnlessOver(this: Knex.Transaction): Promise<void> {
+  if (!this.isCompleted()) {
+    await this.rollback();
+  }
 }
 
 interface TransactionClient {

@@ -1004,7 +1004,7 @@ The query runs on the first iteration. The models are created and their `$afterF
 
 | Type                    | Description                                    |
 | ----------------------- | ---------------------------------------------- |
-| `AsyncIterableIterator` | Yields the found models, one at a time.        |
+| `AsyncIterableIterator` | Yields the found models, one at a time. With `await using people = Person.query().stream()`, the end of the block ends it. |
 
 ## then()
 
@@ -1345,7 +1345,7 @@ const people = await Person.query()
 
 `AbortSignal.timeout(ms)` gives a signal that aborts after a time, and `AbortSignal.any([a, b])` one that aborts with the first of two.
 
-A cancelled query may have done its work already: a write that the database finished before the cancel arrived stays written. Run writes that must happen together in a [transaction](/guide/transactions.md), which rolls back when the query rejects.
+A cancelled query may have done its work already: a write that the database finished before the cancel arrived stays written. Run writes that must happen together in a transaction, and give the signal [to the transaction](/guide/transactions.md#stopping-a-transaction): every query in it gets the signal, and an abort rolls it back.
 
 The connection of a cancelled query is closed, not lent again, since a cancel that arrives late could stop the next query of the connection. knex logs `Connection Error: objection cancelled a query on this connection because its AbortSignal was aborted` when its pool closes it; the `log.warn` option of the knex config takes these messages. See [Cancelling queries](/recipes/cancelling-queries.md).
 

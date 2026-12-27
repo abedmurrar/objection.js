@@ -1,4 +1,4 @@
-import { transaction, type TransactionWithHooks } from '../../../';
+import { transaction, type StartedTransaction } from '../../../';
 import { Person } from '../fixtures/person';
 import { Animal } from '../fixtures/animal';
 import { expectType } from '../_utils/expect';
@@ -17,9 +17,9 @@ import { expectType } from '../_utils/expect';
   );
   expectType<number>()(await transaction(knex, async () => 1, serializable));
 
-  expectType<TransactionWithHooks>()(await Person.startTransaction(serializable));
-  expectType<TransactionWithHooks>()(await Person.startTransaction(knex, { readOnly: true }));
-  expectType<TransactionWithHooks>()(await transaction.start(Person, serializable));
+  expectType<StartedTransaction>()(await Person.startTransaction(serializable));
+  expectType<StartedTransaction>()(await Person.startTransaction(knex, { readOnly: true }));
+  expectType<StartedTransaction>()(await transaction.start(Person, serializable));
 
   // @ts-expect-error knex's levels only
   await Person.transaction(async () => 1, { isolationLevel: 'bogus' });

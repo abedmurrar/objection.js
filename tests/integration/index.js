@@ -199,6 +199,7 @@ describe('integration tests', () => {
       require('./transactionIsolation')(session);
       require('./transactionRetry')(session);
       require('./transactionSettings')(session);
+      require('./transactionSignal')(session);
       require('./transactionImmediate')(session);
       require('./queryContext')(session);
       require('./compositeKeys')(session);

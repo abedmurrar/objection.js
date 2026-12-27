@@ -4,6 +4,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- `await using trx = await Person.startTransaction()` rolls the transaction back at the end of the block when it's still open, after a `return` or an error too. It works for `transaction.start()`, the nested `await trx.transaction()` and [stream()](/api/query-builder/other-methods.md#stream) as well. The syntax needs Node.js 24, or TypeScript 5.2 or newer. See [Rolling back at the end of a block](/guide/transactions.md#rolling-back-at-the-end-of-a-block).
+- `signal` in the config of a transaction takes an `AbortSignal`, like `Person.transaction(callback, { signal: AbortSignal.timeout(5000) })`. An abort stops the wait for a connection and the queries of the transaction, without a [signal()](/api/query-builder/other-methods.md#signal) on each of them, and rolls it back. See [Stopping a transaction](/guide/transactions.md#stopping-a-transaction).
+
 ## 5.18.2 (2026-12-27)
 
 ### Fixes

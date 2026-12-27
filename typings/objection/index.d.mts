@@ -337,6 +337,7 @@ export import ConstraintFields = objection.ConstraintFields;
 export import StartTransactionConfig = objection.StartTransactionConfig;
 export import TransactionConfig = objection.TransactionConfig;
 export import TransactionWithHooks = objection.TransactionWithHooks;
+export import StartedTransaction = objection.StartedTransaction;
 export import RelationMappings = objection.RelationMappings;
 export import RelationMappingsThunk = objection.RelationMappingsThunk;
 export import ModelClassFactory = objection.ModelClassFactory;
