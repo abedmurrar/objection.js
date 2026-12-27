@@ -1773,14 +1773,12 @@ class StreamRowsOperation extends QueryBuilderOperation {
     tagKnexQuery(builder, knexQuery);
     guardPlaceholders(knexQuery);
     const trace = isTracing() ? startStreamTrace(builder, knexQuery) : null;
-    return new StreamedRows(
-      builder,
-      knexQuery.stream(
-        // A copy: the mysql drivers add `objectMode` to the options.
-        this.options === undefined ? undefined : { ...this.options },
-      ),
-      trace,
+    const rows = knexQuery.stream(
+      // A copy: the mysql drivers add `objectMode` to the options.
+      this.options === undefined ? undefined : { ...this.options },
     );
+    skipClosedStream(knexQuery, rows);
+    return new StreamedRows(builder, rows, trace);
   }
 
   // A `beforeFind()` hook that calls `cancelQuery(value)` resolves the query
@@ -1796,6 +1794,26 @@ class StreamRowsOperation extends QueryBuilderOperation {
     clone.options = this.options;
     return clone;
   }
+}
+
+// The loop can end, or the signal be aborted, while the query still waits for a
+// connection. knex ran the query for the closed stream then, and never gave the
+// connection back: it waits for the end or an error of the stream. knex calls
+// `toSQL()` when it has the connection, and gives it back when that throws.
+function skipClosedStream(knexQuery: KnexLike, rows: Readable): void {
+  const query = knexQuery as { toSQL(...args: unknown[]): unknown };
+  const toSQL = query.toSQL;
+
+  query.toSQL = function (this: unknown, ...args: unknown[]) {
+    if (rows.destroyed) {
+      // knex emits the error on the stream, which nobody reads any more.
+      rows.removeAllListeners('error');
+      rows.on('error', () => {});
+      throw streamError('the stream was closed before its query had a connection');
+    }
+
+    return toSQL.apply(this, args);
+  };
 }
 
 // What the query of `stream()` resolves to: the stream of the rows, and the
@@ -2019,7 +2037,9 @@ class ModelStream implements AsyncIterableIterator<unknown> {
     }
 
     if (this.ended) {
-      // `return()` was called while the query started.
+      // `return()` was called while the query started. knex emits an error when
+      // it gets no connection for it.
+      rows.on('error', () => {});
       rows.destroy();
       return;
     }
