@@ -140,6 +140,9 @@ function takeSkipNextContext(): boolean {
   return skip;
 }
 
+// Set by the first `limitPerParent()`.
+let limitPerParentModule: typeof LimitPerParentModule | undefined;
+
 // A number that can be a row index or a count: finite and not negative.
 function isRowNumber(value: number): boolean {
   return value >= 0 && value !== Infinity;
@@ -963,9 +966,11 @@ class QueryBuilder extends QueryBuilderBase {
     // Loaded when it's first used, like `windowOrder`: importing a module with
     // the query builder adds instructions to the small queries of the
     // benchmarks, which never call it.
-    const { LimitPerParentOperation } =
+    limitPerParentModule ??=
       require('./operations/LimitPerParentOperation') as typeof LimitPerParentModule;
-    return this.addOperation(new LimitPerParentOperation('limitPerParent'), [limit]);
+    return this.addOperation(new limitPerParentModule.LimitPerParentOperation('limitPerParent'), [
+      limit,
+    ]);
   }
 
   cursorPage(limit: number, after?: string | null): this {
