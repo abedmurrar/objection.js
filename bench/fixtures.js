@@ -168,10 +168,12 @@ function personRows(count, snakeCase = false) {
 
 // Answers queries the way a database would for the fixture models:
 // `persons` returns `personCount` rows, `pets` returns PETS_PER_OWNER pets for
-// each owner id in the bindings and so on. Inserts return the ids.
+// each owner id in the bindings and so on. Inserts return the ids. With
+// `compiles`, every query is compiled to SQL, as knex does before it sends one:
+// otherwise only finds are, for their bindings.
 function createMockKnex(
   objection,
-  { personCount = 1, rows = null, client = null, latencyMs = 0 } = {},
+  { personCount = 1, rows = null, client = null, latencyMs = 0, compiles = false } = {},
 ) {
   // sql-check.js runs the scenarios with each dialect and records the queries.
   const knex = Knex({
@@ -208,14 +210,16 @@ function createMockKnex(
       return [[{ Variable_name: 'auto_increment_increment', Value: '1', increment: 1 }], []];
     }
 
-    const method = builder._method;
-    const table = builder._single.table;
+    // A query of the SQL cache has only its SQL, not the fields of the builder.
+    const compiled = compiles || builder._single.table === undefined ? builder.toSQL() : null;
+    const { method, table, returning } =
+      compiled === null ? builtQuery(builder) : compiledQuery(compiled);
     const dialect = knex.client.dialect;
 
     if (method === 'insert') {
       const insert = builder._single.insert;
+      // The cache only has inserts of one row.
       const count = Array.isArray(insert) ? insert.length : 1;
-      const returning = builder._single.returning !== undefined;
       const firstId = nextId;
       nextId += count;
 
@@ -250,7 +254,7 @@ function createMockKnex(
       return rows();
     }
 
-    const bindings = builder.toSQL().bindings;
+    const { bindings } = compiled ?? builder.toSQL();
 
     if (table === 'persons') {
       // New objects for every query, like a driver returns, without the cost
@@ -292,6 +296,16 @@ function createMockKnex(
   );
 
   return mock;
+}
+
+function builtQuery(builder) {
+  const { table, returning } = builder._single;
+  return { method: builder._method, table, returning: returning !== undefined };
+}
+
+function compiledQuery({ method, sql, returning }) {
+  const table = /\b(?:from|into|update) [`"]?(\w+)/.exec(sql)?.[1];
+  return { method, table, returning: returning !== undefined };
 }
 
 // `stream()` doesn't call the `then()` that `mockKnex()` replaces: knex asks its

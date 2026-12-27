@@ -24,7 +24,7 @@ On MySQL 8.4, a `findById()` with the cache took 247 µs instead of 278 µs, 12%
 
 ## Keeping queries cacheable
 
-Only plain queries are cached: `findById()`, `where()` of a column with a value, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, and `patch()` and `update()` of plain values. A query with anything else is built as usual, with no error and no difference in its result. So the frequent queries of a class are the ones to keep plain:
+Only plain queries are cached: `findById()`, `where()` of a column with a value, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, `patch()` and `update()` of plain values, and `insert()` of one row. A query with anything else is built as usual, with no error and no difference in its result. So the frequent queries of a class are the ones to keep plain:
 
 ```js
 // Cached: a where of a column with a value, an order and a limit.
@@ -37,7 +37,15 @@ const recent = await CachedMovie.query()
 const some = await CachedMovie.query().whereIn('id', [1, 2]);
 ```
 
-A `null` value makes another shape, `IS NULL`, which isn't cached either, and so does a patch with a `null`. Inserts aren't cached. The full list is in the [useSqlCache](/api/model/static-properties.html#static-usesqlcache) reference.
+A `null` in a `where()` makes another shape, `IS NULL`, which isn't cached either. In an insert or a patch it is: a row with a `null` is a shape of its own, next to the one with a value. The order of the columns of an insert doesn't matter. Inserts of several rows aren't cached, since each number of rows is SQL of its own:
+
+```js
+// Two inserts of one shape: the second runs the SQL of the first.
+await CachedMovie.query().insert({ title: 'Heat', releaseYear: 1995 });
+await CachedMovie.query().insert({ releaseYear: 1999, title: 'The Insider' });
+```
+
+The full list is in the [useSqlCache](/api/model/static-properties.html#static-usesqlcache) reference.
 
 ## Prepared statements
 
@@ -62,7 +70,7 @@ It needs `useSqlCache`, and the `mysql2` or `mariadb` driver. Other databases an
 | `mariadb`, MariaDB 10.6 | 125 → 113 µs | 162 → 149 µs | 110 → 99 µs |
 | `mysql2`, MariaDB 10.6 | 119 → 111 µs | 154 → 141 µs | 111 → 105 µs |
 
-The results are the same as without it, except for three comparisons on MySQL, listed below. Every column type tested returned the same values with `execute()` as with `query()`, on both drivers and both servers: integers, `BIGINT`, `DECIMAL` (a string), floats, `BIT`, `YEAR`, dates and times, strings, binary, `ENUM`, `SET`, `JSON` and `NULL`. Values of every type that the cache takes were also bound alike, in `where()`, `limit()` and `offset()`, and a `patch()` stored them alike in columns of every type. Hooks, transactions, the `query` events of knex and the errors of the database work as without it.
+The results are the same as without it, except for three comparisons on MySQL, listed below. Every column type tested returned the same values with `execute()` as with `query()`, on both drivers and both servers: integers, `BIGINT`, `DECIMAL` (a string), floats, `BIT`, `YEAR`, dates and times, strings, binary, `ENUM`, `SET`, `JSON` and `NULL`. Values of every type that the cache takes were also bound alike, in `where()`, `limit()` and `offset()`, and an `insert()` and a `patch()` stored them alike in columns of every type. Hooks, transactions, the `query` events of knex and the errors of the database work as without it.
 
 The SQL of a prepared statement ends with the types of its values, like `/* number string */`, which you see in the logs of the server. MySQL keeps the type of a parameter from one run of a statement to the next, so without the comment a string would be compared as a number after a run with a number. A query with an integer of 1e15 or more, a `Date`, or a `bigint` with `mysql2` runs without a prepared statement, because the drivers send those in a way that a text or a `BIT` column stores or compares differently.
 

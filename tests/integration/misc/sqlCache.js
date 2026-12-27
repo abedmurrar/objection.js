@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model, raw } = require('../../../');
+const { Model, UniqueViolationError, raw } = require('../../../');
 
 // `Model.useSqlCache`: the compiled SQL of plain queries is cached by
 // their shape and run with the new values.
@@ -54,6 +54,30 @@ module.exports = (session) => {
       }
     }
 
+    // A table whose database makes the ids and has a default.
+    class Row extends Model {
+      static get tableName() {
+        return 'sql_cache_rows';
+      }
+
+      static get useSqlCache() {
+        return true;
+      }
+
+      static get jsonAttributes() {
+        return ['tags'];
+      }
+    }
+
+    // The rows with `ids`, in the order of the list, as the table has them.
+    async function rowsOf(ids) {
+      const rows = await knex('sql_cache_rows').whereIn('id', ids);
+      return ids.map((id) => {
+        const { name, num, tags } = rows.find((row) => row.id === id);
+        return { name, num, tags };
+      });
+    }
+
     class Uncached extends Model {
       static get tableName() {
         return 'sql_cache_items';
@@ -79,16 +103,25 @@ module.exports = (session) => {
         table.string('name');
         table.primary(['a', 'b']);
       });
+      await knex.schema.dropTableIfExists('sql_cache_rows');
+      await knex.schema.createTable('sql_cache_rows', (table) => {
+        table.increments('id');
+        table.string('name');
+        table.integer('num').defaultTo(5);
+        table.text('tags');
+      });
     });
 
     after(async () => {
       await knex.schema.dropTableIfExists('sql_cache_items');
       await knex.schema.dropTableIfExists('sql_cache_pairs');
+      await knex.schema.dropTableIfExists('sql_cache_rows');
     });
 
     beforeEach(async () => {
       await knex('sql_cache_items').delete();
       await knex('sql_cache_pairs').delete();
+      await knex('sql_cache_rows').delete();
       await knex('sql_cache_items').insert([
         { id: 1, name: 'a', num: 10 },
         { id: 2, name: 'b', num: 20 },
@@ -302,17 +335,184 @@ module.exports = (session) => {
     });
 
     it('a patch of a value that changes the SQL should not be cached', async () => {
-      for (const patch of [
-        { name: null },
-        { name: raw('?', ['r']) },
-        { name: Item.raw('upper(name)') },
-      ]) {
+      for (const patch of [{ name: raw('?', ['r']) }, { name: Item.raw('upper(name)') }]) {
         await expectRuns(async (id) => Item.query(knex).patch(patch).findById(id), [[1, 1]], {
           cached: false,
         });
       }
 
       expect(await knex('sql_cache_items').where('id', 1).first('name')).to.eql({ name: 'R' });
+    });
+
+    it('a patch with a null should be cached, as another shape than a value', async () => {
+      // A class of its own, whose cache has no patch of a name yet.
+      class Named extends Item {}
+
+      await expectRuns(
+        async ([id, name]) => Named.query(knex).patch({ name }).findById(id),
+        [
+          [[1, null], 1],
+          [[2, null], 1],
+        ],
+        { cached: true, warmUp: [3, null] },
+      );
+
+      compiles = 0;
+      await Named.query(knex).patch({ name: 'x' }).findById(3);
+      expect(compiles).to.be.greaterThan(0);
+      expect(await knex('sql_cache_items').orderBy('id').pluck('name')).to.eql([null, null, 'x']);
+    });
+
+    it('insert() of one row should run the cached SQL with the new values', async () => {
+      const ids = [];
+
+      await expectRuns(
+        async ([name, num]) => {
+          const row = await Row.query(knex).insert({ name, num });
+          ids.push(row.id);
+          return { name: row.name, num: row.num };
+        },
+        [
+          [['x', 1], { name: 'x', num: 1 }],
+          [['y', 2], { name: 'y', num: 2 }],
+          [['x', 1], { name: 'x', num: 1 }],
+        ],
+        { cached: true, warmUp: ['w', 0] },
+      );
+
+      // knex sorts the columns of an insert.
+      expect(queries.at(-1).bindings).to.eql(['x', 1]);
+      expect(new Set(ids).size).to.equal(4);
+      expect(await rowsOf(ids)).to.eql([
+        { name: 'w', num: 0, tags: null },
+        { name: 'x', num: 1, tags: null },
+        { name: 'y', num: 2, tags: null },
+        { name: 'x', num: 1, tags: null },
+      ]);
+    });
+
+    it('inserts of the same columns in another order should share a shape', async () => {
+      await Row.query(knex).insert({ name: 'a', num: 1, tags: null });
+      compiles = 0;
+
+      const row = await Row.query(knex).insert({ tags: null, num: 2, name: 'b' });
+      expect(compiles).to.equal(0);
+      expect(await rowsOf([row.id])).to.eql([{ name: 'b', num: 2, tags: null }]);
+    });
+
+    it('an insert with a null should be another shape than one with a value', async () => {
+      const inserted = [];
+
+      for (const [name, isCompiled] of [
+        ['a', true],
+        [null, true],
+        ['b', false],
+        [null, false],
+      ]) {
+        compiles = 0;
+        inserted.push((await Row.query(knex).insert({ name, tags: ['t'] })).id);
+        expect(compiles > 0).to.equal(isCompiled);
+      }
+
+      expect((await rowsOf(inserted)).map((row) => row.name)).to.eql(['a', null, 'b', null]);
+    });
+
+    it('$query().insert(), a JSON column and the columns of a $beforeInsert() hook', async () => {
+      class Stamped extends Row {
+        $beforeInsert() {
+          this.num = 7;
+        }
+      }
+
+      const ids = [];
+
+      await expectRuns(
+        async (tags) => {
+          const row = await Stamped.fromJson({ name: 's', tags }).$query(knex).insert();
+          ids.push(row.id);
+          return row.tags;
+        },
+        [
+          [['a'], ['a']],
+          [
+            ['b', { c: 1 }],
+            ['b', { c: 1 }],
+          ],
+        ],
+        { cached: true, warmUp: [] },
+      );
+
+      expect(await rowsOf(ids)).to.eql([
+        { name: 's', num: 7, tags: '[]' },
+        { name: 's', num: 7, tags: '["a"]' },
+        { name: 's', num: 7, tags: '["b",{"c":1}]' },
+      ]);
+    });
+
+    it('an insert should keep an id it is given, and get one without', async () => {
+      for (let round = 1; round <= 2; ++round) {
+        const id = 1000 * round;
+        const given = await Row.query(knex).insert({ id, name: 'given' });
+        const generated = await Row.query(knex).insert({ name: 'generated' });
+
+        expect(given.id).to.equal(id);
+        expect(generated.id).to.be.a('number');
+        expect(await rowsOf([id, generated.id])).to.eql([
+          { name: 'given', num: 5, tags: null },
+          { name: 'generated', num: 5, tags: null },
+        ]);
+        await knex('sql_cache_rows').delete();
+      }
+    });
+
+    it('an insert with a composite id should be cached', async () => {
+      await expectRuns(
+        async ([a, b]) => plain(await Pair.query(knex).insert({ a, b, name: 'p' })),
+        [
+          [[5, 1], { a: 5, b: 1, name: 'p' }],
+          [[5, 2], { a: 5, b: 2, name: 'p' }],
+        ],
+        { cached: true, warmUp: [5, 3] },
+      );
+
+      expect(await knex('sql_cache_pairs').where('a', 5).orderBy('b').pluck('b')).to.eql([1, 2, 3]);
+    });
+
+    it('other inserts should not be cached', async () => {
+      const inserts = [
+        () => Row.query(knex).insert({ name: raw('?', ['r']) }),
+        () => Row.query(knex).insert([{ name: 'm' }, { name: 'n' }]),
+        () => Row.query(knex).insert({ id: 50, name: 'c' }).onConflict('id').merge(),
+        () => Row.query(knex).insert({ id: 50, name: 'd' }).onConflict('id').ignore(),
+      ];
+
+      for (const insert of inserts) {
+        await expectRuns(async () => (await insert()) !== undefined, [[1, true]], {
+          cached: false,
+        });
+      }
+
+      expect(await knex('sql_cache_rows').orderBy('id').pluck('name')).to.have.length(7);
+      expect(await rowsOf([50])).to.eql([{ name: 'c', num: 5, tags: null }]);
+    });
+
+    it('a cached insert should run in its transaction, and give the errors of the database', async () => {
+      await Row.query(knex).insert({ id: 60, name: 'first' });
+
+      await Row.transaction(knex, async (trx) => {
+        await Row.query(trx).insert({ id: 61, name: 'second' });
+        await trx.rollback();
+      }).catch(() => {});
+
+      expect(await knex('sql_cache_rows').pluck('id')).to.eql([60]);
+
+      let error;
+      await Row.query(knex)
+        .insert({ id: 60, name: 'again' })
+        .catch((err) => {
+          error = err;
+        });
+      expect(error).to.be.a(UniqueViolationError);
     });
 
     it('a query in a transaction should run in the transaction', async () => {
