@@ -161,6 +161,62 @@ module.exports = (session) => {
       });
     });
 
+    it('a where() should find what the text protocol finds, in any order of the types', async () => {
+      const VALUES = [
+        10,
+        10.4,
+        0,
+        -1,
+        12.5,
+        1e15,
+        true,
+        false,
+        10n,
+        'b',
+        'zzz',
+        '',
+        '10',
+        '10.4',
+        '12.50',
+        '1e1',
+        new Date('2026-01-02T03:04:05Z'),
+        '2026-06-01',
+      ];
+      const differences = [];
+
+      await Item.transaction(knex, async (trx) => {
+        const found = async (M, column, operator, value) => {
+          try {
+            const items = await M.query(trx).where(column, operator, value).orderBy('id');
+            return items.map((item) => item.id).join(',');
+          } catch (err) {
+            return err.nativeError?.code ?? err.message;
+          }
+        };
+
+        for (const column of ['id', 'name', 'num', 'price', 'seenAt']) {
+          for (const operator of ['=', '>=', '<']) {
+            // The second and the third time, the statements have run before, the
+            // third time in the other order.
+            for (const values of [VALUES, VALUES, VALUES.toReversed()]) {
+              for (const value of values) {
+                const text = await found(TextItem, column, operator, value);
+                const prepared = await found(Item, column, operator, value);
+
+                if (prepared !== text) {
+                  differences.push(
+                    `${column} ${operator} ${typeof value} ${String(value)}: ${text} became ${prepared}`,
+                  );
+                }
+              }
+            }
+          }
+        }
+      });
+
+      expect(differences).to.eql([]);
+    });
+
     // The drivers send the values of a prepared statement with types, a number
     // as a double, which a column can store in another way than the same number
     // in the SQL.
