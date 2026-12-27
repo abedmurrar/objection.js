@@ -1,7 +1,14 @@
 'use strict';
 
 const { Sequelize, DataTypes, Op } = require('sequelize');
-const { connection, personRow, nestedPerson, hundredRows, idCycler } = require('../common');
+const {
+  connection,
+  personRow,
+  changedAge,
+  nestedPerson,
+  hundredRows,
+  idCycler,
+} = require('../common');
 
 async function create() {
   const sequelize = new Sequelize(connection.database, connection.user, connection.password, {
@@ -57,7 +64,7 @@ async function create() {
     'find 1000 rows': () => Person.findAll(),
     'insert 1 row': () => Person.create(personRow(++n)),
     'batch insert 100 rows': () => Person.bulkCreate(hundredRows(++n)),
-    'update by id': () => Person.update({ age: 20 + (++n % 50) }, { where: { id: nextId() } }),
+    'update by id': () => Person.update({ age: changedAge(++n) }, { where: { id: nextId() } }),
     'delete by id (missing row)': () => Person.destroy({ where: { id: 0 } }),
     'eager: 100 persons > pets > toys (separate queries)': () =>
       Person.findAll({

@@ -10,6 +10,7 @@ const {
   CLIENT,
   connection,
   personRow,
+  changedAge,
   nestedPerson,
   changedPerson,
   hundredRows,
@@ -78,7 +79,7 @@ async function create({ variant, lib, nativePool, sqlCache }) {
     'update by id': () =>
       Person.query()
         .findById(nextId())
-        .patch({ age: 20 + (++n % 50) }),
+        .patch({ age: changedAge(++n) }),
     'delete by id (missing row)': () => Person.query().deleteById(0),
     'eager: 100 persons > pets > toys (separate queries)': () =>
       Person.query().where('id', '<=', 100).withGraphFetched('pets.toys'),

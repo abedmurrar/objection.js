@@ -3,7 +3,14 @@
 // Raw knex with the same mysql2 driver: the floor that the ORMs build on.
 
 const knexFactory = require('knex');
-const { connection, personRow, nestedPerson, hundredRows, idCycler } = require('../common');
+const {
+  connection,
+  personRow,
+  changedAge,
+  nestedPerson,
+  hundredRows,
+  idCycler,
+} = require('../common');
 
 async function create() {
   const knex = knexFactory({ client: 'mysql2', connection, pool: { min: 1, max: 4 } });
@@ -30,7 +37,7 @@ async function create() {
     'update by id': () =>
       knex('person')
         .where('id', nextId())
-        .update({ age: 20 + (++n % 50) }),
+        .update({ age: changedAge(++n) }),
     'delete by id (missing row)': () => knex('person').where('id', 0).delete(),
     'eager: 100 persons > pets > toys (separate queries)': async () => {
       const persons = await knex('person').where('id', '<=', 100);

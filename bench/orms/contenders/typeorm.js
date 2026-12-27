@@ -2,7 +2,14 @@
 
 require('reflect-metadata');
 const { DataSource, EntitySchema, MoreThan, LessThanOrEqual } = require('typeorm');
-const { connection, personRow, nestedPerson, hundredRows, idCycler } = require('../common');
+const {
+  connection,
+  personRow,
+  changedAge,
+  nestedPerson,
+  hundredRows,
+  idCycler,
+} = require('../common');
 
 async function create() {
   const PersonSchema = new EntitySchema({
@@ -82,7 +89,7 @@ async function create() {
     'find 1000 rows': () => persons.find(),
     'insert 1 row': () => persons.insert(personRow(++n)),
     'batch insert 100 rows': () => persons.insert(hundredRows(++n)),
-    'update by id': () => persons.update({ id: nextId() }, { age: 20 + (++n % 50) }),
+    'update by id': () => persons.update({ id: nextId() }, { age: changedAge(++n) }),
     'delete by id (missing row)': () => persons.delete({ id: 0 }),
     'eager: 100 persons > pets > toys (separate queries)': () =>
       persons.find({

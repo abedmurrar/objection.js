@@ -1,6 +1,13 @@
 'use strict';
 
-const { connection, personRow, nestedPerson, hundredRows, idCycler } = require('../common');
+const {
+  connection,
+  personRow,
+  changedAge,
+  nestedPerson,
+  hundredRows,
+  idCycler,
+} = require('../common');
 
 async function create() {
   const { EntitySchema } = await import('@mikro-orm/core');
@@ -62,7 +69,7 @@ async function create() {
     'find 1000 rows': () => em().find(Person, {}),
     'insert 1 row': () => em().insert(Person, personRow(++n)),
     'batch insert 100 rows': () => em().insertMany(Person, hundredRows(++n)),
-    'update by id': () => em().nativeUpdate(Person, { id: nextId() }, { age: 20 + (++n % 50) }),
+    'update by id': () => em().nativeUpdate(Person, { id: nextId() }, { age: changedAge(++n) }),
     'delete by id (missing row)': () => em().nativeDelete(Person, { id: 0 }),
     'eager: 100 persons > pets > toys (separate queries)': () =>
       em().find(Person, { id: { $lte: 100 } }, { populate: ['pets.toys'], strategy: 'select-in' }),
