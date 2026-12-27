@@ -314,7 +314,8 @@ function preparesStatements(knex: KnexLike): boolean {
 // The drivers send a number as a double, and MySQL writes a double from 1e15 on
 // with an exponent: a text column got `1e15`, not `1000000000000000`. mysql2
 // sends a bigint as a string when the server doesn't ask for an integer, and a
-// `BIT` column stores the bytes of a string.
+// `BIT` column stores the bytes of a string. They send a `Date` as a date and
+// not as text, and a text column is compared with it as a date then.
 function typesComment(driverName: string | undefined, values: unknown[]): string | null {
   let types = '';
 
@@ -323,7 +324,10 @@ function typesComment(driverName: string | undefined, values: unknown[]): string
       return null;
     }
 
-    if (typeof value === 'bigint' && driverName !== 'mariadb') {
+    if (
+      (typeof value === 'bigint' && driverName !== 'mariadb') ||
+      (typeof value === 'object' && value !== null)
+    ) {
       return null;
     }
 

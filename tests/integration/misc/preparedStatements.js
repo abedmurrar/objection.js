@@ -194,7 +194,7 @@ module.exports = (session) => {
           }
         };
 
-        for (const column of ['id', 'name', 'num', 'price', 'seenAt']) {
+        for (const column of ['id', 'name', 'num', 'price']) {
           for (const operator of ['=', '>=', '<']) {
             // The second and the third time, the statements have run before, the
             // third time in the other order.
@@ -260,6 +260,12 @@ module.exports = (session) => {
         }
       }
 
+      class TextValue extends TextItem {
+        static get tableName() {
+          return 'prepared_values';
+        }
+      }
+
       // What the column has after `write`, or the code of its error.
       async function stored(column, write) {
         try {
@@ -279,6 +285,48 @@ module.exports = (session) => {
       async function insertedRow() {
         return (await knex('prepared_values').insert({ id: null }))[0];
       }
+
+      it('a where() should find what the text protocol finds', async () => {
+        const differences = [];
+        await knex('prepared_values').delete();
+
+        for (const [column, values] of Object.entries(VALUES)) {
+          for (const value of values) {
+            // An invalid JSON value, like the number of a `Date`.
+            await knex('prepared_values')
+              .insert({ [column]: value })
+              .catch(() => {});
+          }
+        }
+
+        const found = async (M, column, operator, value) => {
+          try {
+            const rows = await M.query(knex).where(column, operator, value).orderBy('id');
+            return rows.map((row) => row.id).join(',');
+          } catch (err) {
+            return `${(err.nativeError ?? err).code}`;
+          }
+        };
+
+        for (const [column, values] of Object.entries(VALUES)) {
+          for (const operator of ['=', '>=', '<', '<>']) {
+            for (const value of [...values, ...values].filter((it) => it !== null)) {
+              const text = await found(TextValue, column, operator, value);
+              // The first run of the shape uses the text protocol.
+              await found(Value, column, operator, value);
+              const prepared = await found(Value, column, operator, value);
+
+              if (prepared !== text) {
+                differences.push(
+                  `${column} ${operator} ${show(value)}: ${text} became ${prepared}`,
+                );
+              }
+            }
+          }
+        }
+
+        expect(differences).to.eql([]);
+      });
 
       const show = (value) =>
         value instanceof Date ? value.toISOString() : `${typeof value} ${String(value)}`;
