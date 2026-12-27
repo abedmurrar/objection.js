@@ -1,6 +1,6 @@
 # Roadmap
 
-What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Rewritten on 2026-12-25 for 5.13.0, after every item of the first roadmap shipped or was dropped. Every item of that second roadmap shipped in 5.13.0 and 5.14.0 on 2026-12-25 and 2026-12-26. The third roadmap was started on 2026-12-26 after 5.14.1 and shipped by 5.16.1 the same day. The fourth one was started then, and shipped by 5.17.0 on 2026-12-27. The fifth one was started then, and shipped in 5.18.0 the same day. The sixth one was started then, and shipped by 5.18.2 the same day. The seventh one, below, was started then.
+What is planned for `@abedmurrar/objection`, in the order it will be worked on inside each section. Rewritten on 2026-12-25 for 5.13.0, after every item of the first roadmap shipped or was dropped. Every item of that second roadmap shipped in 5.13.0 and 5.14.0 on 2026-12-25 and 2026-12-26. The third roadmap was started on 2026-12-26 after 5.14.1 and shipped by 5.16.1 the same day. The fourth one was started then, and shipped by 5.17.0 on 2026-12-27. The fifth one was started then, and shipped in 5.18.0 the same day. The sixth one was started then, and shipped by 5.18.2 the same day. The seventh one was started then, and shipped by 5.19.0 the same day. The eighth one, below, was started then.
 
 What already shipped is in the [changelog](doc/release-notes/changelog.md).
 
@@ -15,6 +15,8 @@ The items of the fifth roadmap come from: the open pull requests of knex, for wh
 The items of the sixth roadmap come from: the log of a green CI run, for warnings that no test fails on (tests 6); the errors with which MariaDB 11.6.2+ and MySQL's Group Replication end a transaction, against the ones that `attempts` knows (fix 45); and fix 43, which no real cluster had run (tests 5), and what does the same on MySQL (fix 46).
 
 The items of the seventh roadmap come from the first run of tests 6, which failed for a `stream()`. Reading how knex and the drivers end a stream then gave fixes 47 and 48, tests 7 and docs 4, and the speed comparison of fix 47 gave tests 8: none of its scenarios has a stream.
+
+The items of the eighth roadmap come from: tests 8, which showed that a stream of 1,000 rows costs 60% more than a find of them (optimization 15, docs 5), and the release notes of the MySQL drivers, which fix SQL injections that the versions of our tests still had (tests 9 and 10).
 
 ## Rules for every item
 
@@ -33,8 +35,9 @@ How to read the marks:
 
 ## In review
 
-- `[~]` **Feature 16: `await using`** (#421). `await using trx = await Person.startTransaction()` rolls back at the end of the block when nothing committed the transaction, after a `return` or an error too, and it ends a `stream()`. The [transactions guide](doc/guide/transactions.md#transactions-that-are-never-finished) shows a `try` and `finally` with `isCompleted()` for it now. For 5.19.0.
-- `[~]` **Feature 17: a signal for a whole transaction** (#422). `Person.transaction(callback, { signal: AbortSignal.timeout(5000) })` stops the wait for a connection and the queries of the transaction, and rolls it back. Until now each query needed its own `signal()`, and nothing could stop the wait for the connection. For 5.19.0.
+- `[~]` **Tests 10: values on connections that escape differently** (#428). `mysql2` and `mariadb` write the bindings into the SQL themselves, and older versions did it wrong with the SQL mode `NO_BACKSLASH_ESCAPES` and in charsets like `latin1`. No test had such a connection, so none could fail. It sends hostile values through finds, writes and relations on them: with the drivers of before tests 9, 117 of its 400 tests fail, and with the new ones none.
+
+Features 16 and 17 shipped in 5.19.0: `await using` for transactions and streams (#421), and a `signal` for a whole transaction (#422).
 
 Shipped on 2026-12-25: cancelling queries with an `AbortSignal`, `signal()` in 5.11.0 (#303), `@abedmurrar/objection-optimistic-lock` 1.0.0, an optimistic locking plugin (#305), SQL comment tags, `withSqlTags()` and `sqlTags()` in 5.12.0 (#307), and read replicas, `Model.replicas()`, `usePrimary()` and `withPrimary()` in 5.13.0 (#309).
 
@@ -60,7 +63,7 @@ Nothing now.
 
 ## Features
 
-Features 1 to 15 shipped; see the changelog.
+Features 1 to 17 shipped; see the changelog.
 
 Looked at on 2026-12-25 and left out, so they aren't looked at again:
 
@@ -98,7 +101,9 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 
 Planned:
 
-Nothing now. Optimization 13, the updates of `upsertGraph()` in batches with `updateBatchSize`, shipped in 5.17.0 (#385): 70 changed rows took 2.4 ms instead of 8.2 ms on MySQL 8.4.
+Nothing now. Optimization 13, the updates of `upsertGraph()` in batches with `updateBatchSize`, shipped in 5.17.0 (#385): 70 changed rows took 2.4 ms instead of 8.2 ms on MySQL 8.4. Optimization 15, `stream()` without the second stream of knex, shipped in 5.19.1 (#426): 10,000 rows took 7.9 ms instead of 10.4 ms, about as long as mysql2's own stream.
+
+Left out: a larger default `highWaterMark` for `stream()`. 100 rows at a time took 11% less time than the 16 of the drivers, but a hundred large rows can take a lot of memory, and `stream({ highWaterMark: 100 })` sets it. The [streaming recipe](doc/recipes/streaming.md#larger-batches) shows it (docs 5).
 
 Left out: batching the rows of a belongs-to-one relation in `upsertGraph()`. Their updates go through the filter of the relation, so each one is a query of its own.
 
@@ -130,6 +135,8 @@ Tests 7, no query gives its connection back twice, is merged (#417). It holds fo
 
 Tests 8, the speed of `stream()`, is merged (#419): `compare-with-main` reads 1,000 rows of a stream, and stops one after the first row.
 
+Tests 9, the newest MySQL drivers, is merged (#427): the tests run with `mysql2` 3.27.0 and `mariadb` 3.5.6. They were on versions with known SQL injections in some setups, which the [MySQL page](doc/fork/mysql.md#driver-versions-with-security-fixes) lists now.
+
 Planned:
 
 Nothing now.
@@ -152,6 +159,6 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-Features 16 and 17, in one minor release. Every other item of the seventh roadmap shipped.
+Tests 10. Every other item of the eighth roadmap shipped.
 
 The check of the issues of knex, mysql2 and objection on 2026-12-27 found nothing new: the knex issues since 2026-12-18 are the fork's own or fixed here already, and [mysql2 #4830](https://github.com/sidorares/node-mysql2/issues/4830), a callback of `execute()` that runs twice, doesn't reach objection, which settles a promise in it.
