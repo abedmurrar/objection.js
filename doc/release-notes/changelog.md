@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.19.3 (2026-12-27)
+
 ### Security
 
 - [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements) on MySQL, which is off by default, could match rows that it shouldn't, since 5.9.0. MySQL keeps the type of a value from one run of a prepared statement to the next: after `where('name', 0)`, a `where('name', 'x')` on the same connection compared the names as numbers too, and found every name that isn't a number. So did the `where()` of a patch or a delete. A request that puts a number from a JSON body into a `where()` could do that to the queries of other requests. Strings and numbers now have a prepared statement each. MariaDB wasn't affected. If you can't update, turn `usePreparedStatements` off.
