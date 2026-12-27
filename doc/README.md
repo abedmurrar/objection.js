@@ -78,7 +78,7 @@ features:
     details: "Field expressions like ref('data:a.b'), their patches and the whereJson* methods work on SQLite with its JSON functions, and find the same rows as on postgres and MySQL. whereJsonObject() compares by value there, not as text."
     link: /api/types/#on-sqlite
   - title: Queries that stop when nobody waits
-    details: "query.signal(controller.signal) stops a query and the queries it starts when the signal is aborted, like fetch(). A running query is cancelled in the database on MySQL, MariaDB and PostgreSQL."
+    details: "query.signal(controller.signal) stops a query and the queries it starts when the signal is aborted, like fetch(). A query that waits for a connection stops waiting, and a running one is cancelled in the database on MySQL, MariaDB and PostgreSQL."
     link: /recipes/cancelling-queries
   - title: A warning for joins that multiply rows
     details: "withGraphJoined('[directedMovies, actedIn]') returns a row for each pair of the two relations' rows, 100 rows for 10 of each. The query emits a Node.js warning, OBJECTION_JOINED_TO_MANY, once, that names them and says how to load them."
