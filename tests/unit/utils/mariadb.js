@@ -251,16 +251,40 @@ describe('MariaDB', () => {
         expect(isMySqlServerUnknown(trx)).to.equal(false);
       });
 
-      it('should take them as text when the question fails', async () => {
+      it('should take them as text when the server has no json_extract()', async () => {
         const trx = transaction(mysql2Client(), async (query) => {
           if (/version/.test(query)) {
             return [[{ version: '10.6.28-MariaDB' }], []];
           }
-          throw new Error('FUNCTION json_extract does not exist');
+          throw Object.assign(new Error('FUNCTION json_extract does not exist'), { errno: 1305 });
         });
         await learnMySqlServer(trx);
         expect(isMariaDb(trx)).to.equal(true);
         expect(driverParsesJson(trx)).to.equal(false);
+        expect(isMySqlServerUnknown(trx)).to.equal(false);
+      });
+
+      it('should ask again when the question gets no answer', async () => {
+        const sql = [];
+        const trx = transaction(mysql2Client(), async (query) => {
+          sql.push(query);
+          if (/version/.test(query)) {
+            return [[{ version: '10.6.28-MariaDB' }], []];
+          } else if (sql.length === 2) {
+            throw new Error('Timeout acquiring a connection');
+          }
+          return [[{ j: 'x' }], []];
+        });
+
+        await learnMySqlServer(trx);
+        // The version is known, and only the JSON question is asked again.
+        expect(isMariaDb(trx)).to.equal(true);
+        expect(isMySqlServerUnknown(trx)).to.equal(true);
+
+        await learnMySqlServer(trx);
+        expect(sql.map((query) => /json_extract/.test(query))).to.eql([false, true, true]);
+        expect(driverParsesJson(trx)).to.equal(true);
+        expect(isMySqlServerUnknown(trx)).to.equal(false);
       });
 
       it('should ask with a version in the knex config too', async () => {
@@ -295,6 +319,22 @@ describe('MariaDB', () => {
         };
         expect(driverParsesJson(knex)).to.equal(false);
       });
+    });
+
+    it('should ask itself when the question of the query it waits for fails', async () => {
+      const root = mysql2Client();
+      const ended = transaction(root, async () => {
+        throw new Error('Transaction query already complete');
+      });
+      const trx = transaction(root, async (query) =>
+        /version/.test(query) ? [[{ version: '10.6.28-MariaDB' }], []] : [[{ j: 'x' }], []],
+      );
+
+      await Promise.all([learnMySqlServer(ended), learnMySqlServer(trx)]);
+
+      expect(isMySqlServerUnknown(trx)).to.equal(false);
+      expect(isMariaDb(trx)).to.equal(true);
+      expect(driverParsesJson(trx)).to.equal(true);
     });
 
     it('should ask again when the question fails', async () => {
