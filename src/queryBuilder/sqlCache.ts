@@ -220,7 +220,8 @@ function cachedKnexQuery(
 ): KnexLike {
   const knexQuery = (knex as { queryBuilder(): KnexLike }).queryBuilder();
   const client = (knexQuery as { client: KnexClient }).client;
-  const types = prepared ? typesComment(client.driverName, values) : null;
+  const types =
+    prepared && !textOnly.has(compiled) ? typesComment(client.driverName, values) : null;
 
   (knexQuery as { toSQL(): unknown }).toSQL = () => {
     // knex's runner changes the object it's given, like the SQL into `$1`
@@ -233,7 +234,7 @@ function cachedKnexQuery(
     };
 
     if (types !== null) {
-      query.objectionPrepared = types;
+      query.objectionPrepared = { types, compiled };
     }
 
     // Reads the query's SQL when called, as knex's does, so that it has what
@@ -269,6 +270,7 @@ interface KnexClient {
 
 interface MySqlClient {
   driverName?: string;
+  connectionSettings?: { typeCast?: unknown };
   _query(connection: unknown, obj: unknown): Promise<unknown>;
   constructor: { prototype: { _query(connection: unknown, obj: unknown): Promise<unknown> } };
 }
@@ -277,17 +279,61 @@ interface PreparedQuery {
   sql: string;
   bindings: unknown[];
   options?: object;
-  // The comment of `typesComment()`.
-  objectionPrepared?: string;
+  // The comment of `typesComment()`, and the cached SQL of the shape.
+  objectionPrepared?: { types: string; compiled: CompiledSql };
   response?: unknown;
 }
 
+type ExecuteCallback = (err: unknown, rows?: unknown, fields?: unknown) => void;
+
 interface ExecutingConnection {
+  // The settings of a mysql2 connection, also of one from a pool of its own.
+  config?: { typeCast?: unknown };
+  execute(options: object, values: unknown[], callback: ExecuteCallback): void;
+}
+
+// The callback API of mariadb, which knex uses.
+interface MariaDbConnection {
+  prepare(options: object, callback: (err: unknown, statement: MariaDbStatement) => void): void;
+}
+
+interface MariaDbStatement {
   execute(
-    options: object,
     values: unknown[],
-    callback: (err: unknown, rows: unknown, fields: unknown) => void,
+    options: object,
+    callback: (err: unknown, result?: [rows: unknown, fields: unknown]) => void,
   ): void;
+  // Gives the statement back to the driver's cache, which keeps it prepared.
+  close(): void;
+}
+
+// A column of a result. Only mariadb has a `scale`.
+interface ResultColumn {
+  columnType?: number;
+  scale?: number;
+}
+
+// The types of the MySQL protocol that `readsOtherValue()` checks.
+const FLOAT_TYPE = 4;
+const TIME_TYPE = 11;
+
+// ER_MAX_PREPARED_STMT_COUNT_REACHED: the server has as many statements as its
+// `max_prepared_stmt_count` allows. The query didn't run.
+const MAX_STATEMENTS_ERROR = 1461;
+
+// The shapes that select a column of `readsOtherValue()`. They always run with
+// the text protocol, like the first run of every shape.
+const textOnly = new WeakSet<CompiledSql>();
+
+// Whether the driver reads another value from the column of a prepared
+// statement than from that of the text protocol. The server writes a `FLOAT`
+// with 6 digits as text, so `0.1` is `0.10000000149011612` in the other one,
+// and mariadb gives a `TIME(3)` 6 digits after the seconds, or none for zero.
+function readsOtherValue(driverName: string | undefined, column: ResultColumn): boolean {
+  return (
+    column.columnType === FLOAT_TYPE ||
+    (column.columnType === TIME_TYPE && driverName === 'mariadb' && column.scale !== 0)
+  );
 }
 
 // Whether the queries of `knex` can run as prepared statements. Gives its
@@ -340,28 +386,96 @@ function typesComment(driverName: string | undefined, values: unknown[]): string
   return ` /*${types} */`;
 }
 
-function preparedQuery(this: MySqlClient, connection: unknown, obj: unknown): Promise<unknown> {
-  const query = obj as PreparedQuery | null;
+// Whether the connection has a `typeCast` function, or `typeCast: false`. Both
+// are given the bytes of each value, which for a number or a date are text in
+// the text protocol only: `field.string()` of a `BIGINT` read other bytes in the
+// rows of a prepared statement, and moved the columns after it.
+function hasTypeCast(client: MySqlClient, connection: ExecutingConnection): boolean {
+  const typeCast = connection.config?.typeCast ?? client.connectionSettings?.typeCast;
+  return typeCast === false || typeof typeCast === 'function';
+}
 
-  if (query === null || typeof query !== 'object' || typeof query.objectionPrepared !== 'string') {
-    // knex's own `_query()`. A transaction's client is created from the
-    // prototype, not from the knex's client, so this never finds itself.
-    return this.constructor.prototype._query.call(this, connection, obj);
+// knex's own `_query()`. A transaction's client is created from the prototype,
+// not from the knex's client, so this never finds `preparedQuery()`.
+function textQuery(client: MySqlClient, connection: unknown, obj: unknown): Promise<unknown> {
+  return client.constructor.prototype._query.call(client, connection, obj);
+}
+
+// Runs a prepared statement with the driver.
+//
+// mariadb's own `execute()` sends the prepare and the execute together to a
+// MariaDB server, before it knows the id of the statement, so the execute asks
+// for the last one of the connection. When the server had no room for another
+// statement, that was the one before: a find by id ran an earlier delete with
+// its id. So here the execute waits until the statement exists.
+function executeStatement(
+  driverName: string | undefined,
+  connection: unknown,
+  options: object,
+  values: unknown[],
+  callback: ExecuteCallback,
+): void {
+  if (driverName !== 'mariadb') {
+    (connection as ExecutingConnection).execute(options, values, callback);
+    return;
   }
 
+  (connection as MariaDbConnection).prepare(options, (prepareError, statement) => {
+    if (prepareError) {
+      callback(prepareError);
+      return;
+    }
+
+    statement.execute(values, { ...options, metaAsArray: true }, (err, result) => {
+      statement.close();
+      callback(err, result?.[0], result?.[1]);
+    });
+  });
+}
+
+function preparedQuery(this: MySqlClient, connection: unknown, obj: unknown): Promise<unknown> {
+  const query = obj as PreparedQuery | null;
+  const prepared =
+    query !== null && typeof query === 'object' ? query.objectionPrepared : undefined;
+
+  if (prepared === undefined || hasTypeCast(this, connection as ExecutingConnection)) {
+    return textQuery(this, connection, obj);
+  }
+
+  const { types, compiled } = prepared;
+
   return new Promise((resolve, reject) => {
-    (connection as ExecutingConnection).execute(
-      { ...query.options, sql: query.sql + query.objectionPrepared },
-      query.bindings,
+    executeStatement(
+      this.driverName,
+      connection,
+      { ...query!.options, sql: query!.sql + types },
+      query!.bindings,
       (err, rows, fields) => {
         if (err) {
-          reject(err);
+          if ((err as { errno?: number }).errno === MAX_STATEMENTS_ERROR) {
+            resolve(textQuery(this, connection, obj));
+          } else {
+            reject(err);
+          }
+
+          return;
+        }
+
+        // Only a select runs again. A write that returns rows, like an insert
+        // on MariaDB, returns its ids.
+        if (
+          compiled.method === 'select' &&
+          Array.isArray(fields) &&
+          fields.some((column: ResultColumn) => readsOtherValue(this.driverName, column))
+        ) {
+          textOnly.add(compiled);
+          resolve(textQuery(this, connection, obj));
           return;
         }
 
         // The response that knex's mysql clients read, as their `_query()`
         // sets it.
-        query.response = [rows, fields];
+        query!.response = [rows, fields];
         resolve(query);
       },
     );
