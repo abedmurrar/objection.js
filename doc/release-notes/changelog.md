@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- The docs name the [driver versions with security fixes](/fork/mysql.md#driver-versions-with-security-fixes): `mysql2` 3.26.5 and `mariadb` 3.5.6. Older ones have SQL injections in how they escape a value, for connections in a charset other than UTF-8, like `latin1`, or with the SQL mode `NO_BACKSLASH_ESCAPES`. They are bugs of the drivers, and nothing changed in objection, whose tests now run with `mysql2` 3.27.0 and `mariadb` 3.5.6. Update the driver of your app.
+
 ## 5.19.0 (2026-12-27)
 
 ### Features
