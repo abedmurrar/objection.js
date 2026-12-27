@@ -140,6 +140,18 @@ Among the ORMs, the fork was the fastest at finding rows and at eager loading, w
 
 knex and kysely, which are query builders and don't create models, are faster than every ORM at the small queries. The fork builds on knex, so knex's own work per query is part of every query: a find by id took 39 µs more than knex (1.26 times knex, against 1.30 times in the run of 5.2.5) and 76 µs more than kysely. kysely also uses mysql2's connection pool, but that explains only a part of its lead over knex (kysely took 25% less time at a find by id in this run): in the run of 4.11.0, with mysql2's pool, the fork found a row by id 10% faster, and rows of 100 and 1000 no faster. See [mysql2's own connection pool](./mysql.md#mysql2-s-own-connection-pool). Times on a database depend on the machine and on what else runs on it; run the benchmark on your own setup before relying on these numbers.
 
+### With the cache and prepared statements
+
+[useSqlCache](/api/model/static-properties.html#static-usesqlcache) and [usePreparedStatements](/api/model/static-properties.html#static-usepreparedstatements) are off by default, and the table above is without them. They skip a part of knex's work for the small queries, where the other libraries are ahead. From another run of `bench/orms` in the benchmark workflow (2026-12-27, medians of 5 rounds, MySQL 8.4 that doesn't wait for the disk at a commit):
+
+| Scenario | This fork | With `useSqlCache` | With both | drizzle-orm | typeorm | knex (no ORM) | kysely |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Find by id | 225.3 µs | 196.4 µs | 184.2 µs | 230.6 µs | 250.6 µs | 165.7 µs | 131.8 µs |
+| Update by id | 324.1 µs | 289.8 µs | 280.5 µs | 244.1 µs | 296.4 µs | 240.1 µs | 198.6 µs |
+| Delete by id | 187.7 µs | 171.9 µs | 169.1 µs | 141.2 µs | 181.2 µs | 144.1 µs | 122.6 µs |
+
+With both, the fork found a row by id in 20% less time than drizzle-orm, and was faster than typeorm at all three. drizzle-orm stays ahead at updates and deletes by id. A CPU profile of the update shows why: objection's own functions took about 30 µs and drizzle-orm's own 35 µs, but the fork also runs knex, its connection pool and lodash, about 36 µs, where drizzle-orm uses mysql2 directly. See [Caching the SQL of small queries](../recipes/sql-cache.md).
+
 ### Next to knex on a real database
 
 What objection adds to a query of knex on MySQL 8.4, on the same knex instance and pool, from `bench/real-db.js` in the [benchmark workflow](https://github.com/abedmurrar/objection.js/blob/main/bench/README.md#on-a-github-runner) (2026-12-26, medians of 5 to 7 rounds). GitHub's runners differ, so these are three runs on three of them:
