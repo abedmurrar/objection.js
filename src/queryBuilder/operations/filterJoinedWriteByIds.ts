@@ -6,6 +6,7 @@ import { DelegateOperation } from './DelegateOperation';
 import { UpdateOperation } from './UpdateOperation';
 import {
   conditionsReadTable,
+  hasJoinsToTable,
   rejectsSameTableSubqueries,
   valueReadsTable,
 } from '../transformations/toKnexSubquery';
@@ -119,7 +120,7 @@ function clearFilters(builder: QueryBuilder): void {
 //
 // MariaDB takes the subquery as it is and reads the rows first, but from 11.4 on
 // not for the values of an update with an order and a limit. SQLite does for the
-// conditions, but not for the values.
+// conditions, but not for the values, also when they are of a joined row.
 function pickRowsOfOwnTable(builder: QueryBuilder, summary: WriteSummary): boolean {
   const knex = builder.unsafeKnex();
   const isMySqlServer = rejectsSameTableSubqueries(knex);
@@ -134,9 +135,15 @@ function pickRowsOfOwnTable(builder: QueryBuilder, summary: WriteSummary): boole
   const values = update === null ? [] : update.sqlValues();
   const valuesReadTable = valueReadsTable(values, tableName);
 
+  const hasJoinedValues = summary.hasJoinOperation && values.length !== 0;
+  // SQLite reads the values of a joined row in a query of their own, which has
+  // the joins and the conditions of the write.
+  const readsJoinedRowAgain = isSqlite(knex) && hasJoinedValues;
+
   const readsTable =
     valuesReadTable ||
-    (isMySqlServer &&
+    (readsJoinedRowAgain && hasJoinsToTable(builder, tableName)) ||
+    ((isMySqlServer || readsJoinedRowAgain) &&
       conditionsReadTable(builder, tableName) &&
       !builder.has((op: Operation) => op.hasConditionsInSubquery));
 
@@ -148,7 +155,7 @@ function pickRowsOfOwnTable(builder: QueryBuilder, summary: WriteSummary): boole
   const rowsQuery = moveRangeToRowsQuery(builder, summary.hasRangeOperation);
   clearFilters(builder);
 
-  if (update !== null && (valuesReadTable || (summary.hasJoinOperation && values.length !== 0))) {
+  if (update !== null && (valuesReadTable || hasJoinedValues)) {
     // The values are picked with the rows, which the update joins. MySQL has no
     // order in an update with joins.
     update.pickedRowsQuery = rowsQuery;

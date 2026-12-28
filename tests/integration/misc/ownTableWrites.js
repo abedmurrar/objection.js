@@ -446,6 +446,19 @@ module.exports = (session) => {
         expect((await people()).map(({ n }) => n)).to.eql([100, 2, 3, 1, 2, 3]);
       });
 
+      it('should set a value of a joined row of the table', async () => {
+        const patch = () =>
+          Person.query()
+            .patch({ n: ref('parent.n') })
+            .joinRelated('parent');
+        const expected = (row) => ({ n: ROWS.find((it) => it.id === row.parentId).n });
+
+        await expectPatched(await patch(), [1, 2, 12, 13], expected);
+        await resetPeople();
+        const limited = patch().orderBy('owPeople.id', 'desc').limit(3);
+        await expectPatched(await limited, [2, 12, 13], expected);
+      });
+
       it('should set a value through $query() and a relation', async () => {
         const person = await Person.query().findById(3);
         await person.$query().patch({ n: Person.relatedQuery('children').max('n') });

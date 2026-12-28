@@ -247,4 +247,10 @@ function joinRelatedReadsTable(
   );
 }
 
-export { conditionsReadTable, rejectsSameTableSubqueries, toKnexSubquery, valueReadsTable };
+export {
+  conditionsReadTable,
+  hasJoinsToTable,
+  rejectsSameTableSubqueries,
+  toKnexSubquery,
+  valueReadsTable,
+};
