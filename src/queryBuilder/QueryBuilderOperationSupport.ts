@@ -361,9 +361,11 @@ class QueryBuilderOperationSupport {
     if (contextOperations !== null) {
       // The `onBuild` hooks of the context add their operations again when
       // the find query is built, so they'd be there twice, like a join. The
-      // clone has the operations in the same order.
+      // where clauses can be, and a hook that only adds them to writes doesn't
+      // add them to the find. The clone has the operations in the same order.
       findQuery._operations = findQuery._operations.filter(
-        (_, index) => !contextOperations.has(this._operations[index]),
+        (op, index) =>
+          !contextOperations.has(this._operations[index]) || WhereSelector.test(op.name as string),
       );
     }
 

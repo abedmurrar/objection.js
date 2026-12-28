@@ -42,13 +42,13 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   const subquery = modelClass
     .query()
     .childQueryOf(builder)
-    .copyFrom(builder, notFromContext(builder, builderClass.JoinSelector))
-    .copyFrom(builder, notFromContext(builder, builderClass.WhereSelector));
+    .copyFrom(builder, builderClass.WhereSelector);
+  copyClauses(subquery, builder, builderClass.JoinSelector);
 
   if (withRange) {
     // With joins, the limit counts the joined rows, like that of a select with
     // the same joins.
-    subquery.copyFrom(builder, notFromContext(builder, OrderAndRangeSelector));
+    copyClauses(subquery, builder, OrderAndRangeSelector);
     builder.clear(OrderAndRangeSelector);
   }
 
@@ -76,9 +76,7 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
 
 // Selects the operations of `builder` to copy to a subquery that is built with
 // its context, like a child query. The `onBuild` hooks of the context, like the
-// one of `filters()`, add their joins and where clauses to the subquery again:
-// the ones they added to `builder` would be there twice, and name the table of
-// `builder`, which can have another name in the subquery.
+// one of `filters()`, run for the subquery again.
 function notFromContext(builder: QueryBuilder, selector: RegExp) {
   const contextOperations = builder._contextOperations;
 
@@ -86,6 +84,34 @@ function notFromContext(builder: QueryBuilder, selector: RegExp) {
     ? selector
     : (op: { name: string | null }) =>
         selector.test(op.name as string) && !contextOperations.has(op as never);
+}
+
+// Copies the joins, or the order and the limit, to a subquery that is built with
+// the context of `builder`. Its `onBuild` hooks run for the subquery again, and a
+// table can't be joined twice. But the subquery is a find: a hook that only adds
+// them to writes doesn't add them there, and they're copied then. Where clauses
+// can be there twice, so all of them are copied.
+function copyClauses(subquery: QueryBuilder, builder: QueryBuilder, selector: RegExp): void {
+  subquery.copyFrom(builder, notFromContext(builder, selector));
+
+  const contextOperations = builder._contextOperations;
+  const isFromContext = (op: { name: string | null }) =>
+    selector.test(op.name as string) && contextOperations!.has(op as never);
+
+  if (contextOperations === null || !builder.has(isFromContext)) {
+    return;
+  }
+
+  // The write removes its own ones after this.
+  const fromContext = builder.modelClass().query().copyFrom(builder, isFromContext);
+
+  subquery.onBuild((subquery: QueryBuilder) => {
+    const added = subquery._contextOperations;
+
+    if (added === null || ![...added].some((op) => selector.test(op.name as string))) {
+      subquery.copyFrom(fromContext, selector);
+    }
+  });
 }
 
 // The values of an update can read the joined tables, like
@@ -103,8 +129,8 @@ function setJoinedValueQuery(
     .query()
     .childQueryOf(builder, { fork: true })
     .alias(JOINED_ROW_ALIAS)
-    .copyFrom(builder, notFromContext(builder, builderClass.JoinSelector))
-    .copyFrom(builder, notFromContext(builder, builderClass.WhereSelector));
+    .copyFrom(builder, builderClass.WhereSelector);
+  copyClauses(valueQuery, builder, builderClass.JoinSelector);
 
   valueQuery.whereComposite(idProp.refs(valueQuery), idProp.refs(builder));
 
