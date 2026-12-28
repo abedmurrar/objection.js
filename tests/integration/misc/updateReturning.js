@@ -206,21 +206,46 @@ module.exports = (session) => {
     });
 
     it('a value that reads the updated table is right', async () => {
-      const result = await Person.query(knex)
-        .patch({ name: raw('(select max(p.name) from ur_person as p)') })
+      const values = [
+        raw('(select max(p.name) from ur_person as p)'),
+        raw('(select max(p.name) from ?? as p)', 'ur_person'),
+        Person.query(knex).alias('p').max('p.name'),
+      ];
+
+      for (const value of values) {
+        const result = await Person.query(knex)
+          .patch({ name: value })
+          .whereIn('id', Pet.query().select('ownerId'))
+          .returning('*');
+
+        // MariaDB can't return the rows then: the number of rows, as without
+        // `returning()`.
+        if (knex.client.driverName === 'mariadb') {
+          expect(result).to.equal(2);
+        } else {
+          expect(names(result)).to.eql([
+            [1, 'Sam'],
+            [2, 'Sam'],
+          ]);
+        }
+
+        expect(names(await knex('ur_person'))).to.eql([
+          [1, 'Sam'],
+          [2, 'Sam'],
+          [3, 'Nina'],
+        ]);
+      }
+    });
+
+    it('returns the rows when a value reads another table', async () => {
+      const people = await Person.query(knex)
+        .patch({ name: Person.relatedQuery('pets').max('name') })
         .whereIn('id', Pet.query().select('ownerId'))
         .returning('*');
 
-      // MariaDB can't return the rows then: the number of rows, as without
-      // `returning()`.
-      if (knex.client.driverName === 'mariadb') {
-        expect(result).to.equal(2);
-      }
-
-      expect(names(await knex('ur_person'))).to.eql([
-        [1, 'Sam'],
-        [2, 'Sam'],
-        [3, 'Nina'],
+      expect(names(people)).to.eql([
+        [1, 'Rex'],
+        [2, 'Tom'],
       ]);
     });
 
@@ -233,6 +258,11 @@ module.exports = (session) => {
         isMariaDb,
       );
       expect(simple.toKnexQuery().toSQL().sql).to.not.contain('limit');
+
+      // A column with the name of the table.
+      const sameName = Person.query(knex).patch({ name: 'x', ur_person: 1 });
+      sameName.whereIn('id', Pet.query().select('ownerId')).returning('*');
+      expect(sameName.toKnexQuery().toSQL().sql.includes('order by null')).to.equal(isMariaDb);
 
       expect((await rawPatch().explain()).length).to.be.greaterThan(0);
       expect(names(await knex('ur_person'))).to.eql([

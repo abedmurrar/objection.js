@@ -133,7 +133,7 @@ function pickRowsOfOwnTable(builder: QueryBuilder, summary: WriteSummary): boole
   const tableName = builder.tableName();
   const update = findUpdate(builder);
   const values = update === null ? [] : update.sqlValues();
-  const valuesReadTable = valuesReadOwnTable(builder);
+  const valuesReadTable = valueReadsTable(values, tableName);
 
   const hasJoinedValues = summary.hasJoinOperation && values.length !== 0;
   // SQLite reads the values of a joined row in a query of their own, which has
@@ -167,12 +167,6 @@ function pickRowsOfOwnTable(builder: QueryBuilder, summary: WriteSummary): boole
   }
 
   return true;
-}
-
-// Whether a value of the update reads the table that it changes.
-function valuesReadOwnTable(builder: QueryBuilder): boolean {
-  const update = findUpdate(builder);
-  return update !== null && valueReadsTable(update.sqlValues(), builder.tableName());
 }
 
 // The update of `builder`, also the one inside a `patchAndFetch()`.
@@ -345,7 +339,6 @@ export {
   filterJoinedWrite,
   filterJoinedWriteByIds,
   notFromContext,
-  valuesReadOwnTable,
   OrderAndRangeSelector,
   RangeSelector,
 };

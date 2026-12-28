@@ -1,7 +1,6 @@
 import { flatten, isObject, isPlainObject } from '../../utils/objectUtils';
 import { isMySql } from '../../utils/knexUtils';
 import { patchCompiler } from '../compilerPatches';
-import { valuesReadOwnTable } from './filterJoinedWriteByIds';
 import { ObjectionToKnexConvertingOperation } from './ObjectionToKnexConvertingOperation';
 import type { KnexCompiler } from '../compilerPatches';
 import type { KnexBuilder, QueryBuilder } from './types';
@@ -41,10 +40,9 @@ class ReturningOperation extends ObjectionToKnexConvertingOperation {
     // Always pass an array of columns to knex.returning.
     const columns = this.getKnexArgs(builder);
 
-    // With an order and a limit, MariaDB reads the table for a value while it
-    // changes the rows.
-    if (builder.isUpdate() && isMySql(builder.knex()) && !valuesReadOwnTable(builder)) {
-      patchCompiler(knexBuilder, returnRowsOfSubqueries);
+    if (builder.isUpdate() && isMySql(builder.knex())) {
+      const tableName = builder.tableName();
+      patchCompiler(knexBuilder, (compiler) => returnRowsOfSubqueries(compiler, tableName));
     }
 
     if (this.options !== null) {
@@ -75,18 +73,42 @@ class ReturningOperation extends ObjectionToKnexConvertingOperation {
 // MariaDB 13 runs an update whose conditions have a subquery, like
 // `where id in (select ...)`, as a join of the tables, for which it has no
 // `returning`: it changes the rows, but sends none of them. It doesn't do so for
-// an update with an order and a limit.
-function returnRowsOfSubqueries(compiler: KnexCompiler): void {
-  const { where, order, limit } = compiler as unknown as Record<string, () => string>;
+// an update with an order and a limit. But with these, it reads the table for a
+// value while it changes the rows, so an update with such a value gets none.
+function returnRowsOfSubqueries(compiler: KnexCompiler, tableName: string): void {
+  const { _prepUpdate, where, order, limit } = compiler as unknown as CompilerMethods;
+  let values: string[] = [];
   let conditions = '';
 
-  // knex's update has `where()`, `order()` and `limit()`, in this order.
   const add = (clause: string) =>
-    /\bselect\b/i.test(conditions) && supportsReturning(compiler) ? clause : '';
+    /\bselect\b/i.test(conditions) &&
+    !values.some((value) => readsTable(value, tableName)) &&
+    supportsReturning(compiler)
+      ? clause
+      : '';
 
+  // knex's update calls them in this order.
+  compiler._prepUpdate = (data: unknown) => (values = _prepUpdate.call(compiler, data));
   compiler.where = () => (conditions = where.call(compiler));
   compiler.order = () => order.call(compiler) || add('order by null');
   compiler.limit = () => limit.call(compiler) || add('limit 18446744073709551615');
+}
+
+interface CompilerMethods {
+  _prepUpdate(data: unknown): string[];
+  where(): string;
+  order(): string;
+  limit(): string;
+}
+
+// Whether the SQL has the table after a `from`, a `join` or a comma, also in a
+// `raw()`.
+function readsTable(sql: string, tableName: string): boolean {
+  const name = tableName.slice(tableName.lastIndexOf('.') + 1).toLowerCase();
+
+  return Array.from(
+    sql.matchAll(/(?:\bfrom|\bjoin|,)[\s(]+(?:(?:`[^`]*`|[\w$]+)\.)?(?:`([^`]*)`|([\w$]+))/gi),
+  ).some(([, quoted, plain]) => (quoted ?? plain).toLowerCase() === name);
 }
 
 // Only knex's `mariadb` client has it, and knows the version of the server.
