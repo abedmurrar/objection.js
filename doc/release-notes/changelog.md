@@ -20,6 +20,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - The `transaction` of the [context](/api/query-builder/other-methods.md#context) that hooks get is the connection of the query after `query.clone().transacting(trx)`. It was the one of the query that was cloned, so a hook that used it wrote outside of the transaction. In a relation to a model of another database, it is the connection to that database
 - MySQL and MariaDB: when an [upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) unrelates many-to-many rows of several parents, a setting that the `modify` of the join table changes, like the context, stays in that query. It reached the rest of the graph write and the hooks after it
 - An [onConflict()](/api/query-builder/mutate-methods.md#onconflict) without `ignore()` or `merge()` after it throws `onConflict() needs ignore() or merge() after it.` instead of `knexBuilder.table is not a function`
+- An insert of several rows without any column, like `Movie.query().insert([{}, {}])`, or a many-to-many row in a graph that only sets a column of the join table, inserts them with their defaults. It failed with "The query is empty": knex has no SQL for it
 
 ## 5.20.0 (2026-12-28)
 

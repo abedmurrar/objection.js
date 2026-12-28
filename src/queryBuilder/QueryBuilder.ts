@@ -1350,8 +1350,6 @@ class QueryBuilder extends QueryBuilderBase {
     });
   }
 
-  // `insert into table (columns) select ...`: inserts the rows of `query` in
-  // one statement, and resolves to their number.
   // MySQL and MariaDB index hints, see operations/IndexHintOperation.ts.
   forceIndex(...indexes: unknown[]): this {
     return this.addOperation(new IndexHintOperation('forceIndex'), indexes);
@@ -1365,6 +1363,8 @@ class QueryBuilder extends QueryBuilderBase {
     return this.addOperation(new IndexHintOperation('ignoreIndex'), indexes);
   }
 
+  // `insert into table (columns) select ...`: inserts the rows of `query` in
+  // one statement, and resolves to their number.
   insertSelect(columns: unknown, query: unknown): this {
     return writeOperation(this, () => {
       if (this._insertOperationFactory !== insertOperationFactory) {

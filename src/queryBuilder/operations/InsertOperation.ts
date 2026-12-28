@@ -12,7 +12,7 @@ import {
   isMySql,
   mariaDbReturnsInsertedRows,
 } from '../../utils/knexUtils';
-import { isObject } from '../../utils/objectUtils';
+import { asArray, isEmpty, isObject } from '../../utils/objectUtils';
 import type { KnexBuilder, Model, ModelOptions, OperationOptions, QueryBuilder } from './types';
 import { removeOverriddenValues } from '../../model/modelQueryProps';
 import { createWriteInput, renewModels } from './writeInput';
@@ -419,7 +419,7 @@ class InsertOperation extends QueryBuilderOperation {
       this.databaseRows ??
       this.models.map((model) => model.$toDatabaseJson(builder));
 
-    return knexBuilder.insert(rows);
+    return knexBuilder.insert(withColumn(rows, builder));
   }
 
   // SQLite has no `DEFAULT` in the values of an insert, so knex writes `NULL`
@@ -444,10 +444,11 @@ class InsertOperation extends QueryBuilderOperation {
       const columns = Object.keys(row)
         .filter((column) => row[column] !== undefined)
         .join('\u0001');
-      const group = groups.get(columns);
+      // SQLite inserts one row without columns at a time, with `default values`.
+      const group = columns === '' ? undefined : groups.get(columns);
 
       if (group === undefined) {
-        groups.set(columns, { models: [model], rows: [row] });
+        groups.set(columns || `\u0001${groups.size}`, { models: [model], rows: [row] });
       } else {
         group.models.push(model);
         group.rows.push(row);
@@ -919,6 +920,18 @@ function callAfterInsert(builder: QueryBuilder, models: Model[], result: unknown
 
 function callInstanceAfterInsert(builder: QueryBuilder, models: Model[]): unknown {
   return mapAfterAllReturn(models, (model: Model) => model.$afterInsert(builder.context()), models);
+}
+
+// knex has no SQL for several rows without any column, like `insert([{}, {}])`: "The
+// query is empty". Gives them the id column, with its default.
+function withColumn(rows: object[], builder: QueryBuilder): object[] {
+  const [idColumn] = asArray(builder.modelClass().getIdColumn());
+
+  if (rows.length < 2 || !idColumn || !rows.every(isEmpty)) {
+    return rows;
+  }
+
+  return rows.map(() => ({ [idColumn]: builder.knex().raw('default') }));
 }
 
 export { InsertOperation, findMySqlInsertIdProperty };
