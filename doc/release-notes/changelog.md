@@ -33,6 +33,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - [limitPerParent()](/api/query-builder/find-methods.md#limitperparent) of a many-to-many relation is faster on Postgres and MariaDB, as it no longer looks up the rows of the join table twice. The first 3 of 100 tags for each of 200 owners took 13.5 ms instead of 20.4 ms on Postgres, 31.2 ms instead of 51.5 ms on MariaDB 10.6, and 27.6 ms instead of 26.6 ms on MySQL 8.4
 - MySQL and MariaDB: a page of [cursorPage()](/api/query-builder/other-methods.md#cursorpage) far into a result that is sorted by an `ENUM` or `SET` column first is as fast as the first one, with an index on the sort columns. On 100,000 rows, the page after row 90,000 took 1.1 ms instead of 57 ms on MySQL 8.4, and 0.8 ms instead of 49 ms on MariaDB 11.4. These databases have no index ranges for such columns, so the page reads the rest of the rows with the cursor's value first, and a page where the value changes takes a second query. See [sorting by these columns](/fork/mysql.md#sorting-by-enum-set-float-and-large-bigint-columns)
 
+### Docs
+
+- The [MySQL page](/fork/mysql.md#json-field-expressions) says what a JSON `null` is in a cast of a JSON field on MySQL and MariaDB: `castInt()` gives `0` and `castText()` gives `'null'`, where PostgreSQL and SQLite give `NULL`. It shows how to leave those rows out, and how to get `NULL`
+- MariaDB can compute a [window function](/fork/expressions.md#window-functions) in the order of another one when a select has three different windows, also in plain SQL. The [MySQL page](/fork/mysql.md#what-is-different) says which ones, and how to write the query instead
+
 ## 5.19.5 (2026-12-28)
 
 ### Fixes

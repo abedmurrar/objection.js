@@ -304,7 +304,7 @@ The window functions are:
 - `fn.lag(x, offset, default)`, `fn.lead(x, offset, default)`
 - `fn.firstValue(x)`, `fn.lastValue(x)`, `fn.nthValue(x, n)`
 
-They only work with `over()`, and throw without it. They work on postgres, MySQL 8 and SQLite 3.25 or newer.
+They only work with `over()`, and throw without it. They work on postgres, MySQL 8, MariaDB and SQLite 3.25 or newer. MariaDB can get the values wrong when one select has [three different windows](/fork/mysql.md#what-is-different).
 
 ```js
 // The first three reviews of each movie.

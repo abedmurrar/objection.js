@@ -99,6 +99,20 @@ where `movies`.`id` = 1
 
 `castText()` of a JSON field only unquotes the value, so it keeps the same case-sensitive collation as MySQL's `->>` operator.
 
+A JSON `null`, like `{ "budget": null }`, isn't `NULL` in a cast on MySQL and MariaDB, as it is on PostgreSQL and SQLite: their `->>` makes it the text `null`. So `castText()` gives `'null'`, the number casts give `0` and `castBool()` gives `false`, and `where(ref('metadata:budget').castInt(), 0)` finds that row too. A missing key is `NULL` on every database. objection leaves the SQL as it is, since an index on the field only matches that expression. Leave those rows out with [whereJsonPath()](../api/query-builder/find-methods.md#wherejsonpath), or make the value `NULL` with `JSON_TYPE()`:
+
+```js
+// The movies with a budget below a million, without the ones whose budget is a JSON null.
+await Movie.query()
+  .where(ref('metadata:budget').castInt(), '<', 1000000)
+  .whereJsonPath('metadata', '$.budget', 'is not', null);
+
+// The budget as a number, and NULL for a JSON null, also as a value of patch().
+const budget = fn
+  .case()
+  .when(fn.jsonType(ref('metadata:budget')).ne('NULL'), ref('metadata:budget').castInt());
+```
+
 
 ### Indexes on JSON fields
 
@@ -709,6 +723,18 @@ MariaDB has no JSON data type: its JSON columns are text. objection generates di
 Comparisons of JSON objects compare the text. Objects with the same keys in a different order aren't equal on MariaDB, unlike on MySQL.
 
 `castText()` of a JSON field ignores case in comparisons on MariaDB 10.6, and returns `?` for a character that utf8mb3 doesn't have, like an emoji, as its `JSON_UNQUOTE()` returns `utf8mb3_general_ci`. On MariaDB 10.11 and newer and on MySQL it returns `utf8mb4_bin`, which has every character and is case-sensitive like `->>`. On 10.6, select the field without `castText()`, like `ref('metadata:title')`, and compare a string with ``raw('json_value(??, ?)', ['metadata', '$.title'])``.
+
+MariaDB can compute a window function in the order of another one of the same select, also in plain SQL. This was seen on 10.6 and 13.1 with three different windows together: one with an `orderBy`, one with a `partitionBy` and an `orderBy`, and an empty `over()`. The running count of the first one was in the order of the second one. Any two of them were right, and so was MySQL with all three. Take the value of `over()` from a subquery instead, or select it in a query of its own:
+
+```js
+await Review.query().select(
+  'id',
+  fn.count().over({ orderBy: 'id', rows: [null, 0] }).as('soFar'),
+  fn.rowNumber().over({ partitionBy: ['movieId', 'score'], orderBy: 'id' }).as('place'),
+  // Not fn.count().over().
+  Review.query().alias('all').count().as('total'),
+);
+```
 
 MariaDB has system-versioned tables, which keep the old versions of their rows: [Row history on MariaDB](/recipes/row-history.md) reads a row, or a graph of rows, as it was at a time.
 
