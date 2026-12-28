@@ -24,7 +24,7 @@ module.exports = (session) => {
         type: 'object',
         properties: {
           id: { type: 'integer' },
-          movieId: { type: 'integer' },
+          movieId: { type: ['integer', 'null'] },
           score: { type: 'integer' },
           // A string, as a client sends it: the plugin writes the database's
           // time, which isn't validated.

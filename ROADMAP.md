@@ -220,6 +220,8 @@ Tests 32, in the same file, load random graphs with a static `afterFind()` that 
 
 Tests 33, in the same file, run the same finds and deletes with the soft delete plugin, and compare them with tables without the deleted rows. `restore()` and the writes of `onlyDeleted()` must change the rows that `onlyDeleted()` finds. They found fixes 81 and 82, and that the plugin's `onlyDeleted().hardDelete()` deleted every row.
 
+Tests 34, a model with the soft delete and the optimistic locking plugin, is in `tests/integration/misc/bothPlugins.js`. It checks the versions of soft deletes and restores, with the plugins in both orders. It found no bug.
+
 Planned:
 
 Nothing now.
