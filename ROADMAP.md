@@ -28,7 +28,7 @@ The items of the twelfth roadmap come from the SQL cache too: which common queri
 
 The items of the thirteenth roadmap come from the tests of the twelfth one. Random queries found nothing in the SQL cache, and showed that random graphs were only tested when they are written (tests 16). Timing what building the SQL takes of each query on MySQL gave optimizations 24 and 25.
 
-The fourteenth roadmap starts with tests 17: random filters were only tested on finds. The first runs of random writes through relations found fixes 53 to 56. Tests 18 page by a column of every type, as `cursorPage()` was only tested by integers, short texts and dates, and found fix 57.
+The fourteenth roadmap starts with tests 17: random filters were only tested on finds. The first runs of random writes through relations found fixes 53 to 56. Tests 18 page by a column of every type, as `cursorPage()` was only tested by integers, short texts and dates, and found fix 57. Timing the fixed pages gave optimization 26.
 
 ## Rules for every item
 
@@ -125,6 +125,8 @@ Nothing now.
 Optimization 16, the comparison with the other ORMs in the benchmark workflow, shipped on 2026-12-27.
 
 Optimizations 21 to 23 are done (#443, #444, #445): the common where clauses in the SQL cache, `page()` without a count when the page tells the total, and the count of `resultSize()` in the cache.
+
+Optimization 26, `cursorPage()` by an `ENUM` or `SET` column on MySQL and MariaDB, is done: 1.1 instead of 57 ms for the page after row 90,000 of 100,000 on MySQL 8.4. A page where the value changes still takes 27 to 32 ms at row 50,000: a list of the later values would be a range of the index, but the page doesn't know them.
 
 Optimization 25, `count()`, `max()` and the other aggregates of a column and `groupBy()` in the SQL cache, is done: 266 instead of 277 µs for a `count()` on MySQL 8.4, and 216 instead of 237 µs for a `max()` for each group.
 

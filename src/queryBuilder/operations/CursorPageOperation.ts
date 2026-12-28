@@ -20,7 +20,8 @@ const TableMethods =
 // the drivers return, with the SQL of that number: an `enum` sorts by the
 // position of its value, a `set` by its bits, and a `float` is returned with
 // six digits. `?? + 0` isn't for every column: MariaDB has none of a `uuid`.
-const PositionSql = 'cast(?? as unsigned)';
+// The position comes with the value, like `2 active`, see `Position`.
+const PositionSql = "concat(cast(?? as unsigned), ' ', ??)";
 const FloatSql = '?? + 0e0';
 
 type NumberColumns = ReadonlyMap<string, string>;
@@ -29,6 +30,19 @@ const NoNumberColumns: NumberColumns = new Map();
 // The types of the columns of a result, as mysql, mysql2 and mariadb have them.
 const FLOAT_TYPE = 4;
 const ENUM_OR_SET_FLAGS = 256 | 2048;
+
+// The value of an `enum` or a `set` column in a cursor. The rows after it are
+// found by the position, and the rows with the same value by the value, which
+// an index can find.
+class Position {
+  declare position: unknown;
+  declare value: string;
+
+  constructor(position: unknown, value: string) {
+    this.position = position;
+    this.value = value;
+  }
+}
 
 interface CursorKey {
   // The column as the query sorts by it, maybe with the table.
@@ -59,6 +73,10 @@ interface CursorPage {
 // query, if it comes after. In one query, `a >= ? or a is null` isn't a range
 // of an index on every database, and a page deep in the result would read all
 // the rows before it.
+//
+// MySQL and MariaDB have no ranges of an `enum` or a `set` either, only single
+// values. So the rows with the cursor's value are a part of their own, and the
+// rows after them are the other part.
 class CursorPageOperation extends QueryBuilderOperation {
   declare limit: number;
   declare after: string | null;
@@ -146,13 +164,16 @@ class CursorPageOperation extends QueryBuilderOperation {
       const values = decodeCursor(builder, this.after, keys);
       const [first] = keys;
       const isInNulls = values[0] === null;
-      this.hasOtherPart = first.nullable && first.nullsFirst === isInNulls;
+      const isValuePart = values[0] instanceof Position && keys.length > 1;
+      this.hasOtherPart = isValuePart || (first.nullable && first.nullsFirst === isInNulls);
 
       withWhereScope(builder, () =>
         // Called each time that the query is built, see `partBatches()`.
         builder.where((qb: QueryBuilder) => {
           if (!this.readsOtherPart) {
-            whereAfter(qb, keys, values);
+            whereAfter(qb, keys, values, isValuePart);
+          } else if (isValuePart) {
+            whereValueAfter(qb, first, values[0]);
           } else if (isInNulls) {
             qb.whereNotNull(first.column);
           } else {
@@ -181,7 +202,8 @@ class CursorPageOperation extends QueryBuilderOperation {
     builder.select(
       keys.map((key, i) => {
         const value = this.numberColumns.get(key.name) ?? '??';
-        return knex.raw(`cast(${value} as ${textType}) as ${textColumn(i)}`, [key.column]);
+        const columns = value === PositionSql ? [key.column, key.column] : [key.column];
+        return knex.raw(`cast(${value} as ${textType}) as ${textColumn(i)}`, columns);
       }),
     );
   }
@@ -484,19 +506,35 @@ function orderByError(): Error {
 // works on every database and with mixed directions. The first column also gets
 // `a >= ?`, or `a is null`, so that the database can use an index on it for the
 // range, and only the rows of the cursor's part of the order are found.
-function whereAfter(qb: QueryBuilder, keys: CursorKey[], values: unknown[]): void {
+//
+// With `isValuePart`, those are the rows with the cursor's value of an `enum` or
+// a `set`. `a in (?, '')` finds them, without the rows of `''` that `a >= ?`
+// leaves out: MariaDB 10 doesn't read the rows of `a = ?` in the order of the
+// index, it reads and sorts all of them. That took 24 ms instead of 0.3 ms for
+// a page of 33,000 rows with the same value.
+function whereAfter(
+  qb: QueryBuilder,
+  keys: CursorKey[],
+  values: unknown[],
+  isValuePart: boolean,
+): void {
   const first = keys[0];
 
   if (values[0] === null) {
     qb.whereNull(first.column);
+  } else if (isValuePart) {
+    const { position, value } = values[0] as Position;
+    qb.whereIn(first.column, [value, '']).where(first.column, '>=', position);
   } else {
-    qb.where(first.column, first.desc ? '<=' : '>=', values[0]);
+    qb.where(first.column, first.desc ? '<=' : '>=', orderValue(values[0]));
   }
 
   // There is always a condition here, as the id columns are never null.
   qb.where((or: QueryBuilder) => {
-    for (let i = 0; i < keys.length; ++i) {
-      const { column, desc, nullsFirst, nullable } = keys[i];
+    const start = isValuePart ? 1 : 0;
+
+    for (let i = start; i < keys.length; ++i) {
+      const { column, nullsFirst } = keys[i];
 
       // The rows after the nulls of the first column are the other part, and
       // nothing comes after nulls that are last.
@@ -505,26 +543,48 @@ function whereAfter(qb: QueryBuilder, keys: CursorKey[], values: unknown[]): voi
       }
 
       or.orWhere((and: QueryBuilder) => {
-        for (let j = 0; j < i; ++j) {
+        for (let j = start; j < i; ++j) {
           if (values[j] === null) {
             and.whereNull(keys[j].column);
           } else {
-            and.where(keys[j].column, values[j]);
+            and.where(keys[j].column, equalValue(values[j]));
           }
         }
 
         if (values[i] === null) {
           and.whereNotNull(column);
-        } else if (i === 0 || nullsFirst || !nullable) {
-          and.where(column, desc ? '<' : '>', values[i]);
+        } else if (i === 0) {
+          and.where(column, keys[i].desc ? '<' : '>', orderValue(values[i]));
         } else {
-          and.where((after: QueryBuilder) =>
-            after.where(column, desc ? '<' : '>', values[i]).orWhereNull(column),
-          );
+          whereValueAfter(and, keys[i], values[i]);
         }
       });
     }
   });
+}
+
+// The rows whose column comes after `value`, with the nulls if they do.
+function whereValueAfter(qb: QueryBuilder, key: CursorKey, value: unknown): void {
+  const { column, desc, nullsFirst, nullable } = key;
+  const operator = desc ? '<' : '>';
+
+  if (nullsFirst || !nullable) {
+    qb.where(column, operator, orderValue(value));
+  } else {
+    qb.where((after: QueryBuilder) =>
+      after.where(column, operator, orderValue(value)).orWhereNull(column),
+    );
+  }
+}
+
+// What a column is compared with to find the rows with the value of a cursor.
+function equalValue(value: unknown): unknown {
+  return value instanceof Position ? value.value : value;
+}
+
+// What a column is compared with to find the rows before or after it.
+function orderValue(value: unknown): unknown {
+  return value instanceof Position ? value.position : value;
 }
 
 // The alias of the text of the `i`th sort column. Lowercase without
@@ -545,7 +605,8 @@ function hashOfColumns(keys: CursorKey[]): string {
 // the last row of a page }`, as base64url-encoded JSON. Dates are kept as `{ "$date": iso string, "$text":
 // the value as the database writes it }`: the text keeps the microseconds that
 // the `Date` loses, and is what the next page compares with. Numbers that the
-// drivers don't return as the database sorts them are `{ "$number": text }`.
+// drivers don't return as the database sorts them are `{ "$number": text }`,
+// with the value of an `enum` or a `set` as `$text`.
 function encodeCursor(
   builder: QueryBuilder,
   keys: CursorKey[],
@@ -571,6 +632,11 @@ function encodeCursor(
     }
 
     const exact = text !== null ? text[i] : null;
+
+    if (numberColumns.get(key.name) === PositionSql && typeof exact === 'string') {
+      const space = exact.indexOf(' ');
+      return { $number: exact.slice(0, space), $text: exact.slice(space + 1) };
+    }
 
     if (typeof exact === 'string' && isNumberText(exact)) {
       const isRounded = typeof value === 'number' && Math.abs(value) > Number.MAX_SAFE_INTEGER;
@@ -636,11 +702,19 @@ function decodeCursor(builder: QueryBuilder, cursor: string, keys: CursorKey[]):
         $number: number,
       } = value as { $date?: unknown; $text?: unknown; $number?: unknown };
 
-      if (props.length === 1 && typeof number === 'string' && isNumberText(number)) {
-        return numberOfText(builder, number);
-      }
-
       const hasText = props.length === 2 && props.includes('$text');
+
+      if ((props.length === 1 || hasText) && typeof number === 'string' && isNumberText(number)) {
+        const exact = numberOfText(builder, number);
+
+        if (!hasText) {
+          return exact;
+        }
+
+        if (typeof text === 'string') {
+          return new Position(exact, text);
+        }
+      }
 
       if ((props.length === 1 || hasText) && typeof date === 'string') {
         const parsed = new Date(date);
