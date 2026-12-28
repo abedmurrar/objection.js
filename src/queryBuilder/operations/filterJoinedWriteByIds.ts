@@ -260,16 +260,24 @@ function hasLateralJoin(builder: QueryBuilder, knex: unknown): boolean {
 // Runs after the `onBuild()` hooks of a write. Those of the many-to-many writes
 // have moved their conditions, joins, order and limit to a subquery already.
 function filterJoinedWrite(builder: QueryBuilder): void {
+  const knex = builder.unsafeKnex();
+  const summary = builder.operationsSummary() as WriteSummary;
+  const hasJoinOrRange = summary.hasJoinOperation || summary.hasRangeOperation;
+  // Postgres always reads the rows before it changes any.
+  const canReadChangedRows = isMySql(knex) || isSqlite(knex);
+
+  // Most writes, so this comes first.
+  if (!hasJoinOrRange && !canReadChangedRows) {
+    return;
+  }
+
   const isUpdate = builder.isUpdate();
 
   if (!isUpdate && !builder.isDelete()) {
     return;
   }
 
-  const knex = builder.unsafeKnex();
-  const summary = builder.operationsSummary() as WriteSummary;
-
-  if ((isMySql(knex) || isSqlite(knex)) && pickRowsOfOwnTable(builder, summary)) {
+  if ((canReadChangedRows && pickRowsOfOwnTable(builder, summary)) || !hasJoinOrRange) {
     return;
   }
 
