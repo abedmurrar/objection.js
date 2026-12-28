@@ -1,0 +1,256 @@
+const expect = require('expect.js');
+const fc = require('fast-check');
+const { Model } = require('../../../');
+
+// `patchMany()` and `upsertGraph()` write the values of many rows with one
+// `case` per column, which has one type for all of its values and compares the
+// ids with one of its own. They must leave the rows as one `patch()` for each
+// row does, for ids and values of every type.
+const buffer = (...bytes) => Buffer.from(bytes);
+const BIG = ['9007199254740993', '9007199254740994', '9007199254740995', '9007199254740992'];
+
+// Neighbours that a conversion to another type could take for the same.
+const IDS = {
+  all: {
+    integer: [1, 2, 3, 10],
+    'integer, as strings': ['1', '2', '3', '10'],
+    'varchar(20)': ['1', '01', '1.0', 'a', '1e0', 'é'],
+    'bigint, as strings': BIG,
+  },
+  mysql: {
+    'bigint, as BigInts': BIG.map(BigInt),
+    'bigint, as strings and numbers': ['9007199254740993', '9007199254740994', 5, 9007199254740992],
+    'bigint unsigned, as strings': [
+      '18446744073709551613',
+      '18446744073709551614',
+      '18446744073709551615',
+    ],
+    'decimal(30, 0), as strings': ['12345678901234567890123', '12345678901234567890124', '1'],
+    'decimal(10, 2)': [0.1, 0.3, 1.25, '1.26'],
+    'binary(2)': [buffer(255, 1), buffer(254, 1), buffer(1, 255), buffer(1, 254), buffer(97, 98)],
+    'varchar(20) character set utf8mb4 collate utf8mb4_bin': ['a', 'A', 'á', '1', '01'],
+    date: ['2026-01-01', '2026-01-02'],
+    'datetime(6)': ['2026-01-01 10:00:00.000001', '2026-01-01 10:00:00.000002'],
+    "enum('2', '1', 'a')": ['2', '1', 'a'],
+  },
+  postgres: {
+    'numeric(30, 0), as strings': ['12345678901234567890123', '12345678901234567890124', '1'],
+    uuid: ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'],
+    bytea: [buffer(255, 1), buffer(254, 1), buffer(1, 255), buffer(97, 98)],
+    date: ['2026-01-01', '2026-01-02'],
+    timestamptz: ['2026-01-01 10:00:00.000001+00', '2026-01-01 10:00:00.000002+00'],
+  },
+  sqlite: {
+    blob: [buffer(255, 1), buffer(254, 1), buffer(1, 255), buffer(97, 98)],
+  },
+};
+
+const DATE = new Date('2026-01-01T10:00:00.123Z');
+const VALUES = {
+  all: {
+    integer: [0, 7, -3, '12', null],
+    'varchar(40)': ['a', '', '1', '01', 1, 0, 1.5, 1e21, null],
+    text: ['a', 'é', '1.50', 1.5, 100, null],
+    boolean: [true, false, null],
+  },
+  mysql: {
+    bigint: [...BIG, 9007199254740993n, 5, -5, null],
+    'bigint unsigned': [
+      '18446744073709551615',
+      '18446744073709551614',
+      18446744073709551613n,
+      1,
+      null,
+    ],
+    'decimal(10, 2)': [0.1, 12.345, '12.34', 1e-7, 10, null],
+    'decimal(30, 10)': [
+      '12345678901234567.0000000001',
+      '12345678901234567.0000000002',
+      1.5,
+      3,
+      null,
+    ],
+    float: [0.1, 1.2345678, '1.2345678', 16777216, '0.3', null],
+    double: [0.1, 0.30000000000000004, '0.1', 1e300, 5, null],
+    date: [DATE, '2026-01-02', null],
+    datetime: [DATE, '2026-01-02 11:12:13', null],
+    'datetime(6)': [DATE, '2026-01-02 11:12:13.123456', null],
+    'timestamp(3) null': [DATE, '2026-01-02 11:12:13.123', null],
+    'time(3)': ['10:00:00.123', '-100:00:00', null],
+    year: [2026, '1999', null],
+    "enum('2', '1', 'a')": ['2', '1', 'a', 1, 2, null],
+    "set('a', 'b', 'c')": ['a', 'a,c', '', 3, null],
+    json: ['{"a":1}', '[1,2.50,"x"]', '"é"', '1', 'null', null],
+    'binary(3)': [buffer(255, 1), buffer(1, 2, 3), 'ab', null],
+    blob: [buffer(255, 1), buffer(), 'aé', null],
+    'bit(8)': [1, 255, true, null],
+    'varchar(40) character set latin1': ['é', 'a', 1.5, null],
+    'varchar(40) character set utf8mb4 collate utf8mb4_bin': ['A', 'a', '😀', null],
+  },
+  postgres: {
+    bigint: [...BIG, 5, null],
+    'numeric(10, 2)': [0.1, '12.34', 10, null],
+    real: [0.1, 1.2345678, '0.3', null],
+    'double precision': [0.1, 0.30000000000000004, '0.1', 1e300, null],
+    date: ['2026-01-02', null],
+    timestamptz: [DATE, '2026-01-02 11:12:13.123456+00', null],
+    timestamp: ['2026-01-02 11:12:13.123456', null],
+    json: ['{"a": 1}', '[1,2.50,"x"]', null],
+    jsonb: ['{"a":1}', '1', 'null', null],
+    bytea: [buffer(255, 1), buffer(), null],
+    uuid: ['00000000-0000-4000-8000-000000000001', null],
+    'integer[]': [[1, 2], [], null],
+  },
+  sqlite: {
+    float: [0.1, 1, '1.5', 'x', null],
+    datetime: ['2026-01-01 10:00:00', 1767261600123, null],
+    blob: [buffer(255, 1), 'a', 1, null],
+  },
+};
+
+module.exports = (session) => {
+  describe('patchMany() with ids and values of every type', function () {
+    this.timeout(120000);
+
+    const { knex } = session;
+    const dialect = session.isMySql() ? 'mysql' : session.isPostgres() ? 'postgres' : 'sqlite';
+    // The rows of `patch()` and of `patchMany()`.
+    const TABLES = ['pmt_one', 'pmt_many'];
+    const [One, Many] = TABLES.map((tableName) =>
+      Object.assign(class Row extends Model {}, { tableName }).bindKnex(knex),
+    );
+
+    const drop = async () => {
+      for (const table of TABLES) {
+        await knex.schema.dropTableIfExists(table);
+      }
+    };
+
+    const create = async (idType, valueType) => {
+      await drop();
+
+      for (const table of TABLES) {
+        await knex.schema.createTable(table, (builder) => {
+          builder.specificType('id', idType).notNullable().primary();
+          builder.specificType('item_value', valueType);
+          builder.string('name', 40);
+        });
+      }
+    };
+
+    // The rows as text that has all of each value.
+    const rowsOf = async (table, valueType) => {
+      const text = {
+        mysql: /^(float|bit)/.test(valueType)
+          ? 'item_value + 0e0'
+          : /^(binary|blob)/.test(valueType)
+            ? 'hex(item_value)'
+            : 'cast(item_value as char)',
+        postgres: 'item_value::text',
+        sqlite: 'quote(item_value)',
+      };
+      const rows = await knex(table)
+        .select('name', knex.raw(`${text[dialect]} as value_text`))
+        .orderBy('name');
+      return rows.map((row) => `${row.name}: ${row.value_text}`);
+    };
+
+    const show = (value) =>
+      Buffer.isBuffer(value) ? `0x${value.toString('hex')}` : `${typeof value} ${String(value)}`;
+
+    after(drop);
+
+    for (const [type, ids] of Object.entries({ ...IDS.all, ...IDS[dialect] })) {
+      it(`ids: ${type}`, async () => {
+        await create(type.replace(/, as .*/, ''), 'integer');
+
+        for (const table of TABLES) {
+          for (const [i, id] of ids.entries()) {
+            await knex(table).insert({ id, item_value: 0, name: `row ${i}` });
+          }
+        }
+
+        const rows = ids.map((id, i) => ({ id, item_value: i + 1 }));
+
+        for (const { id, item_value } of rows) {
+          expect(await One.query().findById(id).patch({ item_value })).to.equal(1);
+        }
+
+        const count = await Many.query().patchMany(rows);
+        expect(await rowsOf('pmt_many', 'integer')).to.eql(await rowsOf('pmt_one', 'integer'));
+        expect(count).to.equal(ids.length);
+      });
+    }
+
+    for (const [type, values] of Object.entries({ ...VALUES.all, ...VALUES[dialect] })) {
+      it(`values: ${type}`, async () => {
+        await create('integer', type);
+
+        // The values that the database stores: `patch()` fails with the others.
+        const stored = [];
+        await knex('pmt_one').insert({ id: 0, name: 'probe' });
+
+        for (const item_value of values) {
+          await One.query()
+            .findById(0)
+            .patch({ item_value })
+            .then(
+              () => stored.push(item_value),
+              () => undefined,
+            );
+        }
+
+        expect(stored.length).to.be.greaterThan(1);
+        const value = fc.constantFrom(...stored);
+
+        await fc.assert(
+          fc.asyncProperty(
+            fc.array(
+              // A row without `to` leaves the column out.
+              fc.record({ from: value, to: value }, { requiredKeys: ['from'] }),
+              { minLength: 1, maxLength: 5 },
+            ),
+            async (changes) => {
+              for (const table of TABLES) {
+                await knex(table).delete();
+
+                for (const [id, { from }] of changes.entries()) {
+                  await knex(table).insert({ id, item_value: from });
+                }
+              }
+
+              const rows = changes.map(({ to }, id) => ({
+                id,
+                name: `row ${id}`,
+                ...(to !== undefined && { item_value: to }),
+              }));
+
+              for (const { id, ...patch } of rows) {
+                await One.query().findById(id).patch(patch);
+              }
+
+              const error = await Many.query()
+                .patchMany(rows)
+                .then(
+                  () => null,
+                  (err) => err.message.slice(-300),
+                );
+              const result = {
+                changes: changes.map(({ from, to }) => `${show(from)} to ${show(to)}`),
+                error,
+                rows: await rowsOf('pmt_many', type),
+              };
+
+              expect(result).to.eql({
+                ...result,
+                error: null,
+                rows: await rowsOf('pmt_one', type),
+              });
+            },
+          ),
+          { numRuns: 40 },
+        );
+      });
+    }
+  });
+};
