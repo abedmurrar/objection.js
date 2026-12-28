@@ -115,19 +115,30 @@ function clearFilters(builder: QueryBuilder): void {
 //   )
 //
 // A write with joins does the same when MySQL reads its table before the others.
+//
+// MariaDB takes the subquery as it is and reads the rows first, but not for the
+// values of an update with an order or a limit.
 function pickRowsOfOwnTable(builder: QueryBuilder, summary: WriteSummary): boolean {
+  const isMySqlServer = rejectsSameTableSubqueries(builder.unsafeKnex());
+
+  if (!isMySqlServer && !builder.has(OrderAndRangeSelector)) {
+    return false;
+  }
+
   const modelClass = builder.modelClass();
   const tableName = builder.tableName();
   const update = builder.findOperation(UpdateOperation);
   const values = update === null ? [] : update.sqlValues();
   const valuesReadTable = valueReadsTable(values, tableName);
 
-  if (
-    // Without an id, the rows can't be picked.
-    modelClass.getIdColumn() === null ||
-    !(valuesReadTable || conditionsReadTable(builder, tableName)) ||
-    (!valuesReadTable && builder.has((op: Operation) => op.hasConditionsInSubquery))
-  ) {
+  const readsTable =
+    valuesReadTable ||
+    (isMySqlServer &&
+      conditionsReadTable(builder, tableName) &&
+      !builder.has((op: Operation) => op.hasConditionsInSubquery));
+
+  // Without an id, the rows can't be picked.
+  if (!readsTable || modelClass.getIdColumn() === null) {
     return false;
   }
 
@@ -241,7 +252,7 @@ function filterJoinedWrite(builder: QueryBuilder): void {
   const knex = builder.unsafeKnex();
   const summary = builder.operationsSummary() as WriteSummary;
 
-  if (rejectsSameTableSubqueries(knex) && pickRowsOfOwnTable(builder, summary)) {
+  if (isMySql(knex) && pickRowsOfOwnTable(builder, summary)) {
     return;
   }
 

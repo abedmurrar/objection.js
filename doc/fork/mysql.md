@@ -246,7 +246,7 @@ set `people`.`score` = `objection_picked_rows`.`value0`
 
 - The model needs an [idColumn](/api/model/static-properties.md#static-idcolumn). Without one, the write is as before: only use subqueries that don't read the columns of the changed row.
 - A SQL value of [patchMany()](/api/query-builder/mutate-methods.md#patchmany) that reads the table is still read for each row, after the rows before it changed.
-- MariaDB takes these subqueries as they are, and reads the rows before it changes them.
+- MariaDB takes these subqueries as they are, and reads the rows before it changes them, except for the values of an update with an `orderBy()` or a `limit()`. Such an update joins the picked rows there too.
 
 ## Batch inserts
 
