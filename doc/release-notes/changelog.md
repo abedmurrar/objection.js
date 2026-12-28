@@ -23,6 +23,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - Postgres: [merge()](/api/query-builder/mutate-methods.md#merge) takes [field expressions](/api/types/#type-fieldexpression), like `insert(movie).onConflict('id').merge({ 'metadata:boxOffice': 98000000 })`, as on the other databases. It failed with "column reference is ambiguous"
 - A patch of several items of a JSON array keeps them all when some are values and some are SQL, like `patch({ 'metadata:genres[0]': ref('mainGenre'), 'metadata:genres[1]': 'drama' })` of an empty array. The values were written before the SQL ones, so `'drama'` became the first item and was then replaced. A field inside another one that the same patch sets is written after it too
 - SQLite: a patch that copies a JSON field to another one, like `patch({ 'metadata:inCinemas': ref('metadata:isReleased') })`, copies `true` and `false`. They became `1` and `0`
+- **MySQL and MariaDB: a query with a `limit()` can be the subquery of [whereIn()](/api/query-builder/find-methods.md#wherein)**, `whereInComposite()` and the like, and the owners of [relatedQuery()](/api/model/static-methods.md#static-relatedquery), like `Person.relatedQuery('pets').for(Person.query().orderBy('id').limit(10))`. It failed with "This version of MySQL doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'". The subquery is written as a derived table, where they have a limit
+- `insert()` through a has-many relation whose owner isn't a model, like `Person.relatedQuery('pets').for(query).insert(pet)`, returned the pet with a query builder as its `ownerId`. The key is left out now when only the database knows it. [insertAndFetch()](/api/query-builder/mutate-methods.md#insertandfetch) returns it
 
 ### Performance
 
