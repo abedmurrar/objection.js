@@ -1330,7 +1330,8 @@ declare namespace Objection {
    *
    * - `$relation`: the relation, when the key is an alias,
    * - `$modify`: modifiers, by name or as functions, or an array of them,
-   * - `$recursive`: `true` to load the relation recursively, or the depth,
+   * - `$recursive`: `true` to load the relation recursively, or the depth. The
+   *   other relations of the node are loaded on each level,
    * - `$allRecursive`: `true` to load all relations recursively.
    *
    * The functions of `$modify` get the query builder of the related model.

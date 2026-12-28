@@ -72,6 +72,8 @@ declare const anyExpression: RelationExpression<Person>;
   Person.query().withGraphFetched('[pets as animals.toys, mom as mother]');
   Person.query().withGraphFetched('mom.^');
   Person.query().withGraphFetched('mom.^3');
+  Person.query().withGraphFetched('mom.^.pets.toys');
+  Person.query().withGraphFetched('[children.^2.[pets, mom as mother], pets]');
   Person.query().withGraphFetched('children.*');
   Person.query().withGraphFetched('*');
   Person.query().withGraphFetched(`[

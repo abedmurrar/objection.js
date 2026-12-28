@@ -58,8 +58,15 @@ describe('random expressions of requests against allowGraph()', function () {
   });
 
   // A node is `{ relation, alias, levels, all, children }`: `levels` is the
-  // number of levels of `^`, Infinity without a number and 0 without `^`.
+  // number of levels of `^`, Infinity without a number and 0 without `^`. Each
+  // of the levels has the children.
   const nodeName = (node) => node.alias || node.relation;
+
+  // A recursive node can't have a child with its own name.
+  const withoutItself = (node) =>
+    node.levels === 0
+      ? node
+      : { ...node, children: node.children.filter((it) => nodeName(it) !== nodeName(node)) };
 
   const { nodes: nodesArb } = fc.letrec((tie) => ({
     nodes: fc.uniqueArray(tie('node'), { minLength: 1, maxLength: 2, selector: nodeName }),
@@ -76,24 +83,20 @@ describe('random expressions of requests against allowGraph()', function () {
           fc.constantFrom({ all: true }, { levels: Infinity }),
           fc.integer({ min: 1, max: 3 }).map((levels) => ({ levels })),
           tie('nodes').map((children) => ({ children })),
+          fc.record({ levels: fc.constantFrom(1, 2, 3, Infinity), children: tie('nodes') }),
         ),
       })
-      .map(({ relation, alias, below }) => ({
-        relation,
-        alias,
-        levels: 0,
-        all: false,
-        children: [],
-        ...below,
-      })),
+      .map(({ relation, alias, below }) =>
+        withoutItself({ relation, alias, levels: 0, all: false, children: [], ...below }),
+      ),
   }));
 
   function toText(nodes) {
     const texts = nodes.map((node) => {
-      const name = node.alias ? `${node.relation} as ${node.alias}` : node.relation;
+      let name = node.alias ? `${node.relation} as ${node.alias}` : node.relation;
 
       if (node.all) return `${name}.*`;
-      if (node.levels > 0) return `${name}.^${node.levels === Infinity ? '' : node.levels}`;
+      if (node.levels > 0) name += `.^${node.levels === Infinity ? '' : node.levels}`;
       return node.children.length > 0 ? `${name}.${toText(node.children)}` : name;
     });
 
@@ -114,6 +117,23 @@ describe('random expressions of requests against allowGraph()', function () {
     );
   }
 
+  // Each recursive relation has another `$name`, so that a child with the name of
+  // the relation isn't an error, and its last level loads one level more.
+  function toRenamedObject(nodes) {
+    return Object.fromEntries(
+      Object.entries(toObject(nodes)).map(([key, node], i) => {
+        const children = toRenamedObject(nodes[i].children);
+
+        return [
+          key,
+          node.$recursive === 0
+            ? { ...node, ...children }
+            : { ...node, ...children, $name: 'z', [node.$relation]: true },
+        ];
+      }),
+    );
+  }
+
   // Whether `nodes` allow loading the relations of `path`, one below another.
   function allows(nodes, path) {
     if (path.length === 0) {
@@ -125,10 +145,8 @@ describe('random expressions of requests against allowGraph()', function () {
 
       if (node.relation !== path[0]) return false;
       if (node.all) return true;
-      if (node.levels > 0) {
-        return path.length <= node.levels && below.every((it) => it === node.relation);
-      }
-      return allows(node.children, below);
+      if (allows(node.children, below)) return true;
+      return node.levels > 1 && allows([{ ...node, levels: node.levels - 1 }], below);
     });
   }
 
@@ -147,9 +165,15 @@ describe('random expressions of requests against allowGraph()', function () {
         case 2:
           return { ...leaf, all: true };
         case 3:
-          return { ...leaf, levels: node.levels + 1 };
+          return withoutItself({ ...node, levels: node.levels + 1, all: false });
         case 4:
           return { ...node, relation: node.relation === 'a' ? 'b' : 'a' };
+        case 5: {
+          // Another relation inside.
+          const other = { ...leaf, relation: node.relation === 'a' ? 'b' : 'a', alias: null };
+          const children = node.children.filter((it) => nodeName(it) !== other.relation);
+          return withoutItself({ ...node, all: false, children: [...children, other] });
+        }
         default:
           return { ...node, children: changed(node.children, choices) };
       }
@@ -184,6 +208,8 @@ describe('random expressions of requests against allowGraph()', function () {
   const caseArb = nodesArb.chain((allowed) =>
     fc.record({
       allowed: fc.constant(allowed),
+      // Of a second `allowGraph()`, which adds to the first one.
+      alsoAllowed: fc.option(nodesArb, { freq: 1 }),
       allowedFormat: formatArb,
       request: fc.oneof(
         {
@@ -196,6 +222,7 @@ describe('random expressions of requests against allowGraph()', function () {
           weight: 2,
           arbitrary: fc.tuple(nodesArb, formatArb).map(([nodes, format]) => format(nodes)),
         },
+        { weight: 1, arbitrary: fc.constant(toRenamedObject(allowed)) },
         { weight: 2, arbitrary: jsonArb },
         { weight: 1, arbitrary: tokensArb },
       ),
@@ -207,12 +234,18 @@ describe('random expressions of requests against allowGraph()', function () {
     let rejectedCount = 0;
 
     await fc.assert(
-      fc.asyncProperty(caseArb, async ({ allowed, allowedFormat, request }) => {
+      fc.asyncProperty(caseArb, async ({ allowed, alsoAllowed, allowedFormat, request }) => {
         queries = [];
         let error = null;
 
         try {
-          await Node.query().allowGraph(allowedFormat(allowed)).withGraphFetched(request);
+          const query = Node.query().allowGraph(allowedFormat(allowed));
+
+          if (alsoAllowed !== null) {
+            query.allowGraph(allowedFormat(alsoAllowed));
+          }
+
+          await query.withGraphFetched(request);
         } catch (err) {
           error = err;
         }
@@ -230,8 +263,9 @@ describe('random expressions of requests against allowGraph()', function () {
         );
 
         for (const path of loaded) {
-          if (!allows(allowed, path)) {
-            throw new Error(`loaded ${path.join('.')}, but only ${toText(allowed)} is allowed`);
+          if (!allows(allowed, path) && !allows(alsoAllowed ?? [], path)) {
+            const texts = [allowed, alsoAllowed ?? []].map(toText);
+            throw new Error(`loaded ${path.join('.')}, but only ${texts.join(' and ')} is allowed`);
           }
         }
 

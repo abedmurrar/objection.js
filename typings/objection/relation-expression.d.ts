@@ -169,7 +169,12 @@ type ParseSub<
     : never
   : Tokens extends ['.', infer Sub extends string, ...infer Rest extends string[]]
     ? Sub extends '^' | `^${number}`
-      ? [Prop, Node<Rel, Mods, {}, true>, Rest]
+      ? // `name.^.[a, b]`: the relations inside each level.
+        ParseSub<Prop, Rel, Mods, Rest> extends infer Level
+        ? Level extends [string, infer LevelNode extends GraphNode, infer After extends string[]]
+          ? [Prop, Node<Rel, Mods, LevelNode['children'], true>, After]
+          : Level
+        : never
       : Sub extends '*'
         ? [Prop, Node<Rel, Mods, {}, false, true>, Rest]
         : ParseExpression<[Sub, ...Rest]> extends infer Expr

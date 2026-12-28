@@ -853,6 +853,26 @@ console.log(
 
 :::
 
+Fetch another relation on each level of the recursion:
+
+::: code-group
+
+```js [String]
+const people = await Person.query().withGraphFetched('mentees.^.actedIn');
+
+console.log(people[0].mentees[0].mentees[0].actedIn[0].title);
+```
+
+```js [Object]
+const people = await Person.query().withGraphFetched({
+  mentees: { $recursive: true, actedIn: true },
+});
+
+console.log(people[0].mentees[0].mentees[0].actedIn[0].title);
+```
+
+:::
+
 Limit recursion to 3 levels:
 
 ::: code-group

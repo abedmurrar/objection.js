@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- **A recursive relation can load others on each of its levels**, like the movies of everyone in a tree of mentees, or the author of each comment in a thread: `Person.query().withGraphFetched('mentees.^.actedIn')`, or `{ mentees: { $recursive: true, actedIn: true } }`. Such relations were left out without an error. [allowGraph()](/api/query-builder/eager-methods.md#allowgraph) checks them on each level, and rejects a request with relations inside the recursive one that aren't allowed. See [Trees and hierarchies](/recipes/trees-and-hierarchies.md#the-tree-as-nested-objects)
+
 ### Fixes
 
 - **MySQL and SQLite: a value of [patchMany()](/api/query-builder/mutate-methods.md#patchmany) or [updateMany()](/api/query-builder/mutate-methods.md#updatemany) that reads their own table is read before the write.** A row like `{ id: 3, score: Person.relatedQuery('children').max('score') }` could get the new score of a child that the same call had changed. See [Writes that read their own table](/fork/mysql.md#writes-that-read-their-own-table)

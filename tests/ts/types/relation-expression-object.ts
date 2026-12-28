@@ -107,6 +107,7 @@ declare const withPets: boolean;
   // condition.
   Person.query().withGraphFetched({ pets: withPets, mom: false, children: undefined });
   Person.query().withGraphFetched({ mom: { $recursive: true }, children: { $recursive: 2 } });
+  Person.query().withGraphFetched({ children: { $recursive: true, pets: { toys: true } } });
   Person.query().withGraphFetched({ $allRecursive: true });
   Person.query().withGraphFetched({ children: { $allRecursive: true } });
 

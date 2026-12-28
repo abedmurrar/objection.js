@@ -84,7 +84,7 @@ Nothing now.
 
 ## Features
 
-Features 1 to 17 shipped; see the changelog.
+Features 1 to 18 shipped; see the changelog.
 
 Looked at on 2026-12-25 and left out, so they aren't looked at again:
 
