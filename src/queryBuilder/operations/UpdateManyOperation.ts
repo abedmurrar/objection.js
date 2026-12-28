@@ -7,8 +7,11 @@ import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { withWhereScope } from '../whereScopes';
 import { callStaticBeforeHook, callStaticAfterHook } from '../StaticHookArguments';
 import { after, afterReturn, mapAfterAllReturn } from '../../utils/promiseUtils';
-import { isKnexRaw, maxBoundValues } from '../../utils/knexUtils';
+import { isKnexRaw, isMySql, maxBoundValues } from '../../utils/knexUtils';
 import { removeOverriddenValues } from '../../model/modelQueryProps';
+import { valuesKey } from '../../model/modelValues';
+import { FloatSql, NoNumberColumns, readNumberColumns } from './numberColumns';
+import type { NumberColumns } from './numberColumns';
 import { ValidationErrorType } from '../../model/ValidationError';
 import type { KnexBuilder, Model, OperationOptions, QueryBuilder, RawBinding } from './types';
 
@@ -52,6 +55,8 @@ class UpdateManyOperation extends UpdateOperation {
   // The rows of the batch that is being written, while the query runs.
   declare batch: UpdateRow[] | null;
   declare batches: UpdateRow[][] | null;
+  // The `float` columns whose own values need more digits, see `onBefore3()`.
+  declare numberColumns: NumberColumns;
 
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
@@ -61,6 +66,7 @@ class UpdateManyOperation extends UpdateOperation {
     this.rows = null;
     this.batch = null;
     this.batches = null;
+    this.numberColumns = NoNumberColumns;
   }
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
@@ -88,7 +94,7 @@ class UpdateManyOperation extends UpdateOperation {
   assertIds(builder: QueryBuilder): void {
     const modelClass = builder.modelClass();
     const idProps = modelClass.getIdPropertyArray();
-    const seen = new Map<string, number>();
+    const seen = new Map<string | number, number>();
 
     for (let i = 0; i < this.models.length; ++i) {
       const model = this.models[i];
@@ -102,7 +108,7 @@ class UpdateManyOperation extends UpdateOperation {
         );
       }
 
-      const key = idProps.map((prop) => String(model[prop])).join('\u0000');
+      const key = valuesKey(idProps.map((prop) => model[prop]));
       const first = seen.get(key);
 
       if (first !== undefined) {
@@ -136,13 +142,25 @@ class UpdateManyOperation extends UpdateOperation {
     return afterReturn(removed, result);
   }
 
-  onBefore3(builder: QueryBuilder): void {
+  // Only returns a promise when it asks the database.
+  onBefore3(builder: QueryBuilder): void | PromiseLike<void> {
     this.rows = this.rowsToWrite(builder);
 
     if (this.rows.length === 0) {
       // Resolve the query if there is nothing to update, like `patch({})`.
       this.hasNothingToUpdate = !builder.isExplicitlyResolvedOrRejected();
       builder.resolve(0);
+    }
+
+    // Next to a string, the `case` of a column has strings only on MySQL and
+    // MariaDB, and they write a `float` with six digits: the value of a row that
+    // doesn't set the column, too.
+    if (isMySql(builder.knex())) {
+      const numberColumns = readNumberColumns(builder, columnsNextToNumberTexts(this.rows));
+
+      return after(numberColumns, (columns) => {
+        this.numberColumns = columns;
+      });
     }
   }
 
@@ -167,12 +185,16 @@ class UpdateManyOperation extends UpdateOperation {
     const knex = builder.knex();
     const idColumns = builder.modelClass().getIdColumnArray();
     const update: Record<string, unknown> = {};
+    // MySQL and MariaDB compare a number column and a string as doubles, which
+    // takes neighbours from 2^53 on for the same.
+    const hasLargeIds = isMySql(knex) && rows.some((row) => row.id.some(isLargeIntegerText));
+    const isSimpleCase = idColumns.length === 1 && !hasLargeIds;
 
     for (const column of columnsOf(rows)) {
       const sql: string[] = [];
       const bindings: unknown[] = [];
 
-      if (idColumns.length === 1) {
+      if (isSimpleCase) {
         sql.push('case ??');
         bindings.push(idColumns[0]);
       } else {
@@ -184,21 +206,32 @@ class UpdateManyOperation extends UpdateOperation {
           continue;
         }
 
-        if (idColumns.length === 1) {
+        if (isSimpleCase) {
           sql.push('when ? then ?');
           bindings.push(row.id[0], row.values[column]);
         } else {
-          sql.push(`when ${idColumns.map(() => '?? = ?').join(' and ')} then ?`);
+          const conditions: string[] = [];
 
           for (let i = 0; i < idColumns.length; ++i) {
-            bindings.push(idColumns[i], row.id[i]);
+            const id = row.id[i];
+
+            // The number is exact for a number column, and the string for a
+            // text column.
+            if (hasLargeIds && isLargeIntegerText(id)) {
+              conditions.push('?? = ?');
+              bindings.push(idColumns[i], BigInt(id));
+            }
+
+            conditions.push('?? = ?');
+            bindings.push(idColumns[i], id);
           }
 
+          sql.push(`when ${conditions.join(' and ')} then ?`);
           bindings.push(row.values[column]);
         }
       }
 
-      sql.push('else ?? end');
+      sql.push(`else ${this.numberColumns.get(column) === FloatSql ? FloatSql : '??'} end`);
       bindings.push(column);
       update[column] = knex.raw(sql.join(' '), bindings as RawBinding[]);
     }
@@ -336,6 +369,34 @@ function idsOperation(updateOperation: UpdateManyOperation): UpdateManyIdsOperat
   const op = new UpdateManyIdsOperation('whereInComposite');
   op.updateOperation = updateOperation;
   return op;
+}
+
+// An integer from 2^53 on as text, as the drivers return them. MySQL has no
+// integers of more digits than a `decimal` has, 65.
+function isLargeIntegerText(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length >= 16 &&
+    value.length <= 65 &&
+    /^-?[0-9]+$/.test(value) &&
+    !Number.isSafeInteger(Number(value))
+  );
+}
+
+// The columns that some of the rows set to a number in a string, and others
+// don't set.
+function columnsNextToNumberTexts(rows: UpdateRow[]): { column: string; name: string }[] {
+  return Array.from(columnsOf(rows))
+    .filter(
+      (column) =>
+        rows.some((row) => isNumberText(row.values[column])) &&
+        rows.some((row) => !Object.hasOwn(row.values, column)),
+    )
+    .map((column) => ({ column, name: column }));
+}
+
+function isNumberText(value: unknown): boolean {
+  return typeof value === 'string' && value.trim() !== '' && !Number.isNaN(Number(value));
 }
 
 // The columns that the rows set, in the order they first appear.
