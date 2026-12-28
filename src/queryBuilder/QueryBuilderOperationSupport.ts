@@ -50,7 +50,7 @@ const SelectSelector =
 const OrderBySelector = /orderBy/;
 // The `joinRelated()` family are operations named `joinRelation`,
 // `leftJoinRelation`, and so on.
-const JoinSelector = /(join|joinRaw|joinRelation)$/i;
+const JoinSelector = /(join|joinRaw|joinRelation|joinLateral)$/i;
 const FromSelector = /^(from|fromRaw|into|table)$/;
 const HavingSelector = /^(having|orHaving|andHaving)/;
 const GroupBySelector = /^groupBy/;

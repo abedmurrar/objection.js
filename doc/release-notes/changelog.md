@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- **A condition that a [filter](/recipes/named-filters.md) or an `onBuild` hook of the [query context](/api/query-builder/other-methods.md#context) only adds to writes applies to every write.** On Postgres and SQLite, `patch()`, `update()` and `delete()` left it out without an error when they had a join (since 4.9.2), or a `limit()` or an `offset()` (since 5.1.0). With a filter like `(query, userId) => query.isFind() || query.where('ownerId', userId)`, which lets everyone read a row and only its owner change it, such a write changed the rows of others. Conditions that also apply to finds, like a tenant filter, weren't affected. On MySQL and MariaDB the condition applied, but the limit picked from the rows without it, so too few were written. [asFindQuery()](/guide/hooks.md#static-query-hooks) left it out on every database, and returned rows that the write doesn't change.
+
 ### Fixes
 
 - [unrelate()](/api/query-builder/mutate-methods.md#unrelate) respects `orderBy()`, `limit()` and `offset()`, as `patch()` and `delete()` do. It left them out without an error, so `person.$relatedQuery('directed').unrelate().orderBy('releaseDate').limit(1)` unrelated every movie of the person.
@@ -26,6 +30,9 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - **MySQL and MariaDB: a query with a `limit()` can be the subquery of [whereIn()](/api/query-builder/find-methods.md#wherein)**, `whereInComposite()`, `ref('id').in()` and the like, and the owners of [relatedQuery()](/api/model/static-methods.md#static-relatedquery), like `Person.relatedQuery('pets').for(Person.query().orderBy('id').limit(10))`. It failed with "This version of MySQL doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'". The subquery is written as a derived table, where they have a limit
 - `insert()` through a has-many relation whose owner isn't a model, like `Person.relatedQuery('pets').for(query).insert(pet)`, returned the pet with a query builder as its `ownerId`. The key is left out now when only the database knows it. [insertAndFetch()](/api/query-builder/mutate-methods.md#insertandfetch) returns it
 - Postgres and SQLite: `insert()` of several rows with `onConflict()` takes a SQL value as the key, like a `raw()` or a subquery, when some of the rows are ignored. So does `relate()` of a many-to-many relation whose owner is a query. The rows were written, and then the query threw "Converting circular structure to JSON"
+- `unrelate()` of a belongs-to-one relation works with [filters()](/api/query-builder/other-methods.md#filters), like `Movie.relatedQuery('director').for(1).filters({ tenant: 7 }).unrelate()`. It failed with an unknown column when the related model declares the filter
+- `patch()` of a many-to-many relation that sets a column of the join table works with `filters()`, or a plugin like [soft delete](/recipes/soft-deletes.md), when it has a `limit()`. It failed with an unknown column
+- MySQL: a `patch()` or `delete()` can join a subquery of its own table, like `Person.query().patch({ ... }).join(Person.query().as('mentor'), ...)`, or `joinRelated('mentor')` with a filter. It lost the name of the subquery, and failed with a syntax error
 
 ### Performance
 

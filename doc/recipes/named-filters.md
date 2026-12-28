@@ -179,6 +179,49 @@ assert.strictEqual(patched, 1);
 assert.strictEqual(deleted, 0);
 -->
 
+A filter can leave the finds alone, so that everyone can read a row and only its studio can change it. `query.isFind()` tells them apart:
+
+<!-- doc-test: skip: the run marker below adds the filter to the example schema's class -->
+
+```js
+class Movie extends Model {
+  static filters = {
+    ownWrites: (query, studioId) => {
+      if (!query.isFind()) {
+        query.where(`${query.tableRef()}.studioId`, studioId);
+      }
+    },
+  };
+}
+```
+
+<!-- doc-test: run
+Movie.filters.ownWrites = (query, studioId) => {
+  if (!query.isFind()) {
+    query.where(`${query.tableRef()}.studioId`, studioId);
+  }
+};
+-->
+
+```js
+const readable = await Movie.query().filters({ ownWrites: 1 });
+console.log(readable.length); // 3
+
+const written = await Movie.query()
+  .filters({ ownWrites: 1 })
+  .patch({ runtimeMinutes: 131 })
+  .orderBy('id', 'desc')
+  .limit(3);
+console.log(written); // 1
+```
+
+<!-- doc-test: run
+assert.strictEqual(readable.length, 3);
+assert.strictEqual(written, 1);
+-->
+
+Use 5.19.6 or newer for such a filter. Before, a write with a limit or a join could leave its condition out, see the [changelog](/release-notes/changelog.md).
+
 [upsertGraph()](/recipes/syncing-a-relation.md) reads the current graph and changes it with the filters on, so it can't see, change or delete the rows of another studio. Without the filter, this would delete Northern Lights, which Ada directed too:
 
 ::: code-group

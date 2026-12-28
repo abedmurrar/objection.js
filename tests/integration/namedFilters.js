@@ -461,13 +461,29 @@ module.exports = (session) => {
         static filters = { writes };
       }
 
+      // Like a plugin.
+      class HookedQueryBuilder extends Model.QueryBuilder {
+        constructor(...args) {
+          super(...args);
+          this.onBuild((query) => void writes(query, 'acme'));
+        }
+      }
+
+      class PluginPerson extends Person {
+        static QueryBuilder = HookedQueryBuilder;
+      }
+
       const people = {
-        filter: () => WritablePerson.query(knex).filters({ writes: 'acme' }),
-        'context hook': () =>
-          Person.query().context({ onBuild: (query) => void writes(query, 'acme') }),
+        filter: [WritablePerson, (query) => query.filters({ writes: 'acme' })],
+        'context hook': [
+          Person,
+          (query) => query.context({ onBuild: (query) => void writes(query, 'acme') }),
+        ],
+        'query builder hook': [PluginPerson, (query) => query],
       };
 
-      for (const [name, query] of Object.entries(people)) {
+      for (const [name, [modelClass, prepare]] of Object.entries(people)) {
+        const query = () => prepare(modelClass.query(knex));
         const patched = async () => ids(await knex('nf_people').where('name', 'New'));
 
         it(`${name}: a write with a limit`, async () => {
@@ -489,7 +505,6 @@ module.exports = (session) => {
 
         it(`${name}: asFindQuery() finds the rows of the write`, async () => {
           let found;
-          const modelClass = query().modelClass();
 
           class HookedPerson extends modelClass {
             static async beforeUpdate({ asFindQuery }) {
@@ -497,10 +512,7 @@ module.exports = (session) => {
             }
           }
 
-          const patch = HookedPerson.query(knex).patch({ name: 'New' });
-          await (name === 'filter'
-            ? patch.filters({ writes: 'acme' })
-            : patch.context({ onBuild: (query) => void writes(query, 'acme') }));
+          await prepare(HookedPerson.query(knex)).patch({ name: 'New' });
 
           expect(found).to.eql([1, 2]);
           expect(await patched()).to.eql([1, 2]);

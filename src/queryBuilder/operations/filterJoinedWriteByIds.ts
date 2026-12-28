@@ -1,6 +1,7 @@
 import { withWhereScope } from '../whereScopes';
 import { isMySql, isSqlite } from '../../utils/knexUtils';
 import type { QueryBuilder } from './types';
+import type { QueryBuilderOperation as Operation } from './QueryBuilderOperation';
 import { UpdateOperation } from './UpdateOperation';
 
 interface BuilderClass {
@@ -39,16 +40,19 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   }
 
   const idProp = modelClass.getIdRelationProperty();
+  // The hooks of the context run for the subquery again. It gets the conditions
+  // that they added here all the same, as it's a find: a hook that only adds them
+  // to writes doesn't add them there.
   const subquery = modelClass
     .query()
     .childQueryOf(builder)
     .copyFrom(builder, builderClass.WhereSelector);
-  copyClauses(subquery, builder, builderClass.JoinSelector);
+  copyJoins(subquery, builder);
 
   if (withRange) {
     // With joins, the limit counts the joined rows, like that of a select with
     // the same joins.
-    copyClauses(subquery, builder, OrderAndRangeSelector);
+    subquery.copyFrom(builder, OrderAndRangeSelector);
     builder.clear(OrderAndRangeSelector);
   }
 
@@ -74,42 +78,49 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   withWhereScope(builder, () => builder.whereInComposite(idProp.refs(builder), subquery));
 }
 
-// Selects the operations of `builder` to copy to a subquery that is built with
-// its context, like a child query. The `onBuild` hooks of the context, like the
-// one of `filters()`, run for the subquery again.
-function notFromContext(builder: QueryBuilder, selector: RegExp) {
+// Whether an `onBuild` hook of the context of `builder`, like the one of
+// `filters()`, added the operation, also inside another one, like the joins of
+// `joinRelated()`.
+function isFromContext(builder: QueryBuilder, op: Operation): boolean {
   const contextOperations = builder._contextOperations;
-
-  return contextOperations === null
-    ? selector
-    : (op: { name: string | null }) =>
-        selector.test(op.name as string) && !contextOperations.has(op as never);
+  return (
+    contextOperations !== null &&
+    (contextOperations.has(op) || op.isAncestorInSet(contextOperations))
+  );
 }
 
-// Copies the joins, or the order and the limit, to a subquery that is built with
-// the context of `builder`. Its `onBuild` hooks run for the subquery again, and a
-// table can't be joined twice. But the subquery is a find: a hook that only adds
-// them to writes doesn't add them there, and they're copied then. Where clauses
-// can be there twice, so all of them are copied.
-function copyClauses(subquery: QueryBuilder, builder: QueryBuilder, selector: RegExp): void {
-  subquery.copyFrom(builder, notFromContext(builder, selector));
+// Selects the operations of `builder` to copy to a subquery that is built with
+// its context, like a child query: the hooks of the context run for it again.
+function notFromContext(builder: QueryBuilder, selector: RegExp) {
+  return builder._contextOperations === null
+    ? selector
+    : (op: Operation) => selector.test(op.name as string) && !isFromContext(builder, op);
+}
 
-  const contextOperations = builder._contextOperations;
-  const isFromContext = (op: { name: string | null }) =>
-    selector.test(op.name as string) && contextOperations!.has(op as never);
+// Copies the joins to a subquery that is built with the context of `builder`.
+// Its hooks run for the subquery again, and a table can't be joined twice. But
+// the subquery is a find: a hook that only adds its joins to writes doesn't add
+// them there, and they're copied then.
+function copyJoins(subquery: QueryBuilder, builder: QueryBuilder): void {
+  const { JoinSelector } = builder.constructor as unknown as BuilderClass;
+  subquery.copyFrom(builder, notFromContext(builder, JoinSelector));
 
-  if (contextOperations === null || !builder.has(isFromContext)) {
+  const isContextJoin = (op: Operation) =>
+    JoinSelector.test(op.name as string) && isFromContext(builder, op);
+
+  if (builder._contextOperations === null || !builder.has(isContextJoin)) {
     return;
   }
 
   // The write removes its own ones after this.
-  const fromContext = builder.modelClass().query().copyFrom(builder, isFromContext);
+  const contextJoins = builder.modelClass().query().copyFrom(builder, isContextJoin);
 
   subquery.onBuild((subquery: QueryBuilder) => {
     const added = subquery._contextOperations;
 
-    if (added === null || ![...added].some((op) => selector.test(op.name as string))) {
-      subquery.copyFrom(fromContext, selector);
+    // `joinRelated()` has its joins later.
+    if (added === null || ![...added].some((op) => /join/i.test(op.name as string))) {
+      subquery.copyFrom(contextJoins, JoinSelector);
     }
   });
 }
@@ -130,7 +141,7 @@ function setJoinedValueQuery(
     .childQueryOf(builder, { fork: true })
     .alias(JOINED_ROW_ALIAS)
     .copyFrom(builder, builderClass.WhereSelector);
-  copyClauses(valueQuery, builder, builderClass.JoinSelector);
+  copyJoins(valueQuery, builder);
 
   valueQuery.whereComposite(idProp.refs(valueQuery), idProp.refs(builder));
 
@@ -142,6 +153,10 @@ function setJoinedValueQuery(
 }
 
 const JOINED_ROW_ALIAS = 'objection_joined_row';
+
+function hasLateralJoin(builder: QueryBuilder, knex: unknown): boolean {
+  return !isMySql(knex) && builder.has(/joinLateral$/i);
+}
 
 // Runs after the `onBuild()` hooks of a write with joins, a limit or an offset.
 // Those of the many-to-many writes have moved their joins, order and limit to
@@ -158,9 +173,10 @@ function filterJoinedWrite(builder: QueryBuilder): void {
 
   if (summary.hasRangeOperation && rangeNeedsIds(builder, isUpdate, isMySql(knex))) {
     filterJoinedWriteByIds(builder, true);
-  } else if (isUpdate ? !isMySql(knex) : isSqlite(knex)) {
+  } else if (isUpdate ? !isMySql(knex) : isSqlite(knex) || hasLateralJoin(builder, knex)) {
     // knex only compiles the joins of updates on MySQL, and those of deletes on
-    // every database but SQLite.
+    // every database but SQLite. On Postgres it writes them as `using`, which
+    // takes no raw SQL like that of a lateral join.
     filterJoinedWriteByIds(builder);
   }
 }
