@@ -268,7 +268,7 @@ Older versions of knex compile some queries differently, so the queries objectio
 
 ## Graph operations run one query at a time on MySQL
 
-**Undone in 4.2.2:** graph writes on MySQL run up to 4 queries at a time again, like on the other databases.
+**Undone in 4.2.2:** graph writes on MySQL run up to 4 queries at a time again, like on the other databases. Since 5.20.1 they run one at a time [in a transaction](./mysql.md#graph-operations-run-4-queries-at-a-time).
 
 From 4.0.0 to 4.2.1, the default [`concurrency`](../api/model/static-properties.md#static-concurrency) of graph writes (`insertGraph()`, `upsertGraph()`, ...) on MySQL was 1, as it is on mssql. Without a transaction, concurrent `upsertGraph()` calls deadlocked. The statements that deadlocked read the join table of a many-to-many relation in a subquery, which locks its rows: the patches of related rows, until 4.1.4, and the deletes of related rows, until 4.2.2. Both now filter the rows by their ids only, since `upsertGraph()` has just fetched them through the relation.
 

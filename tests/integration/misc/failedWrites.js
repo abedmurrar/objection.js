@@ -109,7 +109,7 @@ module.exports = (session) => {
             through: {
               from: `${OWNER_TAGS}.ownerId`,
               to: `${OWNER_TAGS}.tagId`,
-              extra: { note: `${OWNER_TAGS}.name` },
+              extra: { note: 'name' },
               beforeInsert: (model, context) => hook('through', model, context),
             },
             to: `${TAGS}.id`,

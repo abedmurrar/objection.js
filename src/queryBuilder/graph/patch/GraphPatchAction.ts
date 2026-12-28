@@ -121,7 +121,8 @@ class GraphPatchAction extends GraphAction {
     // On MySQL and MariaDB, the rows of two HasOneRelations that took each
     // other's slots at once, on two connections, deadlocked on the locks of
     // the unique key (in one of five swaps). These rows are written one at a
-    // time, next to the others.
+    // time, next to the others. They are one item of `map()` together, which
+    // waits for all that started when one fails.
     const slotNodes = isMySql(builder.unsafeKnex()) ? this.nodes.filter(isSlotNode) : [];
     const otherNodes =
       slotNodes.length === 0 ? this.nodes : this.nodes.filter((node) => !isSlotNode(node));
@@ -130,19 +131,32 @@ class GraphPatchAction extends GraphAction {
       const concurrency = this._getConcurrency(builder, otherNodes);
       const { batches, singleNodes } = this._splitIntoBatches(builder, otherNodes);
 
-      return await Promise.all([
-        promiseUtils.map(
-          [...batches, ...singleNodes],
-          (item: NodeUpdate[] | GraphNode) =>
-            Array.isArray(item)
-              ? this._runForBatch(builder, item)
-              : this._runForNode(builder, item),
-          { concurrency },
-        ),
-        promiseUtils.map(slotNodes, (node: GraphNode) => this._runForNode(builder, node), {
-          concurrency: 1,
-        }),
-      ]);
+      const items: (NodeUpdate[] | GraphNode | (() => PromiseLike<unknown>))[] = [
+        ...batches,
+        ...singleNodes,
+      ];
+
+      if (slotNodes.length !== 0) {
+        items.unshift(() =>
+          promiseUtils.map(slotNodes, (node: GraphNode) => this._runForNode(builder, node), {
+            concurrency: 1,
+          }),
+        );
+      }
+
+      return await promiseUtils.map(
+        items,
+        (item) => {
+          if (typeof item === 'function') {
+            return item();
+          }
+
+          return Array.isArray(item)
+            ? this._runForBatch(builder, item)
+            : this._runForNode(builder, item);
+        },
+        { concurrency },
+      );
     } finally {
       for (const [node, props] of omittedProps) {
         restoreOmitFromDatabaseJson(node.obj, props);

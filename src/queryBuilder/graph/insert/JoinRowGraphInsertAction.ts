@@ -69,13 +69,16 @@ class JoinRowGraphInsertAction extends GraphAction {
     );
   }
 
-  _insertBatch(parentBuilder: QueryBuilder, batch: JoinRow[]): Promise<unknown> {
-    return this._beforeInsert(parentBuilder, batch).then(() => this._insert(parentBuilder, batch));
+  async _insertBatch(parentBuilder: QueryBuilder, batch: JoinRow[]): Promise<unknown> {
+    await this._beforeInsert(parentBuilder, batch);
+    return this._insert(parentBuilder, batch);
   }
 
-  _beforeInsert(parentBuilder: QueryBuilder, batch: JoinRow[]): Promise<unknown[]> {
-    return Promise.all(
-      batch.map(({ node, joinTableObj }) => {
+  // Only returns a promise when a hook does.
+  _beforeInsert(parentBuilder: QueryBuilder, batch: JoinRow[]): unknown {
+    return promiseUtils.mapAfterAllReturn(
+      batch,
+      ({ node, joinTableObj }) => {
         if (node.parentEdge) {
           return (node.parentEdge.relation as ManyToManyRelation).joinTableBeforeInsert(
             joinTableObj,
@@ -84,7 +87,8 @@ class JoinRowGraphInsertAction extends GraphAction {
         } else {
           return null;
         }
-      }),
+      },
+      null,
     );
   }
 

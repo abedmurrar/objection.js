@@ -55,7 +55,18 @@ class GraphAction {
     return null;
   }
 
+  // How many queries that write run at the same time. On MySQL and MariaDB it's one
+  // in a transaction, whatever the model says: a deadlock rolls back the whole
+  // transaction, and the queries that were sent behind the one that failed then run
+  // outside of it. On MySQL, and on newer versions of MariaDB, the `ROLLBACK` after
+  // it doesn't undo them.
   _getConcurrency(builder: QueryBuilder, nodes: GraphNode[]): number {
+    const knex = builder.unsafeKnex();
+
+    if (isMySql(knex) && (knex as { isTransaction?: boolean }).isTransaction) {
+      return 1;
+    }
+
     return GraphAction.getConcurrency(builder, nodes);
   }
 

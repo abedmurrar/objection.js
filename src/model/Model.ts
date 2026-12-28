@@ -2,6 +2,7 @@ import { clone } from './modelClone';
 import { bindKnex } from './modelBindKnex';
 import { validate } from './modelValidate';
 import { getDialect, isMsSql, isPostgres } from '../utils/knexUtils';
+import { rejectAfterAll, waitForAll } from '../utils/promiseUtils';
 import { visitModels } from './modelVisitor';
 import { hasId, getSetId } from './modelId';
 import { toJson, toDatabaseJson } from './modelToJson';
@@ -919,25 +920,27 @@ class Model {
     }
 
     const modelClass = asSingle(models)!.constructor;
-    const promises: unknown[] = [];
+    const promises: Promise<unknown>[] = [];
 
-    visitModels(models, modelClass, (model, _, parent, relation) => {
-      if (!filterConstructor || model instanceof filterConstructor) {
-        const maybePromise = traverser(model, parent, relation && relation.name);
-        promises.push(maybePromise);
-      }
-    });
+    try {
+      visitModels(models, modelClass, (model, _, parent, relation) => {
+        if (!filterConstructor || model instanceof filterConstructor) {
+          const maybePromise = traverser(model, parent, relation && relation.name);
+          promises.push(Promise.resolve(maybePromise));
+        }
+      });
+    } catch (err) {
+      return rejectAfterAll(promises, err);
+    }
 
     // The traversers have all been called above, so a concurrency limit here
     // would limit nothing. Resolves nothing, as the typings say: before 5.0 it
     // resolved what the traversers returned.
-    return Promise.all(promises).then(resolveNothing);
+    return waitForAll(promises, undefined);
   }
 }
 
 type ModelClass = typeof Model;
-
-function resolveNothing(): void {}
 
 Object.defineProperties(Model, {
   isObjectionModelClass: {

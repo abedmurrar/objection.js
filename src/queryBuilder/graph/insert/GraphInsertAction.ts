@@ -321,7 +321,9 @@ class GraphInsertAction extends GraphAction {
       node.userData.inserted = true;
     }
 
-    return this._runRelationBeforeInsertMethods(parentBuilder, nodes).then(async () => {
+    const hooks = Promise.resolve(this._runRelationBeforeInsertMethods(parentBuilder, nodes));
+
+    return hooks.then(async () => {
       // The rows are split by whether they have an id, which the
       // `$beforeInsert()` hooks can set. So on MySQL the hooks run before the
       // split, and not again in the inserts.
@@ -353,18 +355,18 @@ class GraphInsertAction extends GraphAction {
     });
   }
 
-  _runRelationBeforeInsertMethods(
-    parentBuilder: QueryBuilder,
-    nodes: GraphNode[],
-  ): Promise<unknown[]> {
-    return Promise.all(
-      nodes.map((node) => {
+  // Only returns a promise when a hook does.
+  _runRelationBeforeInsertMethods(parentBuilder: QueryBuilder, nodes: GraphNode[]): unknown {
+    return promiseUtils.mapAfterAllReturn(
+      nodes,
+      (node) => {
         if (node.parentEdge) {
           return node.parentEdge.relation.beforeInsert(node.obj, parentBuilder.context());
         } else {
           return null;
         }
-      }),
+      },
+      null,
     );
   }
 }
