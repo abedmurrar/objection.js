@@ -1101,11 +1101,11 @@ describe('QueryBuilder', () => {
     QueryBuilder.forClass(TestModel)
       .where('test', 100)
       .orderBy('order')
-      .range(100, 200)
+      .range(100, 100)
       .then((res) => {
         expect(executedQueries).to.have.length(2);
         expect(executedQueries).to.eql([
-          'select "Model".* from "Model" where "test" = 100 order by "order" asc limit 101 offset 100',
+          'select "Model".* from "Model" where "test" = 100 order by "order" asc limit 1 offset 100',
           'select count(*) as "count" from (select "Model".* from "Model" where "test" = 100) as "temp"',
         ]);
         expect(res.total).to.equal(123);
@@ -1120,11 +1120,11 @@ describe('QueryBuilder', () => {
     QueryBuilder.forClass(TestModel)
       .where('test', 100)
       .orderBy('order')
-      .page(10, 100)
+      .page(1000, 1)
       .then((res) => {
         expect(executedQueries).to.have.length(2);
         expect(executedQueries).to.eql([
-          'select "Model".* from "Model" where "test" = 100 order by "order" asc limit 100 offset 1000',
+          'select "Model".* from "Model" where "test" = 100 order by "order" asc limit 1 offset 1000',
           'select count(*) as "count" from (select "Model".* from "Model" where "test" = 100) as "temp"',
         ]);
         expect(res.total).to.equal(123);

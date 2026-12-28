@@ -116,7 +116,7 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 Planned:
 
 - `[~]` **Optimization 21: the common where clauses in the SQL cache.** `where({ ... })`, `whereIn()`, `whereNull()`, `whereBetween()`, `whereNot()`, a `null` and the `or` variants were built each time. **Size:** medium.
-- `[ ]` **Optimization 22: `page()` and `range()` without a count when the page has the answer.** They count every row with a second query. When a page has fewer rows than it asked for, and at least one or no offset, the total is the offset plus those rows. **Size:** small. **Checked:** `RangeOperation.onAfter3()` always calls `resultSize()`. The rows must be counted before a hook changes them, and a `withGraphJoined()` keeps its count.
+- `[~]` **Optimization 22: `page()` and `range()` without a count when the page has the answer.** They counted the rows with a second query each time. When a page has fewer rows than it asked for, and at least one or no offset, the total is the offset plus those rows. **Size:** small.
 - `[ ]` **Optimization 23: the count of `resultSize()` in the SQL cache.** It wraps the query in `select count(*) from (...)`, which is built each time. Measure first what building it takes on MySQL. **Size:** medium. **Checked:** `resultSize()` builds its query without `buildCachedKnexQuery()`.
 
 Optimization 16, the comparison with the other ORMs in the benchmark workflow, shipped on 2026-12-27.

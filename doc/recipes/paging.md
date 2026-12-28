@@ -12,6 +12,8 @@ console.log(result.results.length); // --> 100
 console.log(result.total); // --> 3341
 ```
 
+They run a second query that counts the rows, unless the page has fewer rows than you asked for: then it's the last page, and the total is known. A list that fits on one page takes one query.
+
 There are some cases where [page](/api/query-builder/other-methods.html#page) and [range](/api/query-builder/other-methods.html#range) don't work.
 
 1. In [modifyGraph](/api/query-builder/eager-methods.html#modifygraph) or modifiers:
