@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `onlyDeleted()` also limits updates and deletes to the deleted rows. It only applied to finds, so `Review.query().onlyDeleted().hardDelete()`, which reads like emptying the trash, really deleted every review, also those that weren't deleted. `onlyDeleted().patch()` changed every row, and `onlyDeleted().delete()` soft-deleted every row.
+- `delete()` works with an alias: `Review.query().alias('r').delete()` threw, since its condition named the table and not the alias.
+
 ## 1.0.4 (2026-12-23)
 
 - `restore()` only changes the deleted rows, and resolves to the number it restored. It patched every row of its query, so `Review.query().findById(2).restore()` resolved to 1 for a review that was never deleted, and an admin page couldn't tell a restore from nothing to restore. `onlyDeleted()` didn't change that, as only finds were filtered.
