@@ -27,8 +27,14 @@
 // counts include every thread, and V8's background compiler and GC threads would
 // otherwise add a varying amount (about ±10% for small operations). The number
 // of iterations is chosen per scenario, for about `target` instructions.
+//
+// Both checkouts are loaded from the same path, where a copy of each has its
+// turn: from two paths, the same code counted up to 2% more in one of them.
 
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { createRequire } = require('node:module');
 const { spawn } = require('node:child_process');
 const { listCases, median, parseArgs, table } = require('./harness');
 
@@ -103,7 +109,7 @@ function count(testCase, lib, warmup, iterations) {
     path.join(__dirname, 'count-worker.js'),
     testCase.scenarioFile,
     testCase.name,
-    path.resolve(lib),
+    lib,
     String(warmup),
     String(iterations),
   ];
@@ -156,11 +162,42 @@ function format(n) {
   return n.toFixed(0);
 }
 
-async function measure(testCase) {
+// A folder with a copy of both checkouts, for one scenario at a time.
+function createSlot(dir) {
+  for (const side of ['baseline', 'lib']) {
+    const checkout = path.resolve(opt[side]);
+    const copy = path.join(dir, side);
+    const { resolve } = createRequire(path.join(checkout, 'package.json'));
+
+    fs.cpSync(path.join(checkout, 'lib'), path.join(copy, 'lib'), { recursive: true });
+    fs.copyFileSync(path.join(checkout, 'package.json'), path.join(copy, 'package.json'));
+    fs.symlinkSync(resolve.paths('ajv').find(fs.existsSync), path.join(copy, 'node_modules'));
+  }
+
+  return dir;
+}
+
+// Calls `fn` with the path that both checkouts are loaded from, while the copy
+// of `side` is there.
+async function withCheckout(slot, side, fn) {
+  const copy = path.join(slot, side);
+  const lib = path.join(slot, 'objection');
+  fs.renameSync(copy, lib);
+
+  try {
+    return await fn(lib);
+  } finally {
+    fs.renameSync(lib, copy);
+  }
+}
+
+async function measure(testCase, slot) {
   // The same number of iterations for both, so that they do the same work.
-  const iterations = await iterationsFor(testCase, opt.baseline);
-  const before = await perOp(testCase, opt.baseline, iterations);
-  const after = await perOp(testCase, opt.lib, iterations);
+  const [iterations, before] = await withCheckout(slot, 'baseline', async (lib) => {
+    const iterations = await iterationsFor(testCase, lib);
+    return [iterations, await perOp(testCase, lib, iterations)];
+  });
+  const after = await withCheckout(slot, 'lib', (lib) => perOp(testCase, lib, iterations));
   console.error(`${testCase.name}: ${format(before)} -> ${format(after)} instructions/op`);
   return { testCase, name: testCase.name, before, after };
 }
@@ -169,32 +206,37 @@ function changeOf({ before, after }) {
   return ((after - before) / before) * 100;
 }
 
-// Runs `fn` for every item, at most `limit` at a time, keeping the order.
-async function mapLimit(items, limit, fn) {
+// Runs `fn` for every item, one at a time in each slot, keeping the order.
+async function mapInSlots(items, slots, fn) {
   const results = new Array(items.length);
   let next = 0;
 
-  async function work() {
+  async function work(slot) {
     while (next < items.length) {
       const i = next++;
-      results[i] = await fn(items[i]);
+      results[i] = await fn(items[i], slot);
     }
   }
 
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, work));
+  await Promise.all(slots.map(work));
   return results;
 }
 
 async function main() {
   const cases = listCases(opt.filter ? new RegExp(opt.filter) : null);
-  const results = await mapLimit(cases, Math.max(1, opt.jobs), measure);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'objection-count-'));
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  const slots = Array.from({ length: Math.max(1, opt.jobs) }, (_, i) =>
+    createSlot(path.join(dir, String(i))),
+  );
+  const results = await mapInSlots(cases, slots, measure);
 
   if (opt.maxChange !== '') {
     const overLimit = results.filter((result) => changeOf(result) > Number(opt.maxChange));
 
-    await mapLimit(overLimit, Math.max(1, opt.jobs), async (result) => {
+    await mapInSlots(overLimit, slots, async (result, slot) => {
       console.error(`${result.name}: over the limit, measuring twice more`);
-      const more = [await measure(result.testCase), await measure(result.testCase)];
+      const more = [await measure(result.testCase, slot), await measure(result.testCase, slot)];
       result.before = median([result.before, ...more.map((it) => it.before)]);
       result.after = median([result.after, ...more.map((it) => it.after)]);
     });
