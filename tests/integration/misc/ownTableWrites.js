@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model, raw, ref } = require('../../../');
+const { Model, fn, raw, ref } = require('../../../');
 
 // MySQL ran a subquery of the table that a write changes again for each row,
 // after it had changed the rows before it. `delete()` with
@@ -330,6 +330,85 @@ module.exports = (session) => {
         rows.map(({ a, b }) => ({ a, b, n: Pair.relatedQuery('children').max('n') })),
       );
       expect(await values()).to.eql([null, 1, 2]);
+    });
+
+    describe('inserts', () => {
+      const maxN = () => Person.query().max('n');
+      const rowOf = (id) => knex('owPeople').select('id', 'parentId', 'n').where({ id }).first();
+
+      it('should insert a value of the table', async () => {
+        const inserted = await Person.query().insertAndFetch({ id: 20, n: maxN() });
+
+        expect(inserted.n).to.equal(3);
+        expect(await rowOf(20)).to.eql({ id: 20, parentId: null, n: 3 });
+      });
+
+      it('should insert several rows, whose values are read before the insert', async () => {
+        await Person.query().insert([
+          { id: 20, n: raw('? + 1', [maxN()]) },
+          { id: 21, n: raw('? + 2', [maxN()]) },
+        ]);
+
+        expect((await rowOf(20)).n).to.equal(4);
+        expect((await rowOf(21)).n).to.equal(5);
+      });
+
+      it('should insert a value of another table, with a condition on the table', async () => {
+        const n = Tag.query().max('m').whereIn('personId', Person.query().select('id'));
+
+        await Person.query().insert({ id: 20, n });
+        expect((await rowOf(20)).n).to.equal(1300);
+      });
+
+      it('should insert through a relation and a graph', async () => {
+        await Person.relatedQuery('children').for(3).insert({ id: 20, n: maxN() });
+        await Person.query().insertGraph({ id: 21, children: [{ id: 22, n: maxN() }] });
+
+        expect(await rowOf(20)).to.eql({ id: 20, parentId: 3, n: 3 });
+        expect(await rowOf(22)).to.eql({ id: 22, parentId: 21, n: 3 });
+      });
+
+      it('should merge the inserted value into a row', async () => {
+        await Person.query().insert({ id: 2, n: maxN() }).onConflict('id').merge();
+        await Person.query()
+          .insert({ id: 3, n: maxN() })
+          .onConflict('id')
+          .merge({ n: ref('owPeople.n').plus(fn.excluded('n')) });
+
+        expect((await rowOf(2)).n).to.equal(3);
+        expect((await rowOf(3)).n).to.equal(6);
+      });
+
+      it('should merge a value that reads the related rows', async () => {
+        await Person.query()
+          .insert({ id: 2, n: 0 })
+          .onConflict('id')
+          .merge({ n: Person.relatedQuery('children').max('children.n') });
+
+        expect((await rowOf(2)).n).to.equal(1);
+      });
+
+      it('should ignore a row that is there', async () => {
+        await Person.query()
+          .insert([
+            { id: 2, n: maxN() },
+            { id: 20, n: maxN() },
+          ])
+          .onConflict('id')
+          .ignore();
+
+        expect(await rowOf(2)).to.eql({ id: 2, parentId: 3, n: 2 });
+        expect((await rowOf(20)).n).to.equal(3);
+      });
+
+      it('should insert the rows of a query of the table', async () => {
+        const people = Person.query()
+          .select(raw('?? + 20', ['id']), 'n')
+          .where('id', '<', 3);
+
+        expect(await Person.query().insertSelect(['id', 'n'], people)).to.equal(2);
+        expect((await rowOf(22)).n).to.equal(2);
+      });
     });
 
     it('should tell about an update without values', () => {

@@ -2,6 +2,7 @@ import { isMySql, isMariaDb, getMariaDbVersion } from '../../utils/knexUtils';
 import type { QueryBuilder } from '../QueryBuilder';
 import type { ObjectionToKnexConvertingOperation } from '../operations/ObjectionToKnexConvertingOperation';
 import type { QueryBuilderOperation } from '../operations/QueryBuilderOperation';
+import { InsertOperation } from '../operations/InsertOperation';
 import { JoinRelatedOperation } from '../operations/JoinRelatedOperation';
 import { RelationExpression } from '../RelationExpression';
 import { derivedTable, LIMITED_IDS_ALIAS } from './derivedTable';
@@ -28,14 +29,15 @@ function toKnexSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexBuil
 }
 
 // Whether `query` reads the table that `builder`, or the query it's a part of,
-// updates or deletes from, on a database that doesn't allow it.
+// writes to, on a database that doesn't allow it.
 //
 // MySQL doesn't allow queries like this:
 //
 //   update foo set bar = 1 where id in (select id from foo)
 //
 // because the subquery is for the same table `foo` as the parent update query.
-// The same goes for delete queries too. In a derived table it's fine:
+// The same goes for delete queries, and for the values of an insert. In a derived
+// table it's fine:
 //
 //   update foo set bar = 1 where id in (select * from (select id from foo) as ids)
 //
@@ -69,14 +71,18 @@ function readsTableOfWrite(query: QueryBuilder, builder: QueryBuilder): boolean 
     }
   }
 
-  // Only updates and deletes have the restriction, for subqueries that read or
-  // join their table.
-  return (
-    parentQuery !== null &&
-    (parentQuery.isUpdate() || parentQuery.isDelete()) &&
-    (parentQuery.tableName() === query.tableName() ||
-      hasJoinsToTable(query, parentQuery.tableName()))
-  );
+  if (parentQuery === null) {
+    return false;
+  } else if (parentQuery.isUpdate() || parentQuery.isDelete()) {
+    // See `pickRowsOfOwnTable()` for subqueries that read the table deeper inside.
+    return (
+      parentQuery.tableName() === query.tableName() ||
+      hasJoinsToTable(query, parentQuery.tableName())
+    );
+  }
+
+  // Not the query of an `insertSelect()`, which can read the table.
+  return parentQuery.has(InsertOperation) && valueReadsTable(query, parentQuery.tableName());
 }
 
 function picksLimitedRows(query: QueryBuilder): boolean {
