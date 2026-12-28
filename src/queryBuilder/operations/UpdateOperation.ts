@@ -171,7 +171,7 @@ function createJsonColumnError(builder: QueryBuilder, key: string, column: strin
 }
 
 function isSqlValue(value: unknown): boolean {
-  return isKnexQueryBuilder(value) || isKnexRaw(value);
+  return !!(isKnexQueryBuilder(value) || isKnexRaw(value));
 }
 
 // The keys of `json`, in the order in which their values are written.

@@ -244,6 +244,15 @@ describe('postgresJsonPath', () => {
         sql: 'update `Model` set `data` = json_set(COALESCE(`data`, json_object()), ?, json(?))',
         bindings: ['$.a[0]', '{"x":1}'],
       });
+      // The JSON of a field, as a JSON `true` is 1 in SQL. A cast stays as it is.
+      expect(native(TestModel.query(sqlite).patch({ 'data:a': ref('data:b') }))).to.eql({
+        sql: "update `Model` set `data` = json_set(COALESCE(`data`, json_object()), ?, (`data` -> '$.b'))",
+        bindings: ['$.a'],
+      });
+      expect(native(TestModel.query(sqlite).patch({ 'data:a': ref('data:b').castInt() }))).to.eql({
+        sql: "update `Model` set `data` = json_set(COALESCE(`data`, json_object()), ?, CAST(json_extract(`data`, '$.b') AS integer))",
+        bindings: ['$.a'],
+      });
       expect(native(TestModel.query(sqlite).whereJsonIsArray('data:tags'))).to.eql({
         sql: "select `Model`.* from `Model` where (json_type(`data`, ?) = 'array')",
         bindings: ['$.tags'],

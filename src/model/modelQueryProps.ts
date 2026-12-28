@@ -1,9 +1,10 @@
 import { isObject, isFunction, omit } from '../utils/objectUtils';
 import { defineNonEnumerableProperty } from './modelUtils';
-import { isKnexRaw, isKnexQueryBuilder } from '../utils/knexUtils';
+import { isKnexRaw, isKnexQueryBuilder, isSqlite } from '../utils/knexUtils';
 import { hasModelMarker, hasQueryBuilderMarker } from '../utils/markers';
 import type { Model, ModelClass, ModelJson } from './Model';
 import type { QueryBuilder } from '../queryBuilder/QueryBuilder';
+import type { ReferenceBuilder } from '../queryBuilder/ReferenceBuilder';
 import { transformation } from '../queryBuilder/transformations';
 
 const QUERY_PROPS_PROPERTY = '$$queryProps';
@@ -160,7 +161,7 @@ function convertExistingQueryProps(json: ModelJson, builder: QueryBuilder | unde
     const value = json[key];
 
     if (isQueryProp(value)) {
-      json[key] = queryPropToKnexRaw(value, builder);
+      json[key] = queryPropToKnexRaw(key, value, builder);
     }
   }
 
@@ -189,7 +190,7 @@ function convertAndMergeHiddenQueryProps(
     const key = keys[i];
 
     if (!omitProps || !omitProps.includes(key)) {
-      const queryProp = queryPropToKnexRaw(queryProps[key], builder);
+      const queryProp = queryPropToKnexRaw(key, queryProps[key], builder);
       json[modelClass.propertyNameToColumnName(key)] = queryProp;
     }
   }
@@ -197,8 +198,12 @@ function convertAndMergeHiddenQueryProps(
   return json;
 }
 
-// Converts a query property into a knex `raw` instance.
-function queryPropToKnexRaw(queryProp: unknown, builder: QueryBuilder | undefined): unknown {
+// Converts the query property of `key` into a knex `raw` instance.
+function queryPropToKnexRaw(
+  key: string,
+  queryProp: unknown,
+  builder: QueryBuilder | undefined,
+): unknown {
   if (!queryProp) {
     return queryProp;
   }
@@ -206,10 +211,33 @@ function queryPropToKnexRaw(queryProp: unknown, builder: QueryBuilder | undefine
   if (hasQueryBuilderMarker(queryProp as object)) {
     return buildObjectionQueryBuilder(queryProp as QueryBuilder, builder);
   } else if (isKnexRawConvertable(queryProp as object)) {
-    return buildKnexRawConvertable(queryProp as KnexRawConvertable, builder);
+    return buildKnexRawConvertable(
+      key.indexOf(':') > -1 && isSqliteJsonFieldRef(queryProp, builder)
+        ? queryProp.clone().castJson()
+        : (queryProp as KnexRawConvertable),
+      builder,
+    );
   } else {
     return queryProp;
   }
+}
+
+// Whether `queryProp` is a `ref()` to a field of a JSON column, on SQLite. It
+// gives a SQL value there, which is 1 for `true`, so a write to another field,
+// like `patch({ 'data:a': ref('data:b') })`, takes the JSON of the field.
+function isSqliteJsonFieldRef(
+  queryProp: unknown,
+  builder: QueryBuilder | undefined,
+): queryProp is ReferenceBuilder {
+  const reference = queryProp as ReferenceBuilder;
+
+  return (
+    reference.isObjectionReferenceBuilder &&
+    reference.cast === null &&
+    reference.parsedExpr.access.length > 0 &&
+    builder !== undefined &&
+    isSqlite(builder.unsafeKnex())
+  );
 }
 
 function buildObjectionQueryBuilder(

@@ -20,6 +20,9 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - SQLite: [whereJsonNotSupersetOf()](/api/query-builder/find-methods.md#wherejsonnotsupersetof) finds the rows whose JSON doesn't have a key of the value, like `whereJsonNotSupersetOf('metadata', { year: 2005 })` for a movie without a `year`, as on the other databases. It left them out. With an array in the value, it returned the rows that don't have the field, which it leaves out now
 - MySQL and MariaDB: [whereJsonHasAny()](/api/query-builder/find-methods.md#wherejsonhasany) and [whereJsonHasAll()](/api/query-builder/find-methods.md#wherejsonhasall) compare the whole string when the field is a string. `'drama'` also found `'drama '`, and on MariaDB 10.6 also `'Drama'`, and a string with an emoji was never found. On MySQL, `whereJsonHasAll()` no longer finds the strings of an array in the array, like `[["drama"]]`
 - Postgres: `whereJsonHasAny(field, [])` finds no rows, and `whereJsonHasAll(field, [])` the rows that have the field, as on the other databases. Both threw "cannot determine type of empty array"
+- Postgres: [merge()](/api/query-builder/mutate-methods.md#merge) takes [field expressions](/api/types/README.md#type-fieldexpression), like `insert(movie).onConflict('id').merge({ 'metadata:boxOffice': 98000000 })`, as on the other databases. It failed with "column reference is ambiguous"
+- A patch of several items of a JSON array keeps them all when some are values and some are SQL, like `patch({ 'metadata:genres[0]': ref('mainGenre'), 'metadata:genres[1]': 'drama' })` of an empty array. The values were written before the SQL ones, so `'drama'` became the first item and was then replaced. A field inside another one that the same patch sets is written after it too
+- SQLite: a patch that copies a JSON field to another one, like `patch({ 'metadata:inCinemas': ref('metadata:isReleased') })`, copies `true` and `false`. They became `1` and `0`
 
 ### Performance
 
