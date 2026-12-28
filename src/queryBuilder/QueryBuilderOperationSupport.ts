@@ -860,7 +860,10 @@ function visitOperations(
   callback: OperationCallback,
   match: boolean,
 ): boolean {
-  for (const op of operations) {
+  // A plain loop: every query comes here several times.
+  for (let i = 0; i < operations.length; ++i) {
+    const op = operations[i];
+
     if (matchesSelector(op, kind, operationSelector) === match && callback(op) === false) {
       return false;
     }

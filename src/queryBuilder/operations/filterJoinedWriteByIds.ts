@@ -273,6 +273,10 @@ function filterJoinedWrite(builder: QueryBuilder): void {
     return;
   }
 
+  if (!summary.hasJoinOperation && !summary.hasRangeOperation) {
+    return;
+  }
+
   if (summary.hasRangeOperation && rangeNeedsIds(builder, isUpdate, isMySql(knex))) {
     filterJoinedWriteByIds(builder, true);
   } else if (
