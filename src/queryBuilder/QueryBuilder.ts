@@ -105,6 +105,10 @@ interface QueryOperationsSummary extends OperationsSummary {
   hasRangeOperation: boolean;
   // Whether a where operation has a where scope, see `whereScopes.ts`.
   hasScopedWhereOperation: boolean;
+  // Whether a where operation has an object or a function as an argument, which
+  // could be a subquery or have one.
+  hasObjectInWhere: boolean;
+  updateOperation: Operation | null;
   // The number of where operations that aren't inside another where
   // operation. The where scopes are those of these operations.
   whereOperationCount: number;
@@ -496,6 +500,8 @@ class QueryBuilder extends QueryBuilderBase {
       hasJoinOperation: false,
       hasRangeOperation: false,
       hasScopedWhereOperation: false,
+      hasObjectInWhere: false,
+      updateOperation: null,
       whereOperationCount: 0,
     };
   }
@@ -557,6 +563,14 @@ class QueryBuilder extends QueryBuilderBase {
       if (effectiveWhereScope(op) !== null) {
         summary.hasScopedWhereOperation = true;
       }
+
+      if (!summary.hasObjectInWhere && hasObjectArg(op)) {
+        summary.hasObjectInWhere = true;
+      }
+    }
+
+    if ((kind & KIND_UPDATE) !== 0) {
+      summary.updateOperation = op;
     }
 
     return true;
@@ -1679,24 +1693,18 @@ function hasObjectArg(op: Operation): boolean {
   return false;
 }
 
-// Whether a condition or a value of an update or a delete could be a subquery,
-// so that `filterJoinedWrite()` has to look closer. Every such write asks this,
-// so it doesn't ask knex for the database, which is slow.
-function mayHaveSubquery(operations: Operation[]): boolean {
-  for (let i = 0; i < operations.length; ++i) {
-    const op = operations[i];
-    const kind = operationKind(op);
-
-    if (
-      ((kind & KIND_WHERE) !== 0 && hasObjectArg(op)) ||
-      ((kind & KIND_UPDATE) !== 0 && op.hasSqlValues()) ||
-      (op.childOperations.length !== 0 && mayHaveSubquery(op.childOperations as Operation[]))
-    ) {
-      return true;
-    }
-  }
-
-  return false;
+// Whether `filterJoinedWrite()` could have something to do. Every write asks
+// this, so it only reads the summary, and doesn't ask knex for its database,
+// which is slow.
+function mayFilterWrite(summary: QueryOperationsSummary): boolean {
+  return (
+    summary.hasWriteOperation &&
+    !summary.hasInsertOperation &&
+    (summary.hasJoinOperation ||
+      summary.hasRangeOperation ||
+      summary.hasObjectInWhere ||
+      summary.updateOperation?.hasSqlValues() === true)
+  );
 }
 
 function isWriteOperation(op: Operation): boolean {
@@ -2637,13 +2645,7 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
 
   const summary = builder.operationsSummary();
 
-  if (
-    summary.hasWriteOperation &&
-    !summary.hasInsertOperation &&
-    (summary.hasJoinOperation ||
-      summary.hasRangeOperation ||
-      mayHaveSubquery(builder._operations as Operation[]))
-  ) {
+  if (mayFilterWrite(summary)) {
     filterJoinedWrite(builder);
   }
 

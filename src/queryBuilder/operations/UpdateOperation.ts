@@ -157,8 +157,10 @@ function hasSqlValue(model: Model): boolean {
   }
 
   // A hook can set one as a property of the model.
-  for (const key of Object.keys(model)) {
-    if (isQueryProp(model[key])) {
+  const keys = Object.keys(model);
+
+  for (let i = 0; i < keys.length; ++i) {
+    if (isQueryProp(model[keys[i]])) {
       return true;
     }
   }
