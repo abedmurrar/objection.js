@@ -59,6 +59,10 @@ interface CursorPage {
 // query, if it comes after. In one query, `a >= ? or a is null` isn't a range
 // of an index on every database, and a page deep in the result would read all
 // the rows before it.
+//
+// MySQL and MariaDB have no ranges of an `enum` or a `set` either, only
+// `a = ?`. So the rows with the cursor's value are a part of their own, and the
+// rows after them are the other part.
 class CursorPageOperation extends QueryBuilderOperation {
   declare limit: number;
   declare after: string | null;
@@ -146,13 +150,17 @@ class CursorPageOperation extends QueryBuilderOperation {
       const values = decodeCursor(builder, this.after, keys);
       const [first] = keys;
       const isInNulls = values[0] === null;
-      this.hasOtherPart = first.nullable && first.nullsFirst === isInNulls;
+      const isValuePart =
+        !isInNulls && keys.length > 1 && this.numberColumns.get(first.name) === PositionSql;
+      this.hasOtherPart = isValuePart || (first.nullable && first.nullsFirst === isInNulls);
 
       withWhereScope(builder, () =>
         // Called each time that the query is built, see `partBatches()`.
         builder.where((qb: QueryBuilder) => {
           if (!this.readsOtherPart) {
-            whereAfter(qb, keys, values);
+            whereAfter(qb, keys, values, isValuePart);
+          } else if (isValuePart) {
+            whereValueAfter(qb, first, values[0]);
           } else if (isInNulls) {
             qb.whereNotNull(first.column);
           } else {
@@ -483,20 +491,26 @@ function orderByError(): Error {
 // `a > ? or (a = ? and b > ?) or ...`, with `<` for descending columns, which
 // works on every database and with mixed directions. The first column also gets
 // `a >= ?`, or `a is null`, so that the database can use an index on it for the
-// range, and only the rows of the cursor's part of the order are found.
-function whereAfter(qb: QueryBuilder, keys: CursorKey[], values: unknown[]): void {
+// range, and only the rows of the cursor's part of the order are found: with
+// `isValuePart`, the rows with its value, `a = ?`.
+function whereAfter(
+  qb: QueryBuilder,
+  keys: CursorKey[],
+  values: unknown[],
+  isValuePart: boolean,
+): void {
   const first = keys[0];
 
   if (values[0] === null) {
     qb.whereNull(first.column);
   } else {
-    qb.where(first.column, first.desc ? '<=' : '>=', values[0]);
+    qb.where(first.column, isValuePart ? '=' : first.desc ? '<=' : '>=', values[0]);
   }
 
   // There is always a condition here, as the id columns are never null.
   qb.where((or: QueryBuilder) => {
-    for (let i = 0; i < keys.length; ++i) {
-      const { column, desc, nullsFirst, nullable } = keys[i];
+    for (let i = isValuePart ? 1 : 0; i < keys.length; ++i) {
+      const { column, nullsFirst } = keys[i];
 
       // The rows after the nulls of the first column are the other part, and
       // nothing comes after nulls that are last.
@@ -515,16 +529,27 @@ function whereAfter(qb: QueryBuilder, keys: CursorKey[], values: unknown[]): voi
 
         if (values[i] === null) {
           and.whereNotNull(column);
-        } else if (i === 0 || nullsFirst || !nullable) {
-          and.where(column, desc ? '<' : '>', values[i]);
+        } else if (i === 0) {
+          and.where(column, keys[i].desc ? '<' : '>', values[i]);
         } else {
-          and.where((after: QueryBuilder) =>
-            after.where(column, desc ? '<' : '>', values[i]).orWhereNull(column),
-          );
+          whereValueAfter(and, keys[i], values[i]);
         }
       });
     }
   });
+}
+
+// The rows whose column comes after `value`, with the nulls if they do.
+function whereValueAfter(qb: QueryBuilder, key: CursorKey, value: unknown): void {
+  const { column, desc, nullsFirst, nullable } = key;
+
+  if (nullsFirst || !nullable) {
+    qb.where(column, desc ? '<' : '>', value);
+  } else {
+    qb.where((after: QueryBuilder) =>
+      after.where(column, desc ? '<' : '>', value).orWhereNull(column),
+    );
+  }
 }
 
 // The alias of the text of the `i`th sort column. Lowercase without
