@@ -1,4 +1,5 @@
 const expect = require('expect.js');
+const fc = require('fast-check');
 const Knex = require('knex');
 const { Model, snakeCaseMappers } = require('../../../');
 
@@ -208,6 +209,75 @@ module.exports = (session) => {
       expect(await pagesOfBigIds(knex)).to.eql(BIG_IDS);
     });
 
+    // Orders of up to three columns with nulls, of which many rows have the same
+    // value, with the nulls where the database or the query puts them.
+    it('random orders', async () => {
+      const table = 'cpt_orders';
+      const label = { mysql: "enum('new', 'active', 'done')", postgres: 'cpt_status' };
+      const columns = {
+        label: [label[dialect] ?? 'text', ['new', 'active', 'done', null]],
+        amount: [dialect === 'postgres' ? 'real' : 'float', [0.1, 0.3, 1.2345678, null]],
+        rank: ['integer', [1, 2, null]],
+        name: ['varchar(20)', ['a', 'b', null]],
+      };
+      created.add(table);
+      await knex.schema.dropTableIfExists(table);
+      await knex.schema.createTable(table, (builder) => {
+        builder.integer('id').notNullable().primary();
+
+        for (const [name, [type]] of Object.entries(columns)) {
+          builder.specificType(name, type);
+        }
+      });
+      await knex(table).insert(
+        Array.from({ length: 60 }, (_, i) => ({
+          id: ((i * 11) % 61) + 1,
+          label: columns.label[1][i % 4],
+          amount: columns.amount[1][(i >> 1) % 4],
+          rank: columns.rank[1][i % 3],
+          name: columns.name[1][(i >> 2) % 3],
+        })),
+      );
+
+      const Item = modelOf(table);
+      const order = fc.record(
+        {
+          column: fc.constantFrom(...Object.keys(columns)),
+          order: fc.constantFrom('asc', 'desc'),
+          nulls: fc.constantFrom('first', 'last'),
+        },
+        { requiredKeys: ['column', 'order'] },
+      );
+
+      await fc.assert(
+        fc.asyncProperty(
+          fc.uniqueArray(order, { minLength: 1, maxLength: 3, selector: (it) => it.column }),
+          fc.integer({ min: 1, max: 25 }),
+          fc.option(fc.constantFrom('new', 'done')),
+          async (orders, limit, without) => {
+            const query = () => {
+              const items = Item.query().orderBy(orders);
+              return without === null ? items : items.whereNot('label', without);
+            };
+            const wanted = (await query().orderBy('id')).map((it) => it.id);
+            const ids = [];
+            let after = null;
+
+            do {
+              const page = await query().cursorPage(limit, after);
+              // Only the last page isn't full.
+              expect(page.results.length === limit || page.next === null).to.equal(true);
+              ids.push(...page.results.map((it) => it.id));
+              after = page.next;
+            } while (after !== null && ids.length <= wanted.length);
+
+            expect(ids).to.eql(wanted);
+          },
+        ),
+        { numRuns: 60 },
+      );
+    });
+
     if (!session.isMySql()) {
       return;
     }
@@ -323,39 +393,44 @@ module.exports = (session) => {
         const cursor = JSON.parse(Buffer.from(next, 'base64url').toString());
 
         // The first row of 'new' follows three nulls.
-        expect(cursor.v[0]).to.eql({ $number: '1' });
+        expect(cursor.v[0]).to.eql({ $number: '1', $text: 'new' });
       });
 
-      // MySQL and MariaDB have no ranges of an enum or a set: `index` is a scan
-      // of the index from its start.
-      for (const [type, values, access] of [
-        [ENUM, ['new', 'active', 'done'], 'index'],
-        ['float', [0.1, 0.3, 1.2345678], 'range'],
-        ['bigint', ['9007199254740993', '9007199254740994', '9007199254740995'], 'range'],
+      // MySQL and MariaDB have no ranges of an enum or a set, so a page asks for
+      // the rows with the value of the cursor first. `index` would be a scan of
+      // the index from its start.
+      for (const [type, values] of [
+        [ENUM, ['new', 'active', 'done']],
+        ["set('new', 'active')", ['new', 'active', 'new,active']],
+        ['float', [0.1, 0.3, 1.2345678]],
+        ['bigint', ['9007199254740993', '9007199254740994', '9007199254740995']],
       ]) {
-        it(`read an index on the column, ${type}: ${access}`, async () => {
-          const indexed = `cpt_indexed_${type.slice(0, 4)}`;
+        it(`find the rows of a page with an index on the column: ${type}`, async () => {
+          const indexed = `cpt_indexed_${type.slice(0, 3)}`;
           await createItems(indexed, type, values);
           await knex.schema.alterTable(indexed, (builder) => {
             builder.index(['item_value', 'id'], 'cpt_index');
           });
           const query = () =>
             modelOf(indexed).query().forceIndex('cpt_index').orderBy('item_value');
+          // After the nulls and the first row of the second value.
           const { next } = await query().cursorPage(7);
           const pages = [];
           const onPage = (page) => pages.push(page);
 
           knex.on('query', onPage);
-          await query().cursorPage(3, next);
+          const { results } = await query().cursorPage(1, next);
           knex.off('query', onPage);
 
+          expect(results).to.have.length(1);
           expect(pages).to.have.length(1);
           const [[plan]] = await knex.raw(
             `explain format=traditional ${pages[0].sql}`,
             pages[0].bindings,
           );
-          expect(plan.type).to.equal(access);
+          expect(plan.type).to.equal('range');
           expect(plan.key).to.equal('cpt_index');
+          expect(plan.Extra ?? '').not.to.contain('filesort');
         });
       }
     });

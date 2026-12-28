@@ -13,6 +13,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - MySQL: `patch()` and `delete()` with a `limit()` work when a filter is a subquery of the same table, like `Movie.query().delete().whereIn('id', oldMovies).orderBy('id').limit(100)`. They failed with a syntax error. A subquery that a write used, like `oldMovies` here, can also be used again in other queries, which failed the same way.
 - MySQL and MariaDB: [cursorPage()](/api/query-builder/other-methods.md#cursorpage) returns every row once when it sorts by an `ENUM`, `SET`, `FLOAT` or large `BIGINT` column. The cursor had the value that the driver returns, and the database sorts by another one, like the position of the `ENUM` value. So `orderBy('status').cursorPage(20)` skipped rows, and pages by a `FLOAT`, or by a `BIGINT` from 2^53 on, never came to an end. Cursors of older versions still work as they did; start with the first page again for the fix. The first page of a process that sorts a table by some columns takes one more query, which reads their types. See [sorting by these columns](/fork/mysql.md#sorting-by-enum-set-float-and-large-bigint-columns)
 
+### Performance
+
+- MySQL and MariaDB: a page of [cursorPage()](/api/query-builder/other-methods.md#cursorpage) far into a result that is sorted by an `ENUM` or `SET` column first is as fast as the first one, with an index on the sort columns. On 100,000 rows, the page after row 90,000 took 1.1 ms instead of 57 ms on MySQL 8.4, and 0.8 ms instead of 49 ms on MariaDB 11.4. These databases have no index ranges for such columns, so the page reads the rest of the rows with the cursor's value first, and a page where the value changes takes a second query. See [sorting by these columns](/fork/mysql.md#sorting-by-enum-set-float-and-large-bigint-columns)
+
 ## 5.19.5 (2026-12-28)
 
 ### Fixes
