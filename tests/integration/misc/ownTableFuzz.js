@@ -58,7 +58,7 @@ const patchArb = fc.record({ n: valueArb, parentId: fc.constantFrom('keep', 'nul
 
 const writeArb = fc.oneof(
   fc.record({ kind: fc.constant('delete') }),
-  fc.record({ kind: fc.constant('patch'), patch: patchArb }),
+  { arbitrary: fc.record({ kind: fc.constant('patch'), patch: patchArb }), weight: 3 },
   fc.record({
     kind: fc.constant('patchMany'),
     patches: fc.uniqueArray(fc.record({ id, n: valueArb }), {
@@ -75,7 +75,7 @@ const caseArb = fc.record({
   conditions: fc.array(conditionArb, { maxLength: 3 }),
   owner: maybe(fc.record({ id, relation: fc.constantFrom('children', 'friends') })),
   alias: fc.constantFrom(null, null, 'p'),
-  join: fc.constantFrom(null, null, 'tags', 'parent'),
+  join: fc.constantFrom(null, null, 'tags', 'parent', 'parent'),
   range: maybe(
     fc.record({
       limit: fc.integer({ min: 1, max: 8 }),
