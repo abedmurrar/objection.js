@@ -58,7 +58,7 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   // limit in them: such a write keeps its joins and where clauses, and the
   // subquery only picks the rows of the limit. Its values read the joined
   // tables as they do without a limit.
-  const keepsJoins = isMySql(builder.unsafeKnex());
+  const keepsJoins = isMySql(builder.unsafeKnex()) && !isAliasedDelete(builder);
 
   // Elsewhere the values of an update read the joined row from a query of
   // their own, when there are joins: a write with only a limit has none.
@@ -247,6 +247,12 @@ function setJoinedValueQuery(
 
 const JOINED_ROW_ALIAS = 'objection_joined_row';
 
+// knex writes the alias of a delete with joins where MySQL takes none:
+// `delete persons as p from persons as p inner join ...`.
+function isAliasedDelete(builder: QueryBuilder): boolean {
+  return builder.isDelete() && builder.alias() !== null;
+}
+
 function hasLateralJoin(builder: QueryBuilder, knex: unknown): boolean {
   return !isMySql(knex) && builder.has(/joinLateral$/i);
 }
@@ -269,10 +275,16 @@ function filterJoinedWrite(builder: QueryBuilder): void {
 
   if (summary.hasRangeOperation && rangeNeedsIds(builder, isUpdate, isMySql(knex))) {
     filterJoinedWriteByIds(builder, true);
-  } else if (isUpdate ? !isMySql(knex) : isSqlite(knex) || hasLateralJoin(builder, knex)) {
+  } else if (
+    isUpdate
+      ? !isMySql(knex)
+      : isSqlite(knex) ||
+        hasLateralJoin(builder, knex) ||
+        (isMySql(knex) && isAliasedDelete(builder))
+  ) {
     // knex only compiles the joins of updates on MySQL, and those of deletes on
-    // every database but SQLite. On Postgres it writes them as `using`, which
-    // takes no raw SQL like that of a lateral join.
+    // every database but SQLite, on MySQL without an alias. On Postgres it
+    // writes them as `using`, which takes no raw SQL like that of a lateral join.
     filterJoinedWriteByIds(builder);
   }
 }

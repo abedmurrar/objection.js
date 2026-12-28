@@ -222,8 +222,8 @@ class QueryBuilderOperationSupport {
     const tableMap = ctx.tableMap;
 
     if (isString(newTableName)) {
-      ctx.tableMap = tableMap || new Map();
-      ctx.tableMap.set(tableName, newTableName!);
+      // A copy, as the clones of the query share the map.
+      ctx.tableMap = new Map(tableMap).set(tableName, newTableName!);
       return this;
     } else {
       return (tableMap && tableMap.get(tableName)) || tableName;
@@ -239,8 +239,7 @@ class QueryBuilderOperationSupport {
     const aliasMap = ctx.aliasMap;
 
     if (isString(alias)) {
-      ctx.aliasMap = aliasMap || new Map();
-      ctx.aliasMap.set(tableName, alias!);
+      ctx.aliasMap = new Map(aliasMap).set(tableName, alias!);
       return this;
     } else {
       return (aliasMap && aliasMap.get(tableName)) || null;
