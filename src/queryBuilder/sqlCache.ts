@@ -967,9 +967,10 @@ function readRow(
   for (const column of columns) {
     const value = row[column];
 
-    // A field expression like `json:attr`, `raw()` or an object changes the SQL.
-    // knex binds a `null` like the other values here, unlike in a where clause.
-    if (!isColumn(column) || column.includes(':') || (value !== null && !isPlainValue(value))) {
+    // A field expression like `json:attr`, `raw()` or an object changes the SQL,
+    // so a column has no `:` here. knex binds a `null` like the other values,
+    // unlike in a where clause.
+    if (!/^[\w$.*]+$/.test(column) || (value !== null && !isPlainValue(value))) {
       return false;
     }
 

@@ -6,13 +6,17 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
-- [upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) writes every value that changed. It leaves out the columns that have their new value already, and took some changes for none, without an error: a date of a class of its own, like the `UTCDate` of date-fns, was never written over another date, and neither was an object without keys like a `URL` in a JSON column. In a JSON column, `['a']` wasn't changed to `'a'`, `[]` to `''`, nor `0` or `1` to `false` or `true`, and in a text column, an empty string wasn't changed to `0`. A number that the driver reads as a string, like a `DECIMAL`, is still the same as the number.
-
 - [unrelate()](/api/query-builder/mutate-methods.md#unrelate) respects `orderBy()`, `limit()` and `offset()`, as `patch()` and `delete()` do. It left them out without an error, so `person.$relatedQuery('directed').unrelate().orderBy('releaseDate').limit(1)` unrelated every movie of the person.
 - [unrelate()](/api/query-builder/mutate-methods.md#unrelate) of a belongs-to-one relation respects a join without a where clause, like `movie.$relatedQuery('director').unrelate().innerJoinRelated('actedIn')`. It left the join out, and unrelated the director without a role too.
 - MariaDB: `patch()` and `delete()` of a many-to-many relation work with a `limit()`, like `person.$relatedQuery('actedIn').delete().limit(1)`. They failed with "This version of MariaDB doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'".
 - `patch()` and `delete()` of a relation resolve to `0` when the owner has no key, like `movie.$relatedQuery('director').patch({ name: 'Ann' })` of a movie without a director. They resolved to an empty array.
 - MySQL: `patch()` and `delete()` with a `limit()` work when a filter is a subquery of the same table, like `Movie.query().delete().whereIn('id', oldMovies).orderBy('id').limit(100)`. They failed with a syntax error. A subquery that a write used, like `oldMovies` here, can also be used again in other queries, which failed the same way.
+
+## 5.19.5 (2026-12-28)
+
+### Fixes
+
+- [upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) writes every value that changed. It leaves out the columns that have their new value already, and took some changes for none, without an error: a date of a class of its own, like the `UTCDate` of date-fns, was never written over another date, and neither was an object without keys like a `URL` in a JSON column. In a JSON column, `['a']` wasn't changed to `'a'`, `[]` to `''`, nor `0` or `1` to `false` or `true`, and in a text column, an empty string wasn't changed to `0`. A number that the driver reads as a string, like a `DECIMAL`, is still the same as the number.
 
 ### Performance
 
