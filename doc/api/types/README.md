@@ -218,7 +218,7 @@ await Person.query()
 | `.castBool()`       | `CAST("contact"#>>'{a}' AS boolean)`    | `(JSON_UNQUOTE(JSON_EXTRACT(…)) IN ('true', '1'))` |
 | patch `'contact:a'` | `jsonb_set(COALESCE(contact, '{}'), …)` | `JSON_SET(COALESCE(contact, JSON_OBJECT()), …)`    |
 
-On MySQL the casts use MySQL's types: `castInt()` and `castBigInt()` cast to `SIGNED`, `castText()` to `CHAR`, `castDecimal()` to `DECIMAL(65,30)`, `castReal()` to `DOUBLE` and `castJson()` to `JSON`. `castText()` of a JSON field doesn't cast at all, so the value keeps the same case sensitive collation as MySQL's `->>` operator.
+On MySQL the casts use MySQL's types: `castInt()` and `castBigInt()` cast to `SIGNED`, `castText()` to `CHAR`, `castDecimal()` to `DECIMAL(65,30)`, `castReal()` to `DOUBLE` and `castJson()` to `JSON`. `castText()` of a JSON field doesn't cast at all, so the value keeps the same case sensitive collation as MySQL's `->>` operator. A JSON `null` in the field isn't `NULL` in a cast on MySQL and MariaDB: `castText()` gives `'null'` and `castInt()` gives `0`. See [JSON field expressions](/fork/mysql.md#json-field-expressions) for the ways around it.
 
 ## `type` RelationExpression
 

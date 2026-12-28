@@ -99,6 +99,20 @@ where `movies`.`id` = 1
 
 `castText()` of a JSON field only unquotes the value, so it keeps the same case-sensitive collation as MySQL's `->>` operator.
 
+A JSON `null`, like `{ "budget": null }`, isn't `NULL` in a cast on MySQL and MariaDB, as it is on PostgreSQL and SQLite: their `->>` makes it the text `null`. So `castText()` gives `'null'`, the number casts give `0` and `castBool()` gives `false`, and `where(ref('metadata:budget').castInt(), 0)` finds that row too. A missing key is `NULL` on every database. objection leaves the SQL as it is, since an index on the field only matches that expression. Leave those rows out with [whereJsonPath()](../api/query-builder/find-methods.md#wherejsonpath), or make the value `NULL` with `JSON_TYPE()`:
+
+```js
+// The movies with a budget below a million, without the ones whose budget is a JSON null.
+await Movie.query()
+  .where(ref('metadata:budget').castInt(), '<', 1000000)
+  .whereJsonPath('metadata', '$.budget', 'is not', null);
+
+// The budget as a number, and NULL for a JSON null, also as a value of patch().
+const budget = fn
+  .case()
+  .when(fn.jsonType(ref('metadata:budget')).ne('NULL'), ref('metadata:budget').castInt());
+```
+
 
 ### Indexes on JSON fields
 

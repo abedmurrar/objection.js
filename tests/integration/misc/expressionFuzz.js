@@ -282,6 +282,29 @@ module.exports = (session) => {
     const query = () => BoundItem.query().orderBy('id');
     const ids = (rows) => rows.map((row) => row.id);
 
+    it('a JSON null is null in a cast, except on MySQL and MariaDB', async () => {
+      const value = () => ref('data:n').castInt();
+      const values = async (expression) =>
+        (await query().select('id', expression.as('x'))).map((row) => row.x);
+      const row = { a: 1, b: null, s: null, blank: null };
+      await writeRows([{ n: null }, {}, { n: 0 }].map((data) => ({ ...row, data })));
+
+      expect(await values(value())).to.eql([session.isMySql() ? 0 : null, null, 0]);
+      expect(ids(await query().where(value(), 0))).to.eql(session.isMySql() ? [1, 3] : [3]);
+      expect(
+        ids(await query().where(value(), 0).whereJsonPath('data', '$.n', 'is not', null)),
+      ).to.eql([3]);
+
+      if (session.isMySql()) {
+        const nullable = () =>
+          fn.case().when(fn.jsonType(ref('data:n')).ne('NULL'), ref('data:n').castInt());
+
+        expect(await values(nullable())).to.eql([null, null, 0]);
+        await query().patch({ a: nullable() });
+        expect((await query()).map((it) => it.a)).to.eql([null, null, 0]);
+      }
+    });
+
     it('selects the value of every row', async () => {
       await fc.assert(
         fc.asyncProperty(
