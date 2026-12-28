@@ -313,11 +313,15 @@ module.exports = (session) => {
       expect(await Pair.query().delete().whereNotExists(Pair.relatedQuery('children'))).to.equal(1);
       expect(await values()).to.eql([2, 3]);
 
-      if (!session.isSqlite()) {
-        await reset();
-        await Pair.query().patch({ n: Pair.relatedQuery('children').max('n') });
-        expect(await values()).to.eql([null, 1, 2]);
-      }
+      await reset();
+      await Pair.query().patch({ n: Pair.relatedQuery('children').max('n') });
+      expect(await values()).to.eql([null, 1, 2]);
+
+      await reset();
+      await Pair.query().patchMany(
+        rows.map(({ a, b }) => ({ a, b, n: Pair.relatedQuery('children').max('n') })),
+      );
+      expect(await values()).to.eql([null, 1, 2]);
     });
 
     it('should still write a model without an id', async () => {
@@ -363,6 +367,42 @@ module.exports = (session) => {
           const ids = ROWS.filter((row) => max(row, relation) !== null).map(({ id }) => id);
 
           await expectPatched(await query, ids, (row) => ({ n: max(row, relation) }));
+        });
+
+        // The rows of a batch are only related to each other.
+        for (const batchSize of [100, 3]) {
+          it(`should set the max of the ${relation} with patchMany(), ${batchSize} rows at a time`, async () => {
+            for (const rows of [ROWS, ROWS.toReversed()]) {
+              await resetPeople();
+              const patches = rows.map(({ id }) => ({
+                id,
+                n: Person.relatedQuery(relation).max('n'),
+              }));
+              const query = Person.query().patchMany(patches, { batchSize });
+              await expectPatched(await query, allIds, (row) => ({ n: max(row, relation) }));
+            }
+          });
+        }
+
+        it(`should set the max of the ${relation} and other values with patchMany()`, async () => {
+          const query = Person.query()
+            .patchMany([
+              { id: 1, n: 7 },
+              { id: 2, n: Person.relatedQuery(relation).max('n') },
+              { id: 3, n: Person.relatedQuery(relation).max('n'), parentId: 11 },
+              { id: 12, parentId: null },
+              { id: 13, n: Person.relatedQuery(relation).max('n') },
+            ])
+            .where('id', '<', 13);
+
+          await expectPatched(await query, [1, 2, 3, 12], (row) => {
+            return {
+              1: { n: 7 },
+              2: { n: max(row, relation) },
+              3: { n: max(row, relation), parentId: 11 },
+              12: { parentId: null },
+            }[row.id];
+          });
         });
 
         for (const direction of ['asc', 'desc']) {

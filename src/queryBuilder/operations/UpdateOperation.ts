@@ -48,10 +48,7 @@ class UpdateOperation extends QueryBuilderOperation {
 
   // The values that are SQL, like a subquery, `raw()` or `ref()`.
   sqlValues(): unknown[] {
-    const queryProps = getQueryProps(this.model);
-    // A hook can set one as a property of the model.
-    const values = Object.values(this.model).filter(isQueryProp);
-    return queryProps === undefined ? values : [...values, ...Object.values(queryProps)];
+    return sqlValuesOf(this.model);
   }
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
@@ -88,7 +85,9 @@ class UpdateOperation extends QueryBuilderOperation {
 
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     if (this.pickedRowsQuery !== null) {
-      return updatePickedRows(knexBuilder, builder, this.model, this.pickedRowsQuery);
+      const rowsQuery = this.pickedRowsQuery.clone();
+      const json = convertFieldExpressionsToRaw(rowsQuery, this.model.$toDatabaseJson(rowsQuery));
+      return updatePickedRows(knexBuilder, builder, json, rowsQuery);
     }
 
     const json = this.model.$toDatabaseJson(builder);
@@ -139,6 +138,13 @@ class UpdateOperation extends QueryBuilderOperation {
     clone.hasNothingToUpdate = this.hasNothingToUpdate;
     return clone;
   }
+}
+
+function sqlValuesOf(model: Model): unknown[] {
+  const queryProps = getQueryProps(model);
+  // A hook can set one as a property of the model.
+  const values = Object.values(model).filter(isQueryProp);
+  return queryProps === undefined ? values : [...values, ...Object.values(queryProps)];
 }
 
 // Qualifies the columns of an update with the table that it updates.
@@ -266,17 +272,15 @@ const PICKED_ROWS_ALIAS = 'objection_picked_rows';
 // on picked.id = foo.id set foo.bar = picked.value`, for the values and the
 // conditions that read the table of the update, see `pickRowsOfOwnTable()`. On
 // SQLite, `update foo set bar = picked.value from (select ...) as picked where
-// picked.id = foo.id`.
+// picked.id = foo.id`. Adds the columns to `rowsQuery`.
 function updatePickedRows(
   knexBuilder: KnexBuilder,
   builder: QueryBuilder,
-  model: Model,
-  pickedRowsQuery: QueryBuilder,
+  json: Record<string, unknown>,
+  rowsQuery: QueryBuilder,
 ): KnexBuilder {
   const knex = builder.knex();
-  const rowsQuery = pickedRowsQuery.clone();
   const tableRef = builder.tableRef();
-  const json = convertFieldExpressionsToRaw(rowsQuery, model.$toDatabaseJson(rowsQuery));
   const idColumns = builder.modelClass().getIdColumnArray();
 
   idColumns.forEach((column, i) => {
@@ -405,4 +409,10 @@ function convertFieldExpressionsToRaw(
   return convertedJson;
 }
 
-export { UpdateOperation, convertFieldExpressionsToRaw, removeFieldExpressions };
+export {
+  UpdateOperation,
+  convertFieldExpressionsToRaw,
+  removeFieldExpressions,
+  sqlValuesOf,
+  updatePickedRows,
+};
