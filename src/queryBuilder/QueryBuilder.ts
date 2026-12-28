@@ -106,9 +106,8 @@ interface QueryOperationsSummary extends OperationsSummary {
   hasRangeOperation: boolean;
   // Whether a where operation has a where scope, see `whereScopes.ts`.
   hasScopedWhereOperation: boolean;
-  // Whether a where operation has an object or a function as an argument, which
-  // could be a subquery or have one.
-  hasObjectInWhere: boolean;
+  // Whether a where operation could have a subquery, see `mayBeSubquery()`.
+  mayHaveSubquery: boolean;
   updateOperation: Operation | null;
   // The number of where operations that aren't inside another where
   // operation. The where scopes are those of these operations.
@@ -501,7 +500,7 @@ class QueryBuilder extends QueryBuilderBase {
       hasJoinOperation: false,
       hasRangeOperation: false,
       hasScopedWhereOperation: false,
-      hasObjectInWhere: false,
+      mayHaveSubquery: false,
       updateOperation: null,
       whereOperationCount: 0,
     };
@@ -565,8 +564,8 @@ class QueryBuilder extends QueryBuilderBase {
         summary.hasScopedWhereOperation = true;
       }
 
-      if (!summary.hasObjectInWhere && hasObjectArg(op)) {
-        summary.hasObjectInWhere = true;
+      if (!summary.mayHaveSubquery && mayBeSubquery(argsOf(op), MAX_LIST_LENGTH)) {
+        summary.mayHaveSubquery = true;
       }
     }
 
@@ -1678,22 +1677,6 @@ function nameKind(op: Operation): number {
 
 const nameKinds = new Map<string | null, number>();
 
-function hasObjectArg(op: Operation): boolean {
-  const { args } = op as { args?: unknown };
-
-  if (Array.isArray(args)) {
-    for (let i = 0; i < args.length; ++i) {
-      const arg = args[i];
-
-      if ((typeof arg === 'object' && arg !== null) || typeof arg === 'function') {
-        return true;
-      }
-    }
-  }
-
-  return false;
-}
-
 // Whether `filterJoinedWrite()` could have something to do. Every write asks
 // this, so it doesn't ask knex for its database, which is slow.
 function mayFilterWrite(builder: QueryBuilder, summary: QueryOperationsSummary): boolean {
@@ -1702,20 +1685,20 @@ function mayFilterWrite(builder: QueryBuilder, summary: QueryOperationsSummary):
     !summary.hasInsertOperation &&
     (summary.hasJoinOperation ||
       summary.hasRangeOperation ||
-      (summary.hasObjectInWhere && mayHaveSubquery(builder._operations as Operation[])) ||
+      (summary.mayHaveSubquery && hasPossibleSubquery(builder._operations as Operation[])) ||
       summary.updateOperation?.hasSqlValues() === true)
   );
 }
 
-// Whether a where operation could have a subquery. The condition of a relation
-// has none: its arguments are a list of references and one of ids.
-function mayHaveSubquery(operations: Operation[]): boolean {
+// Like `mayHaveSubquery` of the summary, which takes a long list for one that
+// could have a subquery, but looks into those too.
+function hasPossibleSubquery(operations: Operation[]): boolean {
   for (let i = 0; i < operations.length; ++i) {
     const op = operations[i];
 
     if (
-      ((operationKind(op) & KIND_WHERE) !== 0 && mayBeSubquery((op as { args?: unknown }).args)) ||
-      (op.childOperations.length !== 0 && mayHaveSubquery(op.childOperations as Operation[]))
+      ((operationKind(op) & KIND_WHERE) !== 0 && mayBeSubquery(argsOf(op), Infinity)) ||
+      (op.childOperations.length !== 0 && hasPossibleSubquery(op.childOperations as Operation[]))
     ) {
       return true;
     }
@@ -1724,18 +1707,37 @@ function mayHaveSubquery(operations: Operation[]): boolean {
   return false;
 }
 
-function mayBeSubquery(value: unknown): boolean {
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; ++i) {
-      if (mayBeSubquery(value[i])) {
-        return true;
-      }
-    }
+// The summary of every query looks into the lists of its where operations up to
+// this length. Only writes need to know more.
+const MAX_LIST_LENGTH = 5;
 
-    return false;
+function argsOf(op: Operation): unknown {
+  return (op as { args?: unknown }).args;
+}
+
+// Whether an argument of a where operation could be a subquery or have one. The
+// condition of a relation has none: its arguments are a list of references and
+// one of ids.
+function mayBeSubquery(value: unknown, maxLength: number): boolean {
+  if (typeof value !== 'object' || value === null) {
+    return typeof value === 'function';
   }
 
-  return isFunction(value) || (isObject(value) && !(value instanceof ReferenceBuilder));
+  if (!Array.isArray(value)) {
+    return !(value instanceof ReferenceBuilder);
+  }
+
+  if (value.length > maxLength) {
+    return true;
+  }
+
+  for (let i = 0; i < value.length; ++i) {
+    if (mayBeSubquery(value[i], maxLength)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 // Returns the eager operation, whose class depends on the algorithm.

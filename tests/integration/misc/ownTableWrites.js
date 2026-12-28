@@ -99,6 +99,14 @@ module.exports = (session) => {
         (q) => q.where(ref('id').in(Person.query().select('parentId').whereNotNull('parentId'))),
         [2, 3, 11, 12],
       ],
+      'a list': [
+        (q) => q.whereIn('id', [Person.relatedQuery('children').max('parentId'), 77]),
+        [2, 3, 11, 12],
+      ],
+      'an object': [
+        (q) => q.where({ id: Person.relatedQuery('children').max('parentId') }),
+        [2, 3, 11, 12],
+      ],
       'a subquery of another table': [
         (q) =>
           q.whereExists(
