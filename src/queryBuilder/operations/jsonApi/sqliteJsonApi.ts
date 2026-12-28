@@ -253,8 +253,9 @@ function whereJsonContains(
   if (Object.keys(value as object).length > 0) {
     condition = join(
       [
-        wrap('(case when ', isWholeColumn ? node.root : typeOf(node), ' is not null then '),
-        wrap('coalesce(', condition, ', false) end)'),
+        // As a `when`, SQLite stops at the first test that fails.
+        wrap('(case when ', condition, ' then true when '),
+        wrap('', isWholeColumn ? node.root : typeOf(node), ' is not null then false end)'),
       ],
       '',
     );
