@@ -175,6 +175,25 @@ On postgres, they throw `whereJsonOverlaps is only supported on mysql.`
 
 `orWhereJsonOverlaps()` and `orWhereJsonNotOverlaps()` are also available. The second argument can be a value or another field expression.
 
+## A limit in an `in` subquery
+
+MySQL and MariaDB have no `limit` in the subquery of an `in`: they fail with "This version of MySQL doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'". Since 5.19.6, objection writes such a subquery as a derived table, where they have one:
+
+```js
+// The movies of the three youngest directors.
+await Person.relatedQuery('directed').for(Person.query().orderBy('birthDate', 'desc').limit(3));
+```
+
+```sql
+select `movies`.* from `movies` where `movies`.`directorId` in (
+  select * from (
+    select `people`.`id` from `people` order by `birthDate` desc limit 3
+  ) as `objection_limited_ids`
+)
+```
+
+This works for `whereIn()`, `whereInComposite()`, `havingIn()` and the like, for `ref('id').in()` and `notIn()`, and for the owners of [relatedQuery()](/api/model/static-methods.html#static-relatedquery), also in writes. A knex query builder or a callback as the subquery is compiled as knex does. On MariaDB, a derived table can't read the columns of the outer query, so there a subquery with a limit can't either.
+
 ## Batch inserts
 
 `insert([...])`, `insertAndFetch([...])` and inserts through relations now accept arrays on MySQL and SQLite. Before, they threw `batch insert only works with Postgresql and SQL Server`.

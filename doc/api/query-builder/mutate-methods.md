@@ -848,9 +848,9 @@ Relate (attach) an existing item to another item through a relation.
 This method doesn't create a new item but only updates the foreign keys. In
 the case of a many-to-many relation, creates a join row to the join table.
 
-For HasMany and ManyToMany relations, several items can be related at once by giving an array of identifiers. A ManyToMany relation can relate items to several owners at once only on postgres.
+For HasMany and ManyToMany relations, several items can be related at once by giving an array of identifiers. A ManyToMany relation can relate items to several owners at once only on postgres, and only when they are given as models or ids, not as a query.
 
-The return value of the query is the number of affected items.
+The return value of the query is the number of related items. With `onConflict().ignore()` on a ManyToMany relation, it also counts the ones that were related already.
 
 ##### Arguments
 

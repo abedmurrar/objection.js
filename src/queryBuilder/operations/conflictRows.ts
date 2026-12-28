@@ -1,5 +1,5 @@
 import { chunk, isObject, isString } from '../../utils/objectUtils';
-import { isMySql } from '../../utils/knexUtils';
+import { isKnexQueryBuilder, isKnexRaw, isMySql } from '../../utils/knexUtils';
 import { readDatabaseRows } from '../../model/modelJsonAttributes';
 import type { Model, QueryBuilder, RawBinding } from './types';
 
@@ -65,7 +65,11 @@ function mergeMatchingRows(
   const indicesByKey = new Map<string, number[]>();
 
   jsons.forEach((json, index) => {
-    const key = createKey(json, keyColumns);
+    // Only the database knows the value of a `raw()` or a subquery. The index is
+    // a key that no row has, so `mergeRowsByQuery()` finds the row.
+    const key = keyColumns.some((col) => isSqlValue(json[col]))
+      ? `${index}`
+      : createKey(json, keyColumns);
     const indices = indicesByKey.get(key);
 
     if (indices) {
@@ -170,6 +174,10 @@ function setDatabaseRow(model: Model, row: DatabaseRow): void {
 
 function createKey(row: DatabaseRow, keyColumns: string[]): string {
   return JSON.stringify(keyColumns.map((col) => normalizeKey(row[col])));
+}
+
+function isSqlValue(value: unknown): boolean {
+  return isObject(value) && (!!isKnexRaw(value) || isKnexQueryBuilder(value));
 }
 
 function normalizeKey(value: unknown): string | null {

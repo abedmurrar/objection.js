@@ -1,6 +1,5 @@
 import { UnrelateOperation } from '../../queryBuilder/operations/UnrelateOperation';
 import {
-  limitedInSubquery,
   OrderAndRangeSelector,
   RangeSelector,
 } from '../../queryBuilder/operations/filterJoinedWriteByIds';
@@ -71,7 +70,7 @@ class BelongsToOneUnrelateOperation extends UnrelateOperation {
           .copyFrom(builder, OrderAndRangeSelector);
 
         relatedQuery.clearSelect().select(relation.relatedProp.refs(relatedQuery));
-        query.whereInComposite(ownerProp.refs(query), limitedInSubquery(query, relatedQuery));
+        query.whereInComposite(ownerProp.refs(query), relatedQuery);
       } else {
         query.whereExists(
           ownerModelClass

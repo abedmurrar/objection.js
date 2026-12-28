@@ -3,6 +3,7 @@ import { isPlainObject, isObject, isFunction, once } from '../../utils/objectUti
 import { isKnexQueryBuilder, isKnexJoinBuilder } from '../../utils/knexUtils';
 import { hasModelMarker, hasQueryBuilderMarker } from '../../utils/markers';
 import { transformation } from '../transformations';
+import { limitedInSubquery } from '../transformations/limitedInSubquery';
 import { isModelClass } from '../../utils/resolveModel';
 import type { QueryBuilderBase } from '../QueryBuilderBase';
 import type {
@@ -84,12 +85,18 @@ const ColumnFirstOperations = new Set([
   'andHaving',
 ]);
 
+// The operations whose second argument can be the subquery of an `in`, like
+// `whereIn`, `orWhereNotIn`, `havingIn`, `onIn` and `whereInComposite`.
+const InOperation = /In(Composite)?$/;
+
 function convertArgs(opName: string | null, builder: QueryBuilder, args: unknown[]): unknown[] {
   return args.map((arg, i) => {
     if (hasToKnexRawMethod(arg)) {
       return convertToKnexRaw(arg, builder);
     } else if (isObjectionQueryBuilderBase(arg)) {
-      return subqueryAsColumn(opName, builder, args, i, convertQueryBuilderBase(arg, builder));
+      const isIn = i === 1 && InOperation.test(opName as string);
+      const query = isIn ? limitedInSubquery(arg as QueryBuilder, builder) : arg;
+      return subqueryAsColumn(opName, builder, args, i, convertQueryBuilderBase(query, builder));
     } else if (isArray(arg)) {
       return convertArray(arg, builder, i, opName);
     } else if (isModelClass(arg)) {

@@ -162,7 +162,7 @@ for (const [name, operator] of Object.entries(ARITHMETIC)) {
 
 function createIn(left: ExpressionMethods, values: unknown, operator: string): FunctionBuilder {
   if (isSubquery(values)) {
-    return expression(`(? ${operator} ?)`, [left, values]);
+    return functionBuilderModule().inSubquery(left, values, operator);
   }
 
   if (!Array.isArray(values)) {

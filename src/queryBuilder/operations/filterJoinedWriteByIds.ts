@@ -1,6 +1,5 @@
 import { withWhereScope } from '../whereScopes';
 import { isMySql, isSqlite } from '../../utils/knexUtils';
-import { LIMITED_IDS_ALIAS } from '../transformations/WrapMysqlModifySubqueryTransformation';
 import type { QueryBuilder } from './types';
 import { UpdateOperation } from './UpdateOperation';
 
@@ -49,7 +48,7 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
       ? selector
       : (op: { name: string | null }) =>
           selector.test(op.name as string) && !contextOperations.has(op as never);
-  let subquery = modelClass
+  const subquery = modelClass
     .query()
     .childQueryOf(builder)
     .copyFrom(builder, notFromContext(builderClass.JoinSelector))
@@ -76,30 +75,12 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
     setJoinedValueQuery(builder, idProp, notFromContext);
   }
 
-  if (subquery.has(RangeSelector)) {
-    subquery = limitedInSubquery(builder, subquery);
-  }
-
   if (!keepsJoins) {
     builder.clear(builderClass.WhereSelector);
     builder.clear(builderClass.JoinSelector);
   }
 
   withWhereScope(builder, () => builder.whereInComposite(idProp.refs(builder), subquery));
-}
-
-// A subquery with a limit or an offset for an `in` of `builder`.
-//
-// MySQL and MariaDB have no limit in an `in` subquery ("This version of
-// MariaDB doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'"), and knex
-// compiles an offset with a limit there. In a derived table they have one. The
-// subquery has no references to the write, so it can be one. MySQL got it from
-// WrapMysqlModifySubqueryTransformation, which MariaDB 10.3.2+ skips, as it
-// allows subqueries of the same table.
-function limitedInSubquery(builder: QueryBuilder, subquery: QueryBuilder): QueryBuilder {
-  return isMySql(builder.unsafeKnex())
-    ? subquery.modelClass().query().childQueryOf(builder).from(subquery.as(LIMITED_IDS_ALIAS))
-    : subquery;
 }
 
 // The values of an update can read the joined tables, like
@@ -189,10 +170,4 @@ function hasNonZeroOffset(builder: QueryBuilder): boolean {
   return found;
 }
 
-export {
-  filterJoinedWrite,
-  filterJoinedWriteByIds,
-  limitedInSubquery,
-  OrderAndRangeSelector,
-  RangeSelector,
-};
+export { filterJoinedWrite, filterJoinedWriteByIds, OrderAndRangeSelector, RangeSelector };

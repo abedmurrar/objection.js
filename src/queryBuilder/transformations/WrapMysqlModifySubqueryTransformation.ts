@@ -4,13 +4,10 @@ import type { QueryBuilder } from '../QueryBuilder';
 import type { ObjectionToKnexConvertingOperation } from '../operations/ObjectionToKnexConvertingOperation';
 import { JoinRelatedOperation } from '../operations/JoinRelatedOperation';
 import { RelationExpression } from '../RelationExpression';
+import { LIMITED_IDS_ALIAS } from './limitedInSubquery';
 import { isFunction, isObject, isPlainObject, isString } from '../../utils/objectUtils';
 import type { ModelClass } from '../operations/types';
 import type { Relation } from '../../relations/Relation';
-
-// The alias of the subquery that picks the rows of a write with a limit, see
-// `limitedInSubquery()`.
-const LIMITED_IDS_ALIAS = 'objection_limited_ids';
 
 /**
  * Mysql doesn't allow queries like this:
@@ -198,4 +195,4 @@ function joinRelatedReadsTable(
   );
 }
 
-export { WrapMysqlModifySubqueryTransformation, LIMITED_IDS_ALIAS };
+export { WrapMysqlModifySubqueryTransformation };

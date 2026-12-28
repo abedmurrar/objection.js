@@ -714,6 +714,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#wherein)
 
 The column can be an expression with bindings, like `whereIn(fn.lower(ref('name')), names)`. The same goes for `orWhereIn()`, `whereNotIn()` and `orWhereNotIn()`. See [Joins and model classes](/fork/joins.md#raw-columns-in-wherein).
 
+The subquery can have a `limit()` on every database, like `whereIn('directorId', Person.query().select('id').orderBy('id').limit(10))`. See [A limit in an `in` subquery](/fork/mysql.md#a-limit-in-an-in-subquery) for the SQL on MySQL.
+
 ##### Return value
 
 | Type                                | Description                        |
