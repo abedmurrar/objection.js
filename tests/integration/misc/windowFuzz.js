@@ -286,6 +286,34 @@ module.exports = (session) => {
     // Averages have 4 decimals on MySQL, and some drivers give them as strings.
     const toNumber = (value) => (value === null ? null : Number(Number(value).toFixed(4)) + 0);
 
+    // With `fn.count().over()` as the total, MariaDB counts `soFar` in the order
+    // of `place`: 2 for the first row and 1 for the second.
+    it('two windows and a total from a subquery, as in the docs of MariaDB', async () => {
+      await writeRows([
+        { g: 1, m: 0, n: 0 },
+        { g: null, m: 0, n: null },
+      ]);
+      const found = await Item.query()
+        .select(
+          'id',
+          fn
+            .count()
+            .over({ orderBy: 'id', rows: [null, 0] })
+            .as('soFar'),
+          fn
+            .rowNumber()
+            .over({ partitionBy: ['g', 'm'], orderBy: 'id' })
+            .as('place'),
+          Item.query().alias('all').count().as('total'),
+        )
+        .orderBy('id');
+
+      expect(found.map(({ soFar, place, total }) => [soFar, place, total].map(Number))).to.eql([
+        [1, 1, 2],
+        [2, 1, 2],
+      ]);
+    });
+
     it('aggregates of groups, and having() of them', async () => {
       await fc.assert(
         fc.asyncProperty(
