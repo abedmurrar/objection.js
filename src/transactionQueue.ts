@@ -174,17 +174,15 @@ function queueQueries(trx: Knex.Transaction): TransactionQueue {
     return result;
   };
 
-  // knex sends the `SAVEPOINT` of a transaction in this one with another client.
   const { context } = trx as unknown as { context: { transaction: Method } };
   const begin = context.transaction;
 
   context.transaction = function (...args) {
-    const start = () =>
-      queue.endedBy === null
-        ? begin.apply(this, args)
-        : Promise.reject(afterEndError(queue.endedBy));
+    const nestedContext = Object.create(this as object, {
+      client: { value: clientOfNested(trx, queue) },
+    });
 
-    return inOrder(queue, 'after', start, start);
+    return begin.apply(nestedContext, args);
   };
 
   return queue;
@@ -194,6 +192,53 @@ function turnOnMySql(query: unknown): Turn {
   const method = (query as { method?: unknown }).method;
   const isRead = method === 'select' || method === 'first' || method === 'pluck';
   return isRead ? 'behind' : 'after';
+}
+
+// The client that knex starts a transaction in `trx` with. knex sends the `SAVEPOINT`
+// with a client that it makes for the new transaction, as soon as this one has given
+// it the connection. So that waits for its turn, which lasts until the transaction has
+// begun.
+function clientOfNested(trx: Knex.Transaction, queue: TransactionQueue): object {
+  const { client } = trx;
+  let isBeginning = false;
+
+  const begin = () => {
+    if (queue.endedBy !== null) {
+      return Promise.reject(afterEndError(queue.endedBy));
+    }
+
+    isBeginning = true;
+    queue.running += 1;
+    return client.acquireConnection();
+  };
+
+  const onBegun = (): void => {
+    if (isBeginning) {
+      isBeginning = false;
+      queue.running -= 1;
+      startWaiting(queue);
+    }
+  };
+
+  return Object.create(client, {
+    acquireConnection: {
+      value: () =>
+        trx.isCompleted() ? client.acquireConnection() : inOrder(queue, 'after', begin, begin),
+    },
+    transaction: {
+      value(this: object, container: (nested: Knex.Transaction) => unknown, ...rest: unknown[]) {
+        const onStart = (nested: Knex.Transaction): unknown => {
+          queueQueries(nested);
+          onBegun();
+          return container(nested);
+        };
+
+        const transaction = client.transaction.call(this, onStart, ...rest);
+        transaction.then(onBegun, onBegun);
+        return transaction;
+      },
+    },
+  });
 }
 
 const takesNoTurn = (): Turn => 'behind';

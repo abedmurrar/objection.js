@@ -74,10 +74,40 @@ module.exports = (session) => {
           add(trx, 1),
           trx.transaction((nested) => Promise.all([add(nested, 2), add(nested, 3)])),
           trx.transaction((nested) => Promise.all([add(nested, 3), add(nested, 4)])),
+          add(trx, 5),
         ]),
       );
 
-      expect(await valuesOf(knex)).to.eql([1, 1, 2, 1, 0]);
+      expect(await valuesOf(knex)).to.eql([1, 1, 2, 1, 1]);
+    });
+
+    it('should run in nested transactions of nested transactions', async () => {
+      await Row.transaction((trx) =>
+        Promise.all([
+          add(trx, 1),
+          trx.transaction((nested) =>
+            Promise.all([
+              add(nested, 2),
+              nested.transaction((inner) => Promise.all([add(inner, 3), add(inner, 4)])),
+              add(nested, 5),
+            ]),
+          ),
+          add(trx, 1),
+        ]),
+      );
+
+      expect(await valuesOf(knex)).to.eql([2, 1, 1, 1, 1]);
+    });
+
+    it('should run next to a nested transaction from startTransaction()', async () => {
+      await Row.transaction(async (trx) => {
+        const [nested] = await Promise.all([trx.transaction(), add(trx, 1), add(trx, 2)]);
+        await Promise.all([add(nested, 3), add(nested, 4)]);
+        await nested.commit();
+        await add(trx, 5);
+      });
+
+      expect(await valuesOf(knex)).to.eql([1, 1, 1, 1, 1]);
     });
   });
 };
