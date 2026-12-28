@@ -164,6 +164,10 @@ class UpdateManyOperation extends UpdateOperation {
     }
   }
 
+  hasSqlValues(): boolean {
+    return false;
+  }
+
   // The values of a row are in the `case` of their column.
   sqlValues(): unknown[] {
     return [];

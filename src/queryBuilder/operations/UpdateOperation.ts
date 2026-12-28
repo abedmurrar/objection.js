@@ -46,6 +46,10 @@ class UpdateOperation extends QueryBuilderOperation {
     this.pickedRowsQuery = null;
   }
 
+  hasSqlValues(): boolean {
+    return hasSqlValue(this.model);
+  }
+
   // The values that are SQL, like a subquery, `raw()` or `ref()`.
   sqlValues(): unknown[] {
     const queryProps = getQueryProps(this.model);
@@ -139,6 +143,21 @@ class UpdateOperation extends QueryBuilderOperation {
     clone.hasNothingToUpdate = this.hasNothingToUpdate;
     return clone;
   }
+}
+
+function hasSqlValue(model: Model): boolean {
+  if (getQueryProps(model) !== undefined) {
+    return true;
+  }
+
+  // A hook can set one as a property of the model.
+  for (const key of Object.keys(model)) {
+    if (isQueryProp(model[key])) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 // Qualifies the columns of an update with the table that it updates.
