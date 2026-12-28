@@ -1,5 +1,6 @@
 const expect = require('expect.js');
 const { Model } = require('../../../');
+const { mariaDbReturnsInsertedRows } = require('../../../lib/utils/knexUtils');
 
 // An insert with `onConflict()` returns only the rows it wrote, which are
 // matched to the models by the values of the conflict columns. The database
@@ -57,6 +58,19 @@ module.exports = (session) => {
 
     after(() => knex.schema.dropTableIfExists('ckt_items'));
 
+    // Each model has the id of its own row, and none if its row was ignored.
+    // MySQL, and MariaDB with a MySQL driver, don't return the rows: no model
+    // has an id then.
+    const check = async (items) => {
+      const rows = await knex('ckt_items').select('id', 'name');
+      const ids = new Map(rows.map((row) => [row.name, row.id]));
+      const returnsRows = !session.isMySql() || mariaDbReturnsInsertedRows(knex);
+
+      expect(items.map(({ name, id }) => [name, id])).to.eql(
+        items.map(({ name }) => [name, returnsRows ? ids.get(name) : undefined]),
+      );
+    };
+
     it('a composite key, in more than one query', async () => {
       const { tableName } = Item;
       await knex.schema.dropTableIfExists(tableName);
@@ -75,19 +89,9 @@ module.exports = (session) => {
       await knex(tableName).insert({ ...rows[700], name: 'old' });
 
       const items = await Item.query().insert(rows).onConflict(['user_id', 'day']).ignore();
-      const ids = new Map(
-        (await knex(tableName).select('id', 'name')).map((row) => [row.name, row.id]),
-      );
-
-      for (const [i, item] of items.entries()) {
-        expect(item.name).to.equal(`new ${i}`);
-
-        if (!session.isMySql() || item.id !== undefined) {
-          expect(item.id).to.equal(ids.get(item.name));
-        }
-      }
-
-      expect(ids.has('new 700')).to.equal(false);
+      await check(items);
+      expect(items.map((item) => item.name)).to.eql(rows.map((row) => row.name));
+      expect(await knex(tableName).where('name', 'new 700')).to.eql([]);
     });
 
     for (const [type, keys] of Object.entries({ ...KEYS.all, ...KEYS[dialect] })) {
@@ -107,20 +111,6 @@ module.exports = (session) => {
         });
 
         const rows = () => keys.map((item_key, i) => ({ item_key, name: `new ${i}` }));
-
-        // Postgres and SQLite return the rows. MySQL has no ids for some of
-        // these inserts, but never gives a model the id of another row.
-        const check = async (items) => {
-          const ids = new Map(
-            (await knex('ckt_items').select('id', 'name')).map((row) => [row.name, row.id]),
-          );
-
-          for (const item of items) {
-            if (!session.isMySql() || item.id !== undefined) {
-              expect([item.name, item.id]).to.eql([item.name, ids.get(item.name)]);
-            }
-          }
-        };
 
         it('ignore()', async () => {
           await check(await Item.query().insert(rows()).onConflict('item_key').ignore());
