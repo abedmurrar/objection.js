@@ -3,7 +3,8 @@
 import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { callStaticBeforeHook, callStaticAfterHook, hasStaticHook } from '../StaticHookArguments';
 import { getModel } from '../../model/getModel';
-import { after, mapAfterAllReturn } from '../../utils/promiseUtils';
+import { after, isPromise, mapAfterAllReturn } from '../../utils/promiseUtils';
+import { getConflictColumns, mergeMatchingRows } from './conflictRows';
 import {
   driverParsesJson,
   getDialect,
@@ -11,7 +12,7 @@ import {
   isMySql,
   mariaDbReturnsInsertedRows,
 } from '../../utils/knexUtils';
-import { isObject, isString } from '../../utils/objectUtils';
+import { isObject } from '../../utils/objectUtils';
 import type { KnexBuilder, Model, ModelOptions, OperationOptions, QueryBuilder } from './types';
 import { removeOverriddenValues } from '../../model/modelQueryProps';
 import {
@@ -467,7 +468,7 @@ class InsertOperation extends QueryBuilderOperation {
         // With `onConflict()`, ignored rows (and rows not updated because of a
         // `where` clause after `merge()`) are not returned, so the returned rows
         // can't be merged to the models based on their position.
-        mergeMatchingRows(
+        const merged = mergeMatchingRows(
           builder,
           this.models,
           ret as Record<string, unknown>[],
@@ -475,6 +476,10 @@ class InsertOperation extends QueryBuilderOperation {
           // match its rows leaves the models without ids, as before it read them.
           isMySql(builder.knex()) && !builder.has(/returning/),
         );
+
+        if (isPromise(merged)) {
+          return merged.then(() => this.models);
+        }
       } else if (this.models.length > 1 && !isOnConflict && mergesRowsById(builder)) {
         mergeRowsById(builder, this.models, ret as Record<string, unknown>[]);
       } else {
@@ -855,104 +860,6 @@ function getDefaultReturning(builder: QueryBuilder): string | string[] {
   const columns = Array.from(new Set(idColumns.concat(conflictColumns)));
 
   return columns.length === 1 ? columns[0] : columns;
-}
-
-function getConflictColumns(builder: QueryBuilder): string[] {
-  // `onConflict` is a `KnexOperation`, which has `args`.
-  const op = builder.findOperation('onConflict') as { args?: unknown[] } | null;
-
-  if (!op) {
-    return [];
-  }
-
-  const arg = op.args ? op.args[0] : undefined;
-  const columns = Array.isArray(arg) ? arg : [arg];
-
-  // Raw conflict targets (or no target at all) can't be used for matching.
-  return columns.every(isString) ? (columns as string[]) : [];
-}
-
-// Merges the rows returned by an insert with `onConflict()` into the models with
-// matching key values. Models whose rows were not returned are left untouched.
-// Rows that can't be matched throw, or are skipped when `skipUnmatched` is set.
-function mergeMatchingRows(
-  builder: QueryBuilder,
-  models: Model[],
-  rows: Record<string, unknown>[],
-  skipUnmatched: boolean,
-): void {
-  const jsons = models.map((model) => model.$toDatabaseJson(builder) as Record<string, unknown>);
-  const idColumns = builder.modelClass().getIdColumnArray();
-
-  // Use the conflict columns, or else the identifiers, to match the rows to
-  // the models. The columns must be present in the input and the result.
-  const keyColumns = [getConflictColumns(builder), idColumns].find((columns) => {
-    return (
-      columns.length > 0 &&
-      columns.every((col) => {
-        return (
-          rows.every((row) => row[col] !== undefined) &&
-          jsons.every((json) => json[col] !== undefined)
-        );
-      })
-    );
-  });
-
-  if (!keyColumns) {
-    if (skipUnmatched) {
-      return;
-    }
-
-    throw createMatchError();
-  }
-
-  const createKey = (obj: Record<string, unknown>): string =>
-    JSON.stringify(keyColumns.map((col) => normalizeKey(obj[col])));
-  const indicesByKey = new Map<string, number[]>();
-
-  jsons.forEach((json, index) => {
-    const key = createKey(json);
-    const indices = indicesByKey.get(key);
-
-    if (indices) {
-      indices.push(index);
-    } else {
-      indicesByKey.set(key, [index]);
-    }
-  });
-
-  for (const row of rows) {
-    const indices = indicesByKey.get(createKey(row));
-    const index = indices ? indices.shift() : undefined;
-
-    if (index === undefined) {
-      if (skipUnmatched) {
-        continue;
-      }
-
-      throw createMatchError();
-    }
-
-    models[index].$setDatabaseJson(row);
-  }
-}
-
-function normalizeKey(value: unknown): string | null {
-  if (value === null || value === undefined) {
-    return null;
-  } else if (isObject(value)) {
-    return JSON.stringify(value);
-  } else {
-    return String(value);
-  }
-}
-
-function createMatchError(): Error {
-  return new Error(
-    'Could not match the rows returned by an insert with `onConflict()` to the inserted models. ' +
-      'Pass the conflict columns to `onConflict()` and make sure they are returned, or provide ' +
-      'the identifiers of the inserted models.',
-  );
 }
 
 function callBeforeInsert(builder: QueryBuilder, models: Model[]): unknown {

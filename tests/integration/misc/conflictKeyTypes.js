@@ -57,6 +57,39 @@ module.exports = (session) => {
 
     after(() => knex.schema.dropTableIfExists('ckt_items'));
 
+    it('a composite key, in more than one query', async () => {
+      const { tableName } = Item;
+      await knex.schema.dropTableIfExists(tableName);
+      await knex.schema.createTable(tableName, (table) => {
+        table.increments('id');
+        table.integer('user_id').notNullable();
+        table.date('day').notNullable();
+        table.string('name', 40);
+        table.unique(['user_id', 'day']);
+      });
+      const rows = Array.from({ length: 1200 }, (_, i) => ({
+        user_id: Math.floor(i / 4),
+        day: DATES[i % 4],
+        name: `new ${i}`,
+      }));
+      await knex(tableName).insert({ ...rows[700], name: 'old' });
+
+      const items = await Item.query().insert(rows).onConflict(['user_id', 'day']).ignore();
+      const ids = new Map(
+        (await knex(tableName).select('id', 'name')).map((row) => [row.name, row.id]),
+      );
+
+      for (const [i, item] of items.entries()) {
+        expect(item.name).to.equal(`new ${i}`);
+
+        if (!session.isMySql() || item.id !== undefined) {
+          expect(item.id).to.equal(ids.get(item.name));
+        }
+      }
+
+      expect(ids.has('new 700')).to.equal(false);
+    });
+
     for (const [type, keys] of Object.entries({ ...KEYS.all, ...KEYS[dialect] })) {
       describe(type, () => {
         beforeEach(async () => {
