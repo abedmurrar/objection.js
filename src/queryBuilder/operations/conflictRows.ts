@@ -1,6 +1,6 @@
 import { chunk, isObject, isString } from '../../utils/objectUtils';
 import { readDatabaseRows } from '../../model/modelJsonAttributes';
-import type { Model, QueryBuilder } from './types';
+import type { Model, QueryBuilder, RawBinding } from './types';
 
 type DatabaseRow = Record<string, unknown>;
 
@@ -133,7 +133,7 @@ async function mergeRowsByQuery(
       .table(builder.tableName())
       .select(
         ...keyColumns,
-        knex.raw(`case ${cases.join(' ')} end as ??`, [...bindings, 'modelindex']),
+        knex.raw(`case ${cases.join(' ')} end as ??`, [...bindings, 'modelindex'] as RawBinding[]),
       )
       .whereInComposite(
         keyColumns,
