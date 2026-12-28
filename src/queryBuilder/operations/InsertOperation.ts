@@ -3,7 +3,7 @@
 import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { callStaticBeforeHook, callStaticAfterHook, hasStaticHook } from '../StaticHookArguments';
 import { getModel } from '../../model/getModel';
-import { after, isPromise, mapAfterAllReturn } from '../../utils/promiseUtils';
+import { after, mapAfterAllReturn } from '../../utils/promiseUtils';
 import { getConflictColumns, mergeMatchingRows } from './conflictRows';
 import {
   driverParsesJson,
@@ -468,18 +468,7 @@ class InsertOperation extends QueryBuilderOperation {
         // With `onConflict()`, ignored rows (and rows not updated because of a
         // `where` clause after `merge()`) are not returned, so the returned rows
         // can't be merged to the models based on their position.
-        const merged = mergeMatchingRows(
-          builder,
-          this.models,
-          ret as Record<string, unknown>[],
-          // Without a `returning` clause of the user, a MariaDB insert that can't
-          // match its rows leaves the models without ids, as before it read them.
-          isMySql(builder.knex()) && !builder.has(/returning/),
-        );
-
-        if (isPromise(merged)) {
-          return merged.then(() => this.models);
-        }
+        return mergeMatchingRows(builder, this.models, ret as Record<string, unknown>[]);
       } else if (this.models.length > 1 && !isOnConflict && mergesRowsById(builder)) {
         mergeRowsById(builder, this.models, ret as Record<string, unknown>[]);
       } else {
