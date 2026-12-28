@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- **MySQL and SQLite: a value of [patchMany()](/api/query-builder/mutate-methods.md#patchmany) or [updateMany()](/api/query-builder/mutate-methods.md#updatemany) that reads their own table is read before the write.** A row like `{ id: 3, score: Person.relatedQuery('children').max('score') }` could get the new score of a child that the same call had changed. See [Writes that read their own table](/fork/mysql.md#writes-that-read-their-own-table)
+
 ## 5.19.6 (2026-12-28)
 
 ### Security

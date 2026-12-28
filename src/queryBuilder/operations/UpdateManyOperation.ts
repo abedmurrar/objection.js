@@ -1,7 +1,10 @@
 import {
   UpdateOperation,
   convertFieldExpressionsToRaw,
+  hasSqlValue,
   removeFieldExpressions,
+  sqlValuesOf,
+  updatePickedRows,
 } from './UpdateOperation';
 import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { withWhereScope } from '../whereScopes';
@@ -165,12 +168,11 @@ class UpdateManyOperation extends UpdateOperation {
   }
 
   hasSqlValues(): boolean {
-    return false;
+    return this.models.some(hasSqlValue);
   }
 
-  // The values of a row are in the `case` of their column.
   sqlValues(): unknown[] {
-    return [];
+    return this.models.flatMap(sqlValuesOf);
   }
 
   onBuild(builder: QueryBuilder): void {
@@ -243,6 +245,11 @@ class UpdateManyOperation extends UpdateOperation {
       sql.push(`else ${this.numberColumns.get(column) === FloatSql ? FloatSql : '??'} end`);
       bindings.push(column);
       update[column] = knex.raw(sql.join(' '), bindings as RawBinding[]);
+    }
+
+    if (this.pickedRowsQuery !== null) {
+      // It has the ids of the batch, from the where clause of `onBuild()`.
+      return updatePickedRows(knexBuilder, builder, update, this.pickedRowsQuery.clone());
     }
 
     return knexBuilder.update(update);
