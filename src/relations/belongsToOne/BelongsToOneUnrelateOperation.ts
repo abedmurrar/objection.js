@@ -1,4 +1,9 @@
 import { UnrelateOperation } from '../../queryBuilder/operations/UnrelateOperation';
+import {
+  limitedInSubquery,
+  OrderAndRangeSelector,
+  RangeSelector,
+} from '../../queryBuilder/operations/filterJoinedWriteByIds';
 import type { Relation, RelationQueryBuilder } from '../Relation';
 import type { RelationOwner } from '../RelationOwner';
 import type { Model } from '../../model/Model';
@@ -21,7 +26,10 @@ class BelongsToOneUnrelateOperation extends UnrelateOperation {
     const ownerIdProp = ownerModelClass.getIdRelationProperty();
     const ownerRefs = ownerIdProp.refs(builder);
     const ownerIds = owner.getProps(relation, ownerIdProp);
-    const isFiltered = !!relation.modify || builder.has(builder.constructor.WhereSelector);
+    const { JoinSelector, WhereSelector } = builder.constructor;
+    const isLimited = builder.has(RangeSelector);
+    const isFiltered =
+      isLimited || !!relation.modify || builder.has(WhereSelector) || builder.has(JoinSelector);
 
     const clearOwnerKeys = (owners: Model[]): void => {
       for (const owner of owners) {
@@ -45,13 +53,25 @@ class BelongsToOneUnrelateOperation extends UnrelateOperation {
       // We are creating a query to the related items. So any `where` statements
       // and the relation's `modify` must filter the *related* items, not the
       // root query above, which is actually for the owners.
-      query.whereExists(
-        ownerModelClass
-          .relatedQuery(relation.name)
-          .childQueryOf(builder)
-          .copyFrom(builder, builder.constructor.JoinSelector)
-          .copyFrom(builder, builder.constructor.WhereSelector),
-      );
+      if (isLimited) {
+        // The order, the limit and the offset pick related rows of all owners.
+        const relatedQuery = relation
+          .findQuery(relation.relatedModelClass.query().childQueryOf(builder), owner)
+          .copyFrom(builder, JoinSelector)
+          .copyFrom(builder, WhereSelector)
+          .copyFrom(builder, OrderAndRangeSelector);
+
+        relatedQuery.clearSelect().select(relation.relatedProp.refs(relatedQuery));
+        query.whereInComposite(ownerProp.refs(query), limitedInSubquery(query, relatedQuery));
+      } else {
+        query.whereExists(
+          ownerModelClass
+            .relatedQuery(relation.name)
+            .childQueryOf(builder)
+            .copyFrom(builder, JoinSelector)
+            .copyFrom(builder, WhereSelector),
+        );
+      }
 
       if (owner.isModels) {
         // Only clear the keys of the owner models whose related row matched.

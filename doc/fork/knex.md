@@ -217,6 +217,8 @@ do {
 
 In 5.0, an offset on a delete query threw `offset() can't be used with a delete query`, and a delete with both `orderBy()` and `limit()` threw on MySQL. Both run now.
 
+The `unrelate()` of a relation does the same since 5.19.6. It left the order, the limit and the offset out, so `person.$relatedQuery('directed').unrelate().orderBy('releaseDate').limit(1)` unrelated every movie.
+
 `page()` and `range()` can't be used in an update or a delete: they also count the rows that the query finds, which the count of a write can't do (it was a syntax error). They throw before the query runs. Use `limit()` and `offset()`.
 
 ## Group by with unions

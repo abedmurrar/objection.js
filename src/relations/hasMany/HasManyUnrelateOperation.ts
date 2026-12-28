@@ -1,8 +1,11 @@
 import { withWhereScope } from '../../queryBuilder/whereScopes';
 import { UnrelateOperation } from '../../queryBuilder/operations/UnrelateOperation';
+import {
+  OrderAndRangeSelector,
+  RangeSelector,
+} from '../../queryBuilder/operations/filterJoinedWriteByIds';
 import type { Relation, RelationQueryBuilder } from '../Relation';
 import type { RelationOwner } from '../RelationOwner';
-import { copyRelatedFilters } from './copyRelatedFilters';
 import { unrelateKeyIndexes } from '../unrelateKeys';
 
 class HasManyUnrelateOperation extends UnrelateOperation {
@@ -25,7 +28,16 @@ class HasManyUnrelateOperation extends UnrelateOperation {
 
     const query = this.relation.relatedModelClass.query().childQueryOf(builder).patch(patch);
 
-    copyRelatedFilters(builder, query, this.relation);
+    // An update can have joins, an order and a limit, see
+    // `filterJoinedWriteByIds.ts`.
+    query
+      .copyFrom(builder, builder.constructor.JoinSelector)
+      .copyFrom(builder, builder.constructor.WhereSelector);
+
+    if (builder.has(RangeSelector)) {
+      query.copyFrom(builder, OrderAndRangeSelector);
+    }
+
     withWhereScope(query, () => query.whereInComposite(relatedRefs, ownerValues));
     withWhereScope(query, () => query.modify(this.relation.modify));
 

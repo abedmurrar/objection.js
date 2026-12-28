@@ -75,14 +75,8 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
     setJoinedValueQuery(builder, idProp, notFromContext);
   }
 
-  // MySQL and MariaDB have no limit in an `in` subquery ("This version of
-  // MariaDB doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'"), and
-  // knex compiles an offset with a limit there. In a derived table they have
-  // one. The subquery has no references to the write, so it can be one. MySQL
-  // got it from WrapMysqlModifySubqueryTransformation, which MariaDB 10.3.2+
-  // skips, as it allows subqueries of the same table.
-  if (keepsJoins && subquery.has(RangeSelector)) {
-    subquery = modelClass.query().childQueryOf(builder).from(subquery.as('objection_limited_ids'));
+  if (subquery.has(RangeSelector)) {
+    subquery = limitedInSubquery(builder, subquery);
   }
 
   if (!keepsJoins) {
@@ -91,6 +85,20 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   }
 
   withWhereScope(builder, () => builder.whereInComposite(idProp.refs(builder), subquery));
+}
+
+// A subquery with a limit or an offset for an `in` of `builder`.
+//
+// MySQL and MariaDB have no limit in an `in` subquery ("This version of
+// MariaDB doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'"), and knex
+// compiles an offset with a limit there. In a derived table they have one. The
+// subquery has no references to the write, so it can be one. MySQL got it from
+// WrapMysqlModifySubqueryTransformation, which MariaDB 10.3.2+ skips, as it
+// allows subqueries of the same table.
+function limitedInSubquery(builder: QueryBuilder, subquery: QueryBuilder): QueryBuilder {
+  return isMySql(builder.unsafeKnex())
+    ? subquery.modelClass().query().childQueryOf(builder).from(subquery.as('objection_limited_ids'))
+    : subquery;
 }
 
 // The values of an update can read the joined tables, like
@@ -180,4 +188,10 @@ function hasNonZeroOffset(builder: QueryBuilder): boolean {
   return found;
 }
 
-export { filterJoinedWrite, filterJoinedWriteByIds };
+export {
+  filterJoinedWrite,
+  filterJoinedWriteByIds,
+  limitedInSubquery,
+  OrderAndRangeSelector,
+  RangeSelector,
+};
