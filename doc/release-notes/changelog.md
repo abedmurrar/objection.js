@@ -36,6 +36,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Docs
 
 - The [MySQL page](/fork/mysql.md#json-field-expressions) says what a JSON `null` is in a cast of a JSON field on MySQL and MariaDB: `castInt()` gives `0` and `castText()` gives `'null'`, where PostgreSQL and SQLite give `NULL`. It shows how to leave those rows out, and how to get `NULL`
+- MariaDB can compute a [window function](/fork/expressions.md#window-functions) in the order of another one when a select has three different windows, also in plain SQL. The [MySQL page](/fork/mysql.md#what-is-different) says which ones, and how to write the query instead
 
 ## 5.19.5 (2026-12-28)
 

@@ -724,6 +724,18 @@ Comparisons of JSON objects compare the text. Objects with the same keys in a di
 
 `castText()` of a JSON field ignores case in comparisons on MariaDB 10.6, and returns `?` for a character that utf8mb3 doesn't have, like an emoji, as its `JSON_UNQUOTE()` returns `utf8mb3_general_ci`. On MariaDB 10.11 and newer and on MySQL it returns `utf8mb4_bin`, which has every character and is case-sensitive like `->>`. On 10.6, select the field without `castText()`, like `ref('metadata:title')`, and compare a string with ``raw('json_value(??, ?)', ['metadata', '$.title'])``.
 
+MariaDB can compute a window function in the order of another one of the same select, also in plain SQL. This was seen on 10.6 and 13.1 with three different windows together: one with an `orderBy`, one with a `partitionBy` and an `orderBy`, and an empty `over()`. The running count of the first one was in the order of the second one. Any two of them were right, and so was MySQL with all three. Take the value of `over()` from a subquery instead, or select it in a query of its own:
+
+```js
+await Review.query().select(
+  'id',
+  fn.count().over({ orderBy: 'id', rows: [null, 0] }).as('soFar'),
+  fn.rowNumber().over({ partitionBy: ['movieId', 'score'], orderBy: 'id' }).as('place'),
+  // Not fn.count().over().
+  Review.query().alias('all').count().as('total'),
+);
+```
+
 MariaDB has system-versioned tables, which keep the old versions of their rows: [Row history on MariaDB](/recipes/row-history.md) reads a row, or a graph of rows, as it was at a time.
 
 ### What doesn't work
