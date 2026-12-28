@@ -1,6 +1,6 @@
 import { ref } from '../../queryBuilder/ReferenceBuilder';
 import { isEmpty } from '../../utils/objectUtils';
-import { isKnexRaw, isKnexQueryBuilder, isMySql } from '../../utils/knexUtils';
+import { isKnexRaw, isKnexQueryBuilder, isMySql, isSqlite } from '../../utils/knexUtils';
 import { parseFieldExpression } from '../../utils/parseFieldExpression';
 import { toPgJsonPathLiteral, getJsonDialect } from '../../utils/postgresJsonPath';
 import { toMySqlJsonPath, toJsonSql } from '../../utils/mysqlJsonPath';
@@ -264,7 +264,9 @@ const PICKED_ROWS_ALIAS = 'objection_picked_rows';
 
 // `update foo inner join (select id, (...) as value from foo where ...) as picked
 // on picked.id = foo.id set foo.bar = picked.value`, for the values and the
-// conditions that read the table of the update, see `pickRowsOfOwnTable()`.
+// conditions that read the table of the update, see `pickRowsOfOwnTable()`. On
+// SQLite, `update foo set bar = picked.value from (select ...) as picked where
+// picked.id = foo.id`.
 function updatePickedRows(
   knexBuilder: KnexBuilder,
   builder: QueryBuilder,
@@ -287,6 +289,21 @@ function updatePickedRows(
       json[column] = knex.raw('??', [`${PICKED_ROWS_ALIAS}.value${i}`]);
     }
   });
+
+  if (isSqlite(knex)) {
+    // knex has no `from` for the updates of SQLite. It comes after the last value.
+    const last = Object.keys(json)
+      .filter((column) => json[column] !== undefined)
+      .at(-1)!;
+    const rows = rowsQuery.as(PICKED_ROWS_ALIAS).subqueryOf(builder).toKnexQuery();
+    json[last] = knex.raw('? from ?', [json[last], rows] as RawBinding[]);
+
+    idColumns.forEach((column, i) => {
+      knexBuilder.whereRaw('?? = ??', [`${PICKED_ROWS_ALIAS}.id${i}`, `${tableRef}.${column}`]);
+    });
+
+    return knexBuilder.update(json);
+  }
 
   if (!rowsQuery.has(/^limit$/)) {
     // MySQL merges a derived table without a limit into the update, and then

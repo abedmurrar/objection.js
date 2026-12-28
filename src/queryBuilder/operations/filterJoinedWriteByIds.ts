@@ -116,12 +116,14 @@ function clearFilters(builder: QueryBuilder): void {
 //
 // A write with joins does the same when MySQL reads its table before the others.
 //
-// MariaDB takes the subquery as it is and reads the rows first, but not for the
-// values of an update with an order or a limit.
+// MariaDB takes the subquery as it is and reads the rows first, but from 11.4 on
+// not for the values of an update with an order and a limit. SQLite does for the
+// conditions, but not for the values.
 function pickRowsOfOwnTable(builder: QueryBuilder, summary: WriteSummary): boolean {
-  const isMySqlServer = rejectsSameTableSubqueries(builder.unsafeKnex());
+  const knex = builder.unsafeKnex();
+  const isMySqlServer = rejectsSameTableSubqueries(knex);
 
-  if (!isMySqlServer && !builder.has(OrderAndRangeSelector)) {
+  if (!isMySqlServer && !isSqlite(knex) && !builder.has(OrderAndRangeSelector)) {
     return false;
   }
 
@@ -252,7 +254,7 @@ function filterJoinedWrite(builder: QueryBuilder): void {
   const knex = builder.unsafeKnex();
   const summary = builder.operationsSummary() as WriteSummary;
 
-  if (isMySql(knex) && pickRowsOfOwnTable(builder, summary)) {
+  if ((isMySql(knex) || isSqlite(knex)) && pickRowsOfOwnTable(builder, summary)) {
     return;
   }
 

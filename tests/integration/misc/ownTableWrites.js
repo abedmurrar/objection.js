@@ -329,8 +329,7 @@ module.exports = (session) => {
       await expectDeleted(await Row.query().delete().whereIn('id', subquery), [2, 3, 11, 12]);
     });
 
-    // SQLite reads the changed rows.
-    (session.isSqlite() ? describe.skip : describe)('values', () => {
+    describe('values', () => {
       const related = (row, relation) =>
         ROWS.filter((it) =>
           relation === 'children' ? it.parentId === row.id : it.id === row.parentId,
@@ -382,6 +381,21 @@ module.exports = (session) => {
             await expectPatched(await patch().limit(100), allIds, expected);
           });
         }
+      }
+
+      if (session.isSqlite() || session.isPostgres()) {
+        it('should return the changed rows', async () => {
+          const rows = await Person.query()
+            .patch({ n: Person.relatedQuery('children').max('n') })
+            .where('id', '<', 10)
+            .returning('*');
+
+          expect(rows.map(({ id, n }) => [id, n]).sort((a, b) => a[0] - b[0])).to.eql([
+            [1, null],
+            [2, 1],
+            [3, 2],
+          ]);
+        });
       }
 
       it('should set a field of a JSON column', async () => {
