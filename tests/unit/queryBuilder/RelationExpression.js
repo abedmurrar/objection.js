@@ -1393,12 +1393,6 @@ describe('RelationExpression', () => {
     testMerge('a.^.b', 'a.*', 'a.*');
     testMerge('a.^', 'a.*', 'a.*');
 
-    it('should not merge two relations with the same name', () => {
-      expect(() => RelationExpression.create('a as x').merge('b as x.c')).to.throwException(
-        /both have the name "x"/,
-      );
-    });
-
     testSubExpression('a.^.b', 'a.^.b');
     testSubExpression('a.^.b', 'a.^3.b');
     testSubExpression('a.^.b', 'a.a.a.b');

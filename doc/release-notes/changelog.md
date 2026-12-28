@@ -10,7 +10,6 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
-- Two relation expressions that give different relations the same name throw when a query merges them, like `joinRelated('mentor as x').joinRelated('mentees as x')`. The second one was left out without an error
 
 - **MySQL and SQLite: a value of [patchMany()](/api/query-builder/mutate-methods.md#patchmany) or [updateMany()](/api/query-builder/mutate-methods.md#updatemany) that reads their own table is read before the write.** A row like `{ id: 3, score: Person.relatedQuery('children').max('score') }` could get the new score of a child that the same call had changed. See [Writes that read their own table](/fork/mysql.md#writes-that-read-their-own-table)
 - **[alias()](/api/query-builder/find-methods.md#alias) and [from()](/api/query-builder/find-methods.md#from) of a [clone()](/api/query-builder/other-methods.md#clone) don't change the query it was cloned from.** After `const people = Person.query().alias('p')`, a `people.clone().alias('q')` made `people` name its columns `q.id` too. On Postgres and SQLite, a `patch()` with an alias and a join failed for the same reason, with "no such column"
