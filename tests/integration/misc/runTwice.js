@@ -59,10 +59,13 @@ module.exports = (session) => {
     'insert() with returning()': () => items().insert({ n: 5 }).returning('id'),
     'insertGraph()': () => items().insertGraph({ n: 5, children: [{ n: 6 }], tags: [{ n: 7 }] }),
     'insertGraph() with #ref': () =>
-      items().insertGraph([
-        { '#id': 'a', n: 5 },
-        { n: 6, children: [{ name: '#ref{a.n}' }] },
-      ]),
+      items().insertGraph(
+        [
+          { '#id': 'a', n: 5 },
+          { n: 6, children: [{ name: '#ref{a.n}' }] },
+        ],
+        { allowRefs: true },
+      ),
     'upsertGraph()': () =>
       items().upsertGraph({ id: 1, n: 5, children: [{ n: 6 }], tags: [{ id: 1, n: 7 }] }),
     'upsertGraph() with relate': () =>
@@ -125,7 +128,7 @@ module.exports = (session) => {
           table.integer('n');
           table.string('name', 20);
           table.integer('parentId');
-          table.json('data');
+          table.jsonb('data');
         });
       }
 

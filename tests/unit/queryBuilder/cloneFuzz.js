@@ -225,6 +225,25 @@ describe('random clones of a query', function () {
         });
       }
 
+      it('should take a graph after a query like it was built', () => {
+        const query = models.Person.query().withGraphJoined('pets');
+        const sqlOf = (query) => query.toKnexQuery().toString();
+
+        expect(sqlOf(query)).to.not.contain('friends');
+        expect(sqlOf(query.clone().withGraphJoined('friends'))).to.equal(
+          sqlOf(models.Person.query().withGraphJoined('pets').withGraphJoined('friends')),
+        );
+        expect(sqlOf(query.clone().modifyGraph('pets', 'small'))).to.equal(
+          sqlOf(models.Person.query().withGraphJoined('pets').modifyGraph('pets', 'small')),
+        );
+        expect(sqlOf(query.clone().alias('p'))).to.equal(
+          sqlOf(models.Person.query().withGraphJoined('pets').alias('p')),
+        );
+        expect(sqlOf(query.withGraphJoined('friends'))).to.equal(
+          sqlOf(models.Person.query().withGraphJoined('pets').withGraphJoined('friends')),
+        );
+      });
+
       it('should not change when a clone goes on, or the query it was cloned from', () => {
         const names = fc.array(fc.constantFrom(...Object.keys(METHODS)), { maxLength: 5 });
 
