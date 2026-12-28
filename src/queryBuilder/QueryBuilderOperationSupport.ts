@@ -333,15 +333,7 @@ class QueryBuilderOperationSupport {
 
       return knex;
     } else {
-      const ctx = this._context;
-      ctx.knex = args[0];
-
-      // A clone has the user context of its original, whose `transaction` is the
-      // connection of the original.
-      if (!ctx.userContext.isOf(this)) {
-        ctx.userContext = ctx.userContext.copyFor(this);
-      }
-
+      this._context.setKnex(this, args[0]);
       return this;
     }
   }

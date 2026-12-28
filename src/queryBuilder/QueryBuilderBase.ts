@@ -103,7 +103,8 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   declare readonly isObjectionQueryBuilderBase: true;
 
   transacting(trx: KnexInstance | null | undefined): this {
-    return this.knex(trx || null);
+    this._context.setKnex(this, trx || null);
+    return this;
   }
 
   select(...args: unknown[]): this {
