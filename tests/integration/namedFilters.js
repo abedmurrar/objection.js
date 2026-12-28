@@ -502,6 +502,34 @@ module.exports = (session) => {
           expect(count).to.equal(1);
           expect(await patched()).to.eql([1]);
         });
+
+        it(`${name}: asFindQuery() finds the rows that the write changes`, async () => {
+          const found = [];
+          const find = async ({ asFindQuery }) => {
+            found.push(ids(await asFindQuery().select('id')));
+          };
+
+          class HookedPerson extends modelClass {
+            static beforeUpdate = find;
+            static afterUpdate = find;
+            static beforeDelete = find;
+          }
+
+          await prepare(HookedPerson.query(knex)).patch({ name: 'New' });
+          expect(await patched()).to.eql([1, 2]);
+          await prepare(HookedPerson.query(knex)).delete().where('id', '>', 1);
+          expect(ids(await knex('nf_people'))).to.eql([1, 3, 4]);
+
+          // After the patch, the find has the conditions of the query only.
+          expect(found).to.eql([[1, 2], [1, 2, 3, 4], [2]]);
+        });
+
+        it(`${name}: patchAndFetchById() returns a row that a patch takes out of the condition`, async () => {
+          const person = await query().patchAndFetchById(2, { tenantId: 'globex' });
+
+          expect(person.tenantId).to.equal('globex');
+          expect(person.name).to.equal('Bob');
+        });
       }
 
       it('a context hook: a write through a relation', async () => {

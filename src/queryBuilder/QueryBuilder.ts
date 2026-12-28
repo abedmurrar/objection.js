@@ -2591,6 +2591,32 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
   return builder;
 }
 
+// Copies the conditions that the `onBuild` hooks add to `write`, which isn't
+// built yet, to `findQuery`, which finds the rows that it changes. The hooks run
+// for the find query too, but one that only adds its conditions to writes, like
+// a filter that lets everyone read a row, doesn't add them there.
+function copyHookConditions(write: QueryBuilder, findQuery: QueryBuilder): void {
+  const query = write.clone();
+  const operations = new Set(query._operations);
+  callOnBuildFuncs(query, query.context().onBuild);
+  callOnBuildFuncs(query, query.internalContext().onBuild);
+  const hooked = new Set(query._operations.filter((op) => !operations.has(op)));
+
+  for (const op of operations) {
+    if (op.is(OnBuildOperation)) {
+      query.callOperationMethod(op, 'onBuild', [query]);
+      hooked.add(op);
+    }
+  }
+
+  findQuery.copyFrom(
+    query,
+    (op: Operation) =>
+      QueryBuilderBase.WhereSelector.test(op.name as string) &&
+      (hooked.has(op) || op.isAncestorInSet(hooked)),
+  );
+}
+
 function hasOnBuildFuncs(func: unknown): boolean {
   return isFunction(func) || (Array.isArray(func) && func.length !== 0);
 }
@@ -2943,4 +2969,4 @@ function deleteOperationFactory(): Operation {
   return new DeleteOperation('delete');
 }
 
-export { QueryBuilder };
+export { QueryBuilder, copyHookConditions };
