@@ -10,6 +10,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - **[alias()](/api/query-builder/find-methods.md#alias) and [from()](/api/query-builder/find-methods.md#from) of a [clone()](/api/query-builder/other-methods.md#clone) don't change the query it was cloned from.** After `const people = Person.query().alias('p')`, a `people.clone().alias('q')` made `people` name its columns `q.id` too. On Postgres and SQLite, a `patch()` with an alias and a join failed for the same reason, with "no such column"
 - MySQL: a `delete()` can have an alias and a join, like `Person.query().alias('p').delete().joinRelated('pets')`. It failed with a syntax error
 - Postgres: a `patch()` with a join takes a subquery as a value, like `Person.query().patch({ score: Person.relatedQuery('children').max('score') }).joinRelated('pets')`. It failed with a syntax error
+- **MySQL: a value of an `insert()` of one row can be a subquery of its own table**, like `Person.query().insert({ name, score: Person.query().max('score') })`. MySQL rejected it with "You can't specify target table 'people' for update in FROM clause". See [Writes that read their own table](/fork/mysql.md#writes-that-read-their-own-table)
 
 ## 5.19.6 (2026-12-28)
 

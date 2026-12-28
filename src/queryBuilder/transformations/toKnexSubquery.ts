@@ -13,10 +13,21 @@ import type { Relation } from '../../relations/Relation';
 
 // The knex query of a subquery of `builder`.
 function toKnexSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexBuilder {
-  if (!readsTableOfWrite(subquery, builder)) {
-    return subquery.subqueryOf(builder).toKnexQuery() as KnexBuilder;
-  }
+  return readsTableOfWrite(subquery, builder)
+    ? sameTableSubquery(subquery, builder)
+    : toKnexBinding(subquery, builder);
+}
 
+// The knex query of a subquery in the bindings of `raw()`, `fn()` and the like.
+// Those of an update or a delete stay as they are, see `pickRowsOfOwnTable()`:
+// without an id, an error is better than rows that the write has changed already.
+function toKnexBinding(subquery: QueryBuilder, builder: QueryBuilder): KnexBuilder {
+  return readsTableOfInsert(subquery, builder)
+    ? sameTableSubquery(subquery, builder)
+    : (subquery.subqueryOf(builder).toKnexQuery() as KnexBuilder);
+}
+
+function sameTableSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexBuilder {
   const table = derivedTable(subquery, 'mysql_subquery_fix', builder);
 
   // The name of a subquery that the write joins, which its conditions use.
@@ -79,9 +90,31 @@ function readsTableOfWrite(query: QueryBuilder, builder: QueryBuilder): boolean 
   );
 }
 
+// Whether `query` is in the values of an insert of one row into a table that it
+// reads. MySQL doesn't allow this either, except in a derived table:
+//
+//   insert into foo (bar) values ((select max(bar) from foo))
+//
+// With several rows, a derived table would read the rows before its own too, which
+// the other databases don't: MySQL's error is better than another value.
+function readsTableOfInsert(query: QueryBuilder, builder: QueryBuilder): boolean {
+  return (
+    // A `JoinBuilder` has no `isInsert()`.
+    isFunction(builder.isInsert) &&
+    builder.isInsert() &&
+    builder.has(insertsOneRow) &&
+    rejectsSameTableSubqueries(builder.unsafeKnex()) &&
+    valueReadsTable(query, builder.tableName())
+  );
+}
+
 function picksLimitedRows(query: QueryBuilder): boolean {
   const op = query.findOperation('as') as ObjectionToKnexConvertingOperation | null;
   return op !== null && op.args !== null && op.args[0] === LIMITED_IDS_ALIAS;
+}
+
+function insertsOneRow(op: QueryBuilderOperation): boolean {
+  return (op as { models?: unknown[] }).models?.length === 1;
 }
 
 // MariaDB 10.3.2+ allows these subqueries. Wrapping them would break
@@ -251,6 +284,7 @@ export {
   conditionsReadTable,
   hasJoinsToTable,
   rejectsSameTableSubqueries,
+  toKnexBinding,
   toKnexSubquery,
   valueReadsTable,
 };

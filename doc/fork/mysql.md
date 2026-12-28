@@ -250,6 +250,31 @@ set `people`.`score` = `objection_picked_rows`.`value0`
 - MariaDB takes these subqueries as they are, and reads the rows before it changes them, except, from 11.4 on, for the values of an update with an `orderBy()` and a `limit()`. An update with one of these joins the picked rows there too.
 - SQLite reads the rows of the conditions first too, but not those of the values, like `max('score')` of related rows or the `ref('mentor.score')` of a joined row. An update with such a value is an `update ... from` there, which needs SQLite 3.33 or newer.
 
+MySQL rejects such a subquery in the values of an `insert` too, unless it's in a derived table, which objection writes for one row since 5.19.7:
+
+```js
+await Person.query().insert({ name: 'Ada Reyes', score: Person.query().max('score') });
+```
+
+```sql
+insert into `people` (`name`, `score`) values ('Ada Reyes', (
+  select * from (select max(`score`) from `people`) as `mysql_subquery_fix`
+))
+```
+
+With several rows, MySQL's error stays: it would read the values of each row after inserting the rows before it, and the other databases read them all first. Fetch the value before, or insert the rows one at a time in a transaction.
+
+In the values of a [merge()](/api/query-builder/mutate-methods.md#merge), MySQL only takes a subquery of the table that uses the columns of the existing row. Insert the value of another one, and merge that:
+
+```js
+await Person.query()
+  .insert({ id: 1, name: 'Ada Reyes', score: Person.query().max('score') })
+  .onConflict('id')
+  .merge({ score: fn.excluded('score') });
+```
+
+An upsert of several rows writes them one after the other. On MySQL, MariaDB and SQLite, a `merge()` value that reads the table sees the rows that the upsert has already written. Postgres reads the table as it was before the upsert.
+
 ## Batch inserts
 
 `insert([...])`, `insertAndFetch([...])` and inserts through relations now accept arrays on MySQL and SQLite. Before, they threw `batch insert only works with Postgresql and SQL Server`.
