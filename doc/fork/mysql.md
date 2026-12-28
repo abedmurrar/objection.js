@@ -192,7 +192,7 @@ select `movies`.* from `movies` where `movies`.`directorId` in (
 )
 ```
 
-This works for `whereIn()`, `whereInComposite()`, `havingIn()` and the like, and for the owners of [relatedQuery()](/api/model/static-methods.html#static-relatedquery), also in writes. A knex query builder as the subquery is compiled as knex does. On MariaDB, a derived table can't read the columns of the outer query, so there a subquery with a limit can't either.
+This works for `whereIn()`, `whereInComposite()`, `havingIn()` and the like, for `ref('id').in()` and `notIn()`, and for the owners of [relatedQuery()](/api/model/static-methods.html#static-relatedquery), also in writes. A knex query builder or a callback as the subquery is compiled as knex does. On MariaDB, a derived table can't read the columns of the outer query, so there a subquery with a limit can't either.
 
 ## Batch inserts
 

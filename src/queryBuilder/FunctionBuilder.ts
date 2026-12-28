@@ -5,6 +5,8 @@ import { expression, type ExpressionQueryBuilder } from './expressions';
 import { asArray, asSingle, isNumber, isObject, isPlainObject } from '../utils/objectUtils';
 import { getDialect, isMySql, isMariaDb, isSqlite } from '../utils/knexUtils';
 import { hasQueryBuilderMarker } from '../utils/markers';
+import { limitedInSubquery } from './transformations/limitedInSubquery';
+import type { QueryBuilder } from './QueryBuilder';
 import { jsonCastsForDialect, JSON_CAST } from '../utils/mysqlJsonPath';
 import {
   FUNCTIONS,
@@ -531,4 +533,19 @@ function distinctFrom(left: unknown, right: unknown, distinct: boolean): Functio
   return builder;
 }
 
-export { FunctionBuilder, fn, distinctFrom };
+// `a.in(query)` and `a.notIn(query)`. MySQL and MariaDB need another SQL for a
+// query with a limit, see `limitedInSubquery()`.
+class InSubqueryBuilder extends FunctionBuilder {
+  toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
+    const [left, subquery] = this._args;
+    const query = limitedInSubquery(subquery as QueryBuilder, builder);
+    return new RawBuilder(this._sql, [left, query]).as(this._as).toKnexRaw(builder);
+  }
+}
+
+function inSubquery(left: unknown, subquery: unknown, operator: string): FunctionBuilder {
+  const Builder = hasQueryBuilderMarker(subquery as object) ? InSubqueryBuilder : FunctionBuilder;
+  return new Builder(`(? ${operator} ?)`, [left, subquery]);
+}
+
+export { FunctionBuilder, fn, distinctFrom, inSubquery };

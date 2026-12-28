@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model } = require('../../../');
+const { Model, ref } = require('../../../');
 
 // A subquery with a limit in an `in`, like `whereIn('id', query.limit(2))` and
 // the owners of `relatedQuery('movies').for(query.limit(1))`. MySQL and MariaDB
@@ -110,6 +110,22 @@ module.exports = (session) => {
         ),
       ).to.eql([2, 3, 4]);
       expect(ids(await movies().whereIn('directorId', people().offset(1)))).to.eql([1, 2, 4]);
+    });
+
+    it('in an expression', async () => {
+      const movies = () => BoundMovie.query().orderBy('id');
+      const directorId = ref('directorId');
+
+      expect(ids(await movies().where(directorId.in(people())))).to.eql([2, 3]);
+      expect(ids(await movies().where(directorId.notIn(people())))).to.eql([1, 4]);
+      expect(ids(await movies().where(ref('id').eq(1).or(directorId.in(people()))))).to.eql([
+        1, 2, 3,
+      ]);
+
+      const isLast = directorId.in(lastPerson().select('id')).as('isLast');
+      const query = () => movies().select('id', isLast);
+      expect((await query()).map((it) => Number(it.isLast))).to.eql([0, 0, 1, 0]);
+      expect((await query()).map((it) => Number(it.isLast))).to.eql([0, 0, 1, 0]);
     });
 
     it('with a composite key', async () => {
