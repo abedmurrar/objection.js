@@ -104,6 +104,12 @@ async () => {
   // Recursive relations and `*` keep the relations of the related models.
   const ancestors = await Person.query().withGraphFetched('mom.^');
   expectType<Person | null>()(ancestors[0].mom);
+  const ancestorsWithPets = await Person.query().withGraphFetched('mom.^.pets');
+  expectType<string | undefined>()(ancestorsWithPets[0].mom?.pets[0].name);
+  const sameInObjectNotation = await Person.query().withGraphFetched({
+    mom: { $recursive: true, pets: true },
+  });
+  expectType<string | undefined>()(sameInObjectNotation[0].mom?.pets[0].name);
   const everything = await Person.query().withGraphFetched('*');
   expectType<Person[]>()(everything);
 
