@@ -98,6 +98,9 @@ features:
   - title: Named filters for every query of a request
     details: "Person.query().filters({ tenant: 7 }) applies the models' named filters to that query and every query it starts: eager loading, joins, upsertGraph() reads and writes, and subqueries. Explicit, never on by default."
     link: /recipes/named-filters
+  - title: Trees with their relations
+    details: "withGraphFetched('replies.^.author') loads whole threads, with the author of every reply on every level, in one query for each level and relation. ^3 stops after three levels, and allowGraph() checks what a request may load on each of them."
+    link: /recipes/trees-and-hierarchies#the-tree-as-nested-objects
   - title: Graph upserts row by row
     details: "{ id: 2, '#delete': true } or '#unrelate': true in an upsertGraph() deletes or unrelates that row, whatever the options say for the rest of the graph, and only if the relation holds it. With updateBatchSize, the changed rows of a table are updated in one statement."
     link: /guide/query-examples#deleting-or-unrelating-one-row
