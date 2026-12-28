@@ -21,6 +21,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - MySQL and MariaDB: when an [upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) unrelates many-to-many rows of several parents, a setting that the `modify` of the join table changes, like the context, stays in that query. It reached the rest of the graph write and the hooks after it
 - An [onConflict()](/api/query-builder/mutate-methods.md#onconflict) without `ignore()` or `merge()` after it throws `onConflict() needs ignore() or merge() after it.` instead of `knexBuilder.table is not a function`
 - An insert of several rows without any column, like `Movie.query().insert([{}, {}])`, or a many-to-many row in a graph that only sets a column of the join table, inserts them with their defaults. It failed with "The query is empty": knex has no SQL for it
+- **The [signal()](/api/query-builder/other-methods.md#signal) of a query in a transaction stops only that query.** MySQL, MariaDB and PostgreSQL cancel whatever the connection runs. When a transaction had started several queries at once, an abort could cancel another one, and the aborted query ran after it: an aborted `patch()` rejected and still changed its row. Now a query with a signal of its own runs while no other one does, and never runs when it's aborted before its turn. When the [signal of a transaction](/guide/transactions.md#stopping-a-transaction) is aborted, its queries that wait don't run either
 
 ## 5.20.0 (2026-12-28)
 

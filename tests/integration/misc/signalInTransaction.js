@@ -86,12 +86,13 @@ module.exports = (session) => {
       const controller = new AbortController();
 
       const errors = await Row.transaction(async (trx) => {
-        const queries = [
-          errorOf(add(trx, 1)),
-          errorOf(slowRead(trx, 2).signal(controller.signal)),
-          // PostgreSQL runs nothing after a query that was cancelled.
-          ...(session.isPostgres() ? [] : [errorOf(slowAdd(trx, 3))]),
-        ];
+        const queries = [errorOf(add(trx, 1)), errorOf(slowRead(trx, 2).signal(controller.signal))];
+
+        // PostgreSQL runs nothing after a query that was cancelled.
+        if (!session.isPostgres()) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          queries.push(errorOf(slowAdd(trx, 3)));
+        }
 
         setTimeout(() => controller.abort(reason), 200);
         const result = await Promise.all(queries);

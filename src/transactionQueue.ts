@@ -1,8 +1,10 @@
 import type { Transform } from 'node:stream';
 import type { Knex } from 'knex';
+import { isMySql } from './utils/knexUtils';
 
 // The writes of a transaction on MySQL and MariaDB, sent one at a time, and nothing
-// after an error that ended the transaction.
+// after an error that ended the transaction. And there and on PostgreSQL, a query with
+// an AbortSignal of its own, sent while no other one runs.
 //
 // A transaction has one connection. The drivers take several queries for it, and
 // send them behind each other. But a deadlock rolls back the whole transaction, and
@@ -18,6 +20,9 @@ import type { Knex } from 'knex';
 // The `ROLLBACK` of the transaction doesn't wait, and what still waits then is never
 // sent. knex waits 5 seconds for the `ROLLBACK`, and then gives the connection back to
 // the pool: what was sent after that would be part of another transaction.
+//
+// A cancel stops whatever the connection runs. So a query that can be cancelled waits
+// for the queries before it, and the ones after it wait for its end.
 
 type Method = (this: unknown, ...args: unknown[]) => PromiseLike<unknown>;
 
@@ -28,9 +33,12 @@ interface TransactionClient {
   stream: Method;
 }
 
+// When a query is sent: behind the ones that run, after them, or after them and with
+// no other one until it has ended.
+type Turn = 'behind' | 'after' | 'alone';
+
 interface WaitingQuery {
-  // Whether it can be sent behind the queries that run.
-  isRead: boolean;
+  turn: Turn;
   start: () => void;
   reject: (error: Error) => void;
 }
@@ -39,17 +47,31 @@ interface WaitingQuery {
 // the same connection.
 interface TransactionQueue {
   running: number;
+  // Whether the query that runs is alone.
+  isTaken: boolean;
   waiting: WaitingQuery[];
   // The error after which the server rolled back the whole transaction.
   endedBy: { code: string } | null;
 }
 
+// Sends a query that its signal can stop. `isAlone` is for a signal that isn't the one
+// of the transaction, whose cancel can stop any query of it. `cancellable` gets what
+// sends the query, and settles when the query and its cancel have.
+type SendWithSignal = (
+  connection: unknown,
+  sql: unknown,
+  signal: AbortSignal,
+  isAlone: boolean,
+  cancellable: (send: () => PromiseLike<unknown>) => PromiseLike<unknown>,
+) => PromiseLike<unknown>;
+
 const queues = new WeakMap<Knex.Transaction, TransactionQueue>();
+const sendersWithSignal = new WeakMap<object, SendWithSignal>();
 
 // The errors after which the server has rolled back the whole transaction.
 const ENDS_TRANSACTION = new Set(['ER_LOCK_DEADLOCK', 'ER_CHECKREAD', 'ER_LOCK_TABLE_FULL']);
 
-function queueWrites(trx: Knex.Transaction): TransactionQueue {
+function queueQueries(trx: Knex.Transaction): TransactionQueue {
   const existing = queues.get(trx);
 
   if (existing) {
@@ -57,8 +79,8 @@ function queueWrites(trx: Knex.Transaction): TransactionQueue {
   }
 
   const queue: TransactionQueue = trx.parentTransaction
-    ? queueWrites(trx.parentTransaction)
-    : { running: 0, waiting: [], endedBy: null };
+    ? queueQueries(trx.parentTransaction)
+    : { running: 0, isTaken: false, waiting: [], endedBy: null };
 
   queues.set(trx, queue);
   const client = trx.client as TransactionClient;
@@ -66,6 +88,7 @@ function queueWrites(trx: Knex.Transaction): TransactionQueue {
   // called before the end of the transaction, which waits behind it.
   const clientClass = Object.getPrototypeOf(client) as TransactionClient;
   const { query, stream } = client;
+  const turnOf = isMySql(trx) ? turnOnMySql : () => 'behind' as const;
 
   client.query = (connection, sql) => {
     // knex sends `BEGIN`, `COMMIT`, `ROLLBACK` and the like as strings.
@@ -87,13 +110,32 @@ function queueWrites(trx: Knex.Transaction): TransactionQueue {
 
     return inOrder(
       queue,
-      isSelect(sql),
+      turnOf(sql),
       () => send(query),
       () => send(clientClass.query),
     );
   };
 
-  // The loop over a stream can run queries, so they don't wait for its end.
+  sendersWithSignal.set(client, (connection, sql, signal, isAlone, cancellable) => {
+    if (trx.isCompleted()) {
+      return query.call(client, connection, sql);
+    }
+
+    const turn = isAlone ? 'alone' : turnOf(sql);
+    const send = () =>
+      queue.endedBy === null
+        ? run(
+            queue,
+            cancellable(() => clientClass.query.call(client, connection, sql)),
+            turn,
+          )
+        : Promise.reject(afterEndError(queue.endedBy));
+
+    return inOrder(queue, turn, send, send, signal);
+  });
+
+  // The loop over a stream can run queries, so they don't wait for its end. The stream
+  // waits for the queries before it, as it can be cancelled too.
   client.stream = (...args) => {
     if (trx.isCompleted()) {
       return stream.apply(client, args);
@@ -108,7 +150,7 @@ function queueWrites(trx: Knex.Transaction): TransactionQueue {
 
     const result = inOrder(
       queue,
-      true,
+      'after',
       () => send(stream),
       () =>
         rows.destroyed
@@ -138,30 +180,49 @@ function queueWrites(trx: Knex.Transaction): TransactionQueue {
         ? begin.apply(this, args)
         : Promise.reject(afterEndError(queue.endedBy));
 
-    return inOrder(queue, false, start, start);
+    return inOrder(queue, 'after', start, start);
   };
 
   return queue;
 }
 
-function isSelect(query: unknown): boolean {
+function turnOnMySql(query: unknown): Turn {
   const method = (query as { method?: unknown }).method;
-  return method === 'select' || method === 'first' || method === 'pluck';
+  const isRead = method === 'select' || method === 'first' || method === 'pluck';
+  return isRead ? 'behind' : 'after';
 }
 
-// Calls `sendNow`, or `sendLater` once the queries before it allow it.
+function canStart(queue: TransactionQueue, turn: Turn): boolean {
+  return !queue.isTaken && (turn === 'behind' || queue.running === 0);
+}
+
+// Calls `sendNow`, or `sendLater` once the queries before it allow it. A query whose
+// signal is aborted before that is never sent.
 function inOrder(
   queue: TransactionQueue,
-  isRead: boolean,
+  turn: Turn,
   sendNow: () => PromiseLike<unknown>,
   sendLater: () => PromiseLike<unknown>,
+  signal: AbortSignal | null = null,
 ): PromiseLike<unknown> {
-  if (queue.waiting.length === 0 && (isRead || queue.running === 0)) {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
+  if (queue.waiting.length === 0 && canStart(queue, turn)) {
     return sendNow();
   }
 
   return new Promise((resolve, reject) => {
+    const abort = (): void => {
+      queue.waiting = queue.waiting.filter((it) => it !== query);
+      reject(signal?.reason);
+      startWaiting(queue);
+    };
+
     const start = (): void => {
+      signal?.removeEventListener('abort', abort);
+
       try {
         resolve(sendLater());
       } catch (err) {
@@ -169,20 +230,39 @@ function inOrder(
       }
     };
 
-    queue.waiting.push({ isRead, start, reject });
+    const query: WaitingQuery = { turn, start, reject };
+    queue.waiting.push(query);
+    signal?.addEventListener('abort', abort, { once: true });
   });
 }
 
-function run(queue: TransactionQueue, result: PromiseLike<unknown>): PromiseLike<unknown> {
+function startWaiting(queue: TransactionQueue): void {
+  while (queue.waiting.length !== 0 && canStart(queue, queue.waiting[0].turn)) {
+    queue.waiting.shift()!.start();
+  }
+}
+
+function run(
+  queue: TransactionQueue,
+  result: PromiseLike<unknown>,
+  turn: Turn = 'behind',
+): PromiseLike<unknown> {
   const onEnd = (): void => {
     queue.running -= 1;
 
-    while (queue.waiting.length !== 0 && (queue.waiting[0].isRead || queue.running === 0)) {
-      queue.waiting.shift()!.start();
+    if (turn === 'alone') {
+      queue.isTaken = false;
     }
+
+    startWaiting(queue);
   };
 
   queue.running += 1;
+
+  if (turn === 'alone') {
+    queue.isTaken = true;
+  }
+
   result.then(onEnd, (err) => {
     noteEnd(queue, err);
     onEnd();
@@ -251,4 +331,12 @@ function withCause(error: Error, cause: { code: string }): Error {
   return Object.assign(error, { cause, code: cause.code });
 }
 
-export { queueWrites };
+// Sends the queries of `trx` in turn from here on, if a cancel or a deadlock can stop
+// the wrong ones there.
+function senderWithSignal(trx: Knex.Transaction): SendWithSignal {
+  queueQueries(trx);
+  return sendersWithSignal.get(trx.client)!;
+}
+
+export { queueQueries, senderWithSignal };
+export type { SendWithSignal };

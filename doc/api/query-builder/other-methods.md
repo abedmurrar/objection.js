@@ -1346,6 +1346,7 @@ Stops the query when the [AbortSignal](https://nodejs.org/api/globals.html#class
 - A query that runs when the signal is aborted is cancelled in the database on MySQL, MariaDB and PostgreSQL (with the `pg` driver): `KILL QUERY` or `pg_cancel_backend()`, sent on a connection of its own. The query rejects once the database has stopped it. On SQLite and the other databases the query finishes first, and then rejects.
 - The signal reaches the queries that the query starts, like [timeout()](#timeout): the queries of [insertGraph()](/api/query-builder/mutate-methods.html#insertgraph) and [upsertGraph()](/api/query-builder/mutate-methods.html#upsertgraph), those of the relations of [withGraphFetched()](/api/query-builder/eager-methods.html#withgraphfetched), the fetch of the `*AndFetch()` methods, and the count of [page()](#page) and [resultSize()](#resultsize). The ones that haven't started don't run.
 - [stream()](#stream) ends its query when the signal is aborted, and the loop rejects with the reason.
+- In a transaction, where all queries share a connection, a query with a signal waits for the queries before it, and those after it wait for its end (since 5.21.0). The database cancels whatever the connection runs, so an abort stops only this query. If the signal is aborted before its turn, it never runs. In a transaction from `knex.transaction()`, this counts the queries from its first `signal()` on. PostgreSQL fails the queries after a cancelled one, so run it in a nested transaction there to go on.
 
 ```js
 const controller = new AbortController();
