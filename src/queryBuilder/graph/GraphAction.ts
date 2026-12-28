@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { queueWrites } from '../../transactionQueue';
+import { queueQueries } from '../../transactionQueue';
 import { isPostgres, isMySql, isSqlite } from '../../utils/knexUtils';
 import type { GraphData, GraphNode } from './GraphData';
 import type { QueryBuilder } from '../QueryBuilder';
@@ -64,7 +64,7 @@ class GraphAction {
     const knex = builder.unsafeKnex();
 
     if (isMySql(knex) && (knex as Knex.Transaction).isTransaction) {
-      queueWrites(knex as Knex.Transaction);
+      queueQueries(knex as Knex.Transaction);
     }
 
     return GraphAction.getConcurrency(builder, nodes);

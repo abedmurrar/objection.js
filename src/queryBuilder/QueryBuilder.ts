@@ -27,7 +27,13 @@ import { FindOperation, callInstanceAfterFind } from './operations/FindOperation
 import { RelationFindOperation } from '../relations/RelationFindOperation';
 import { hasStaticHook } from './StaticHookArguments';
 import { isTracing, traceQuery, startStreamTrace, finishStreamTrace } from './tracing';
-import { runOnConnection, runWithSignal, signalOf, waitBeforeQuery } from './abortSignal';
+import {
+  runOnConnection,
+  runWithSignal,
+  signalOf,
+  turnInTransaction,
+  waitBeforeQuery,
+} from './abortSignal';
 import type { OnConnection } from './abortSignal';
 import { RowStream } from './rowStream';
 import { tagKnexQuery } from './sqlTags';
@@ -2395,7 +2401,7 @@ function executeBuiltKnexQuery(
   let run = () => (knexQuery as { then(): Promise<unknown> }).then();
 
   if (signal !== null) {
-    run = () => runWithSignal(knexQuery, signal, onConnection);
+    run = () => runWithSignal(knexQuery, signal, onConnection, turnInTransaction(builder));
   } else if (onConnection !== null) {
     run = () => runOnConnection(knexQuery, onConnection);
   }

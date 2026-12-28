@@ -1,3 +1,5 @@
+import type { Knex } from 'knex';
+import { senderWithSignal } from '../transactionQueue';
 import type { KnexLike } from './QueryBuilderOperationSupport';
 
 interface CancellingClient {
@@ -157,10 +159,13 @@ async function acquireConnection(client: CancellingClient, signal: AbortSignal):
 // with the reason.
 //
 // `onConnection` runs just before the query, with its connection.
+//
+// `turn` is for a query in a transaction, whose connection can run other queries.
 async function runWithSignal(
   knexQuery: KnexLike,
   signal: AbortSignal,
   onConnection: OnConnection | null = null,
+  turn: Turn | null = null,
 ): Promise<unknown> {
   signal.throwIfAborted();
 
@@ -177,6 +182,22 @@ async function runWithSignal(
     cancelling = client.cancelQuery(connection).catch(() => {});
   };
 
+  const cancellable = async (send: () => PromiseLike<unknown>): Promise<unknown> => {
+    if (canCancel(client)) {
+      signal.addEventListener('abort', cancel, { once: true });
+    }
+
+    try {
+      return await send();
+    } finally {
+      signal.removeEventListener('abort', cancel);
+
+      if (cancelling !== null) {
+        await cancelling;
+      }
+    }
+  };
+
   try {
     // The signal can be aborted just after the query got its connection.
     signal.throwIfAborted();
@@ -190,22 +211,14 @@ async function runWithSignal(
       signal.throwIfAborted();
     }
 
-    if (canCancel(client)) {
-      signal.addEventListener('abort', cancel, { once: true });
-    }
-
     let result: unknown;
 
     try {
-      result = await query.then();
+      result = await (turn === null || givenConnection !== undefined
+        ? cancellable(() => query.then())
+        : runInTurn(query, turn, signal, cancellable));
     } catch (err) {
       throw signal.aborted ? signal.reason : err;
-    } finally {
-      signal.removeEventListener('abort', cancel);
-
-      if (cancelling !== null) {
-        await cancelling;
-      }
     }
 
     signal.throwIfAborted();
@@ -223,6 +236,45 @@ async function runWithSignal(
   }
 }
 
+interface Turn {
+  trx: Knex.Transaction;
+  isAlone: boolean;
+}
+
+// How a query with a signal takes its turn among the queries of its transaction, or
+// null when it isn't in one, or its database can't cancel.
+function turnInTransaction(builder: SignalledBuilder): Turn | null {
+  const knex = builder.unsafeKnex() as Knex.Transaction;
+
+  return knex.isTransaction && canCancel(knex.client)
+    ? { trx: knex, isAlone: builder.internalContext().signal !== null }
+    : null;
+}
+
+function runInTurn(
+  query: KnexQueryLike,
+  { trx, isAlone }: Turn,
+  signal: AbortSignal,
+  cancellable: (send: () => PromiseLike<unknown>) => PromiseLike<unknown>,
+): Promise<unknown> {
+  const { client } = query;
+  const send = senderWithSignal(trx);
+
+  // The runner of the query keeps the client that the query has now.
+  query.client = Object.create(client, {
+    query: {
+      value: (connection: unknown, sql: unknown) =>
+        send(connection, sql, signal, isAlone, cancellable),
+    },
+  });
+
+  try {
+    return query.then();
+  } finally {
+    query.client = client;
+  }
+}
+
 // Runs a knex query after `onConnection`, on the same connection.
 function runOnConnection(knexQuery: KnexLike, onConnection: OnConnection): Promise<unknown> {
   return runWithSignal(knexQuery, new AbortController().signal, onConnection);
@@ -235,6 +287,7 @@ export {
   runWithSignal,
   setTransactionSignal,
   signalOf,
+  turnInTransaction,
   waitBeforeQuery,
 };
 export type { CancellingClient, KnexQueryLike };

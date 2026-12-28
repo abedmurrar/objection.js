@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { queueWrites } from './transactionQueue';
+import { queueQueries } from './transactionQueue';
 import { isMySql, isPostgres, isSqlite } from './utils/knexUtils';
 
 // `afterCommit()` and `afterRollback()` of the transactions that objection
@@ -75,9 +75,10 @@ function installHooks(trx: Knex.Transaction): Knex.Transaction {
     if (isSqlite(trx)) {
       rollBackFailedCommit(trx);
     } else if (isPostgres(trx)) {
+      queueQueries(trx);
       rejectRolledBackCommit(trx);
     } else if (isMySql(trx)) {
-      queueWrites(trx);
+      queueQueries(trx);
     }
   }
 
