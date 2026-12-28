@@ -14,6 +14,9 @@ const { Model } = require('../../../');
 // And `asFindQuery()` in a static `before` hook of a write must find the rows
 // that the write changes, without a filter and with each of the two.
 //
+// A static `afterFind()` that filters the rows of tenant 2 out must give the same
+// graphs as the tables with only the rows of tenant 1.
+//
 // QUERY_FUZZ_RUNS sets the number of runs (40 by default), and QUERY_FUZZ_SEED
 // the seed. A failure prints the seed and the smallest case.
 const SEED = Number(process.env.QUERY_FUZZ_SEED || 3030);
@@ -120,7 +123,7 @@ const ownersArb = (table) =>
     }),
   );
 
-const queryArb = (kinds) =>
+const queryArb = (kinds, depth = 1) =>
   fc.constantFrom(...ROOTS).chain((table) =>
     fc.constantFrom(...relationNames(table)).chain((relation) => {
       const { to } = RELATIONS[table][relation];
@@ -129,8 +132,8 @@ const queryArb = (kinds) =>
         kind: fc.constantFrom(...kinds),
         table: fc.constant(table),
         relation: fc.constant(relation),
-        where: conditionsArb(table),
-        relatedWhere: conditionsArb(to),
+        where: conditionsArb(table, depth),
+        relatedWhere: conditionsArb(to, depth),
         owners: ownersArb(table),
         graph: graphArb(table, 2),
         limit: fc.option(fc.integer({ min: 1, max: 2 })),
@@ -182,7 +185,7 @@ module.exports = (session) => {
   describe('random queries with named filters', () => {
     const { knex } = session;
 
-    const createModels = (useSqlCache, beforeWrite = null) => {
+    const createModels = (useSqlCache, hooks = {}) => {
       class Base extends Model {
         static useSqlCache = useSqlCache;
         static filters = {
@@ -259,10 +262,7 @@ module.exports = (session) => {
         });
       }
 
-      if (beforeWrite) {
-        Base.beforeUpdate = beforeWrite;
-        Base.beforeDelete = beforeWrite;
-      }
+      Object.assign(Base, hooks);
 
       return {
         people: Person.bindKnex(knex),
@@ -651,12 +651,13 @@ module.exports = (session) => {
       for (const [name, filters] of Object.entries(filtersToFind)) {
         it(`asFindQuery() in a hook of ${kind}, ${name}`, async () => {
           let found;
-          const models = createModels(false, async ({ asFindQuery }) => {
+          const find = async ({ asFindQuery }) => {
             const query = asFindQuery();
             const rows = await query.select(`${query.tableRef()}.id`);
             // A row for each joined row.
             found = [...new Set(rows.map((row) => row.id))].sort();
-          });
+          };
+          const models = createModels(false, { beforeUpdate: find, beforeDelete: find });
 
           await fc.assert(
             fc.asyncProperty(dataArb, queryArb([kind]), async (data, it) => {
@@ -677,6 +678,39 @@ module.exports = (session) => {
             { numRuns: RUNS, seed: SEED, endOnFailure: false },
           );
         });
+      }
+    }
+
+    for (const useSqlCache of [false, true]) {
+      const suffix = useSqlCache ? ', with the SQL cache' : '';
+      const models = createModels(useSqlCache);
+      const hookedModels = {
+        'a hook': createModels(useSqlCache, { afterFind: ({ result }) => result.filter(isMine) }),
+        'an async hook': createModels(useSqlCache, {
+          afterFind: async ({ result }) => result.filter(isMine),
+        }),
+      };
+
+      for (const kind of ['fetched', 'joined', 'fetchGraph']) {
+        for (const [name, hooked] of Object.entries(hookedModels)) {
+          it(`${kind} with ${name} that filters the rows${suffix}`, async () => {
+            await fc.assert(
+              // The hook doesn't filter the rows that a subquery reads, and runs
+              // after a limit.
+              fc.asyncProperty(dataArb, queryArb([kind], 0), async (data, query) => {
+                const it = { ...query, limit: null };
+                const mine = onlyMine(data);
+                const wanted = await run(models, it, mine, mine, null);
+                const found = await run(hooked, it, data, data, null);
+
+                expect(wanted.error).to.equal(undefined);
+                expect(found.error).to.equal(undefined);
+                expect(found.result).to.eql(wanted.result);
+              }),
+              { numRuns: RUNS, seed: SEED, endOnFailure: false },
+            );
+          });
+        }
       }
     }
   });

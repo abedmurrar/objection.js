@@ -214,6 +214,10 @@ Tests 29, random aggregates and window functions, is in `tests/integration/misc/
 
 Tests 30, random queries with named filters, is in `tests/integration/misc/namedFiltersFuzz.js`. It runs finds, counts, joins, graphs and writes with a tenant filter on the rows of two tenants, and compares them with the same query without a filter on the rows of one tenant. No query showed or changed a row of the other tenant. It found fixes 73 to 75, and reading the code around them fixes 72 and 76. The writes also run with a filter that only applies to writes, and must do the same as with that condition in an `onBuild()` of the query, which found fix 78.
 
+Tests 31, in the same file, compare the rows that `asFindQuery()` finds in a static `before` hook with the rows that random patches and deletes then change, without a filter, with one, and with one that only applies to writes. They found fix 79, and reading the code around it fix 80.
+
+Tests 32, in the same file, load random graphs with a static `afterFind()` that filters the rows of one tenant out, by `withGraphFetched()`, `withGraphJoined()` and `fetchGraph()`, and compare them with the graphs of the tables without those rows. 1,800 graphs for each database had no difference.
+
 Planned:
 
 Nothing now.
