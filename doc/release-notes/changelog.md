@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- MySQL and MariaDB: [cursorPage()](/api/query-builder/other-methods.md#cursorpage) returns every row once when it sorts by an `ENUM`, `SET`, `FLOAT` or large `BIGINT` column. The cursor had the value that the driver returns, and the database sorts by another one, like the position of the `ENUM` value. So `orderBy('status').cursorPage(20)` skipped rows, and pages by a `FLOAT`, or by a `BIGINT` from 2^53 on, never came to an end. Cursors of older versions still work as they did; start with the first page again for the fix. The first page of a process that sorts a table by some columns takes one more query, which reads their types. See [sorting by these columns](/fork/mysql.md#sorting-by-enum-set-float-and-large-bigint-columns)
+
 ## 5.19.5 (2026-12-28)
 
 ### Fixes

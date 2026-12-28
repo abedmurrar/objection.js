@@ -1,4 +1,5 @@
 const expect = require('expect.js');
+const Knex = require('knex');
 const { Model, snakeCaseMappers } = require('../../../');
 
 // `cursorPage()` by a column of every type: the pages must have every row once,
@@ -70,6 +71,22 @@ const VALUES = {
   },
 };
 
+const BIG_IDS = Array.from({ length: 9 }, (_, i) => `900719925474099${i + 1}`);
+
+// How the drivers of MySQL and MariaDB can return large numbers and dates.
+const SETTINGS = {
+  'large numbers as strings': { supportBigNumbers: true, bigIntAsNumber: false },
+  'all large integers and dates as strings': {
+    supportBigNumbers: true,
+    bigNumberStrings: true,
+    dateStrings: true,
+  },
+  'decimals as numbers': { decimalNumbers: true, decimalAsNumber: true },
+  'a typeCast that reads strings': {
+    typeCast: (field, next) => (field.type === 'BLOB' ? next() : field.string()),
+  },
+};
+
 module.exports = (session) => {
   describe('cursorPage() by a column of every type', () => {
     const { knex } = session;
@@ -101,11 +118,10 @@ module.exports = (session) => {
       await knex(table).insert(
         rows.map((value, i) => ({ id: ((i * 11) % 31) + 1, item_value: value })),
       );
-      return rows.length;
     };
 
-    const modelOf = (table, props) =>
-      Object.assign(class Item extends Model {}, { tableName: table, ...props }).bindKnex(knex);
+    const modelOf = (table, props, db = knex) =>
+      Object.assign(class Item extends Model {}, { tableName: table, ...props }).bindKnex(db);
 
     // Compares the ids of all pages with the ids of the query without pages.
     const check = async (query, limits = [1, 2, 5]) => {
@@ -144,46 +160,77 @@ module.exports = (session) => {
 
     after(drop);
 
-    types.forEach(([type, values], i) => {
-      it(type, async () => {
-        await createItems(tableOf(i), type, values);
-        const Item = modelOf(tableOf(i));
+    const checkType = (i, db) => {
+      const Item = modelOf(tableOf(i), {}, db);
+      return check((direction) => Item.query().orderBy('item_value', direction));
+    };
 
-        await check((direction) => Item.query().orderBy('item_value', direction));
-      });
-    });
-
-    it('a bigint id from 2^53 on', async () => {
-      const table = 'cpt_big_ids';
-      created.add(table);
-      await knex.schema.dropTableIfExists(table);
-      await knex.schema.createTable(table, (builder) => {
-        builder.bigInteger('id').notNullable().primary();
-      });
-      const ids = Array.from({ length: 9 }, (_, i) => `900719925474099${i + 1}`);
-
-      for (const id of ids) {
-        // As SQL: sqlite3 has no way to bind them.
-        await knex.raw(`insert into ${table} (id) values (${id})`);
-      }
-
-      const Item = modelOf(table);
+    // The texts of the ids of all pages, as a number can't have them.
+    const pagesOfBigIds = async (db) => {
+      const Item = modelOf('cpt_big_ids', {}, db);
+      const textType = dialect === 'mysql' ? 'char' : 'text';
       const seen = [];
       let after = null;
 
       do {
         const page = await Item.query()
-          .select('id', knex.raw(`cast(id as ${dialect === 'mysql' ? 'char' : 'text'}) as id_text`))
+          .select('id', db.raw(`cast(id as ${textType}) as id_text`))
           .cursorPage(2, after);
         seen.push(...page.results.map((it) => it.id_text));
         after = page.next;
-      } while (after !== null && seen.length <= ids.length);
+      } while (after !== null && seen.length <= BIG_IDS.length);
 
-      expect(seen).to.eql(ids);
+      return seen;
+    };
+
+    before(async () => {
+      for (const [i, [type, values]] of types.entries()) {
+        await createItems(tableOf(i), type, values);
+      }
+
+      created.add('cpt_big_ids');
+      await knex.schema.dropTableIfExists('cpt_big_ids');
+      await knex.schema.createTable('cpt_big_ids', (builder) => {
+        builder.bigInteger('id').notNullable().primary();
+      });
+
+      for (const id of BIG_IDS) {
+        // As SQL: sqlite3 has no way to bind them.
+        await knex.raw(`insert into cpt_big_ids (id) values (${id})`);
+      }
+    });
+
+    types.forEach(([type], i) => {
+      it(type, () => checkType(i, knex));
+    });
+
+    it('a bigint id from 2^53 on', async () => {
+      expect(await pagesOfBigIds(knex)).to.eql(BIG_IDS);
     });
 
     if (!session.isMySql()) {
       return;
+    }
+
+    for (const [name, setting] of Object.entries(SETTINGS)) {
+      describe(`with ${name}`, () => {
+        let db;
+
+        before(() => {
+          const { connection } = session.opt.knexConfig;
+          db = Knex({ ...session.opt.knexConfig, connection: { ...connection, ...setting } });
+        });
+
+        after(() => db.destroy());
+
+        types.forEach(([type], i) => {
+          it(type, () => checkType(i, db));
+        });
+
+        it('a bigint id from 2^53 on', async () => {
+          expect(await pagesOfBigIds(db)).to.eql(BIG_IDS);
+        });
+      });
     }
 
     describe('the types of the columns', () => {

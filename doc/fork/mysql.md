@@ -346,6 +346,17 @@ The page at row 50,000 took 0.99 ms with `cursorPage()` and 31 ms with `page()` 
 
 MySQL and MariaDB put the rows without a value first with `asc` and last with `desc`. They are a range of the index of their own, `a is null`, which the page that reaches them reads with a second query.
 
+### Sorting by `ENUM`, `SET`, `FLOAT` and large `BIGINT` columns
+
+MySQL and MariaDB sort these columns by a value that the drivers don't return. An `ENUM` is sorted by the position of its value in the column's list, not by its text, a `FLOAT` by a number with more digits than the six that are returned, and the drivers round a `BIGINT` from 2^53 on. Since 5.19.6, the cursor has the value that the database sorts by. Before, `cursorPage()` skipped rows of an `ENUM`, a `SET` or a large `BIGINT UNSIGNED` column, and returned the same rows again and again for a `FLOAT` or a large `BIGINT`.
+
+```js
+// With `status enum('new', 'active', 'done')`: 'new' first, then 'active'.
+const page = await Movie.query().orderBy('status').cursorPage(20, after);
+```
+
+The condition is `status >= 2` then, which is a range of an index on the column. To know the types of the sort columns, `cursorPage()` runs `select status from movies limit 0` the first time that a process sorts a table by them, and remembers the answer.
+
 ## `fn` helpers for MySQL functions
 
 `fn` has a helper for every MySQL 8.4 built-in function (about 230 of them), with camel-case names. For example, `fn.dateFormat()` calls `DATE_FORMAT()` and `fn.jsonArrayAgg()` calls `JSON_ARRAYAGG()`. Arguments are bindings, so strings are values. Pass columns with `ref()` or `Model.ref()`.
