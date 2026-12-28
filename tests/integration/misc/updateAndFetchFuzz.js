@@ -184,18 +184,22 @@ function defineTests(session, layoutName, layout) {
 
     const sorted = (rows) => [...rows].sort((a, b) => a.id - b.id);
 
-    const patchArb = (table) =>
-      fc.record(
-        {
-          n: fc.oneof(n, fc.constant('n + 1')),
-          name,
-          // Of no other row.
-          id: fc.integer({ min: 6, max: 9 }),
-          ...(table === 'pets' ? { ownerId: fc.option(id, { freq: 4 }) } : {}),
-          ...(table === 'movies' ? { role } : {}),
-        },
-        { requiredKeys: [] },
-      );
+    const patchArb = (table) => {
+      const values = {
+        n: fc.oneof(n, fc.constant('n + 1')),
+        name,
+        // Of no other row.
+        id: fc.integer({ min: 6, max: 9 }),
+        ...(table === 'pets' ? { ownerId: fc.option(id, { freq: 4 }) } : {}),
+        ...(table === 'movies' ? { role } : {}),
+      };
+
+      // `requiredKeys: []` leaves out few keys: a patch without an `id` and a
+      // `role` was rare.
+      return fc
+        .subarray(Object.keys(values))
+        .chain((keys) => fc.record(Object.fromEntries(keys.map((key) => [key, values[key]]))));
+    };
 
     for (const [form, names] of Object.entries(FORMS)) {
       for (const target of names) {
