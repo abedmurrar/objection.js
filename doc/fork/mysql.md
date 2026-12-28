@@ -355,7 +355,20 @@ MySQL and MariaDB sort these columns by a value that the drivers don't return. A
 const page = await Movie.query().orderBy('status').cursorPage(20, after);
 ```
 
-For a `FLOAT` or a `BIGINT`, the condition is a range of an index on the column, as for other columns. MySQL and MariaDB have no ranges for an `ENUM` or a `SET`, only single values. So a page reads the rest of the rows with the cursor's value first, with `status in ('active', '') and status >= 2`, and only a page that isn't full by then reads the rows with later values, `status > 2`, with a second query. That one reads the index from its start, so a page where the value changes takes longer. TIMES To know the types of the sort columns, `cursorPage()` runs `select status from movies limit 0` the first time that a process sorts a table by them, and remembers the answer.
+For a `FLOAT` or a `BIGINT`, the condition is a range of an index on the column, as for other columns. MySQL and MariaDB have no ranges for an `ENUM` or a `SET`, only single values. So a page reads the rest of the rows with the cursor's value first, with `status in ('active', '') and status >= 2`, and only a page that isn't full by then reads the rows with later values, `status > 2`, with a second query. That one reads the index from its start, so a page where the value changes takes longer.
+
+On a table of 100,000 rows with an index on `(status, id)` and four values, a page of 20 rows took:
+
+| Page after row | MySQL 8.4 | MariaDB 10.6 | MariaDB 11.4 |
+| --- | --- | --- | --- |
+| 20 | 1.05 ms | 0.70 ms | 0.57 ms |
+| 40,000 | 1.01 ms | 0.76 ms | 0.65 ms |
+| 50,000, where the value changes | 32 ms | 30 ms | 27 ms |
+| 90,000 | 1.10 ms | 0.92 ms | 0.80 ms |
+
+Without the part of its own, the page after row 90,000 took 57, 53 and 49 ms.
+
+To know the types of the sort columns, `cursorPage()` runs `select status from movies limit 0` the first time that a process sorts a table by them, and remembers the answer.
 
 ## `fn` helpers for MySQL functions
 
