@@ -83,6 +83,12 @@ module.exports = (session) => {
         .patch({ n: raw('?? + 1', ['n']) })
         .findById(1),
     'update()': () => items().update({ n: 5, name: 'new' }).findById(1),
+    'patchAndFetchById()': () => items().patchAndFetchById(1, { n: 5 }),
+    'patchAndFetchById() of a JSON field': () => items().patchAndFetchById(1, { 'data:a': 5 }),
+    'insertAndFetch()': () => items().insertAndFetch({ n: 5 }),
+    'insertGraphAndFetch()': () => items().insertGraphAndFetch({ n: 5, children: [{ n: 6 }] }),
+    'upsertGraphAndFetch()': () =>
+      items().upsertGraphAndFetch({ id: 1, n: 5, children: [{ n: 6 }] }),
     'patchMany()': () =>
       items().patchMany([
         { id: 1, n: 5 },

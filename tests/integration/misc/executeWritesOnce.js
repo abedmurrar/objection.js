@@ -17,8 +17,32 @@ module.exports = (session) => {
       throw new Error('should have thrown');
     }
 
-    it('should throw for patchAndFetchById()', async () => {
+    it('should write the patch again for patchAndFetchById()', async () => {
       const query = Model1.query().patchAndFetchById(1, { model1Prop2: 2 });
+      expect(await query).to.containSubset({ model1Prop1: 'hello 1', model1Prop2: 2 });
+
+      // Not the row that the first run fetched.
+      await Model1.query().patch({ model1Prop1: 'changed', model1Prop2: 3 }).findById(1);
+      expect(await query).to.containSubset({ model1Prop1: 'changed', model1Prop2: 2 });
+      expect(await Model1.query().findById(1)).to.containSubset({
+        model1Prop1: 'changed',
+        model1Prop2: 2,
+      });
+    });
+
+    it('should write the patch again for $query().patchAndFetch()', async () => {
+      const model = await Model1.query().findById(1);
+      const query = model.$query().patchAndFetch({ model1Prop2: 2 });
+      await query;
+
+      await Model1.query().patch({ model1Prop1: 'changed', model1Prop2: 3 }).findById(1);
+      await query;
+      expect(model).to.containSubset({ model1Prop1: 'changed', model1Prop2: 2 });
+    });
+
+    it('should throw for a patch that is a model', async () => {
+      const patch = Model1.fromJson({ model1Prop2: 2 }, { patch: true });
+      const query = Model1.query().patchAndFetchById(1, patch);
       await query;
       await Model1.query().patch({ model1Prop1: 'changed' }).findById(1);
       // A second run would write back the row that the first one fetched.
@@ -28,14 +52,6 @@ module.exports = (session) => {
           'its patch. Create a new query for each run.',
       );
       expect(await Model1.query().findById(1)).to.containSubset({ model1Prop1: 'changed' });
-    });
-
-    it('should throw for $query().patchAndFetch()', async () => {
-      const model = await Model1.query().findById(1);
-      const query = model.$query().patchAndFetch({ model1Prop2: 2 });
-      await query;
-      const err = await rejection(query);
-      expect(err.message).to.contain('Create a new query for each run.');
     });
 
     it('should run again after a run that failed before the fetch', async () => {

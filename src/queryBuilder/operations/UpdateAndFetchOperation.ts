@@ -52,16 +52,19 @@ class UpdateAndFetchOperation extends DelegateOperation {
   }
 
   onBefore1(builder: QueryBuilder, result: unknown): unknown {
-    // A second run would write back the row that the first one merged into
-    // the patch.
-    if (this.state.isMerged) {
+    const { model } = this;
+    super.onBefore1(builder, result);
+
+    // A second run with a model that the user gave would write back the row
+    // that the first one merged into it. Other patches are made again.
+    if (this.state.isMerged && this.model === model) {
       throw new Error(
         `Unable to execute ${this.name}() twice, as the fetched row was merged into ` +
           'its patch. Create a new query for each run.',
       );
     }
 
-    return super.onBefore1(builder, result);
+    return result;
   }
 
   // The fetch selects what the query selects (#1938). The selects are taken
