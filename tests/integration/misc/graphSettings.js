@@ -28,13 +28,13 @@ module.exports = (session) => {
         }
       };
 
-    const tags = (joinTable, modify) => ({
+    const tags = (joinTable, modify, joinModelClass) => ({
       relation: Model.ManyToManyRelation,
       modelClass: Tag,
       join: {
         from: `${ITEMS}.id`,
         through: {
-          modelClass: joinRows(joinTable),
+          modelClass: joinModelClass,
           from: `${joinTable}.itemId`,
           to: `${joinTable}.tagId`,
           modify,
@@ -46,6 +46,16 @@ module.exports = (session) => {
     const change = (query) => query.context({ changed: true });
 
     class Item extends Model {
+      static tableName = ITEMS;
+      static relationMappings = {
+        tags: tags(ITEM_TAGS, change, joinRows(ITEM_TAGS)),
+        otherTags: tags(OTHER_ITEM_TAGS, () => {}, joinRows(OTHER_ITEM_TAGS)),
+      };
+    }
+
+    // Without hooks for the join rows, MySQL and MariaDB unrelate the rows of all
+    // the parents in one query.
+    class PlainItem extends Model {
       static tableName = ITEMS;
       static relationMappings = {
         tags: tags(ITEM_TAGS, change),
@@ -76,7 +86,7 @@ module.exports = (session) => {
         });
       }
 
-      await knex(ITEMS).insert({ id: 1 });
+      await knex(ITEMS).insert([{ id: 1 }, { id: 2 }]);
       await knex(TAGS).insert([{ id: 1 }, { id: 2 }]);
     });
 
@@ -88,6 +98,8 @@ module.exports = (session) => {
         await knex(table).insert([
           { itemId: 1, tagId: 1 },
           { itemId: 1, tagId: 2 },
+          { itemId: 2, tagId: 1 },
+          { itemId: 2, tagId: 2 },
         ]);
       }
 
@@ -112,8 +124,26 @@ module.exports = (session) => {
         [ITEM_TAGS, true],
         [OTHER_ITEM_TAGS, null],
       ]);
-      expect(await knex(ITEM_TAGS)).to.have.length(1);
-      expect(await knex(OTHER_ITEM_TAGS)).to.have.length(1);
+      expect(await knex(ITEM_TAGS)).to.have.length(3);
+      expect(await knex(OTHER_ITEM_TAGS)).to.have.length(3);
+    });
+
+    it('should stay in the relation in upsertGraph() of several rows', async () => {
+      let context;
+
+      await PlainItem.query(knex)
+        .upsertGraph(
+          [1, 2].map((id) => ({ id, tags: [{ id: 1 }], otherTags: [{ id: 1 }] })),
+          { relate: true, unrelate: true },
+        )
+        .runAfter((result, builder) => {
+          context = { ...builder.context() };
+          return result;
+        });
+
+      expect(context).to.eql({});
+      expect(await knex(ITEM_TAGS)).to.have.length(2);
+      expect(await knex(OTHER_ITEM_TAGS)).to.have.length(2);
     });
   });
 };
