@@ -9,9 +9,10 @@
 //
 // With `--max-change`, it exits with 1 when a scenario executes more than that
 // many percent more instructions than in the baseline. A scenario over the
-// limit is measured twice more, and only fails if the median of the three is
-// still over it: when the garbage collector runs moves single counts of
-// scenarios that allocate a lot by up to about 1%.
+// limit is measured again with ten times the target, and that count decides:
+// when V8 compiled a function in the measured iterations of one checkout, and in
+// the warmup of the other, that is a tenth of the difference then, and the work
+// that each operation does counts as much as before.
 //
 // `--counter valgrind` counts with valgrind's cachegrind instead of perf, for
 // machines without hardware counters, like GitHub's runners. Counts of the
@@ -27,8 +28,14 @@
 // counts include every thread, and V8's background compiler and GC threads would
 // otherwise add a varying amount (about ±10% for small operations). The number
 // of iterations is chosen per scenario, for about `target` instructions.
+//
+// Both checkouts are loaded from the same path, where a copy of each has its
+// turn: from two paths, the same code counted up to 2% more in one of them.
 
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { createRequire } = require('node:module');
 const { spawn } = require('node:child_process');
 const { listCases, median, parseArgs, table } = require('./harness');
 
@@ -103,7 +110,7 @@ function count(testCase, lib, warmup, iterations) {
     path.join(__dirname, 'count-worker.js'),
     testCase.scenarioFile,
     testCase.name,
-    path.resolve(lib),
+    lib,
     String(warmup),
     String(iterations),
   ];
@@ -130,11 +137,11 @@ function count(testCase, lib, warmup, iterations) {
   });
 }
 
-// The iterations for about `opt.target` instructions, from a short run.
-async function iterationsFor(testCase, lib) {
+// The iterations for about `target` instructions, from a short run.
+async function iterationsFor(testCase, lib, target) {
   const estimate =
     ((await count(testCase, lib, 100, 200)) - (await count(testCase, lib, 100, 0))) / 200;
-  return Math.min(20000, Math.max(300, Math.round(opt.target / Math.max(estimate, 1))));
+  return Math.min(20000, Math.max(300, Math.round(target / Math.max(estimate, 1))));
 }
 
 async function perOp(testCase, lib, iterations) {
@@ -156,11 +163,42 @@ function format(n) {
   return n.toFixed(0);
 }
 
-async function measure(testCase) {
+// A folder with a copy of both checkouts, for one scenario at a time.
+function createSlot(dir) {
+  for (const side of ['baseline', 'lib']) {
+    const checkout = path.resolve(opt[side]);
+    const copy = path.join(dir, side);
+    const { resolve } = createRequire(path.join(checkout, 'package.json'));
+
+    fs.cpSync(path.join(checkout, 'lib'), path.join(copy, 'lib'), { recursive: true });
+    fs.copyFileSync(path.join(checkout, 'package.json'), path.join(copy, 'package.json'));
+    fs.symlinkSync(resolve.paths('ajv').find(fs.existsSync), path.join(copy, 'node_modules'));
+  }
+
+  return dir;
+}
+
+// Calls `fn` with the path that both checkouts are loaded from, while the copy
+// of `side` is there.
+async function withCheckout(slot, side, fn) {
+  const copy = path.join(slot, side);
+  const lib = path.join(slot, 'objection');
+  fs.renameSync(copy, lib);
+
+  try {
+    return await fn(lib);
+  } finally {
+    fs.renameSync(lib, copy);
+  }
+}
+
+async function measure(testCase, slot, target) {
   // The same number of iterations for both, so that they do the same work.
-  const iterations = await iterationsFor(testCase, opt.baseline);
-  const before = await perOp(testCase, opt.baseline, iterations);
-  const after = await perOp(testCase, opt.lib, iterations);
+  const [iterations, before] = await withCheckout(slot, 'baseline', async (lib) => {
+    const iterations = await iterationsFor(testCase, lib, target);
+    return [iterations, await perOp(testCase, lib, iterations)];
+  });
+  const after = await withCheckout(slot, 'lib', (lib) => perOp(testCase, lib, iterations));
   console.error(`${testCase.name}: ${format(before)} -> ${format(after)} instructions/op`);
   return { testCase, name: testCase.name, before, after };
 }
@@ -169,34 +207,40 @@ function changeOf({ before, after }) {
   return ((after - before) / before) * 100;
 }
 
-// Runs `fn` for every item, at most `limit` at a time, keeping the order.
-async function mapLimit(items, limit, fn) {
+// Runs `fn` for every item, one at a time in each slot, keeping the order.
+async function mapInSlots(items, slots, fn) {
   const results = new Array(items.length);
   let next = 0;
 
-  async function work() {
+  async function work(slot) {
     while (next < items.length) {
       const i = next++;
-      results[i] = await fn(items[i]);
+      results[i] = await fn(items[i], slot);
     }
   }
 
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, work));
+  await Promise.all(slots.map(work));
   return results;
 }
 
 async function main() {
   const cases = listCases(opt.filter ? new RegExp(opt.filter) : null);
-  const results = await mapLimit(cases, Math.max(1, opt.jobs), measure);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'objection-count-'));
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  const slots = Array.from({ length: Math.max(1, opt.jobs) }, (_, i) =>
+    createSlot(path.join(dir, String(i))),
+  );
+  const results = await mapInSlots(cases, slots, (testCase, slot) =>
+    measure(testCase, slot, opt.target),
+  );
 
   if (opt.maxChange !== '') {
     const overLimit = results.filter((result) => changeOf(result) > Number(opt.maxChange));
 
-    await mapLimit(overLimit, Math.max(1, opt.jobs), async (result) => {
-      console.error(`${result.name}: over the limit, measuring twice more`);
-      const more = [await measure(result.testCase), await measure(result.testCase)];
-      result.before = median([result.before, ...more.map((it) => it.before)]);
-      result.after = median([result.after, ...more.map((it) => it.after)]);
+    await mapInSlots(overLimit, slots, async (result, slot) => {
+      const change = `+${changeOf(result).toFixed(1)}%`;
+      console.error(`${result.name}: ${change} is over the limit, measuring for longer`);
+      Object.assign(result, await measure(result.testCase, slot, opt.target * 10));
     });
   }
 
