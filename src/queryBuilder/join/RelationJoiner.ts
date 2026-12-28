@@ -284,7 +284,7 @@ function createSubqueryToJoin({
   modifiers: Modifiers | null;
 }): QueryBuilder {
   const { relation, expression, modelClass } = tableNode;
-  const modifierQuery = modelClass.query().childQueryOf(builder);
+  const modifierQuery = modelClass.query().childQueryOf(builder, { fork: true });
 
   for (const modifierName of expression.node.$modify) {
     const modifier = createModifier({

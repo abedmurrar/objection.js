@@ -264,7 +264,7 @@ class Relation {
     {
       joinOperation = 'join',
       relatedTableAlias = builder.tableRefFor(this.relatedModelClass),
-      relatedJoinSelectQuery = this.relatedModelClass.query().childQueryOf(builder),
+      relatedJoinSelectQuery = this.relatedModelClass.query().childQueryOf(builder, { fork: true }),
       relatedTable,
       ownerTable = builder.tableRefFor(this.ownerModelClass),
       joinConditions,

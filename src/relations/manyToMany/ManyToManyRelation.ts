@@ -117,7 +117,7 @@ class ManyToManyRelation extends Relation {
 
     let joinTableSelect: RelationQueryBuilder = this.joinTableModelClass
       .query()
-      .childQueryOf(builder)
+      .childQueryOf(builder, { fork: true })
       .modify(this.joinTableModify)
       .as(joinTableAlias);
     if (isWholeTable(joinTableSelect, builder)) {
@@ -163,7 +163,7 @@ class ManyToManyRelation extends Relation {
     {
       joinOperation = 'join',
       relatedTableAlias = builder.tableRefFor(this.relatedModelClass),
-      relatedJoinSelectQuery = this.relatedModelClass.query().childQueryOf(builder),
+      relatedJoinSelectQuery = this.relatedModelClass.query().childQueryOf(builder, { fork: true }),
       relatedTable,
       ownerTable = builder.tableRefFor(this.ownerModelClass),
       joinTableAlias = defaultJoinTableAlias(this, relatedTableAlias, builder),
@@ -182,7 +182,7 @@ class ManyToManyRelation extends Relation {
 
     let joinTableSelect: RelationQueryBuilder = this.joinTableModelClass
       .query()
-      .childQueryOf(builder)
+      .childQueryOf(builder, { fork: true })
       .modify(this.joinTableModify)
       .as(joinTableAlias);
     if (isWholeTable(joinTableSelect, builder)) {

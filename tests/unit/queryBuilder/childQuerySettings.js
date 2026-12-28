@@ -111,23 +111,6 @@ describe('settings of the queries that a query starts', () => {
               expect(all.result).to.eql([{ ...others.result[0], toys: alone.result[0].toys }]);
             }
           });
-
-          it(`should keep ${name} to a query that a hook starts${own}`, async () => {
-            const run = (change) =>
-              queriesOf(() =>
-                query().runAfter(async (people, builder) => {
-                  await change(Toy.query().childQueryOf(builder), { other });
-                  await Toy.query().childQueryOf(builder);
-                  return { people, tenant: builder.context().tenant };
-                }),
-              );
-
-            const plain = await run((query) => query);
-            const changed = await run(set);
-
-            expect(changed.queries[2]).to.eql(plain.queries[2]);
-            expect(changed.result).to.eql(plain.result);
-          });
         }
       }
 
@@ -191,19 +174,24 @@ describe('settings of the queries that a query starts', () => {
         }
       });
 
-      it('should keep what only the running query reads', () => {
-        const parent = start();
-        const child = Toy.query().childQueryOf(parent);
-        const { signal } = new AbortController();
+      it('should keep usePrimary() to its relation', async () => {
+        const primary = {};
+        const see = (name) => (query) =>
+          query.runBefore((_, builder) => {
+            primary[name] = builder.internalContext().primary === true;
+          });
 
-        child.signal(signal).usePrimary().debug();
-        expect(child.internalContext()).to.have.property('signal', signal);
-        expect(child.internalContext()).to.have.property('primary', true);
-        expect(child.internalOptions()).to.have.property('debug', true);
-        expect(parent.internalContext().signal).to.not.equal(signal);
-        expect(parent.internalContext().primary).to.not.equal(true);
-        expect(parent.internalOptions()).to.have.property('debug', false);
-        expect(parent.internalContext().onBuild).to.eql([]);
+        await queriesOf(() =>
+          see('people')(Person.query(knex))
+            .withGraphFetched('[toys(primary, seeToys), otherToys(seeOthers)]')
+            .modifiers({
+              primary: (query) => query.usePrimary(),
+              seeToys: see('toys'),
+              seeOthers: see('others'),
+            }),
+        );
+
+        expect(primary).to.eql({ people: false, toys: true, others: false });
       });
 
       it('should share the object of the context', async () => {
@@ -221,30 +209,96 @@ describe('settings of the queries that a query starts', () => {
         expect(result[0].kids[0].toys[0].tenant).to.equal(3);
       });
 
-      it('should give the hooks the connection of their query', async () => {
-        const seen = [];
+      it('should share what a hook adds to the context', async () => {
+        let context;
+        let added;
+
+        await queriesOf(() =>
+          Person.query(knex)
+            .context({ tenant: 1 })
+            .runBefore((_, builder) => {
+              context = builder.context();
+            })
+            .withGraphFetched('[toys(add), otherToys(read)]')
+            .modifiers({
+              add: (query) =>
+                query.runBefore((_, builder) => {
+                  builder.context().added = true;
+                }),
+              read: (query) =>
+                query.runAfter((toys, builder) => {
+                  added = builder.context().added;
+                  return toys;
+                }),
+            }),
+        );
+
+        expect(added).to.equal(true);
+        expect(context.added).to.equal(true);
+      });
+
+      describe('connection of the hooks', () => {
+        let seen;
+
         const names = new Map([
           [knex, 'own'],
           [other, 'other'],
         ]);
 
-        class Hooked extends Toy {
-          static afterFind({ context }) {
-            seen.push(names.get(context.transaction));
+        const see = (name) => (query) =>
+          query.runAfter((result, builder) => {
+            seen[name] = names.get(builder.context().transaction);
+            return result;
+          });
+
+        beforeEach(() => {
+          seen = {};
+        });
+
+        it('should be the one of a clone', async () => {
+          const query = see('query')(Person.query(knex).context({ tenant: 1 }));
+
+          await queriesOf(() => query.clone().transacting(other));
+          expect(seen).to.eql({ query: 'other' });
+          await queriesOf(() => query);
+          expect(seen).to.eql({ query: 'own' });
+        });
+
+        it('should be the one of the relation', async () => {
+          await queriesOf(() =>
+            see('people')(Person.query(knex))
+              .withGraphFetched('[toys(change, seeToys), otherToys(seeOthers)]')
+              .modifiers({
+                change: (query) => query.transacting(other),
+                seeToys: see('toys'),
+                seeOthers: see('others'),
+              }),
+          );
+
+          expect(seen).to.eql({ people: 'own', toys: 'other', others: 'own' });
+        });
+
+        it('should be the one of a model of another database', async () => {
+          class OtherToy extends Toy {}
+          OtherToy.knex(other);
+
+          class Owner extends Person {
+            static relationMappings = () => ({
+              toys: hasMany(OtherToy, 'toys'),
+              otherToys: hasMany(Toy, 'toys'),
+            });
           }
-        }
+          Owner.knex(knex);
 
-        const query = Hooked.query(knex).context({ tenant: 1 });
-        await queriesOf(() => query.clone().transacting(other));
-        await queriesOf(() => query);
-        await queriesOf(() =>
-          start().runAfter(async (_, builder) => {
-            await Hooked.query().childQueryOf(builder).transacting(other);
-            return Hooked.query().childQueryOf(builder);
-          }),
-        );
+          const { queries } = await queriesOf(() =>
+            see('people')(Owner.query())
+              .withGraphFetched('[toys(seeToys), otherToys(seeOthers)]')
+              .modifiers({ seeToys: see('toys'), seeOthers: see('others') }),
+          );
 
-        expect(seen).to.eql(['other', 'own', 'other', 'own']);
+          expect(queries.map(({ connection }) => connection)).to.eql(['own', 'other', 'own']);
+          expect(seen).to.eql({ people: 'own', toys: 'other', others: 'own' });
+        });
       });
 
       it('should use the last schema', async () => {

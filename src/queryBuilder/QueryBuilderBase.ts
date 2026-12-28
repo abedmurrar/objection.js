@@ -602,7 +602,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   options(...args: unknown[]): this {
-    this.ownContext().knexSettings = true;
+    this.internalContext().knexSettings = true;
     return this.addOperation(new KnexOperation('options'), args);
   }
 
@@ -613,14 +613,14 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   // Stops the query, and the queries it starts, when the signal is aborted:
   // see `runWithSignal()`.
   signal(signal: AbortSignal): this {
-    this.ownContext().signal = checkSignal(signal);
+    this.internalContext().signal = checkSignal(signal);
     return this;
   }
 
   // Adds the tags to the SQL of the query and of the queries it starts: see
   // `tagKnexQuery()`.
   sqlTags(tags: Record<string, unknown>): this {
-    const ctx = this.ownContext();
+    const ctx = this.internalContext();
     ctx.sqlTags = mergeSqlTags(ctx.sqlTags, checkSqlTags(tags, 'sqlTags()'));
     return this;
   }
@@ -628,12 +628,12 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   // Runs the query, and the queries it starts, on the primary instead of a read
   // replica: see `replicas.ts`.
   usePrimary(): this {
-    this.ownContext().primary = true;
+    this.internalContext().primary = true;
     return this;
   }
 
   timeout(...args: unknown[]): this {
-    this.ownContext().knexSettings = true;
+    this.internalContext().knexSettings = true;
     return this.addOperation(new KnexOperation('timeout'), args);
   }
 

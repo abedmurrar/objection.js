@@ -278,7 +278,7 @@ class WhereInEagerOperation extends EagerOperation {
   ): QueryBuilder {
     return relation.relatedModelClass
       .query()
-      .childQueryOf(builder)
+      .childQueryOf(builder, { fork: true })
       .withGraphFetched(expr, this.graphOptions)
       .modifiers(this.buildFinalModifiers(builder));
   }
