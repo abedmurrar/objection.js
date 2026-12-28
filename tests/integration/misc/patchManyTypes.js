@@ -130,22 +130,34 @@ module.exports = (session) => {
 
     const { knex } = session;
     const dialect = session.isMySql() ? 'mysql' : session.isPostgres() ? 'postgres' : 'sqlite';
-    // The rows of `patch()` and of `patchMany()`.
-    const TABLES = ['pmt_one', 'pmt_many'];
-    const [One, Many] = TABLES.map((tableName) =>
-      Object.assign(class Row extends Model {}, { tableName }).bindKnex(knex),
-    );
+    // The tables of `patch()` and of `patchMany()`. Each test has its own, as
+    // objection remembers the types of the columns of a table.
+    let tables = [];
+    let numTests = 0;
+    let One;
+    let Many;
 
     const drop = async () => {
-      for (const table of TABLES) {
+      for (const table of tables) {
         await knex.schema.dropTableIfExists(table);
       }
+
+      tables = [];
+    };
+
+    const nextTables = async () => {
+      await drop();
+      numTests += 1;
+      tables = [`pmt_one_${numTests}`, `pmt_many_${numTests}`];
+      [One, Many] = tables.map((tableName) =>
+        Object.assign(class Row extends Model {}, { tableName }).bindKnex(knex),
+      );
     };
 
     const create = async (idType, valueType) => {
-      await drop();
+      await nextTables();
 
-      for (const table of TABLES) {
+      for (const table of tables) {
         await knex.schema.createTable(table, (builder) => {
           builder.specificType('id', idType).notNullable().primary();
           builder.specificType('item_value', valueType);
@@ -155,7 +167,7 @@ module.exports = (session) => {
     };
 
     // The rows as text that has all of each value.
-    const rowsOf = async (table, valueType) => {
+    const rowsOf = async ({ tableName }, valueType) => {
       const text = {
         mysql: /^(float|bit)/.test(valueType)
           ? 'item_value + 0e0'
@@ -165,7 +177,7 @@ module.exports = (session) => {
         postgres: 'item_value::text',
         sqlite: 'quote(item_value)',
       };
-      const rows = await knex(table)
+      const rows = await knex(tableName)
         .select('name', knex.raw(`${text[dialect]} as value_text`))
         .orderBy('name');
       return rows.map((row) => `${row.name}: ${row.value_text}`);
@@ -193,7 +205,7 @@ module.exports = (session) => {
       it(`ids: ${type}`, async () => {
         await create(type.replace(/, as .*/, ''), 'integer');
 
-        for (const table of TABLES) {
+        for (const table of tables) {
           for (const [i, id] of ids.entries()) {
             await knex(table).insert({ id, item_value: 0, name: `row ${i}` });
           }
@@ -209,7 +221,7 @@ module.exports = (session) => {
 
         const found = await Many.query().findByIds(rows.map((row) => row.id));
         const count = await Many.query().patchMany(rows);
-        expect(await rowsOf('pmt_many', 'integer')).to.eql(await rowsOf('pmt_one', 'integer'));
+        expect(await rowsOf(Many, 'integer')).to.eql(await rowsOf(One, 'integer'));
         expect(count).to.equal(rows.length);
         expect(found).to.have.length(rows.length);
       });
@@ -219,9 +231,9 @@ module.exports = (session) => {
       const names = BIG.map((_, i) => `name ${i}`);
 
       it('of a composite key', async () => {
-        await drop();
+        await nextTables();
 
-        for (const table of TABLES) {
+        for (const table of tables) {
           await knex.schema.createTable(table, (builder) => {
             builder.bigInteger('id').notNullable();
             builder.bigInteger('part').notNullable();
@@ -231,11 +243,11 @@ module.exports = (session) => {
         }
 
         const Pair = Object.assign(class Pair extends Model {}, {
-          tableName: 'pmt_many',
+          tableName: Many.tableName,
           idColumn: ['id', 'part'],
         }).bindKnex(knex);
         const pairs = BIG.flatMap((id) => BIG.map((part) => ({ id, part })));
-        await knex('pmt_many').insert(pairs);
+        await knex(Many.tableName).insert(pairs);
         await Pair.query().patchMany(
           pairs.slice(0, -1).map((pair, i) => ({ ...pair, name: `name ${i}` })),
         );
@@ -257,7 +269,7 @@ module.exports = (session) => {
         }
 
         try {
-          await knex('pmt_many').insert(BIG.map((id) => ({ id, item_value: 0, name: 'old' })));
+          await knex(Many.tableName).insert(BIG.map((id) => ({ id, item_value: 0, name: 'old' })));
           await Many.bindKnex(text)
             .query()
             .upsertGraph(
@@ -282,7 +294,7 @@ module.exports = (session) => {
 
         // The values that the database stores: `patch()` fails with the others.
         const stored = [];
-        await knex('pmt_one').insert({ id: 0, name: 'probe' });
+        await knex(One.tableName).insert({ id: 0, name: 'probe' });
 
         for (const item_value of values) {
           await One.query()
@@ -305,7 +317,7 @@ module.exports = (session) => {
               { minLength: 1, maxLength: 5 },
             ),
             async (changes) => {
-              for (const table of TABLES) {
+              for (const table of tables) {
                 await knex(table).delete();
 
                 for (const [id, { from }] of changes.entries()) {
@@ -332,13 +344,13 @@ module.exports = (session) => {
               const result = {
                 changes: changes.map(({ from, to }) => `${show(from)} to ${show(to)}`),
                 error,
-                rows: await rowsOf('pmt_many', type),
+                rows: await rowsOf(Many, type),
               };
 
               expect(result).to.eql({
                 ...result,
                 error: null,
-                rows: await rowsOf('pmt_one', type),
+                rows: await rowsOf(One, type),
               });
             },
           ),
