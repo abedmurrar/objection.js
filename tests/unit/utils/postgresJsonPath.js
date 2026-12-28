@@ -238,9 +238,10 @@ describe('postgresJsonPath', () => {
       });
       expect(native(TestModel.query(sqlite).whereJsonSupersetOf('data', { tags: ['x'] }))).to.eql({
         sql:
-          "select `Model`.* from `Model` where (json_type(`data`, ?) = 'object' and (json_type(`data`, (? || ?)) = 'array' and " +
+          'select `Model`.* from `Model` where (case when ' +
+          "(json_type(`data`, ?) = 'object' and (json_type(`data`, (? || ?)) = 'array' and " +
           "exists (select 1 from json_each(`data`, (? || ?)) as objection_json_1 where (json_type(`data`, objection_json_1.fullkey) = 'text' " +
-          'and json_extract(`data`, objection_json_1.fullkey) = ?))))',
+          'and json_extract(`data`, objection_json_1.fullkey) = ?)))) then true when `data` is not null then false end)',
         bindings: ['$', '$', '."tags"', '$', '."tags"', 'x'],
       });
       expect(() =>

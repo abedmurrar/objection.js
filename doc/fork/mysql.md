@@ -63,9 +63,10 @@ where JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$.language')) = 'en'
   and JSON_CONTAINS(JSON_EXTRACT(`metadata`, '$.genres'), CAST('["drama"]' AS JSON))
   and (CASE JSON_TYPE(`metadata`)
     WHEN 'OBJECT' THEN JSON_CONTAINS_PATH(`metadata`, 'one', '$.sequelOf', '$.remakeOf')
-    WHEN 'ARRAY' THEN JSON_OVERLAPS(`metadata`, CAST('["sequelOf","remakeOf"]' AS JSON))
-    WHEN 'STRING' THEN (JSON_UNQUOTE(`metadata`) = 'sequelOf' OR JSON_UNQUOTE(`metadata`) = 'remakeOf')
-    ELSE FALSE END)
+    ELSE COALESCE(
+      CAST('"sequelOf"' AS JSON) MEMBER OF(`metadata`) OR CAST('"remakeOf"' AS JSON) MEMBER OF(`metadata`),
+      FALSE
+    ) END)
 order by CAST(JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$.rating.imdb')) AS DECIMAL(65,30)) desc
 ```
 
@@ -142,10 +143,11 @@ await Person.query().where('awards', val(['Best Director']));
 
 ## The `whereJson*` methods
 
-`whereJsonSupersetOf()`, `whereJsonSubsetOf()`, `whereJsonIsArray()`, `whereJsonIsObject()`, `whereJsonHasAny()`, `whereJsonHasAll()` and their `or`/`not` variants work on MySQL. They compile to `JSON_CONTAINS()`, `JSON_TYPE()`, `JSON_CONTAINS_PATH()` and `JSON_OVERLAPS()`, and they find the same rows as on postgres.
+`whereJsonSupersetOf()`, `whereJsonSubsetOf()`, `whereJsonIsArray()`, `whereJsonIsObject()`, `whereJsonHasAny()`, `whereJsonHasAll()` and their `or`/`not` variants work on MySQL. They compile to `JSON_CONTAINS()`, `JSON_TYPE()`, `JSON_CONTAINS_PATH()` and `MEMBER OF()`, and they find the same rows as on postgres, except below the top level and with `[0]`:
 
 - At the top level, an object only contains an object, as on postgres: `whereJsonSupersetOf('arrayColumn', { a: 1 })` doesn't find `[{ "a": 1 }]`. To enforce this, MySQL gets an extra `JSON_TYPE()` check. Below the top level, MySQL's own rules apply, which also find objects inside arrays.
 - `whereJsonHasAny()` and `whereJsonHasAll()` match object keys, the string items of an array, or a string. To match array items of other types, use `whereJsonSupersetOf('numbers', [1, 2])`.
+- In a JSON path, a value that isn't an array is its own item 0. So a field expression that ends with `[0]`, like `'metadata:genres[0]'`, also reads `"drama"` from `{ "genres": "drama" }`, where postgres finds nothing.
 
 ## `whereJsonOverlaps()` and `whereJsonNotOverlaps()`
 
@@ -682,11 +684,12 @@ MariaDB has no JSON data type: its JSON columns are text. objection generates di
 
 - `CAST(... AS JSON)` is `JSON_COMPACT(...)`, in `val()` of objects and arrays, `castJson()`, patches of JSON fields, the `whereJson*` methods and the arguments of the `fn` JSON helpers.
 - Field expressions compared with values, like `where(ref('data:a'), val({ b: 1 }))`, are wrapped in `JSON_COMPACT()`, since MariaDB's `JSON_EXTRACT()` returns the JSON with spaces.
-- `whereJsonHasAny()` checks arrays with `JSON_CONTAINS()`, so it also works before 10.9.
+- `whereJsonHasAny()` and `whereJsonHasAll()` check arrays and strings with `JSON_CONTAINS()`, as MariaDB has no `MEMBER OF()`. It also finds the strings of an array in the array, like `"drama"` in `[["drama"]]`.
+- `JSON_CONTAINS()` looks for the items of an array in the whole other array, so `whereJsonSupersetOf('metadata:matrix', [[1, 2]])` also finds `[1, 2]`.
 
 Comparisons of JSON objects compare the text. Objects with the same keys in a different order aren't equal on MariaDB, unlike on MySQL.
 
-`castText()` of a JSON field ignores case in comparisons on MariaDB 10.6, as its `JSON_UNQUOTE()` returns `utf8mb3_general_ci`. On MariaDB 11.4 and MySQL it returns `utf8mb4_bin`, which is case-sensitive like `->>`. To compare case-sensitively on 10.6, compare in raw SQL with a binary collation, like `COLLATE utf8mb3_bin`.
+`castText()` of a JSON field ignores case in comparisons on MariaDB 10.6, and returns `?` for a character that utf8mb3 doesn't have, like an emoji, as its `JSON_UNQUOTE()` returns `utf8mb3_general_ci`. On MariaDB 10.11 and newer and on MySQL it returns `utf8mb4_bin`, which has every character and is case-sensitive like `->>`. On 10.6, select the field without `castText()`, like `ref('metadata:title')`, and compare a string with ``raw('json_value(??, ?)', ['metadata', '$.title'])``.
 
 MariaDB has system-versioned tables, which keep the old versions of their rows: [Row history on MariaDB](/recipes/row-history.md) reads a row, or a graph of rows, as it was at a time.
 

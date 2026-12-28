@@ -363,6 +363,9 @@ module.exports = (session) => {
         ],
       ];
 
+      // On MySQL and MariaDB, the first query by a column asks for its type.
+      before(() => BoundItem.query().orderBy('group_name').cursorPage(1));
+
       for (const [name, cursor] of cursors) {
         it(`should reject a cursor ${name} without a query`, async () => {
           let error = null;

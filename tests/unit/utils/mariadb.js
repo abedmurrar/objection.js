@@ -419,15 +419,15 @@ describe('MariaDB', () => {
   });
 
   describe('whereJsonHasAny and whereJsonOverlaps', () => {
-    it('whereJsonHasAny should not need JSON_OVERLAPS()', () => {
+    it('whereJsonHasAny should not need MEMBER OF()', () => {
       const mariaDbSql = sql(Person.query(mariadb).whereJsonHasAny('tags', ['a', 'b']));
 
       expect(mariaDbSql).to.contain(
-        "WHEN 'ARRAY' THEN (JSON_CONTAINS(`tags`, '\\\"a\\\"') OR JSON_CONTAINS(`tags`, '\\\"b\\\"'))",
+        'ELSE COALESCE(JSON_CONTAINS(`tags`, \'\\"a\\"\') OR JSON_CONTAINS(`tags`, \'\\"b\\"\'), FALSE) END',
       );
-      expect(mariaDbSql).not.to.contain('JSON_OVERLAPS');
+      expect(mariaDbSql).not.to.contain('MEMBER OF');
       expect(sql(Person.query(mysql).whereJsonHasAny('tags', ['a', 'b']))).to.contain(
-        'JSON_OVERLAPS',
+        'ELSE COALESCE(CAST(\'\\"a\\"\' AS JSON) MEMBER OF(`tags`) OR CAST(\'\\"b\\"\' AS JSON) MEMBER OF(`tags`), FALSE) END',
       );
     });
 
