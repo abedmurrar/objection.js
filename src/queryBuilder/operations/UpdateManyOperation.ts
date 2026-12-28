@@ -14,7 +14,7 @@ import { isKnexRaw, isMySql, maxBoundValues } from '../../utils/knexUtils';
 import { removeOverriddenValues } from '../../model/modelQueryProps';
 import { valuesKey } from '../../model/modelValues';
 import { FloatSql, NoNumberColumns, readNumberColumns } from './numberColumns';
-import { createWriteInput } from './writeInput';
+import { createWriteInput, renewModels } from './writeInput';
 import type { NumberColumns } from './numberColumns';
 import { ValidationErrorType } from '../../model/ValidationError';
 import type { KnexBuilder, Model, OperationOptions, QueryBuilder, RawBinding } from './types';
@@ -130,6 +130,8 @@ class UpdateManyOperation extends UpdateOperation {
 
   // Only returns a promise when a hook does.
   onBefore2(builder: QueryBuilder, result: unknown): unknown {
+    renewModels(this, builder);
+
     const models = this.models;
     const instanceHooks = mapAfterAllReturn(
       models,

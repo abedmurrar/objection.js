@@ -1,6 +1,7 @@
 import { DelegateOperation } from './DelegateOperation';
 import { InsertOperation } from './InsertOperation';
 import { GraphUpsert } from '../graph/GraphUpsert';
+import { renewModels } from './writeInput';
 import type { KnexBuilder, Model, OperationOptions, QueryBuilder, Relation } from './types';
 
 // The insert operation this delegates to. `RelationInsertOperation`s have a
@@ -63,7 +64,7 @@ class InsertGraphOperation extends DelegateOperation {
     assertNoConflictHandling(builder, 'insertGraph');
 
     const { models } = this;
-    super.onBefore1(builder, result);
+    renewModels(this.delegate, builder);
 
     if (this.models !== models) {
       this.createUpsert(builder);
