@@ -1,6 +1,7 @@
 const fc = require('fast-check');
 const expect = require('expect.js');
 const { Model, fn, ref, val } = require('../../../');
+const { recordOfSome } = require('../../../testUtils/randomRecords');
 
 // Random expressions of `ref()`, `val()` and `fn()` with the comparison, logic
 // and arithmetic methods, nested in each other, on columns and on fields of a
@@ -28,10 +29,7 @@ const rowsArb = fc.array(
     blank: fc.constantFrom(null, '', ' ', '  ', 'x', ' x '),
     // The fields can be missing, and so can the whole column.
     data: orNull(
-      fc.record(
-        { n: number, s: text, t: fc.boolean(), in: fc.record({ n: number }, { requiredKeys: [] }) },
-        { requiredKeys: [] },
-      ),
+      recordOfSome({ n: number, s: text, t: fc.boolean(), in: recordOfSome({ n: number }) }),
     ),
   }),
   { minLength: 1, maxLength: 5 },

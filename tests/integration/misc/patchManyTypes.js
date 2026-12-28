@@ -2,6 +2,7 @@ const expect = require('expect.js');
 const fc = require('fast-check');
 const Knex = require('knex');
 const { Model } = require('../../../');
+const { recordOfSome } = require('../../../testUtils/randomRecords');
 
 // `patchMany()` and `upsertGraph()` write the values of many rows with one
 // `case` per column, which has one type for all of its values and compares the
@@ -311,7 +312,7 @@ module.exports = (session) => {
           fc.asyncProperty(
             fc.array(
               // A row without `to` leaves the column out.
-              fc.record({ from: value, to: value }, { requiredKeys: ['from'] }),
+              recordOfSome({ from: value, to: value }, ['from']),
               { minLength: 1, maxLength: 5 },
             ),
             async (changes) => {

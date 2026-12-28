@@ -232,6 +232,8 @@ Tests 38, random updates that fetch the row, is `tests/integration/misc/updateAn
 
 Tests 39, `returning('*')` of random writes through relations, is in `tests/integration/misc/relationWriteFuzz.js`. Its first run found fix 93.
 
+Tests 40, records with an even choice of missing keys (`testUtils/randomRecords.js`), are for the random tests of JSON fields, `patchMany()`, `cursorPage()` and `patchAndFetch()`. fast-check leaves out an optional key in 1 of 6 records, so tests 38 almost never had the patch without an `id` and a `role` that shows the PostgreSQL bug of fix 92.
+
 Planned:
 
 Nothing now.

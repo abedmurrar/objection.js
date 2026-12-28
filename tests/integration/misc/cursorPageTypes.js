@@ -2,6 +2,7 @@ const expect = require('expect.js');
 const fc = require('fast-check');
 const Knex = require('knex');
 const { Model, snakeCaseMappers } = require('../../../');
+const { recordOfSome } = require('../../../testUtils/randomRecords');
 
 // `cursorPage()` by a column of every type: the pages must have every row once,
 // in the order of the same query without pages. A cursor has the value of the
@@ -240,13 +241,13 @@ module.exports = (session) => {
       );
 
       const Item = modelOf(table);
-      const order = fc.record(
+      const order = recordOfSome(
         {
           column: fc.constantFrom(...Object.keys(columns)),
           order: fc.constantFrom('asc', 'desc'),
           nulls: fc.constantFrom('first', 'last'),
         },
-        { requiredKeys: ['column', 'order'] },
+        ['column', 'order'],
       );
 
       await fc.assert(
