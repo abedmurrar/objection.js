@@ -98,12 +98,9 @@ module.exports = (session) => {
     // Each subquery selects `a` and `b`, of the reviews of one movie: the movie
     // of the outer row, or the one with an id.
     const SUBQUERIES = {
-      rows: (reviews) => reviews().select('jlf_reviews.id as a', 'stars as b'),
+      rows: (reviews) => reviews().select('reviews.id as a', 'stars as b'),
       expressions: (reviews) =>
-        reviews().select(
-          'jlf_reviews.id as a',
-          raw('coalesce(??, ?) + ?', ['stars', 7, 1]).as('b'),
-        ),
+        reviews().select('reviews.id as a', raw('coalesce(??, ?) + ?', ['stars', 7, 1]).as('b')),
       distinct: (reviews) => reviews().distinct('authorId as a', 'stars as b'),
       count: (reviews) => reviews().count('* as a').max('stars as b'),
       groups: (reviews) =>
@@ -113,16 +110,16 @@ module.exports = (session) => {
           .groupBy('authorId')
           .havingRaw('count(*) >= ?', [1]),
       joinRelated: (reviews) =>
-        reviews().joinRelated('author').select('jlf_reviews.id as a', 'author.id as b'),
+        reviews().joinRelated('author').select('reviews.id as a', 'author.id as b'),
       leftJoinRelated: (reviews) =>
-        reviews().leftJoinRelated('author').select('jlf_reviews.id as a', 'author.id as b'),
+        reviews().leftJoinRelated('author').select('reviews.id as a', 'author.id as b'),
       whereExists: (reviews) =>
         reviews()
-          .select('jlf_reviews.id as a', 'stars as b')
+          .select('reviews.id as a', 'stars as b')
           .whereExists(BoundReview.relatedQuery('author').where('name', "it's 1?")),
       from: (reviews) =>
         BoundReview.query()
-          .from(reviews().select('jlf_reviews.id', 'stars').as('found'))
+          .from(reviews().select('reviews.id', 'stars').as('found'))
           .select('id as a', 'stars as b'),
     };
 
@@ -150,17 +147,20 @@ module.exports = (session) => {
         }
       });
 
-    // The subquery, for the movie of the outer row or for the one with an id.
+    // The subquery, for the movie of the outer row or for the one with an id. The
+    // table has the name of the relation, as in a relation query.
     const subquery = ({ shape, reviewFilters, limit, offset, related }, movieId) => {
       const reviews = () => {
         const found =
           movieId !== undefined
-            ? BoundReview.query().where('jlf_reviews.movieId', movieId)
+            ? BoundReview.query().alias('reviews').where('reviews.movieId', movieId)
             : related
               ? BoundMovie.relatedQuery('reviews')
-              : BoundReview.query().whereColumn('jlf_reviews.movieId', 'jlf_movies.id');
+              : BoundReview.query()
+                  .alias('reviews')
+                  .whereColumn('reviews.movieId', 'jlf_movies.id');
 
-        return addFilters(found, 'jlf_reviews.stars', reviewFilters);
+        return addFilters(found, 'reviews.stars', reviewFilters);
       };
       const found = SUBQUERIES[shape](reviews);
 
