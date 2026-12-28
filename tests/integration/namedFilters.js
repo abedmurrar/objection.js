@@ -88,6 +88,7 @@ module.exports = (session) => {
       await knex.schema.createTable('nf_people_movies', (table) => {
         table.integer('personId');
         table.integer('movieId');
+        table.string('role');
       });
 
       Person.knex(knex);
@@ -439,6 +440,47 @@ module.exports = (session) => {
 
         expect(count).to.equal(1);
         expect(await names()).to.eql(['Alice', 'New', 'Carol', 'Dave']);
+      });
+
+      it('a patch of the join table with a limit', async () => {
+        class TitledMovie extends Movie {
+          static filters = {
+            title: (query, title) => query.where(`${query.tableRef()}.title`, title),
+          };
+        }
+
+        class Actor extends Person {
+          static relationMappings = () => ({
+            movies: {
+              relation: Model.ManyToManyRelation,
+              modelClass: TitledMovie,
+              join: {
+                from: 'nf_people.id',
+                through: {
+                  from: 'nf_people_movies.personId',
+                  to: 'nf_people_movies.movieId',
+                  extra: ['role'],
+                },
+                to: 'nf_movies.id',
+              },
+            },
+          });
+        }
+
+        const count = await Actor.relatedQuery('movies', knex)
+          .for(1)
+          .filters({ title: 'Heat' })
+          .patch({ title: 'New', role: 'lead' })
+          .orderBy('nf_movies.id', 'desc')
+          .limit(1);
+        const leads = await knex('nf_people_movies').where('role', 'lead');
+
+        expect(count).to.equal(1);
+        expect(leads.map((row) => [row.personId, row.movieId])).to.eql([[1, 21]]);
+        expect((await knex('nf_movies').orderBy('id')).map((row) => row.title)).to.eql([
+          'New',
+          'Ronin',
+        ]);
       });
 
       it('a subquery with a limit', async () => {
