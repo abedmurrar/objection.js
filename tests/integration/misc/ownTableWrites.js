@@ -100,11 +100,11 @@ module.exports = (session) => {
         [2, 3, 11, 12],
       ],
       'a list': [
-        (q) => q.whereIn('id', [Person.relatedQuery('children').max('parentId'), 77]),
+        (q) => q.whereIn('owPeople.id', [Person.relatedQuery('children').max('parentId'), 77]),
         [2, 3, 11, 12],
       ],
       'an object': [
-        (q) => q.where({ id: Person.relatedQuery('children').max('parentId') }),
+        (q) => q.where({ 'owPeople.id': Person.relatedQuery('children').max('parentId') }),
         [2, 3, 11, 12],
       ],
       'a subquery of another table': [
