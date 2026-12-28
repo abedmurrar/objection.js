@@ -1193,7 +1193,7 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#merge)
 
 The keys of the merge object can be [field expressions](/api/types/#type-fieldexpression), like `merge({ 'metadata:boxOffice': 98000000 })`, which keeps the other fields of the column. Use [fn.excluded()](/fork/expressions.md#fn-excluded) for the value the upsert tried to insert. See [Upserts](/fork/knex.md#upserts).
 
-The returned model gets the id of the inserted or the existing row. On MySQL, that's the case when one model is inserted and its table has an `AUTO_INCREMENT` id. A multi-row upsert, or a table with another kind of id, returns models without an id when their rows existed. See [The id of a MySQL upsert](/fork/knex.md#the-id-of-a-mysql-upsert).
+The returned model gets the id of the inserted or the existing row, also when it was inserted with another id. On MySQL, that's the case when one model is inserted and its table has an `AUTO_INCREMENT` id. A multi-row upsert, or a table with another kind of id, returns models without an id when their rows existed. See [The id of a MySQL upsert](/fork/knex.md#the-id-of-a-mysql-upsert).
 
 ##### Return value
 

@@ -146,7 +146,7 @@ on conflict (`movieId`) do update set `movieId` = excluded.`movieId`, `url` = ex
 returning `id`, `movieId`
 ```
 
-On MySQL 8.0.19 and later, `merge()` and `merge([columns])` update from a row alias, `as excluded`, since 5.13.1. knex writes `values(col)`, which MySQL deprecated in 8.0.20, with a warning on every upsert. MariaDB has no row alias. The version comes from the `version` of the knex config, or from the server once knex has connected; while it isn't known, the upsert keeps `values(col)`, which works on every version. An object of updates, like `merge({ hits: ref('hits').plus(fn.excluded('hits')) })`, keeps `values(col)` too: with a row alias, MySQL rejects a column without a table, like `hits`, as ambiguous.
+On MySQL 8.0.19 and later, `merge()` and `merge([columns])` update from a row alias, `as excluded`, since 5.13.1. knex writes `values(col)`, which MySQL deprecated in 8.0.20, with a warning on every upsert. MariaDB has no row alias. The alias only has the columns of the insert, so a column of `merge([columns])` that the insert leaves out keeps `values(col)`, which gives it its default. The version comes from the `version` of the knex config, or from the server once knex has connected; while it isn't known, the upsert keeps `values(col)`, which works on every version. An object of updates, like `merge({ hits: ref('hits').plus(fn.excluded('hits')) })`, keeps `values(col)` too: with a row alias, MySQL rejects a column without a table, like `hits`, as ambiguous.
 
 The column in `onConflict()` needs a unique index or a primary key. Without arguments, `merge()` updates every inserted column. To only update some of them, list them, or pass an object of values:
 
@@ -187,12 +187,13 @@ MySQL reports the id of the existing row after `on duplicate key update` only wh
 
 It's added when:
 
-- one model is inserted, and it has no id;
+- one model is inserted;
+- it has no id, or, since 5.20.1, it has one but the row can keep another: `onConflict()` names other columns than the id, and the merge doesn't update the id;
 - the id is one column, and that column is `AUTO_INCREMENT`.
 
 To find out whether the id column is `AUTO_INCREMENT`, objection reads it once per table with `show columns`, in the schema of `withSchema()` if the query has one. `LAST_INSERT_ID()` turns its argument into a number, so it would overwrite other ids, like a `uuid()` default.
 
-A multi-row upsert, or an upsert of a table without an `AUTO_INCREMENT` id, returns models without the id when the row existed. So does `ignore()`, whose `insert ignore` has no update. Find these rows by the columns of the unique key. `toKnexQuery()` shows the SQL without `LAST_INSERT_ID()`, because the column is only read when the query runs.
+A multi-row upsert, or an upsert of a table without an `AUTO_INCREMENT` id, returns models without the id when the row existed. With ids, such models keep the ones they were inserted with, also when their row has another. MariaDB with knex's `mariadb` client [returns the ids](./mysql.md#mariadb-reads-the-ids-it-can-t-compute-with-returning) of these upserts. `ignore()` gives no id of an existing row either, because `insert ignore` has no update. Find these rows by the columns of the unique key. `toKnexQuery()` shows the SQL without `LAST_INSERT_ID()`, because the column is only read when the query runs.
 
 ## Updates and deletes with a limit or an offset
 
