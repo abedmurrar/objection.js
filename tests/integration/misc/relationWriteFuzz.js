@@ -7,7 +7,8 @@ const { randomFilter, applyFilter, keepsRow } = require('../../../testUtils/rand
 // Random rows and random filters for patch(), delete() and unrelate() of the
 // rows of a relation, of one owner and of many, also with an order and a limit.
 // They must change the rows that a find with the same clauses returns and no
-// others. Which ones those are is computed here from the rows.
+// others. Which ones those are is computed here from the rows. With
+// `returning('*')`, where the database has it, they must resolve to these rows.
 //
 // The same writes run on tables with an `id`, and on tables whose keys have two
 // columns with other names than the properties.
@@ -112,6 +113,7 @@ const RELATIONS = {
 const WRITES = {
   patch: {
     run: (query) => query.patch({ name: 'patched' }),
+    returned: (row) => ({ ...row, name: 'patched' }),
     apply: (data, { to }, owners, rows) => ({
       ...data,
       [to]: data[to].map((row) =>
@@ -121,6 +123,7 @@ const WRITES = {
   },
   delete: {
     run: (query) => query.delete(),
+    returned: (row) => row,
     apply: (data, { to }, owners, rows) => ({
       ...data,
       [to]: data[to].filter((row) => !rows.some((it) => it.id === row.id)),
@@ -265,6 +268,16 @@ function defineTests(session, layoutName, layout) {
       }
     }
 
+    // Whether the database returns the rows of a write, and not their number.
+    async function hasReturning(write) {
+      const { people } = models;
+      const row = layout.toColumns({ id: 1, n: 1, name: 'a' });
+
+      await knex(tables.people).delete();
+      await knex(tables.people).insert(row);
+      return Array.isArray(await write.run(people.query()).returning('*'));
+    }
+
     async function readTables() {
       const data = {};
 
@@ -316,6 +329,8 @@ function defineTests(session, layoutName, layout) {
     for (const [relationName, relation] of Object.entries(RELATIONS)) {
       for (const [writeName, write] of Object.entries(WRITES)) {
         it(`${writeName}() should change the rows of the relation ${relationName} that a find returns`, async () => {
+          const canReturn = write.returned !== undefined && (await hasReturning(write));
+
           await fc.assert(
             fc.asyncProperty(
               dataArb,
@@ -325,7 +340,8 @@ function defineTests(session, layoutName, layout) {
               }),
               randomFilter({ n, name, ...relation.filter }),
               rangeArb,
-              async (data, ownerCase, filter, range) => {
+              fc.boolean(),
+              async (data, ownerCase, filter, range, isReturning) => {
                 await writeTables(data);
                 const { owners, ownerModels, query } = await queryOf(relationName, data, ownerCase);
 
@@ -373,11 +389,28 @@ function defineTests(session, layoutName, layout) {
                   filter.length > 0 || range !== null,
                 );
                 const alias = writeName === 'unrelate' ? relation.unrelateAlias : undefined;
-                const count = await clauses(write.run(query()), alias);
+                const returns = canReturn && isReturning;
+                const result = await clauses(
+                  returns ? write.run(query()).returning('*') : write.run(query()),
+                  alias,
+                );
                 const written = await readTables();
 
                 expect(written).to.eql(sortTables(wanted));
-                expect(count).to.equal(countChanges(data, wanted));
+
+                if (returns) {
+                  const ids = rows.map((it) => it.id);
+                  const changed = data[relation.to].filter((it) => ids.includes(it.id));
+
+                  expect(
+                    sortBy(
+                      [result ?? []].flat().map((it) => layout.fromProps(it)),
+                      'id',
+                    ),
+                  ).to.eql(sortBy(changed.map(write.returned), 'id'));
+                } else {
+                  expect(result).to.equal(countChanges(data, wanted));
+                }
 
                 if (writeName === 'unrelate' && relationName === 'owner') {
                   // The models of the owners have their new keys.
