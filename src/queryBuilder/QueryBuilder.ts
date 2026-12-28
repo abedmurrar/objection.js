@@ -627,6 +627,17 @@ class QueryBuilder extends QueryBuilderBase {
     return builder;
   }
 
+  // For a subquery that finds the rows of the write `query`: gives it the fields of
+  // a custom query builder. Without them, the subquery of a soft delete plugin's
+  // `restore()` left out the deleted rows, as every find does, and restored none.
+  copySettingsOf(query: QueryBuilder): this {
+    if (this.constructor !== QueryBuilder && this.constructor === query.constructor) {
+      copySubclassFields(query, this);
+    }
+
+    return this;
+  }
+
   emptyInstance(): this {
     const builder = new this.constructor(this.modelClass()) as this;
 
@@ -2628,6 +2639,7 @@ function copyHookConditions(write: QueryBuilder, findQuery: QueryBuilder): void 
     .modelClass()
     .query()
     .childQueryOf(findQuery)
+    .copySettingsOf(findQuery)
     .copyFrom(query, addedByHook(WhereSelector))
     .onBuild((subquery: QueryBuilder) => {
       // A hook that joins in finds too has joined the table already.

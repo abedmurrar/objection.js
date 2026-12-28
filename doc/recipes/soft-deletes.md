@@ -52,10 +52,10 @@ const SoftDelete = (ModelClass) =>
         return;
       }
 
-      const count = await args
-        .asFindQuery()
+      const query = args.asFindQuery();
+      const count = await query
         // Keep the date of a row that's already deleted.
-        .whereNull(`${this.tableName}.deletedAt`)
+        .whereNull(`${query.tableRefFor(this)}.deletedAt`)
         .patch({ deletedAt: new Date() });
 
       args.cancelQuery(count);

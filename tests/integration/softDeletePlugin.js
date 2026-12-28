@@ -24,13 +24,21 @@ module.exports = (session) => {
         type: 'object',
         properties: {
           id: { type: 'integer' },
-          movieId: { type: 'integer' },
+          movieId: { type: ['integer', 'null'] },
           score: { type: 'integer' },
           // A string, as a client sends it: the plugin writes the database's
           // time, which isn't validated.
           deletedAt: { type: ['string', 'null'], format: 'date-time' },
         },
       };
+
+      static relationMappings = () => ({
+        movie: {
+          relation: Model.BelongsToOneRelation,
+          modelClass: Movie,
+          join: { from: 'sd_reviews.movieId', to: 'sd_movies.id' },
+        },
+      });
     }
 
     class Movie extends softDelete({ column: 'removedAt' })(Model) {
@@ -162,6 +170,70 @@ module.exports = (session) => {
       expect(await Review.query().findById(2).restore()).to.equal(0);
       expect(await Review.query().findById(1).restore()).to.equal(0);
       expect(await Review.query().onlyDeleted().findById(1).restore()).to.equal(0);
+      expect(ids(await Review.query())).to.eql([1, 2, 3]);
+    });
+
+    it('a delete with orWhere() keeps the date of the deleted rows', async () => {
+      await knex('sd_reviews')
+        .where('id', 1)
+        .update({ deletedAt: new Date('2020-01-01T00:00:00Z') });
+      const before = await deletedAt(1);
+
+      // `score = 9 or score = 7 and deletedAt is null` matches row 1.
+      expect(await Review.query().delete().where('score', 9).orWhere('score', 7)).to.equal(1);
+      expect(String(await deletedAt(1))).to.equal(String(before));
+      expect(ids(await Review.query())).to.eql([3]);
+    });
+
+    it('withDeleted() of an unrelate and of a write with a limit', async () => {
+      await Movie.query().deleteById(1);
+      const unrelate = () =>
+        Review.relatedQuery('movie').for(1).unrelate().where('title', 'The Long Night');
+
+      expect(await unrelate()).to.equal(0);
+      expect(await unrelate().withDeleted()).to.equal(1);
+
+      await Review.query().deleteById(1);
+      await Review.query().withDeleted().patch({ score: 1 }).orderBy('id').limit(1);
+      expect((await Review.query().withDeleted().findById(1)).score).to.equal(1);
+      expect((await Review.query().findById(2)).score).to.equal(7);
+    });
+
+    it('onlyDeleted() also limits the writes to the deleted rows', async () => {
+      await Review.query().deleteById(1);
+
+      expect(await Review.query().onlyDeleted().patch({ score: 1 })).to.equal(1);
+      expect((await Review.query().orderBy('id')).map((review) => review.score)).to.eql([7, 8]);
+      expect(await Review.query().onlyDeleted().delete()).to.equal(0);
+      expect(ids(await Review.query())).to.eql([2, 3]);
+      expect(await Review.query().onlyDeleted().hardDelete()).to.equal(1);
+      expect(ids(await knex('sd_reviews'))).to.eql([2, 3]);
+    });
+
+    it('restore() and onlyDeleted() with a limit, an order and a join', async () => {
+      await Review.query().delete();
+
+      expect(await Review.query().orderBy('id', 'desc').limit(1).restore()).to.equal(1);
+      expect(ids(await Review.query())).to.eql([3]);
+      expect(await Review.query().onlyDeleted().hardDelete().orderBy('id').limit(1)).to.equal(1);
+      expect(ids(await knex('sd_reviews'))).to.eql([2, 3]);
+    });
+
+    it('restore() and onlyDeleted() with a join', async () => {
+      const ofReview = (id) => Movie.query().joinRelated('reviews').where('reviews.id', id);
+      await Movie.query().delete();
+
+      expect(await ofReview(3).restore()).to.equal(1);
+      expect(ids(await Movie.query())).to.eql([2]);
+      expect(await ofReview(3).onlyDeleted().patch({ title: 'New' })).to.equal(0);
+      expect(await ofReview(1).onlyDeleted().hardDelete()).to.equal(1);
+      expect(ids(await knex('sd_movies'))).to.eql([2]);
+    });
+
+    it('a write with an alias', async () => {
+      expect(await Review.query().alias('r').delete().where('r.id', 1)).to.equal(1);
+      expect(ids(await Review.query())).to.eql([2, 3]);
+      expect(await Review.query().alias('r').restore().where('r.id', 1)).to.equal(1);
       expect(ids(await Review.query())).to.eql([1, 2, 3]);
     });
 

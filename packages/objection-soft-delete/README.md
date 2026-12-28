@@ -45,6 +45,7 @@ await Review.query().deleteById(1);
 await Review.query().findById(1); // undefined
 await Review.query().withDeleted().findById(1); // the review
 await Review.query().onlyDeleted(); // the deleted reviews
+await Review.query().onlyDeleted().hardDelete(); // really deletes only those
 
 await Review.query().findById(1).restore(); // clears deletedAt
 await Review.query().findById(1).hardDelete(); // a real delete
@@ -54,7 +55,7 @@ await Review.query().findById(1).hardDelete(); // a real delete
 | --- | --- |
 | `delete()`, `deleteById()`, `$query().delete()` | Sets the column to the database's time and resolves to the number of rows. A row that's already deleted keeps its time. |
 | `withDeleted()` | Finds the deleted rows too. |
-| `onlyDeleted()` | Finds only the deleted rows. |
+| `onlyDeleted()` | Finds, updates and deletes only the deleted rows. |
 | `restore()` | Clears the column of the deleted rows, and resolves to the number it restored. A row that isn't deleted isn't counted, so restoring one finds nothing. |
 | `hardDelete()` | Deletes the rows for real. |
 | `Model.softDeleteColumn` | The column, for your own queries. |
@@ -81,7 +82,7 @@ The plugin extends the query builder class of the model you pass it, so a custom
 
 ## Before you use it
 
-- Only finds and `restore()` are filtered. A `patch()` or `update()` changes the deleted rows too.
+- Only finds, `restore()` and the writes of `onlyDeleted()` are filtered. Without `onlyDeleted()`, a `patch()`, an `update()` or a `hardDelete()` changes the deleted rows too. Those that find their rows with a subquery leave them out, unless you add `withDeleted()`: through a many-to-many relation, and with a `limit()` or a join on PostgreSQL and SQLite.
 - Raw SQL and `knex('reviews')` see the deleted rows.
 - A soft delete doesn't cascade: `ON DELETE CASCADE` only runs for real deletes.
 - A unique index still counts the deleted rows. The [soft deletes recipe](https://abedmurrar.github.io/objection.js/recipes/soft-deletes.html#unique-columns) shows indexes that leave them out, on each database.

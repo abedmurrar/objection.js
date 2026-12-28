@@ -26,6 +26,7 @@ function copyRelatedFilters(
   const subquery = modelClass
     .query()
     .childQueryOf(builder)
+    .copySettingsOf(builder)
     .copyFrom(builder, builderClass.JoinSelector)
     .copyFrom(builder, builderClass.WhereSelector);
 

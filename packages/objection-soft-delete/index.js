@@ -20,27 +20,19 @@ function softDelete(options = {}) {
       constructor(...args) {
         super(...args);
         // 'hide' leaves the deleted rows out of finds, 'include' keeps them,
-        // and 'only' only finds them.
+        // and 'only' finds, updates and deletes nothing but them.
         this.softDeleteMode = 'hide';
-        // Set by `restore()`, which only changes the deleted rows.
-        this.softDeleteRestore = false;
 
         this.onBuild((builder) => {
           // The table or its alias, which joins and subqueries change.
           const ref = `${builder.tableRefFor(builder.modelClass())}.${column}`;
+          const mode = builder.softDeleteMode;
 
-          if (builder.softDeleteRestore) {
+          // Without this condition in writes, `onlyDeleted().hardDelete()`
+          // deleted every row.
+          if (mode === 'only' && (builder.isFind() || builder.isUpdate() || builder.isDelete())) {
             builder.whereNotNull(ref);
-            return;
-          }
-
-          if (!builder.isFind() || builder.softDeleteMode === 'include') {
-            return;
-          }
-
-          if (builder.softDeleteMode === 'only') {
-            builder.whereNotNull(ref);
-          } else {
+          } else if (mode === 'hide' && builder.isFind()) {
             builder.whereNull(ref);
           }
         });
@@ -60,8 +52,7 @@ function softDelete(options = {}) {
       // resolves to how many it restored: a row that isn't deleted isn't
       // counted, so a restore of a row that was never deleted finds nothing.
       restore() {
-        this.softDeleteRestore = true;
-        return this.patch({ [column]: null });
+        return this.onlyDeleted().patch({ [column]: null });
       }
 
       hardDelete() {
@@ -83,10 +74,10 @@ function softDelete(options = {}) {
           return;
         }
 
-        const count = await args
-          .asFindQuery()
+        const query = args.asFindQuery();
+        const count = await query
           // Keep the date of a row that's already deleted.
-          .whereNull(`${this.getTableName()}.${column}`)
+          .whereNull(`${query.tableRefFor(this)}.${column}`)
           // The database's time, which needs no JSON schema for the column.
           .patch({ [column]: this.fn.now() });
 
