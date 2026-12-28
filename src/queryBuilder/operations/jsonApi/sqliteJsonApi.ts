@@ -246,12 +246,14 @@ function whereJsonContains(
 ): RawArgs {
   const node = fieldNode(fieldExpression);
   const value = rightValue(name, jsonValue);
+  // A column that isn't NULL has JSON, which is faster than to read its type.
+  const isWholeColumn = parseFieldExpression(fieldExpression).access.length === 0;
   let condition = operator === '@>' ? contains(node, value) : containedIn(node, value, true);
 
   if (Object.keys(value as object).length > 0) {
     condition = join(
       [
-        wrap('(case when ', typeOf(node), ' is not null then '),
+        wrap('(case when ', isWholeColumn ? node.root : typeOf(node), ' is not null then '),
         wrap('coalesce(', condition, ', false) end)'),
       ],
       '',
