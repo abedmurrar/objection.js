@@ -1,6 +1,7 @@
 import {
   UpdateOperation,
   convertFieldExpressionsToRaw,
+  hasSqlValue,
   removeFieldExpressions,
   sqlValuesOf,
   updatePickedRows,
@@ -164,6 +165,10 @@ class UpdateManyOperation extends UpdateOperation {
         this.numberColumns = columns;
       });
     }
+  }
+
+  hasSqlValues(): boolean {
+    return this.models.some(hasSqlValue);
   }
 
   sqlValues(): unknown[] {
