@@ -31,8 +31,11 @@ class BelongsToOneInsertOperation extends RelationInsertOperation {
 
     // A query resolved without executing it, e.g. with `resolve()`, inserted
     // nothing. `insertGraph()` resolves the query itself, but always inserts
-    // the graph.
-    if (!builder.isExecutable() && !builder.has(InsertGraphOperation)) {
+    // the graph. An empty array has no row to relate.
+    if (
+      this.models.length === 0 ||
+      (!builder.isExecutable() && !builder.has(InsertGraphOperation))
+    ) {
       return inserted;
     }
 

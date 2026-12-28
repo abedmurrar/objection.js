@@ -37,9 +37,13 @@ function normalizeIds(
     // 2. {a: 1, b: 'foo', c: 4}
     // 3. [[1, 'foo', 4], [4, 'bar', 1]]
     // 4. [{a: 1, b: 'foo', c: 4}, {a: 4, b: 'bar', c: 1}]
+    // 5. []
     //
     if (Array.isArray(ids)) {
-      if (Array.isArray(ids[0])) {
+      if (ids.length === 0) {
+        // 5.
+        ret = [];
+      } else if (Array.isArray(ids[0])) {
         ret = new Array(ids.length);
 
         // 3.
