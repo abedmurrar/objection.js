@@ -100,11 +100,11 @@ module.exports = (session) => {
         [2, 3, 11, 12],
       ],
       'a list': [
-        (q) => q.whereIn('id', [Person.relatedQuery('children').max('parentId'), 77]),
+        (q) => q.whereIn('owPeople.id', [Person.relatedQuery('children').max('parentId'), 77]),
         [2, 3, 11, 12],
       ],
       'an object': [
-        (q) => q.where({ id: Person.relatedQuery('children').max('parentId') }),
+        (q) => q.where({ 'owPeople.id': Person.relatedQuery('children').max('parentId') }),
         [2, 3, 11, 12],
       ],
       'a subquery of another table': [
@@ -484,6 +484,19 @@ module.exports = (session) => {
         const query = Person.query().patchAndFetchById(1, { n: ref('tags.m') });
         expect((await query.joinRelated('tags')).n).to.equal(100);
         expect((await people()).map(({ n }) => n)).to.eql([100, 2, 3, 1, 2, 3]);
+      });
+
+      it('should set a value of a joined row of the table', async () => {
+        const patch = () =>
+          Person.query()
+            .patch({ n: ref('parent.n') })
+            .joinRelated('parent');
+        const expected = (row) => ({ n: ROWS.find((it) => it.id === row.parentId).n });
+
+        await expectPatched(await patch(), [1, 2, 12, 13], expected);
+        await resetPeople();
+        const limited = patch().orderBy('owPeople.id', 'desc').limit(3);
+        await expectPatched(await limited, [2, 12, 13], expected);
       });
 
       it('should set a value through $query() and a relation', async () => {

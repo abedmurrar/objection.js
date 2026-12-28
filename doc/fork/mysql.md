@@ -248,7 +248,7 @@ set `people`.`score` = `objection_picked_rows`.`value0`
 - [patchMany()](/api/query-builder/mutate-methods.md#patchmany) writes a long list in batches of 500 rows, each with a statement of its own. A value reads the rows that the batches before its own have written.
 - objection looks for query builders, also in the bindings of `raw()`. It doesn't read the SQL of a `raw()`: write the subquery as a query builder there, like `raw('coalesce(?, 0)', [Person.relatedQuery('children').max('score')])`.
 - MariaDB takes these subqueries as they are, and reads the rows before it changes them, except, from 11.4 on, for the values of an update with an `orderBy()` and a `limit()`. An update with one of these joins the picked rows there too.
-- SQLite reads the rows of the conditions first too, but not those of the values. An update with such a value is an `update ... from` there, which needs SQLite 3.33 or newer.
+- SQLite reads the rows of the conditions first too, but not those of the values, like `max('score')` of related rows or the `ref('mentor.score')` of a joined row. An update with such a value is an `update ... from` there, which needs SQLite 3.33 or newer.
 
 ## Batch inserts
 
