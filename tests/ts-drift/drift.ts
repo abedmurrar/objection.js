@@ -115,6 +115,7 @@ type InternalQueryBuilderMembers =
   | 'clearResolve'
   | 'clearWithGraphFetched'
   | 'copyFrom'
+  | 'copySettingsOf'
   | 'createOperationsSummary'
   | 'deleteOperationFactory'
   | 'everyOperation'
