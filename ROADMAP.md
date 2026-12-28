@@ -184,7 +184,7 @@ Tests 16, random graphs that a query loads, is in `tests/integration/misc/graphR
 
 Tests 17, random writes through relations, is in `tests/integration/misc/relationWriteFuzz.js`. It runs `patch()`, `delete()` and `unrelate()` of the rows of each kind of relation, for one owner and for many, with random filters, orders and limits, and compares every table with the rows that the write must leave, which it computes itself. Reading the code for it found fix 53, and its first runs fixes 54 to 56.
 
-Tests 18, cursor pages by a column of every type, is in `tests/integration/misc/cursorPageTypes.js`. It pages through 20 types on MySQL and MariaDB, 17 on PostgreSQL and 7 on SQLite, in both directions, and on MySQL and MariaDB also with the settings that change how the drivers read numbers and dates. It found fix 57 in its first run.
+Tests 18, cursor pages by a column of every type, is in `tests/integration/misc/cursorPageTypes.js`. It pages through 21 types on MySQL and MariaDB, 17 on PostgreSQL and 7 on SQLite, in both directions, and on MySQL and MariaDB also with the settings that change how the drivers read numbers and dates. It found fix 57 in its first run.
 
 Planned:
 
