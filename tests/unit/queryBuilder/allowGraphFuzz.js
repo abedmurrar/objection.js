@@ -117,6 +117,23 @@ describe('random expressions of requests against allowGraph()', function () {
     );
   }
 
+  // Each recursive relation has another `$name`, so that a child with the name of
+  // the relation isn't an error, and its last level loads one level more.
+  function toRenamedObject(nodes) {
+    return Object.fromEntries(
+      Object.entries(toObject(nodes)).map(([key, node], i) => {
+        const children = toRenamedObject(nodes[i].children);
+
+        return [
+          key,
+          node.$recursive === 0
+            ? { ...node, ...children }
+            : { ...node, ...children, $name: 'z', [node.$relation]: true },
+        ];
+      }),
+    );
+  }
+
   // Whether `nodes` allow loading the relations of `path`, one below another.
   function allows(nodes, path) {
     if (path.length === 0) {
@@ -205,6 +222,7 @@ describe('random expressions of requests against allowGraph()', function () {
           weight: 2,
           arbitrary: fc.tuple(nodesArb, formatArb).map(([nodes, format]) => format(nodes)),
         },
+        { weight: 1, arbitrary: fc.constant(toRenamedObject(allowed)) },
         { weight: 2, arbitrary: jsonArb },
         { weight: 1, arbitrary: tokensArb },
       ),
