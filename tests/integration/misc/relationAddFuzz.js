@@ -1,18 +1,20 @@
 const fc = require('fast-check');
 const expect = require('expect.js');
 const { Model } = require('../../../');
+const { KEY_LAYOUTS, tablesOf } = require('../../../testUtils/keyLayouts');
 
 // Random rows, and relate() and insert() through each kind of relation, for one
 // owner and for many. The tables must hold what the same writes give in
 // JavaScript, and the query must resolve to the number of related rows, or to
 // the inserted ones.
 //
+// The same writes run on tables with an `id`, and on tables whose keys have two
+// columns with other names than the properties.
+//
 // QUERY_FUZZ_RUNS sets the number of runs (40 by default), and QUERY_FUZZ_SEED
 // the seed. A failure prints the seed and the smallest case.
 const SEED = Number(process.env.QUERY_FUZZ_SEED || 2727);
 const RUNS = Number(process.env.QUERY_FUZZ_RUNS || 40);
-
-const TABLES = { people: 'raPeople', pets: 'raPets', movies: 'raMovies', casts: 'raCasts' };
 
 const n = fc.integer({ min: 0, max: 3 });
 const role = fc.constantFrom('x', 'y');
@@ -138,50 +140,61 @@ const sortTables = ({ people, pets, movies, casts }) => ({
   casts: sortBy(casts, 'personId', 'movieId'),
 });
 
-function defineModels(knex) {
-  class Person extends Model {
-    static tableName = 'raPeople';
+function defineModels(knex, layout, tables) {
+  const refs = (table, key) => layout.refs(key, tables[table]);
+
+  class Base extends Model {
+    static idColumn = layout.refs('id');
+    static columnNameMappers = layout.columnNameMappers;
+  }
+
+  class Person extends Base {
+    static tableName = tables.people;
     static relationMappings = () => ({
       pets: {
         relation: Model.HasManyRelation,
         modelClass: Pet,
-        join: { from: 'raPeople.id', to: 'raPets.ownerId' },
+        join: { from: refs('people', 'id'), to: refs('pets', 'ownerId') },
       },
       patients: {
         relation: Model.HasManyRelation,
         modelClass: Pet,
-        join: { from: 'raPeople.code', to: 'raPets.vetCode' },
+        join: { from: refs('people', 'code'), to: refs('pets', 'vetCode') },
       },
       movies: {
         relation: Model.ManyToManyRelation,
         modelClass: Movie,
         join: {
-          from: 'raPeople.id',
-          through: { from: 'raCasts.personId', to: 'raCasts.movieId', extra: ['role'] },
-          to: 'raMovies.id',
+          from: refs('people', 'id'),
+          through: {
+            from: refs('casts', 'personId'),
+            to: refs('casts', 'movieId'),
+            extra: ['role'],
+          },
+          to: refs('movies', 'id'),
         },
       },
     });
   }
 
-  class Pet extends Model {
-    static tableName = 'raPets';
+  class Pet extends Base {
+    static tableName = tables.pets;
     static relationMappings = () => ({
       owner: {
         relation: Model.BelongsToOneRelation,
         modelClass: Person,
-        join: { from: 'raPets.ownerId', to: 'raPeople.id' },
+        join: { from: refs('pets', 'ownerId'), to: refs('people', 'id') },
       },
       vet: {
         relation: Model.BelongsToOneRelation,
         modelClass: Person,
-        join: { from: 'raPets.vetCode', to: 'raPeople.code' },
+        join: { from: refs('pets', 'vetCode'), to: refs('people', 'code') },
       },
     });
   }
 
-  class Movie extends Model {
-    static tableName = 'raMovies';
+  class Movie extends Base {
+    static tableName = tables.movies;
   }
 
   return {
@@ -192,13 +205,21 @@ function defineModels(knex) {
 }
 
 module.exports = (session) => {
-  describe('random relates and inserts through relations', function () {
+  for (const [layoutName, layout] of Object.entries(KEY_LAYOUTS)) {
+    defineTests(session, layoutName, layout);
+  }
+};
+
+function defineTests(session, layoutName, layout) {
+  describe(`random relates and inserts through relations with ${layoutName}`, function () {
     const knex = session.knex;
-    const models = defineModels(knex);
+    const tableNames = tablesOf('ra', layout);
+    const models = defineModels(knex, layout, tableNames);
+    const castKey = [...layout.columnsOf('personId'), ...layout.columnsOf('movieId')];
     this.timeout(120000);
 
     const drop = async () => {
-      for (const table of Object.values(TABLES)) {
+      for (const table of Object.values(tableNames)) {
         await knex.schema.dropTableIfExists(table);
       }
     };
@@ -206,38 +227,41 @@ module.exports = (session) => {
     before(async () => {
       await drop();
 
-      for (const table of [TABLES.people, TABLES.pets, TABLES.movies]) {
-        await knex.schema.createTable(table, (builder) => {
-          builder.integer('id').primary();
-          builder.integer('n').notNullable();
+      const otherKeys = { people: ['code'], pets: ['ownerId', 'vetCode'], movies: [] };
 
-          if (table === TABLES.people) {
-            builder.integer('code');
+      for (const [table, keys] of Object.entries(otherKeys)) {
+        await knex.schema.createTable(tableNames[table], (builder) => {
+          for (const column of layout.columnsOf('id')) {
+            builder.integer(column).notNullable();
           }
 
-          if (table === TABLES.pets) {
-            builder.integer('ownerId');
-            builder.integer('vetCode');
+          builder.primary(layout.columnsOf('id'));
+          builder.integer('n').notNullable();
+
+          for (const column of keys.flatMap((key) => layout.columnsOf(key))) {
+            builder.integer(column);
           }
         });
       }
 
-      await knex.schema.createTable(TABLES.casts, (builder) => {
-        builder.integer('personId').notNullable();
-        builder.integer('movieId').notNullable();
+      await knex.schema.createTable(tableNames.casts, (builder) => {
+        for (const column of castKey) {
+          builder.integer(column).notNullable();
+        }
+
         builder.string('role', 4);
-        builder.primary(['personId', 'movieId']);
+        builder.primary(castKey);
       });
     });
 
     after(drop);
 
     async function writeTables(data) {
-      for (const [name, table] of Object.entries(TABLES)) {
+      for (const [name, table] of Object.entries(tableNames)) {
         await knex(table).delete();
 
         if (data[name].length > 0) {
-          await knex(table).insert(data[name]);
+          await knex(table).insert(data[name].map((row) => layout.toColumns(row)));
         }
       }
     }
@@ -245,8 +269,8 @@ module.exports = (session) => {
     async function readTables() {
       const data = {};
 
-      for (const [name, table] of Object.entries(TABLES)) {
-        data[name] = (await knex(table)).map((row) => ({ ...row }));
+      for (const [name, table] of Object.entries(tableNames)) {
+        data[name] = (await knex(table)).map((row) => layout.fromColumns(row));
       }
 
       return sortTables(data);
@@ -268,7 +292,7 @@ module.exports = (session) => {
       const owners = sortBy(data[relation.owners], 'id')
         .filter((it) => it.n >= minN)
         .slice(0, limit);
-      const ids = owners.map((it) => it.id);
+      const ids = owners.map((it) => layout.valueOf(it.id));
 
       if (owners.length === 0) {
         return { owners };
@@ -280,9 +304,10 @@ module.exports = (session) => {
       }
 
       const forOwners = {
-        models: () => Owner.query().findByIds(ids).orderBy('id'),
+        models: () => Owner.query().findByIds(ids).orderBy(layout.columnsOf('id')),
         ids: () => (ids.length === 1 ? ids[0] : ids),
-        query: () => Owner.query().where('n', '>=', minN).orderBy('id').limit(limit),
+        query: () =>
+          Owner.query().where('n', '>=', minN).orderBy(layout.columnsOf('id')).limit(limit),
       };
       const value = form === 'models' ? await forOwners.models() : forOwners[form]();
       return { owners, query: Owner.relatedQuery(relationName).for(value) };
@@ -325,10 +350,10 @@ module.exports = (session) => {
         }));
         const args = rows.map((row) =>
           form === 'id'
-            ? row[relatedKey]
+            ? layout.valueOf(row[relatedKey])
             : form === 'model'
-              ? models[relation.to].fromJson(row, { skipValidation: true })
-              : row,
+              ? models[relation.to].fromJson(layout.toProps(row), { skipValidation: true })
+              : layout.toProps(row),
         );
         const wanted = relation.relate(data, owners, rows, minN, onConflict);
 
@@ -339,7 +364,7 @@ module.exports = (session) => {
         query.relate(single && args.length === 1 ? args[0] : args);
 
         if (onConflict !== 'none') {
-          query.onConflict(['personId', 'movieId'])[onConflict]();
+          query.onConflict(castKey)[onConflict]();
         }
 
         const outcome = await query.then(
@@ -371,7 +396,8 @@ module.exports = (session) => {
             expect(tables).to.eql(sortTables(wanted.data));
 
             if (model && relation.takesOne) {
-              expect({ ...model }).to.eql(tables.pets.find((pet) => pet.id === model.id));
+              const pet = layout.fromProps(model);
+              expect(pet).to.eql(tables.pets.find((it) => it.id === pet.id));
             }
           }),
           { seed: SEED, numRuns: RUNS },
@@ -402,7 +428,8 @@ module.exports = (session) => {
               relation.newRow(relation.hasRole ? { ...row, role: newRole } : row),
             );
             const isSingle = it.single && rows.length === 1;
-            const inserted = await query[it.method](isSingle ? rows[0] : rows);
+            const input = rows.map((row) => layout.toProps(row));
+            const inserted = await query[it.method](isSingle ? input[0] : input);
             const tables = await readTables();
             const wanted = relation.insert(data, owners, rows);
 
@@ -414,7 +441,7 @@ module.exports = (session) => {
               owner.form.startsWith('model') ||
               (owner.form === 'ids' && relation.ownerKey === 'id');
             const { foreignKey } = hasKey ? {} : relation;
-            expect([inserted].flat().map((row) => ({ ...row }))).to.eql(
+            expect([inserted].flat().map((row) => layout.fromProps(row))).to.eql(
               rows.map((row) => {
                 const stored = tables[relation.to].find((it) => it.id === row.id);
                 const { [foreignKey]: _, ...returned } = stored;
@@ -423,7 +450,8 @@ module.exports = (session) => {
             );
 
             if (model && relation.takesOne) {
-              expect({ ...model }).to.eql(tables.pets.find((pet) => pet.id === model.id));
+              const pet = layout.fromProps(model);
+              expect(pet).to.eql(tables.pets.find((it) => it.id === pet.id));
             }
           }),
           { seed: SEED, numRuns: RUNS },
@@ -431,4 +459,4 @@ module.exports = (session) => {
       });
     }
   });
-};
+}

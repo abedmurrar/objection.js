@@ -1,6 +1,7 @@
 const fc = require('fast-check');
 const expect = require('expect.js');
-const { Model, snakeCaseMappers } = require('../../../');
+const { Model } = require('../../../');
+const { KEY_LAYOUTS, tablesOf } = require('../../../testUtils/keyLayouts');
 const { randomFilter, applyFilter, keepsRow } = require('../../../testUtils/randomFilters');
 
 // Random rows and random filters for patch(), delete() and unrelate() of the
@@ -17,84 +18,6 @@ const SEED = Number(process.env.QUERY_FUZZ_SEED || 4242);
 const RUNS = Number(process.env.QUERY_FUZZ_RUNS || 30);
 
 const TABLES = ['people', 'pets', 'movies', 'casts'];
-
-const tablesOf = (prefix) => ({
-  people: `${prefix}People`,
-  pets: `${prefix}Pets`,
-  movies: `${prefix}Movies`,
-  casts: `${prefix}Casts`,
-});
-
-const KEY_PAIRS = {
-  id: ['key_a', 'key_b'],
-  ownerId: ['owner_a', 'owner_b'],
-  personId: ['person_a', 'person_b'],
-  movieId: ['movie_a', 'movie_b'],
-};
-
-// How the rows of a test are stored. `columnsOf` returns the columns of a key,
-// and `valuesOf` and `keyOf` convert between a key and their values.
-const LAYOUTS = {
-  'an id': {
-    tables: tablesOf('rw'),
-    columnsOf: (key) => [key],
-    valuesOf: (key) => [key],
-    keyOf: ([value]) => value,
-    // The id of a query and the key of a model.
-    idOf: (key) => key,
-    modelKeys: { id: ['id'], ownerId: ['ownerId'] },
-    mappers: null,
-  },
-  // The pairs have the order of the keys, and `0` in many of them. A pet without
-  // an owner can have one half of a key, which is of no row.
-  'mapped composite keys': {
-    tables: tablesOf('rc'),
-    columnsOf: (key) => KEY_PAIRS[key],
-    valuesOf: (key, row) =>
-      key === null
-        ? [null, row.n % 2 === 0 ? null : 0]
-        : [Math.floor((key - 1) / 2), (key - 1) % 2],
-    keyOf: ([a, b]) => ((a ?? null) === null || (b ?? null) === null ? null : a * 2 + b + 1),
-    idOf: (key) => [Math.floor((key - 1) / 2), (key - 1) % 2],
-    modelKeys: { id: ['keyA', 'keyB'], ownerId: ['ownerA', 'ownerB'] },
-    mappers: snakeCaseMappers(),
-  },
-};
-
-function toStored(layout, row) {
-  return Object.fromEntries(
-    Object.entries(row).flatMap(([name, value]) =>
-      name in KEY_PAIRS
-        ? layout.columnsOf(name).map((column, i) => [column, layout.valuesOf(value, row)[i]])
-        : [[name, value]],
-    ),
-  );
-}
-
-// `keys` are the keys that the rows of the table have.
-function fromStored(layout, stored, keys) {
-  const row = { ...stored };
-
-  for (const key of keys) {
-    const columns = layout.columnsOf(key);
-    const value = layout.keyOf(columns.map((column) => stored[column]));
-
-    for (const column of columns) {
-      delete row[column];
-    }
-
-    row[key] = value;
-  }
-
-  return row;
-}
-
-const TABLE_KEYS = {
-  people: ['id'],
-  pets: ['id', 'ownerId'],
-  movies: ['id'],
-  casts: ['personId', 'movieId'],
-};
 
 const n = fc.integer({ min: 0, max: 3 });
 const name = fc.constantFrom('a', 'b', 'c');
@@ -229,14 +152,12 @@ function countChanges(before, after) {
   );
 }
 
-function defineModels(knex, { tables, columnsOf, mappers }) {
-  const oneOrAll = (columns) => (columns.length === 1 ? columns[0] : columns);
-  const refs = (table, key) =>
-    oneOrAll(columnsOf(key).map((column) => `${tables[table]}.${column}`));
+function defineModels(knex, layout, tables) {
+  const refs = (table, key) => layout.refs(key, tables[table]);
 
   class Base extends Model {
-    static idColumn = oneOrAll(columnsOf('id'));
-    static columnNameMappers = mappers;
+    static idColumn = layout.refs('id');
+    static columnNameMappers = layout.columnNameMappers;
   }
 
   class Person extends Base {
@@ -282,7 +203,7 @@ function defineModels(knex, { tables, columnsOf, mappers }) {
 }
 
 module.exports = (session) => {
-  for (const [layoutName, layout] of Object.entries(LAYOUTS)) {
+  for (const [layoutName, layout] of Object.entries(KEY_LAYOUTS)) {
     defineTests(session, layoutName, layout);
   }
 };
@@ -290,10 +211,8 @@ module.exports = (session) => {
 function defineTests(session, layoutName, layout) {
   describe(`random writes through relations with ${layoutName}`, function () {
     const knex = session.knex;
-    const { tables } = layout;
-    const models = defineModels(knex, layout);
-    const keyOfModel = (model, key) =>
-      layout.keyOf(layout.modelKeys[key].map((prop) => model[prop] ?? null));
+    const tables = tablesOf('rw', layout);
+    const models = defineModels(knex, layout, tables);
     this.timeout(120000);
 
     before(async () => {
@@ -320,7 +239,7 @@ function defineTests(session, layoutName, layout) {
       }
 
       await knex.schema.createTable(tables.casts, (builder) => {
-        for (const key of TABLE_KEYS.casts) {
+        for (const key of ['personId', 'movieId']) {
           for (const column of layout.columnsOf(key)) {
             builder.integer(column).notNullable();
           }
@@ -341,7 +260,7 @@ function defineTests(session, layoutName, layout) {
         await knex(table).delete();
 
         if (data[name].length > 0) {
-          await knex(table).insert(data[name].map((row) => toStored(layout, row)));
+          await knex(table).insert(data[name].map((row) => layout.toColumns(row)));
         }
       }
     }
@@ -351,7 +270,7 @@ function defineTests(session, layoutName, layout) {
 
       for (const [name, table] of Object.entries(tables)) {
         const rows = await knex(table);
-        data[name] = rows.map((row) => fromStored(layout, row, TABLE_KEYS[name]));
+        data[name] = rows.map((row) => layout.fromColumns(row));
       }
 
       return sortTables(data);
@@ -383,7 +302,7 @@ function defineTests(session, layoutName, layout) {
 
       const ownerModels = form === 'models' ? await ownerQuery() : [];
       const owner = {
-        ids: rows.map((it) => layout.idOf(it.id)),
+        ids: rows.map((it) => layout.valueOf(it.id)),
         models: ownerModels,
         query: ownerQuery(),
       };
@@ -442,7 +361,7 @@ function defineTests(session, layoutName, layout) {
 
                 // One model or none for a belongs-to-one relation of one owner.
                 const found = [(await clauses(query())) ?? []].flat();
-                expect(found.map((it) => keyOfModel(it, 'id')).sort()).to.eql(
+                expect(found.map((it) => layout.fromProps(it).id).sort()).to.eql(
                   rows.map((it) => it.id).sort(),
                 );
 
@@ -463,8 +382,9 @@ function defineTests(session, layoutName, layout) {
                 if (writeName === 'unrelate' && relationName === 'owner') {
                   // The models of the owners have their new keys.
                   for (const model of ownerModels) {
-                    const row = written.pets.find((it) => it.id === keyOfModel(model, 'id'));
-                    expect(keyOfModel(model, 'ownerId')).to.equal(row.ownerId);
+                    const { id, ownerId } = layout.fromProps(model);
+                    const row = written.pets.find((it) => it.id === id);
+                    expect(ownerId ?? null).to.equal(row.ownerId);
                   }
                 }
               },
