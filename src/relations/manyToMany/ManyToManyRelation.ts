@@ -37,6 +37,9 @@ import type {
   RelationQueryBuilder,
 } from '../Relation';
 import type { RelationOwner } from '../RelationOwner';
+import type { JoinOperation } from '../../queryBuilder/operations/JoinOperation';
+import type { LimitPerParentOperation } from '../../queryBuilder/operations/LimitPerParentOperation';
+import type { QueryBuilderOperation } from '../../queryBuilder/operations/QueryBuilderOperation';
 
 interface MappingContext {
   // The user's relation mapping, which is validated here.
@@ -141,7 +144,18 @@ class ManyToManyRelation extends Relation {
       owner.buildFindQuery(builder, this, joinTableOwnerRefs);
     });
 
-    return this.applyModify(builder);
+    this.applyModify(builder);
+
+    const limitOp = builder.findOperation('limitPerParent') as LimitPerParentOperation | null;
+
+    if (limitOp !== null) {
+      const joinOp = builder.findOperation(
+        (op: QueryBuilderOperation) => (op as JoinOperation).args?.[1] === onRelatedProp,
+      ) as JoinOperation;
+      joinOp.args = [limitOp.numberJoinTable(this, joinTableSelect), onRelatedProp];
+    }
+
+    return builder;
   }
 
   join(
