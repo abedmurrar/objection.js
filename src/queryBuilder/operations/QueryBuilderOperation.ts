@@ -113,6 +113,11 @@ class QueryBuilderOperation {
     return false;
   }
 
+  // Whether the operation writes a value that is SQL, like a subquery.
+  hasSqlValues(): boolean {
+    return false;
+  }
+
   // Whether the operation's `onBuild()` has moved the conditions of the query to
   // a subquery that picks its rows.
   get hasConditionsInSubquery(): boolean {
