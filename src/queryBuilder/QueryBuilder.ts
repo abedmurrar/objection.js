@@ -1667,7 +1667,9 @@ function hasObjectArg(op: Operation): boolean {
   const { args } = op as { args?: unknown };
 
   if (Array.isArray(args)) {
-    for (const arg of args) {
+    for (let i = 0; i < args.length; ++i) {
+      const arg = args[i];
+
       if ((typeof arg === 'object' && arg !== null) || typeof arg === 'function') {
         return true;
       }
@@ -1681,7 +1683,8 @@ function hasObjectArg(op: Operation): boolean {
 // so that `filterJoinedWrite()` has to look closer. Every such write asks this,
 // so it doesn't ask knex for the database, which is slow.
 function mayHaveSubquery(operations: Operation[]): boolean {
-  for (const op of operations) {
+  for (let i = 0; i < operations.length; ++i) {
+    const op = operations[i];
     const kind = operationKind(op);
 
     if (
