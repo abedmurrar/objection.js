@@ -1,4 +1,5 @@
 import { chunk, isObject, isString } from '../../utils/objectUtils';
+import { isMySql } from '../../utils/knexUtils';
 import { readDatabaseRows } from '../../model/modelJsonAttributes';
 import type { Model, QueryBuilder, RawBinding } from './types';
 
@@ -26,14 +27,16 @@ function getConflictColumns(builder: QueryBuilder): string[] {
 
 // Merges the rows returned by an insert with `onConflict()` into the models with
 // matching key values. Models whose rows were not returned are left untouched.
-// Rows that can't be matched throw, or are skipped when `skipUnmatched` is set.
-// Only returns a promise when it has to ask the database.
+// Rows that can't be matched throw. Returns the models, or a promise of them when
+// it has to ask the database.
 function mergeMatchingRows(
   builder: QueryBuilder,
   models: Model[],
   rows: DatabaseRow[],
-  skipUnmatched: boolean,
-): void | Promise<void> {
+): Model[] | Promise<Model[]> {
+  // Without a `returning` clause of the user, a MariaDB insert that can't match
+  // its rows leaves the models without ids, as before it read them.
+  const skipUnmatched = isMySql(builder.knex()) && !builder.has(/returning/);
   const jsons = models.map((model) => model.$toDatabaseJson(builder) as DatabaseRow);
   const idColumns = builder.modelClass().getIdColumnArray();
 
@@ -53,7 +56,7 @@ function mergeMatchingRows(
 
   if (!keyColumns) {
     if (skipUnmatched) {
-      return;
+      return models;
     }
 
     throw createMatchError();
@@ -85,7 +88,7 @@ function mergeMatchingRows(
   }
 
   if (unmatchedRows.length === 0) {
-    return;
+    return models;
   }
 
   // The other models, in the order of the input.
@@ -98,6 +101,8 @@ function mergeMatchingRows(
     if (!mergedAll && !skipUnmatched) {
       throw createMatchError();
     }
+
+    return models;
   });
 }
 
