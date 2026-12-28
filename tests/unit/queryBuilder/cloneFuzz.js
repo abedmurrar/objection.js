@@ -107,6 +107,22 @@ const NOT_ALONE = ['onConflict', 'merge', 'merge(columns)', 'ignore', 'relate', 
 
 const METHODS = { ...FINDS, ...WRITES };
 
+// Methods that change the same part of a query. A clone that shares such a part only
+// shows when one of them comes before it and another one after it, which hardly
+// happens with 5 of all the methods, so most methods of a case are from one group.
+const GROUPS = Object.fromEntries(
+  Object.entries({
+    joins: /join|alias|from|schema/i,
+    graphs: /graph|modif/i,
+    selects: /select|distinct|count|max|groupBy/i,
+    wheres: /where|find|having/i,
+    pages: /order|limit|offset|page|range|first|union|with$/,
+    hooks: /context|onBuild|comment|sqlTags|timeout|modif/i,
+    upserts: /insert|onConflict|merge|ignore|returning/,
+    writes: /patch|update|delete|relate$|returning|where/,
+  }).map(([group, names]) => [group, Object.keys(METHODS).filter((name) => names.test(name))]),
+);
+
 const STARTS = {
   query: ({ Person }) => Person.query(),
   'relatedQuery(children)': ({ Person }) => Person.relatedQuery('children').for([1, 2]),
@@ -245,15 +261,24 @@ describe('random clones of a query', function () {
       });
 
       it('should not change when a clone goes on, or the query it was cloned from', () => {
-        const names = fc.array(fc.constantFrom(...Object.keys(METHODS)), { maxLength: 5 });
+        const calls = fc.constantFrom(...Object.values(GROUPS)).chain((group) => {
+          const names = fc.array(
+            fc.oneof(
+              { weight: 3, arbitrary: fc.constantFrom(...group) },
+              { weight: 1, arbitrary: fc.constantFrom(...Object.keys(METHODS)) },
+            ),
+            { maxLength: 5 },
+          );
+
+          return fc.tuple(names, names);
+        });
 
         fc.assert(
           fc.property(
             fc.constantFrom(...Object.keys(STARTS)),
-            names,
-            names,
+            calls,
             fc.boolean(),
-            (start, before, after, cloneGoesOn) => {
+            (start, [before, after], cloneGoesOn) => {
               const query = STARTS[start](models);
 
               if (call(query, before) !== null) {
