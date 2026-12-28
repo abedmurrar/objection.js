@@ -602,10 +602,12 @@ module.exports = (session) => {
 
               expectTheirsUnchanged(it, data, found.tables);
 
-              const { to } = RELATIONS[it.table][it.relation];
-              const written = WRITES_OF_ROOT.includes(kind)
-                ? it.table
-                : WRITES_OF_RELATED.includes(kind) && to;
+              // Only the unrelate of a many-to-many relation is a write of the
+              // query itself. The others update the table with the key.
+              const { to, isManyToMany } = RELATIONS[it.table][it.relation];
+              const isOfRelated =
+                WRITES_OF_RELATED.includes(kind) || (kind === 'unrelate' && isManyToMany);
+              const written = WRITES_OF_ROOT.includes(kind) ? it.table : isOfRelated && to;
 
               if (written) {
                 const wanted = await run(models, it, data, data, null, (query) => {

@@ -254,6 +254,90 @@ module.exports = (session) => {
     // The join rows of owner 1 to the related rows that are also related to
     // owner 2 are the join rows 2 and 3. On MySQL, the statement that modifies
     // the join table can't read it in a subquery (ER_UPDATE_TABLE_USED).
+    describe('conditions of an onBuild() after the write', () => {
+      const onlyB = (query) => {
+        query.where('model2.model2_prop1', 'b');
+      };
+      const patchedB = allJoinRows.slice();
+      patchedB[2] = [1, 2, 'x2', 'z'];
+
+      it('should filter the join rows of an unrelate', async () => {
+        const model = await owner(1);
+        const numDeleted = await model.$relatedQuery('model1Relation3').unrelate().onBuild(onlyB);
+
+        expect(numDeleted).to.equal(1);
+        expect(await joinRows()).to.eql(withoutRows(2));
+      });
+
+      it('should filter the join rows of an unrelate with a limit', async () => {
+        const model = await owner(1);
+        const numDeleted = await model
+          .$relatedQuery('model1Relation3')
+          .unrelate()
+          .orderBy('model2.id_col')
+          .limit(1)
+          .onBuild(onlyB);
+
+        expect(numDeleted).to.equal(1);
+        expect(await joinRows()).to.eql(withoutRows(2));
+      });
+
+      it('should filter the related rows and the join rows of a patch', async () => {
+        const model = await owner(1);
+        const numUpdated = await model
+          .$relatedQuery('model1Relation3')
+          .patch({ model2Prop2: 10, extra2: 'z' })
+          .onBuild(onlyB);
+
+        expect(numUpdated).to.equal(1);
+        expect(await joinRows()).to.eql(patchedB);
+        expect(await model2Rows()).to.eql([
+          [1, 1],
+          [2, 10],
+          [3, 3],
+        ]);
+      });
+
+      it('should filter the join rows of a patch of only join table extras', async () => {
+        const model = await owner(1);
+        const numUpdated = await model
+          .$relatedQuery('model1Relation3')
+          .patch({ extra2: 'z' })
+          .onBuild(onlyB);
+
+        expect(numUpdated).to.equal(1);
+        expect(await joinRows()).to.eql(patchedB);
+      });
+
+      it('should filter the join rows of patchAndFetchById()', async () => {
+        const model = await owner(1);
+        const patchById = (id) =>
+          model
+            .$relatedQuery('model1Relation3')
+            .patchAndFetchById(id, { model2Prop2: 10, extra2: 'z' })
+            .onBuild(onlyB);
+
+        await patchById(3);
+        expect(await joinRows()).to.eql(allJoinRows);
+        await patchById(2);
+        expect(await joinRows()).to.eql(patchedB);
+      });
+
+      it('should apply several of them, and one before the write', async () => {
+        const model = await owner(1);
+        const numDeleted = await model
+          .$relatedQuery('model1Relation3')
+          .onBuild((query) => void query.whereIn('model2.id_col', [1, 2, 3]))
+          .unrelate()
+          .onBuild((query) => void query.whereIn('model2.id_col', [2, 3]))
+          .where('Model1Model2.extra2', 'y')
+          .onBuild(onlyB);
+
+        expect(numDeleted).to.equal(1);
+        expect(await joinRows()).to.eql(withoutRows(2));
+      });
+    });
+
     describe('filters that read the join table', () => {
       const filters = {
         joinRelated: (builder) =>

@@ -107,6 +107,12 @@ class QueryBuilderOperation {
     return this instanceof OperationClass;
   }
 
+  // Whether the operation's `onBuild()` reads the conditions of the query, so
+  // that those of the `onBuild()` hooks of the query have to be there already.
+  get buildsAfterHooks(): boolean {
+    return false;
+  }
+
   // The `HookBits` of the hooks this operation has. Worked out on the first
   // call: an operation's hooks are set when it is created or cloned, before it
   // takes part in a query.

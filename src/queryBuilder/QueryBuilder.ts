@@ -2580,6 +2580,10 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
     builder._contextOperations = new Set(builder._operations.filter((op) => !operations.has(op)));
   }
 
+  if (builder.operationsSummary().hasWriteOperation) {
+    moveHooksBeforeWrite(builder);
+  }
+
   builder.executeOnBuild();
 
   const summary = builder.operationsSummary();
@@ -2589,6 +2593,28 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
   }
 
   return builder;
+}
+
+// A many-to-many write filters the join rows by a copy of its conditions. An
+// `onBuild()` after it, like that of `unrelate().onBuild(addFilter)`, added its
+// own when the copy was made already, and the join rows were written without them.
+function moveHooksBeforeWrite(builder: QueryBuilder): void {
+  const operations = builder._operations;
+  const index = operations.findIndex((op) => op.buildsAfterHooks);
+
+  if (index === -1) {
+    return;
+  }
+
+  const isLaterHook = (op: Operation, i: number) => i > index && op.is(OnBuildOperation);
+  const hooks = operations.filter(isLaterHook);
+
+  if (hooks.length !== 0) {
+    const others = operations.filter((op, i) => !isLaterHook(op, i));
+    others.splice(index, 0, ...hooks);
+    builder._operations = others;
+    builder._operationsVersion++;
+  }
 }
 
 // Copies the conditions that the `onBuild` hooks add to `write`, which isn't
