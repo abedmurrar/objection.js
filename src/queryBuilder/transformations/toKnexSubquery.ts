@@ -13,10 +13,21 @@ import type { Relation } from '../../relations/Relation';
 
 // The knex query of a subquery of `builder`.
 function toKnexSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexBuilder {
-  if (!readsTableOfWrite(subquery, builder)) {
-    return subquery.subqueryOf(builder).toKnexQuery() as KnexBuilder;
-  }
+  return readsTableOfWrite(subquery, builder)
+    ? sameTableSubquery(subquery, builder)
+    : toKnexBinding(subquery, builder);
+}
 
+// The knex query of a subquery in the bindings of `raw()`, `fn()` and the like.
+// Those of an update or a delete stay as they are, see `pickRowsOfOwnTable()`:
+// without an id, an error is better than rows that the write has changed already.
+function toKnexBinding(subquery: QueryBuilder, builder: QueryBuilder): KnexBuilder {
+  return readsTableOfInsert(subquery, builder)
+    ? sameTableSubquery(subquery, builder)
+    : (subquery.subqueryOf(builder).toKnexQuery() as KnexBuilder);
+}
+
+function sameTableSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexBuilder {
   const table = derivedTable(subquery, 'mysql_subquery_fix', builder);
 
   // The name of a subquery that the write joins, which its conditions use.
@@ -28,15 +39,14 @@ function toKnexSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexBuil
 }
 
 // Whether `query` reads the table that `builder`, or the query it's a part of,
-// writes to, on a database that doesn't allow it.
+// updates or deletes from, on a database that doesn't allow it.
 //
 // MySQL doesn't allow queries like this:
 //
 //   update foo set bar = 1 where id in (select id from foo)
 //
 // because the subquery is for the same table `foo` as the parent update query.
-// The same goes for delete queries, and for the values of an insert. In a derived
-// table it's fine:
+// The same goes for delete queries too. In a derived table it's fine:
 //
 //   update foo set bar = 1 where id in (select * from (select id from foo) as ids)
 //
@@ -70,21 +80,30 @@ function readsTableOfWrite(query: QueryBuilder, builder: QueryBuilder): boolean 
     }
   }
 
-  if (parentQuery === null) {
-    return false;
-  } else if (parentQuery.isUpdate() || parentQuery.isDelete()) {
-    // See `pickRowsOfOwnTable()` for subqueries that read the table deeper inside.
-    return (
-      parentQuery.tableName() === query.tableName() ||
-      hasJoinsToTable(query, parentQuery.tableName())
-    );
-  }
-
-  // The query of an `insertSelect()` can read the table.
+  // Only updates and deletes have the restriction, for subqueries that read or
+  // join their table.
   return (
-    parentQuery.isInsert() &&
-    !parentQuery.has('insertSelect') &&
-    valueReadsTable(query, parentQuery.tableName())
+    parentQuery !== null &&
+    (parentQuery.isUpdate() || parentQuery.isDelete()) &&
+    (parentQuery.tableName() === query.tableName() ||
+      hasJoinsToTable(query, parentQuery.tableName()))
+  );
+}
+
+// Whether `query` is in the values of an insert into a table that it reads. MySQL
+// doesn't allow this either, except in a derived table:
+//
+//   insert into foo (bar) values ((select max(bar) from foo))
+//
+// The query of an `insertSelect()` can read the table.
+function readsTableOfInsert(query: QueryBuilder, builder: QueryBuilder): boolean {
+  return (
+    // A `JoinBuilder` has no `isInsert()`.
+    isFunction(builder.isInsert) &&
+    builder.isInsert() &&
+    !builder.has('insertSelect') &&
+    rejectsSameTableSubqueries(builder.unsafeKnex()) &&
+    valueReadsTable(query, builder.tableName())
   );
 }
 
@@ -260,6 +279,7 @@ export {
   conditionsReadTable,
   hasJoinsToTable,
   rejectsSameTableSubqueries,
+  toKnexBinding,
   toKnexSubquery,
   valueReadsTable,
 };
