@@ -150,39 +150,22 @@ function whereJsonHas(
     bindings: keys.map((key) => toMySqlJsonPath([{ type: 'object', ref: key }])),
   };
 
-  const keysJson = jsonValue(keys);
-  const stringChecks = keys.map((key) => ({
-    sql: `JSON_UNQUOTE(${left.sql}) = ?`,
-    bindings: [...left.bindings, key],
-  }));
-
-  const stringCheck: SqlPart = {
-    sql: `(${stringChecks.map((it) => it.sql).join(all ? ' AND ' : ' OR ')})`,
-    bindings: stringChecks.flatMap((it) => it.bindings),
+  const objectCheck = sql`JSON_CONTAINS_PATH(${left}, ${literal(all ? "'all'" : "'one'")}, ${paths})`;
+  // An array has the key as an item, and a string is the key itself. These compare
+  // JSON strings: as SQL strings, 'a' would equal 'a ', and also 'A' on MariaDB.
+  const isMaria = knex !== null && isMariaDb(knex);
+  const itemChecks = keys.map((key) =>
+    isMaria
+      ? sql`JSON_CONTAINS(${left}, ${{ sql: '?', bindings: [JSON.stringify(key)] }})`
+      : sql`${jsonValue(key)} MEMBER OF(${left})`,
+  );
+  const itemCheck: SqlPart = {
+    sql: itemChecks.map((it) => it.sql).join(all ? ' AND ' : ' OR '),
+    bindings: itemChecks.flatMap((it) => it.bindings),
   };
 
-  const objectCheck = sql`JSON_CONTAINS_PATH(${left}, ${literal(all ? "'all'" : "'one'")}, ${paths})`;
-  let arrayCheck: SqlPart;
-
-  if (all) {
-    arrayCheck = sql`JSON_CONTAINS(${left}, ${keysJson})`;
-  } else if (knex && isMariaDb(knex)) {
-    // MariaDB has JSON_OVERLAPS() only since 10.9.
-    const containsChecks = keys.map((key) => ({
-      sql: `JSON_CONTAINS(${left.sql}, ?)`,
-      bindings: [...left.bindings, JSON.stringify(key)],
-    }));
-
-    arrayCheck = {
-      sql: `(${containsChecks.map((it) => it.sql).join(' OR ')})`,
-      bindings: containsChecks.flatMap((it) => it.bindings),
-    };
-  } else {
-    arrayCheck = sql`JSON_OVERLAPS(${left}, ${keysJson})`;
-  }
-
   return toRawArgs(
-    sql`(CASE JSON_TYPE(${left}) WHEN 'OBJECT' THEN ${objectCheck} WHEN 'ARRAY' THEN ${arrayCheck} WHEN 'STRING' THEN ${stringCheck} ELSE FALSE END)`,
+    sql`(CASE JSON_TYPE(${left}) WHEN 'OBJECT' THEN ${objectCheck} ELSE COALESCE(${itemCheck}, FALSE) END)`,
   );
 }
 

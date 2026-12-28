@@ -63,9 +63,10 @@ where JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$.language')) = 'en'
   and JSON_CONTAINS(JSON_EXTRACT(`metadata`, '$.genres'), CAST('["drama"]' AS JSON))
   and (CASE JSON_TYPE(`metadata`)
     WHEN 'OBJECT' THEN JSON_CONTAINS_PATH(`metadata`, 'one', '$.sequelOf', '$.remakeOf')
-    WHEN 'ARRAY' THEN JSON_OVERLAPS(`metadata`, CAST('["sequelOf","remakeOf"]' AS JSON))
-    WHEN 'STRING' THEN (JSON_UNQUOTE(`metadata`) = 'sequelOf' OR JSON_UNQUOTE(`metadata`) = 'remakeOf')
-    ELSE FALSE END)
+    ELSE COALESCE(
+      CAST('"sequelOf"' AS JSON) MEMBER OF(`metadata`) OR CAST('"remakeOf"' AS JSON) MEMBER OF(`metadata`),
+      FALSE
+    ) END)
 order by CAST(JSON_UNQUOTE(JSON_EXTRACT(`metadata`, '$.rating.imdb')) AS DECIMAL(65,30)) desc
 ```
 

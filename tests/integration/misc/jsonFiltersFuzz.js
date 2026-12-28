@@ -4,7 +4,8 @@ const { Model } = require('../../../');
 
 // Random `whereJson*` filters must find the rows that a model of them in
 // JavaScript finds: the rules of postgres' `@>`, `<@`, `?|` and `?&`, and on
-// MySQL and MariaDB the rules of `JSON_CONTAINS()` below the top level.
+// MySQL and MariaDB the rules of `JSON_CONTAINS()` below the top level, and of
+// their JSON paths.
 //
 // JSON_FUZZ_RUNS sets the number of random filters (400 by default), and
 // JSON_FUZZ_SEED the seed. A failure prints the seed and the smallest case.
@@ -47,9 +48,14 @@ const isObject = (value) => typeof value === 'object' && value !== null && !isAr
 const isScalar = (value) => typeof value !== 'object' || value === null;
 const has = (object, key) => Object.hasOwn(object, key);
 
-// The value of a field, undefined when it's missing.
-function fieldOf(doc, path) {
+// The value of a field, undefined when it's missing. In the paths of MySQL and
+// MariaDB, a value that is not an array is its own item 0.
+function fieldOf(doc, path, wrapsItems) {
   return path.reduce((value, step) => {
+    if (wrapsItems && step === 0 && !isArray(value)) {
+      return value;
+    }
+
     const isContainer = typeof step === 'number' ? isArray(value) : isObject(value);
     return isContainer && has(value, step) ? value[step] : undefined;
   }, doc);
@@ -93,6 +99,25 @@ function mysqlContains(target, candidate) {
   return target === candidate;
 }
 
+// MariaDB looks for each item of an array in the whole target, so `[[1]]` is
+// contained in `[1]`.
+function mariaDbContains(target, candidate) {
+  if (isArray(target)) {
+    return isArray(candidate)
+      ? candidate.every((item) => mariaDbContains(target, item))
+      : target.some((it) => mariaDbContains(it, candidate));
+  } else if (isObject(target)) {
+    return (
+      isObject(candidate) &&
+      Object.keys(candidate).every(
+        (key) => has(target, key) && mariaDbContains(target[key], candidate[key]),
+      )
+    );
+  }
+
+  return target === candidate;
+}
+
 // Whether `value` has the key: of an object, a string of an array, or itself.
 function hasKey(value, key) {
   if (isObject(value)) {
@@ -100,6 +125,11 @@ function hasKey(value, key) {
   }
 
   return isArray(value) ? value.includes(key) : value === key;
+}
+
+// On MariaDB, also a string of an array in the array.
+function mariaDbHasKey(value, key) {
+  return isArray(value) ? mariaDbContains(value, key) : hasKey(value, key);
 }
 
 module.exports = (session) => {
@@ -115,10 +145,12 @@ module.exports = (session) => {
 
     const BoundDoc = Doc.bindKnex(knex);
 
+    const jsonContains = session.isMariaDb() ? mariaDbContains : mysqlContains;
     const containsFor = session.isMySql()
       ? (target, candidate) =>
-          mysqlContains(target, candidate) && (!isObject(candidate) || isObject(target))
+          jsonContains(target, candidate) && (!isObject(candidate) || isObject(target))
       : contains;
+    const hasKeyFor = session.isMariaDb() ? mariaDbHasKey : hasKey;
 
     // SQL's three values: null when a side is missing.
     const compare = (target, candidate) =>
@@ -133,8 +165,9 @@ module.exports = (session) => {
       whereJsonNotSubsetOf: (left, right) => not(compare(right, left)),
     };
     const KEY_METHODS = {
-      whereJsonHasAny: (left, keys) => keys.some((key) => hasKey(left, key)),
-      whereJsonHasAll: (left, keys) => left !== undefined && keys.every((key) => hasKey(left, key)),
+      whereJsonHasAny: (left, keys) => keys.some((key) => hasKeyFor(left, key)),
+      whereJsonHasAll: (left, keys) =>
+        left !== undefined && keys.every((key) => hasKeyFor(left, key)),
     };
     const TYPE_METHODS = {
       whereJsonIsArray: isArray,
@@ -227,7 +260,7 @@ module.exports = (session) => {
     const expected = ({ method, field, value, keys, other }) =>
       docs
         .filter((row) => {
-          const left = fieldOf(row.doc, FIELDS[field]);
+          const left = fieldOf(row.doc, FIELDS[field], session.isMySql());
 
           if (method in KEY_METHODS) {
             return KEY_METHODS[method](left, keys);
@@ -235,7 +268,8 @@ module.exports = (session) => {
             return TYPE_METHODS[method](left);
           }
 
-          const right = other === undefined ? value : fieldOf(row.other, FIELDS[other]);
+          const right =
+            other === undefined ? value : fieldOf(row.other, FIELDS[other], session.isMySql());
           return METHODS[method](left, right) === true;
         })
         .map(({ id }) => id);

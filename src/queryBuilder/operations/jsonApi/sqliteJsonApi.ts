@@ -234,7 +234,9 @@ function containedIn(node: JsonNode, value: unknown, top = false): SqlPart {
 }
 
 // `whereJsonSupersetOf` (`@>`) and `whereJsonSubsetOf` (`<@`), with a JSON value
-// on the right.
+// on the right. Like on postgres, the test of a missing field is NULL, and that
+// of any other is true or false, so that `not` finds the rows without a key of
+// the value. An empty array or object only tests the type, which is that already.
 function whereJsonContains(
   name: string,
   fieldExpression: string,
@@ -244,7 +246,17 @@ function whereJsonContains(
 ): RawArgs {
   const node = fieldNode(fieldExpression);
   const value = rightValue(name, jsonValue);
-  const condition = operator === '@>' ? contains(node, value) : containedIn(node, value, true);
+  let condition = operator === '@>' ? contains(node, value) : containedIn(node, value, true);
+
+  if (Object.keys(value as object).length > 0) {
+    condition = join(
+      [
+        wrap('(case when ', typeOf(node), ' is not null then '),
+        wrap('coalesce(', condition, ', false) end)'),
+      ],
+      '',
+    );
+  }
 
   return toRawArgs(prefix === 'not' ? wrap('not ', condition, '') : condition);
 }

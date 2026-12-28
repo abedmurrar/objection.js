@@ -118,7 +118,9 @@ function whereJsonFieldRightStringArrayOnLeftQuery(
     return '?';
   });
 
-  const rightHandExpression = 'array[' + questionMarksArray.join(',') + ']';
+  // Without items, postgres can't tell the type of the array.
+  const rightHandExpression =
+    keys.length === 0 ? 'array[]::text[]' : 'array[' + questionMarksArray.join(',') + ']';
 
   return [`${fieldReference} ${operator.replace('?', '\\?')} ${rightHandExpression}`, keys];
 }
