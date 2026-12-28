@@ -15,6 +15,8 @@ import {
 import { isObject } from '../../utils/objectUtils';
 import type { KnexBuilder, Model, ModelOptions, OperationOptions, QueryBuilder } from './types';
 import { removeOverriddenValues } from '../../model/modelQueryProps';
+import { createWriteInput, renewModels } from './writeInput';
+import type { WriteInput } from './writeInput';
 import {
   readDatabaseRows,
   readsJsonStrings,
@@ -83,6 +85,7 @@ interface ColumnGroup {
 class InsertOperation extends QueryBuilderOperation {
   // `null` until `onAdd()`, which runs before all the other hooks.
   declare models: Model[];
+  declare input: WriteInput | null;
   declare isArray: boolean;
   declare modelOptions: ModelOptions;
   declare autoIncrementIncrement: number | null;
@@ -113,6 +116,7 @@ class InsertOperation extends QueryBuilderOperation {
     super(name, opt);
 
     this.models = null!;
+    this.input = null;
     this.isArray = false;
     this.modelOptions = Object.assign({}, this.opt.modelOptions || {});
     this.autoIncrementIncrement = null;
@@ -129,6 +133,7 @@ class InsertOperation extends QueryBuilderOperation {
     const json = args[0];
     const modelClass = builder.modelClass();
 
+    this.input = createWriteInput(args);
     this.isArray = Array.isArray(json);
     this.models = modelClass.ensureModelArray(json, this.modelOptions);
 
@@ -156,6 +161,8 @@ class InsertOperation extends QueryBuilderOperation {
   // Returns synchronously when no hook returns a promise and no query is
   // needed, so that the query doesn't wait for promises it doesn't need.
   onBefore2(builder: QueryBuilder, result: unknown): unknown {
+    renewModels(this, builder);
+
     const hooks = this.callInstanceBeforeInsert
       ? callBeforeInsert(builder, this.models)
       : callStaticBeforeHook(builder, 'beforeInsert');
@@ -613,6 +620,7 @@ class InsertOperation extends QueryBuilderOperation {
     const clone = super.clone();
 
     clone.models = this.models;
+    clone.input = this.input;
     clone.isArray = this.isArray;
     clone.autoIncrementIncrement = this.autoIncrementIncrement;
     clone.callInstanceBeforeInsert = this.callInstanceBeforeInsert;

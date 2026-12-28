@@ -1,0 +1,285 @@
+const fc = require('fast-check');
+const Knex = require('knex');
+const expect = require('expect.js');
+const { Model, ref, raw, fn } = require('../../../');
+
+// Random queries that are cloned at a random place, after which either the clone
+// or the query it was cloned from goes on. The other one must stay as it was,
+// and the one that goes on must be the query that the same calls build without a
+// clone. Nothing runs: the test compares the SQL and what the query tells about
+// itself.
+//
+// QUERY_FUZZ_RUNS sets the number of runs (1000 by default), and QUERY_FUZZ_SEED
+// the seed. A failure prints the seed and the smallest case.
+const SEED = Number(process.env.QUERY_FUZZ_SEED || 5151);
+const RUNS = Number(process.env.QUERY_FUZZ_RUNS || 1000);
+
+const FINDS = {
+  where: (q) => q.where('n', '>', 1),
+  'where(function)': (q) => q.where((it) => it.where('n', 1).orWhere('n', 2)),
+  'where(ref)': (q) => q.where(ref('people.n'), 3),
+  orWhere: (q) => q.orWhere('n', 4),
+  whereIn: (q) => q.whereIn('id', [1, 2]),
+  whereExists: (q, { Person }) => q.whereExists(Person.relatedQuery('pets')),
+  whereNull: (q) => q.whereNull('n'),
+  findById: (q) => q.findById(1),
+  findByIds: (q) => q.findByIds([1, 2]),
+  findOne: (q) => q.findOne({ n: 5 }),
+  select: (q) => q.select('id'),
+  'select(ref)': (q) => q.select(ref('people.n').as('m')),
+  'select(subquery)': (q, { Person }) =>
+    q.select(Person.relatedQuery('pets').count().as('petCount')),
+  'select(raw)': (q) => q.select(raw('1 + ?', [2]).as('three')),
+  distinct: (q) => q.distinct('n'),
+  count: (q) => q.count('id as c'),
+  max: (q) => q.max('n'),
+  alias: (q) => q.alias('a'),
+  'other alias': (q) => q.alias('b'),
+  from: (q) => q.from('others'),
+  'from(as)': (q) => q.from('others as o'),
+  withSchema: (q) => q.withSchema('s1'),
+  'other schema': (q) => q.withSchema('s2'),
+  joinRelated: (q) => q.joinRelated('pets'),
+  'joinRelated(parent)': (q) => q.joinRelated('parent as p'),
+  'leftJoinRelated(nested)': (q) => q.leftJoinRelated('[friends, parent.pets]'),
+  innerJoin: (q) => q.innerJoin('pets', 'pets.ownerId', 'people.id'),
+  groupBy: (q) => q.groupBy('n'),
+  having: (q) => q.having('n', '>', 0),
+  orderBy: (q) => q.orderBy('n', 'desc'),
+  'orderBy(id)': (q) => q.orderBy('id'),
+  limit: (q) => q.limit(3),
+  offset: (q) => q.offset(2),
+  page: (q) => q.page(2, 10),
+  range: (q) => q.range(0, 4),
+  first: (q) => q.first(),
+  union: (q, { Person }) => q.union(Person.query().where('n', 9)),
+  with: (q, { Person }) => q.with('w', Person.query().select('id')),
+  forUpdate: (q) => q.forUpdate(),
+  skipLocked: (q) => q.forUpdate().skipLocked(),
+  clearWhere: (q) => q.clearWhere(),
+  clearSelect: (q) => q.clearSelect(),
+  clearOrder: (q) => q.clearOrder(),
+  'clear(limit)': (q) => q.clear('limit'),
+  'clear(pattern)': (q) => q.clear(/where|join/i),
+  clearWithGraph: (q) => q.clearWithGraph(),
+  modify: (q) => q.modify('small'),
+  modifiers: (q) => q.modifiers({ small: (it) => it.where('n', '<', 1) }),
+  'other modifiers': (q) => q.modifiers({ big: (it) => it.where('n', '>', 100) }),
+  withGraphFetched: (q) => q.withGraphFetched('pets'),
+  'withGraphFetched(nested)': (q) => q.withGraphFetched('parent(small).[pets, friends]'),
+  withGraphJoined: (q) => q.withGraphJoined('pets'),
+  'withGraphJoined(nested)': (q) => q.withGraphJoined('parent.friends', { minimize: true }),
+  'withGraphJoined(options)': (q) => q.withGraphJoined('friends', { joinOperation: 'innerJoin' }),
+  modifyGraph: (q) => q.modifyGraph('pets', (it) => it.where('n', 6)),
+  'modifyGraph(name)': (q) => q.modifyGraph('pets', 'small'),
+  allowGraph: (q) => q.allowGraph('[pets, parent.pets]'),
+  'other allowGraph': (q) => q.allowGraph('friends'),
+  context: (q) => q.context({ a: 1 }),
+  'other context': (q) => q.context({ b: { c: 2 } }),
+  onBuild: (q) => q.onBuild((it) => it.where('n', 7)),
+  onBuildKnex: (q) => q.onBuildKnex((it) => it.whereNotNull('n')),
+  hintComment: (q) => q.hintComment('MAX_EXECUTION_TIME(1000)'),
+  comment: (q) => q.comment('a comment'),
+  sqlTags: (q) => q.sqlTags({ route: '/a' }),
+  'other sqlTags': (q) => q.sqlTags({ job: 'b' }),
+  timeout: (q) => q.timeout(100),
+  throwIfNotFound: (q) => q.throwIfNotFound(),
+};
+
+const WRITES = {
+  patch: (q) => q.patch({ n: 1 }),
+  'other patch': (q) => q.patch({ n: ref('n'), name: 'x' }),
+  update: (q) => q.update({ n: 2 }),
+  'patch(fn)': (q) => q.patch({ n: fn.coalesce(ref('n'), 0) }),
+  delete: (q) => q.delete(),
+  insert: (q) => q.insert({ n: 3, name: 'y' }),
+  'insert(array)': (q) => q.insert([{ n: 3 }, { n: 4 }]),
+  onConflict: (q) => q.onConflict('id'),
+  merge: (q) => q.merge(),
+  'merge(columns)': (q) => q.merge(['n']),
+  ignore: (q) => q.ignore(),
+  returning: (q) => q.returning('n'),
+  relate: (q) => q.relate(1),
+  unrelate: (q) => q.unrelate(),
+};
+// They are part of an insert, or of a query of a relation.
+const NOT_ALONE = ['onConflict', 'merge', 'merge(columns)', 'ignore', 'relate', 'unrelate'];
+
+const METHODS = { ...FINDS, ...WRITES };
+
+const STARTS = {
+  query: ({ Person }) => Person.query(),
+  'relatedQuery(children)': ({ Person }) => Person.relatedQuery('children').for([1, 2]),
+  'relatedQuery(friends)': ({ Person }) => Person.relatedQuery('friends').for(1),
+  '$query()': ({ Person }) => Person.fromJson({ id: 1, n: 1 }).$query(),
+  '$relatedQuery(friends)': ({ Person }) => Person.fromJson({ id: 1 }).$relatedQuery('friends'),
+};
+
+function defineModels(knex) {
+  class Base extends Model {
+    static modifiers = { small: (query) => query.where('n', '<', 10) };
+    static tableMetadata = () => ({ columns: ['id', 'n', 'name', 'parentId', 'ownerId'] });
+  }
+
+  class Pet extends Base {
+    static tableName = 'pets';
+  }
+
+  class Person extends Base {
+    static tableName = 'people';
+    static relationMappings = () => ({
+      parent: {
+        relation: Model.BelongsToOneRelation,
+        modelClass: Person,
+        join: { from: 'people.parentId', to: 'people.id' },
+      },
+      children: {
+        relation: Model.HasManyRelation,
+        modelClass: Person,
+        join: { from: 'people.id', to: 'people.parentId' },
+      },
+      pets: {
+        relation: Model.HasManyRelation,
+        modelClass: Pet,
+        join: { from: 'people.id', to: 'pets.ownerId' },
+      },
+      friends: {
+        relation: Model.ManyToManyRelation,
+        modelClass: Person,
+        join: {
+          from: 'people.id',
+          through: { from: 'friends.personId', to: 'friends.friendId', extra: ['since'] },
+          to: 'people.id',
+        },
+      },
+    });
+  }
+
+  return { Person: Person.bindKnex(knex) };
+}
+
+const messageOf = (get) => {
+  try {
+    return get();
+  } catch (err) {
+    return `throws ${err.message}`;
+  }
+};
+
+// What there is to see of a query, without changing it.
+const PARTS = {
+  // `toKnexQuery()` calls the hooks of the query, so it gets a clone. Two of them,
+  // as the first one must not change the query either.
+  sql: (query) => query.clone().toKnexQuery().toSQL().toNative(),
+  sqlAgain: (query) => query.clone().toKnexQuery().toSQL().toNative(),
+  graph: (query) => query.graphExpressionObject(),
+  context: (query) => ({ ...query.context() }),
+  isFind: (query) => query.isFind(),
+  hasWheres: (query) => query.hasWheres(),
+  hasSelects: (query) => query.hasSelects(),
+  hasWithGraph: (query) => query.hasWithGraph(),
+  has: (query) => Object.keys(METHODS).filter((name) => query.has(name)),
+  tableRef: (query) => query.tableRefFor(query.modelClass()),
+  tableName: (query) => query.tableNameFor(query.modelClass()),
+};
+
+const stateOf = (query) =>
+  Object.fromEntries(
+    Object.entries(PARTS).map(([name, read]) => [name, messageOf(() => read(query))]),
+  );
+
+describe('random clones of a query', function () {
+  this.timeout(300000);
+
+  for (const client of ['mysql2', 'pg', 'sqlite3']) {
+    describe(client, () => {
+      const knex = Knex({ client, useNullAsDefault: client === 'sqlite3' });
+      const models = defineModels(knex);
+
+      // Calls the methods until one throws, which leaves the query as it is.
+      const call = (query, names) => {
+        for (const name of names) {
+          const error = messageOf(() => {
+            METHODS[name](query, models);
+            return null;
+          });
+
+          if (error !== null) {
+            return `${name} ${error}`;
+          }
+        }
+
+        return null;
+      };
+
+      for (const name of Object.keys(METHODS).filter((name) => !NOT_ALONE.includes(name))) {
+        it(`should have SQL for ${name}`, () => {
+          const query = models.Person.query();
+
+          expect(call(query, [name])).to.equal(null);
+
+          // SQLite has no locks.
+          if (client !== 'sqlite3' || name !== 'skipLocked') {
+            expect(stateOf(query).sql).to.have.property('sql');
+          }
+        });
+      }
+
+      it('should take a graph after a query like it was built', () => {
+        const query = models.Person.query().withGraphJoined('pets');
+        const sqlOf = (query) => query.toKnexQuery().toString();
+
+        expect(sqlOf(query)).to.not.contain('friends');
+        expect(sqlOf(query.clone().withGraphJoined('friends'))).to.equal(
+          sqlOf(models.Person.query().withGraphJoined('pets').withGraphJoined('friends')),
+        );
+        expect(sqlOf(query.clone().modifyGraph('pets', 'small'))).to.equal(
+          sqlOf(models.Person.query().withGraphJoined('pets').modifyGraph('pets', 'small')),
+        );
+        expect(sqlOf(query.clone().alias('p'))).to.equal(
+          sqlOf(models.Person.query().withGraphJoined('pets').alias('p')),
+        );
+        expect(sqlOf(query.withGraphJoined('friends'))).to.equal(
+          sqlOf(models.Person.query().withGraphJoined('pets').withGraphJoined('friends')),
+        );
+      });
+
+      it('should not change when a clone goes on, or the query it was cloned from', () => {
+        const names = fc.array(fc.constantFrom(...Object.keys(METHODS)), { maxLength: 5 });
+
+        fc.assert(
+          fc.property(
+            fc.constantFrom(...Object.keys(STARTS)),
+            names,
+            names,
+            fc.boolean(),
+            (start, before, after, cloneGoesOn) => {
+              const query = STARTS[start](models);
+
+              if (call(query, before) !== null) {
+                return;
+              }
+
+              // Not looked at before it goes on: if building a query made it miss
+              // what comes later, this one would miss it too.
+              const same = STARTS[start](models);
+              const sameBefore = STARTS[start](models);
+              call(same, before);
+              call(sameBefore, before);
+
+              const clone = query.clone();
+              const [other, stays] = cloneGoesOn ? [clone, query] : [query, clone];
+              const state = stateOf(stays);
+
+              expect({ equal: stateOf(clone) }).to.eql({ equal: stateOf(sameBefore) });
+              expect(call(other, after)).to.eql(call(same, after));
+              expect({ stays: stateOf(stays) }).to.eql({ stays: state });
+              expect({ goesOn: stateOf(other) }).to.eql({ goesOn: stateOf(same) });
+            },
+          ),
+          { numRuns: RUNS, seed: SEED },
+        );
+      });
+    });
+  }
+});

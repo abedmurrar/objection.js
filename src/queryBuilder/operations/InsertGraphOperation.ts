@@ -1,6 +1,7 @@
 import { DelegateOperation } from './DelegateOperation';
 import { InsertOperation } from './InsertOperation';
 import { GraphUpsert } from '../graph/GraphUpsert';
+import { renewModels } from './writeInput';
 import type { KnexBuilder, Model, OperationOptions, QueryBuilder, Relation } from './types';
 
 // The insert operation this delegates to. `RelationInsertOperation`s have a
@@ -39,14 +40,7 @@ class InsertGraphOperation extends DelegateOperation {
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
     const retVal = super.onAdd(builder, args);
 
-    this.upsert = new GraphUpsert({
-      objects: this.models,
-      rootModelClass: builder.modelClass(),
-
-      // `GraphOptions` adds the options of an insert-only graph.
-      upsertOptions: this.upsertOptions,
-      insertOnly: true,
-    });
+    this.createUpsert(builder);
 
     // We resolve this query here and will not execute it. This is because the root
     // value may depend on other models in the graph and cannot be inserted first.
@@ -55,8 +49,27 @@ class InsertGraphOperation extends DelegateOperation {
     return retVal;
   }
 
+  createUpsert(builder: QueryBuilder): void {
+    this.upsert = new GraphUpsert({
+      objects: this.models,
+      rootModelClass: builder.modelClass(),
+
+      // `GraphOptions` adds the options of an insert-only graph.
+      upsertOptions: this.upsertOptions,
+      insertOnly: true,
+    });
+  }
+
   onBefore1(builder: QueryBuilder, result: unknown): unknown {
     assertNoConflictHandling(builder, 'insertGraph');
+
+    const { models } = this;
+    renewModels(this.delegate, builder);
+
+    if (this.models !== models) {
+      this.createUpsert(builder);
+    }
+
     return result;
   }
 

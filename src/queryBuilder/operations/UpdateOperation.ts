@@ -17,6 +17,8 @@ import type {
 } from './types';
 import { getQueryProps, isQueryProp, removeOverriddenValues } from '../../model/modelQueryProps';
 import { surelyHasColumns } from '../../model/modelToJson';
+import { createWriteInput, renewModels } from './writeInput';
+import type { WriteInput } from './writeInput';
 import { ValidationErrorType } from '../../model/ValidationError';
 
 class UpdateOperation extends QueryBuilderOperation {
@@ -24,6 +26,7 @@ class UpdateOperation extends QueryBuilderOperation {
   // need a model: `ensureModel()` returns `null` only when there's nothing to
   // update, and `InstanceUpdateOperation` uses its instance then.
   declare model: Model;
+  declare input: WriteInput | null;
   declare modelOptions: ModelOptions;
   // Set when the query is resolved because the model has nothing to write to
   // its table: the update still applies to everything else, like join rows.
@@ -40,6 +43,7 @@ class UpdateOperation extends QueryBuilderOperation {
     super(name, opt);
 
     this.model = null!;
+    this.input = null;
     this.modelOptions = Object.assign({}, this.opt.modelOptions || {});
     this.hasNothingToUpdate = false;
     this.joinedValueQuery = null;
@@ -61,12 +65,15 @@ class UpdateOperation extends QueryBuilderOperation {
     const json = args[0];
     const modelClass = builder.modelClass();
 
+    this.input = createWriteInput(args);
     this.model = modelClass.ensureModel(json, this.modelOptions)!;
     return true;
   }
 
   // Only returns a promise when a hook does.
   onBefore2(builder: QueryBuilder, result: unknown): unknown {
+    renewModels(this, builder);
+
     const maybePromise = this.model.$beforeUpdate(this.modelOptions, builder.context());
     const beforeHooks = after(maybePromise, () => callStaticBeforeHook(builder, 'beforeUpdate'));
     // The query properties are written over the values that the hooks set.
@@ -141,6 +148,7 @@ class UpdateOperation extends QueryBuilderOperation {
   clone(): this {
     const clone = super.clone();
     clone.model = this.model;
+    clone.input = this.input;
     clone.hasNothingToUpdate = this.hasNothingToUpdate;
     return clone;
   }

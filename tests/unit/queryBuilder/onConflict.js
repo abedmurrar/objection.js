@@ -47,6 +47,12 @@ describe('onConflict(), ignore() and merge()', () => {
         );
       });
 
+      it('onConflict() needs ignore() or merge() after it', () => {
+        expect(() => insert().onConflict('name').toKnexQuery()).to.throwException(
+          /^onConflict\(\) needs ignore\(\) or merge\(\) after it\.$/,
+        );
+      });
+
       it('one onConflict() with ignore() or merge() still builds', () => {
         expect(insert().onConflict(['name', 'email']).ignore().toKnexQuery().toString()).to.match(
           client === 'mysql2'

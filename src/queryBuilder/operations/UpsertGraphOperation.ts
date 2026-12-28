@@ -2,11 +2,14 @@ import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { GraphUpsert } from '../graph/GraphUpsert';
 import { RelationFindOperation } from '../../relations/RelationFindOperation';
 import { assertNoConflictHandling } from './InsertGraphOperation';
+import { createWriteInput, renewModels } from './writeInput';
+import type { WriteInput } from './writeInput';
 import type { Model, OperationOptions, QueryBuilder } from './types';
 
 class UpsertGraphOperation extends QueryBuilderOperation {
   declare upsertOptions: Record<string, unknown>;
   declare upsert: GraphUpsert | null;
+  declare input: WriteInput | null;
 
   constructor(name: string | null, opt: OperationOptions) {
     super(
@@ -18,6 +21,7 @@ class UpsertGraphOperation extends QueryBuilderOperation {
 
     this.upsertOptions = opt.upsertOptions || {};
     this.upsert = null;
+    this.input = null;
   }
 
   get models(): Model[] {
@@ -31,6 +35,7 @@ class UpsertGraphOperation extends QueryBuilderOperation {
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
     const [objects] = args;
 
+    this.input = createWriteInput(args);
     this.upsert = new GraphUpsert({
       objects,
       rootModelClass: builder.modelClass(),
@@ -54,6 +59,7 @@ class UpsertGraphOperation extends QueryBuilderOperation {
       );
     }
 
+    renewModels(this, builder);
     return result;
   }
 
@@ -64,6 +70,7 @@ class UpsertGraphOperation extends QueryBuilderOperation {
   clone(): this {
     const clone = super.clone();
     clone.upsert = this.upsert;
+    clone.input = this.input;
     return clone;
   }
 }

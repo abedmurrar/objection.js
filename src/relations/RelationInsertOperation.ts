@@ -1,4 +1,5 @@
 import { InsertOperation } from '../queryBuilder/operations/InsertOperation';
+import { renewModels } from '../queryBuilder/operations/writeInput';
 import type { Relation, RelationOperationOptions, RelationQueryBuilder } from './Relation';
 import type { RelationOwner } from './RelationOwner';
 
@@ -16,6 +17,8 @@ class RelationInsertOperation extends InsertOperation {
   }
 
   async onBefore2(builder: RelationQueryBuilder, result: unknown) {
+    renewModels(this, builder);
+
     const queryContext = builder.context();
     result = await this.relation.executeBeforeInsert(this.models, queryContext, result);
     return super.onBefore2(builder, result);
