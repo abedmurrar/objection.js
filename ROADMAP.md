@@ -28,7 +28,7 @@ The items of the twelfth roadmap come from the SQL cache too: which common queri
 
 The items of the thirteenth roadmap come from the tests of the twelfth one. Random queries found nothing in the SQL cache, and showed that random graphs were only tested when they are written (tests 16). Timing what building the SQL takes of each query on MySQL gave optimizations 24 and 25.
 
-The fourteenth roadmap starts with tests 17: random filters were only tested on finds. The first runs of random writes through relations found fixes 53 to 56. Tests 18 page by a column of every type, as `cursorPage()` was only tested by integers, short texts and dates, and found fix 57. Timing the fixed pages gave optimization 26. Tests 19 do the same for the ids and values of `patchMany()`, and found fixes 58 to 60. Tests 20 do it for the keys of `onConflict()`, and found fix 61. Tests 21 read random finds in pages, as a stream and as a count, and found nothing. Tests 22 are random finds with `limitPerParent()`, and found fix 62. Tests 23 are random filters with the `whereJson*` methods, and found fixes 63 to 65. Tests 24 copy the rows of random queries with `insertSelect()`, and found nothing.
+The fourteenth roadmap starts with tests 17: random filters were only tested on finds. The first runs of random writes through relations found fixes 53 to 56. Tests 18 page by a column of every type, as `cursorPage()` was only tested by integers, short texts and dates, and found fix 57. Timing the fixed pages gave optimization 26. Tests 19 do the same for the ids and values of `patchMany()`, and found fixes 58 to 60. Tests 20 do it for the keys of `onConflict()`, and found fix 61. Tests 21 read random finds in pages, as a stream and as a count, and found nothing. Tests 22 are random finds with `limitPerParent()`, and found fix 62. Tests 23 are random filters with the `whereJson*` methods, and found fixes 63 to 65. Tests 24 copy the rows of random queries with `insertSelect()`, and found nothing. Tests 25 patch random fields of JSON columns, and found fixes 66 to 68. Tests 26 are random subqueries of `joinLateral()`, and found nothing.
 
 ## Rules for every item
 
@@ -200,6 +200,10 @@ Tests 22, random finds with `limitPerParent()`, is in `tests/integration/misc/li
 Tests 23, random filters with the `whereJson*` methods, is in `tests/integration/misc/jsonFiltersFuzz.js`. It compares the rows they find in random JSON with a model of the rules in JavaScript: those of postgres, and below the top level those of `JSON_CONTAINS()` on MySQL and on MariaDB. The first run found fixes 63 to 65.
 
 Tests 24, `insertSelect()` of random queries, is in `tests/integration/misc/insertSelectFuzz.js`. It copies the rows of finds with unions, groups, joins, `with()`, subqueries, relation queries and `limitPerParent()`, and compares them with the find. It found no bug in 1,200 queries on each database.
+
+Tests 25, patches of random JSON fields, is in `tests/integration/misc/jsonFieldPatches.js`. It writes values, `val()` and `ref()` of a column or a field to random fields with `patch()`, `$query()` and `merge()`, and compares the stored JSON with the same writes in JavaScript. The first run found fixes 66 to 68.
+
+Tests 26, `joinLateral()` of random subqueries, is in `tests/integration/misc/joinLateralFuzz.js`. It compares the rows with those that the subquery finds for each row of the find alone, on MySQL and Postgres. It found no bug.
 
 Planned:
 
