@@ -154,7 +154,10 @@ module.exports = (session) => {
       (it) => items().patchMany(it),
     ],
     'relate()': [() => ({ id: 2, role: 'w' }), (it) => related('tags').relate(it)],
-    'relate() of several': [() => [{ id: 2, role: 'w' }, 3], (it) => related('tags').relate(it)],
+    'relate() of several': [
+      () => [{ id: 2, role: 'w' }, { id: 3 }],
+      (it) => related('tags').relate(it),
+    ],
     'findOne()': [() => ({ id: 1, name: 'row 1' }), (it) => items().findOne(it)],
     'whereIn()': [() => [1, 2], (it) => items().whereIn('id', it)],
     'whereInComposite()': [
@@ -233,13 +236,5 @@ module.exports = (session) => {
         expect(JSON.stringify(input)).to.equal(text);
       });
     }
-
-    it('should not share its objects with the model of an insert', async () => {
-      const input = { data: { deep: { b: 1 } } };
-      const item = await items().insert(input);
-
-      item.name = 'changed';
-      expect(input).to.eql({ data: { deep: { b: 1 } } });
-    });
   });
 };

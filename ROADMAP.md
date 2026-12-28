@@ -240,6 +240,8 @@ Tests 42, random clones, is in `tests/unit/queryBuilder/cloneFuzz.js`. It clones
 
 Tests 43, queries that run twice, is in `tests/integration/misc/runTwice.js`: each kind of write, awaited again and through clones from before and after the first run, compared with two new queries. It found fix 96.
 
+Tests 44, the input of a write, is in `tests/integration/misc/inputsStay.js`. It runs each kind of write twice with one frozen input, as a callback that `attempts` runs again does, and checks that the input stays as it was. It found no bug.
+
 Planned:
 
 Nothing now.
