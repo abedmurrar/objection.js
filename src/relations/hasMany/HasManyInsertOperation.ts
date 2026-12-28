@@ -1,7 +1,7 @@
 import { RelationInsertOperation } from '../RelationInsertOperation';
 import type { RelationQueryBuilder } from '../Relation';
 import { assertOwnerModelsHaveProps, assertSingleOwner } from '../RelationOwner';
-import { removeOverriddenQueryProps } from '../../model/modelQueryProps';
+import { isQueryProp, removeOverriddenQueryProps } from '../../model/modelQueryProps';
 
 class HasManyInsertOperation extends RelationInsertOperation {
   // Its query is the insert of its rows alone, so the SQL cache takes it.
@@ -30,6 +30,10 @@ class HasManyInsertOperation extends RelationInsertOperation {
   async onAfter1(builder: RelationQueryBuilder, ret: unknown) {
     const inserted = await super.onAfter1(builder, ret);
 
+    if (!this.owner.isModels) {
+      this.removeOwnerQueries();
+    }
+
     if (!this.assignResultToOwner) {
       return inserted;
     }
@@ -41,6 +45,19 @@ class HasManyInsertOperation extends RelationInsertOperation {
     }
 
     return inserted;
+  }
+
+  // Without the owner model, like in `relatedQuery('pets').for(query)`, a
+  // foreign key can be a query of the owner's key. The database has its value,
+  // and the models are returned without it, like for a `raw()` value.
+  removeOwnerQueries(): void {
+    for (const model of this.models) {
+      for (const prop of this.relation.relatedProp.props) {
+        if (isQueryProp(model[prop])) {
+          delete model[prop];
+        }
+      }
+    }
   }
 }
 

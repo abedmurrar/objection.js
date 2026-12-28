@@ -35,6 +35,8 @@ const dataArb = fc.record({
 });
 
 const hasMany = (foreignKey, ownerKey) => ({
+  foreignKey,
+  ownerKey,
   owners: 'people',
   to: 'pets',
   hasFilter: true,
@@ -104,7 +106,8 @@ const RELATIONS = {
             return null;
           }
 
-          count += i === -1 || onConflict === 'merge' ? 1 : 0;
+          // Also the ones that `ignore()` leaves as they are.
+          count += 1;
         }
       }
 
@@ -252,11 +255,15 @@ module.exports = (session) => {
       relation.takesManyOwners || (relation === RELATIONS.movies && session.isPostgres());
 
     // The query of the relation, and the owners it is for: the first ones with
-    // an `n` of at least `minN`, one of them if the relation takes only one.
+    // an `n` of at least `minN`, one of them if the relation takes only one. A
+    // query can only be of one owner for a many-to-many relation, as it's the
+    // value of a column of the join rows.
     async function queryOf(relationName, data, { form, minN, count }) {
       const relation = RELATIONS[relationName];
       const Owner = models[relation.owners];
-      const limit = form === 'model' || !takesManyOwners(relation) ? 1 : count;
+      const takesOne =
+        form === 'model' || !takesManyOwners(relation) || (form === 'query' && relation.hasRole);
+      const limit = takesOne ? 1 : count;
       const owners = sortBy(data[relation.owners], 'id')
         .filter((it) => it.n >= minN)
         .slice(0, limit);
@@ -377,6 +384,7 @@ module.exports = (session) => {
           selector: (it) => it.id,
         }),
         single: fc.boolean(),
+        method: fc.constantFrom('insert', 'insertAndFetch', 'insertGraph'),
       });
 
       it(`insert() of ${relationName}`, async () => {
@@ -393,17 +401,24 @@ module.exports = (session) => {
               relation.newRow(relation.hasRole ? { ...row, role: newRole } : row),
             );
             const isSingle = it.single && rows.length === 1;
-            const inserted = await query.insert(isSingle ? rows[0] : rows);
+            const inserted = await query[it.method](isSingle ? rows[0] : rows);
             const tables = await readTables();
             const wanted = relation.insert(data, owners, rows);
 
             expect(tables).to.eql(sortTables(wanted));
             expect(Array.isArray(inserted)).to.equal(!isSingle);
+            // Without the owner's key at hand, the foreign key isn't returned.
+            const hasKey =
+              it.method === 'insertAndFetch' ||
+              owner.form.startsWith('model') ||
+              (owner.form === 'ids' && relation.ownerKey === 'id');
+            const { foreignKey } = hasKey ? {} : relation;
             expect([inserted].flat().map((row) => ({ ...row }))).to.eql(
-              rows.map((row) => ({
-                ...tables[relation.to].find((stored) => stored.id === row.id),
-                ...(relation.hasRole ? { role: row.role } : null),
-              })),
+              rows.map((row) => {
+                const stored = tables[relation.to].find((it) => it.id === row.id);
+                const { [foreignKey]: _, ...returned } = stored;
+                return { ...returned, ...(relation.hasRole ? { role: row.role } : null) };
+              }),
             );
 
             if (model && relation.takesOne) {

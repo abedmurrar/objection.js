@@ -1,7 +1,6 @@
 import { withWhereScope } from '../../queryBuilder/whereScopes';
 import { FindByIdsOperation } from '../../queryBuilder/operations/FindByIdsOperation';
 import {
-  limitedInSubquery,
   OrderAndRangeSelector,
   RangeSelector,
 } from '../../queryBuilder/operations/filterJoinedWriteByIds';
@@ -189,10 +188,7 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
       const idRefs = this.relation.relatedModelClass.getIdRelationProperty().refs(builder);
       const subquery = this.modifyFilterSubquery!.clone().select(idRefs);
 
-      return builder.whereInComposite(
-        idRefs,
-        subquery.has(RangeSelector) ? limitedInSubquery(builder, subquery) : subquery,
-      );
+      return builder.whereInComposite(idRefs, subquery);
     }
 
     applyIdFilterForRelatedTable(
@@ -211,10 +207,7 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
       }
 
       if (this.limitedJoinRowsQuery !== null) {
-        return builder.whereInComposite(
-          this.joinRowKeyRefs(builder),
-          limitedInSubquery(builder, this.limitedJoinRowsQuery),
-        );
+        return builder.whereInComposite(this.joinRowKeyRefs(builder), this.limitedJoinRowsQuery);
       }
 
       const joinTableOwnerRefs = this.relation.joinTableOwnerProp.refs(builder);
