@@ -6,6 +6,7 @@ import { wrapDbError } from '../utils/wrapDbError';
 import { toFieldError } from '../model/constraintFields';
 
 import { raw } from './RawBuilder';
+import { ReferenceBuilder } from './ReferenceBuilder';
 import { createModifier } from '../utils/createModifier';
 import { addFilters, getFilters, inheritFilters } from './filters';
 import { ValidationErrorType } from '../model/ValidationError';
@@ -1694,17 +1695,47 @@ function hasObjectArg(op: Operation): boolean {
 }
 
 // Whether `filterJoinedWrite()` could have something to do. Every write asks
-// this, so it only reads the summary, and doesn't ask knex for its database,
-// which is slow.
-function mayFilterWrite(summary: QueryOperationsSummary): boolean {
+// this, so it doesn't ask knex for its database, which is slow.
+function mayFilterWrite(builder: QueryBuilder, summary: QueryOperationsSummary): boolean {
   return (
     summary.hasWriteOperation &&
     !summary.hasInsertOperation &&
     (summary.hasJoinOperation ||
       summary.hasRangeOperation ||
-      summary.hasObjectInWhere ||
+      (summary.hasObjectInWhere && mayHaveSubquery(builder._operations as Operation[])) ||
       summary.updateOperation?.hasSqlValues() === true)
   );
+}
+
+// Whether a where operation could have a subquery. The condition of a relation
+// has none: its arguments are a list of references and one of ids.
+function mayHaveSubquery(operations: Operation[]): boolean {
+  for (let i = 0; i < operations.length; ++i) {
+    const op = operations[i];
+
+    if (
+      ((operationKind(op) & KIND_WHERE) !== 0 && mayBeSubquery((op as { args?: unknown }).args)) ||
+      (op.childOperations.length !== 0 && mayHaveSubquery(op.childOperations as Operation[]))
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function mayBeSubquery(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; ++i) {
+      if (mayBeSubquery(value[i])) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  return isFunction(value) || (isObject(value) && !(value instanceof ReferenceBuilder));
 }
 
 // Returns the eager operation, whose class depends on the algorithm.
@@ -2634,7 +2665,7 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
 
   const summary = builder.operationsSummary();
 
-  if (mayFilterWrite(summary)) {
+  if (mayFilterWrite(builder, summary)) {
     filterJoinedWrite(builder);
   }
 
