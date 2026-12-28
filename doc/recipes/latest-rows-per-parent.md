@@ -158,6 +158,8 @@ for (const movie of movies) {
 
 :::
 
+Each row of the join table counts: an actor with two characters in a movie takes both places, if they are billed first.
+
 A person who acts in several of the movies counts for each of them.
 
 ## What it needs
