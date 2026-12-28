@@ -1,7 +1,6 @@
 import { ManyToManyModifyMixin, isSimpleFilterArg } from './ManyToManyModifyMixin';
 import type { ManyToManyModifyOperationClass } from './ManyToManyModifyMixin';
 import type { RelationQueryBuilder } from '../Relation';
-import type { ReferenceBuilder } from '../../queryBuilder/ReferenceBuilder';
 import type { ObjectionToKnexConvertingOperation } from '../../queryBuilder/operations/ObjectionToKnexConvertingOperation';
 
 // The join rows are filtered by a correlated subquery of the related table, as
@@ -24,6 +23,14 @@ const ManyToManyMySqlModifyMixin = <T extends ManyToManyModifyOperationClass>(Op
     applyModifyFilterForJoinTable(builder: RelationQueryBuilder): RelationQueryBuilder {
       if (this.joinRowRelatedIds !== null) {
         return this.applyRelatedIdFilterForJoinTable(builder);
+      }
+
+      const { limitedJoinRowsQuery } = this;
+
+      if (limitedJoinRowsQuery !== null) {
+        return builder.runBefore((_: unknown, builder: RelationQueryBuilder) =>
+          this.filterJoinRowsByKeys(builder, limitedJoinRowsQuery),
+        );
       }
 
       const { joinTableOwnerProp } = this.relation;
@@ -65,29 +72,30 @@ const ManyToManyMySqlModifyMixin = <T extends ManyToManyModifyOperationClass>(Op
     }
 
     async filterJoinRowsByIds(builder: RelationQueryBuilder): Promise<void> {
-      const { joinTableOwnerProp, joinTableRelatedProp } = this.relation;
-      // A column can be part of both keys, like a `tenant_id` of both the owner
-      // and the related rows. The rows of the select have each column once, so
-      // the list of columns needs it once too.
-      const idRefs = uniqueColumnRefs([
-        ...joinTableOwnerProp.refs(builder),
-        ...joinTableRelatedProp!.refs(builder),
-      ]);
+      await this.filterJoinRowsByKeys(
+        builder,
+        builder
+          .modelClass()
+          .query()
+          .childQueryOf(builder)
+          .copyFrom(builder, builder.constructor.WhereSelector)
+          .whereExists(this.joinRowFilterSubquery!)
+          .select(this.joinRowKeyRefs(builder)),
+      );
+    }
 
+    // Only modifies the join rows whose keys `keysQuery` selects.
+    async filterJoinRowsByKeys(
+      builder: RelationQueryBuilder,
+      keysQuery: RelationQueryBuilder,
+    ): Promise<void> {
       // The raw rows: no models, so that no hooks run for them.
-      const rows: Record<string, unknown>[] = await builder
-        .modelClass()
-        .query()
-        .childQueryOf(builder)
-        .copyFrom(builder, builder.constructor.WhereSelector)
-        .whereExists(this.joinRowFilterSubquery!)
-        .select(idRefs)
-        .toKnexQuery();
+      const rows: Record<string, unknown>[] = await keysQuery.toKnexQuery();
 
       // An empty list still runs the statement, so that it returns what the
       // statement returns, e.g. a count of 0 for deletes.
       builder.whereInComposite(
-        idRefs,
+        this.joinRowKeyRefs(builder),
         rows.map((row) => Object.values(row)),
       );
     }
@@ -123,23 +131,6 @@ const ManyToManyMySqlModifyMixin = <T extends ManyToManyModifyOperationClass>(Op
     }
   };
 };
-
-// The references of `refs` without the ones to a column that an earlier one
-// refers to.
-function uniqueColumnRefs(refs: ReferenceBuilder[]): ReferenceBuilder[] {
-  const seen = new Set<string>();
-
-  return refs.filter((ref) => {
-    const key = `${ref.tableName}.${ref.column}`;
-
-    if (seen.has(key)) {
-      return false;
-    }
-
-    seen.add(key);
-    return true;
-  });
-}
 
 // The join tables known to have triggers that conflict with the subquery, for
 // each knex configuration (transactions share the configuration of their knex).

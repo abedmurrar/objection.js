@@ -3,8 +3,8 @@ import { withWhereScope } from '../../queryBuilder/whereScopes';
 import type { Relation, RelationQueryBuilder } from '../Relation';
 
 // Copies the joins and the where clauses of `builder`, a query of the related
-// rows, to `query`, the patch of the related table that `relate()` and
-// `unrelate()` of a has-many relation run. knex only compiles the joins of an
+// rows, to `query`, the patch of the related table that `relate()` of a
+// has-many relation runs. knex only compiles the joins of an
 // update on MySQL. On the other databases a query with joins filters the
 // related rows by their ids in a subquery that has the joins and the where
 // clauses.

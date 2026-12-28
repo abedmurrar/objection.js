@@ -8,6 +8,10 @@ import { isFunction, isObject, isPlainObject, isString } from '../../utils/objec
 import type { ModelClass } from '../operations/types';
 import type { Relation } from '../../relations/Relation';
 
+// The alias of the subquery that picks the rows of a write with a limit, see
+// `limitedInSubquery()`.
+const LIMITED_IDS_ALIAS = 'objection_limited_ids';
+
 /**
  * Mysql doesn't allow queries like this:
  *
@@ -55,6 +59,14 @@ class WrapMysqlModifySubqueryTransformation extends QueryTransformation {
       parentQuery = parentQuery.parentQuery() as QueryBuilder | null;
     }
 
+    // MySQL doesn't allow them in the subquery that picks the rows of a write
+    // with a limit either, though that one is a derived table.
+    if (parentQuery && picksLimitedRows(parentQuery)) {
+      while (parentQuery && !parentQuery.isUpdate() && !parentQuery.isDelete()) {
+        parentQuery = parentQuery.parentQuery() as QueryBuilder | null;
+      }
+    }
+
     // This transformation only applies to update and delete queries.
     if (!parentQuery || (!parentQuery.isUpdate() && !parentQuery.isDelete())) {
       return query;
@@ -69,8 +81,15 @@ class WrapMysqlModifySubqueryTransformation extends QueryTransformation {
       return query;
     }
 
-    return query.modelClass().query().from(query.as('mysql_subquery_fix'));
+    // A clone, as the query can be used again, here or by the app: with the
+    // alias it isn't valid SQL in other places.
+    return query.modelClass().query().from(query.clone().as('mysql_subquery_fix'));
   }
+}
+
+function picksLimitedRows(query: QueryBuilder): boolean {
+  const op = query.findOperation('as') as ObjectionToKnexConvertingOperation | null;
+  return op !== null && op.args !== null && op.args[0] === LIMITED_IDS_ALIAS;
 }
 
 function allowsSameTableSubqueries(knex: unknown): boolean {
@@ -179,4 +198,4 @@ function joinRelatedReadsTable(
   );
 }
 
-export { WrapMysqlModifySubqueryTransformation };
+export { WrapMysqlModifySubqueryTransformation, LIMITED_IDS_ALIAS };
