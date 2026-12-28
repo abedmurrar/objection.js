@@ -689,7 +689,7 @@ MariaDB has no JSON data type: its JSON columns are text. objection generates di
 
 Comparisons of JSON objects compare the text. Objects with the same keys in a different order aren't equal on MariaDB, unlike on MySQL.
 
-`castText()` of a JSON field ignores case in comparisons on MariaDB 10.6, as its `JSON_UNQUOTE()` returns `utf8mb3_general_ci`. On MariaDB 11.4 and MySQL it returns `utf8mb4_bin`, which is case-sensitive like `->>`. To compare case-sensitively on 10.6, compare in raw SQL with a binary collation, like `COLLATE utf8mb3_bin`.
+`castText()` of a JSON field ignores case in comparisons on MariaDB 10.6, and returns `?` for a character that utf8mb3 doesn't have, like an emoji, as its `JSON_UNQUOTE()` returns `utf8mb3_general_ci`. On MariaDB 10.11 and newer and on MySQL it returns `utf8mb4_bin`, which has every character and is case-sensitive like `->>`. On 10.6, select the field without `castText()`, like `ref('metadata:title')`, and compare a string with ``raw('json_value(??, ?)', ['metadata', '$.title'])``.
 
 MariaDB has system-versioned tables, which keep the old versions of their rows: [Row history on MariaDB](/recipes/row-history.md) reads a row, or a graph of rows, as it was at a time.
 
