@@ -63,6 +63,8 @@ module.exports = (session) => {
       },
     };
 
+    const plain = (rows) => JSON.parse(JSON.stringify(rows));
+
     const drop = async () => {
       for (const table of ['lpf_roles', 'lpf_reviews', 'lpf_people', 'lpf_movies']) {
         await knex.schema.dropTableIfExists(table);
@@ -196,8 +198,38 @@ module.exports = (session) => {
         }
       }
 
-      return JSON.parse(JSON.stringify(rows));
+      return plain(rows);
     };
+
+    it('should keep the joined rows of a query with another join', async () => {
+      const actors = (limit) => {
+        const query = BoundMovie.relatedQuery('actors')
+          .for([1, 2])
+          .join('lpf_reviews', 'lpf_reviews.movieId', 'lpf_roles.movieId')
+          .where('lpf_reviews.id', '<', 6)
+          .select('lpf_people.id', 'lpf_roles.part', 'lpf_roles.movieId')
+          .orderBy(['lpf_roles.movieId', 'lpf_roles.part', 'lpf_reviews.id']);
+        return limit === undefined ? query : query.limitPerParent(limit);
+      };
+
+      const all = plain(await actors());
+      // Two reviews of each movie, for 4 and 3 parts.
+      expect(all).to.have.length(14);
+      expect(plain(await actors(8))).to.eql(all);
+      expect(plain(await actors(1))).to.eql(
+        all.filter(({ movieId, id }) => id === (movieId === 1 ? 1 : 2)),
+      );
+    });
+
+    it('should not select the numbers of the rows', async () => {
+      for (const select of ['*', 'lpf_roles.*', 'lpf_people.*']) {
+        const query = () => BoundMovie.relatedQuery('actors').for(3).select(select);
+        const all = await query().orderBy('part');
+        const [first, ...others] = await query().orderBy('part').limitPerParent(1);
+        expect(plain(first)).to.eql(plain(all[0]));
+        expect(others).to.eql([]);
+      }
+    });
 
     it('should give the first rows of each owner', async () => {
       await fc.assert(

@@ -25,16 +25,30 @@ const keyAlias = 'objectiontmpkey';
 // The keys are the id of the related row, and for a many-to-many relation
 // also the owner key of its join row, since the row can belong to more owners
 // and be among the first `n` of only some of them.
+//
+// An owner can have the same related row more than once through the join table,
+// like an actor with two parts in a movie, and these keys don't tell its rows
+// apart. So a many-to-many relation joins its join table with the numbers of
+// its rows, see `numberJoinTable()`, and filters them by the number:
+//
+//   from related inner join (
+//     select join_table.*, row_number() over (...) from <as above>
+//   ) as join_table on ... where join_table.row number <= n
+//
+// Not in every query, see `canNumberJoinTable()`.
 class LimitPerParentOperation extends QueryBuilderOperation {
   declare limit: number;
   // Set while the filter's query is built from the operations of the query,
   // which this operation is one of.
   declare buildingFilter: boolean;
+  // Whether the join of the relation's join table has the numbers of its rows.
+  declare joinTableIsNumbered: boolean;
 
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
     this.limit = 0;
     this.buildingFilter = false;
+    this.joinTableIsNumbered = false;
   }
 
   onAdd(_: QueryBuilder, args: unknown[]): boolean {
@@ -65,6 +79,12 @@ class LimitPerParentOperation extends QueryBuilderOperation {
     }
 
     const relation = builder.findOperation(RelationFindOperation)!.relation;
+
+    if (this.joinTableIsNumbered && canNumberJoinTable(builder, relation)) {
+      const joinTable = builder.tableRefFor(relation.joinTableModelClass!);
+      return knexBuilder.where(`${joinTable}.${rowNumberColumn}`, '<=', this.limit);
+    }
+
     const keys = keyColumns(builder, relation);
 
     return knexBuilder.whereIn(
@@ -73,15 +93,55 @@ class LimitPerParentOperation extends QueryBuilderOperation {
     );
   }
 
+  // What a many-to-many relation joins in place of `joinTable`, its join table
+  // or a subquery of it. The other operations of the query are only known when
+  // it's built.
+  numberJoinTable(
+    relation: Relation,
+    joinTable: string | QueryBuilder,
+  ): { toKnexRaw(builder: QueryBuilder): unknown } {
+    this.joinTableIsNumbered = true;
+
+    return {
+      toKnexRaw: (builder) => {
+        if (this.buildingFilter || !canNumberJoinTable(builder, relation)) {
+          return typeof joinTable === 'string'
+            ? joinTable
+            : joinTable.subqueryOf(builder).toKnexQuery();
+        }
+
+        const tableRef = builder.tableRefFor(relation.joinTableModelClass!);
+        return this.numberedQuery(builder, relation, [`${tableRef}.*`]).as(tableRef);
+      },
+    };
+  }
+
   // The keys of the first `n` rows of each owner.
   filterQuery(builder: QueryBuilder, relation: Relation, keys: string[]): KnexBuilder {
-    const knex = builder.knex();
+    const aliases = keys.map((_, i) => `${keyAlias}${i}`);
+    const numbered = this.numberedQuery(
+      builder,
+      relation,
+      keys.map((key, i) => `${key} as ${aliases[i]}`),
+    );
+
+    return builder
+      .knex()
+      .queryBuilder()
+      .select(aliases.map((alias) => `${numberedAlias}.${alias}`))
+      .from(numbered.as(numberedAlias))
+      .where(`${numberedAlias}.${rowNumberColumn}`, '<=', this.limit);
+  }
+
+  // `selects` of all the rows of the query, with their number among the rows of
+  // their owner.
+  numberedQuery(builder: QueryBuilder, relation: Relation, selects: string[]): KnexBuilder {
     let numbered: KnexBuilder;
 
     this.buildingFilter = true;
 
     try {
-      numbered = builder.executeOnBuildKnex(knex.queryBuilder()) as KnexBuilder;
+      numbered = builder.executeOnBuildKnex(builder.knex().queryBuilder()) as KnexBuilder;
     } finally {
       this.buildingFilter = false;
     }
@@ -94,29 +154,42 @@ class LimitPerParentOperation extends QueryBuilderOperation {
 
     const order = joinTableOrder(builder, relation, getWindowOrder(builder, builder.tableRef()));
     const partition = columnsOf(builder, ownerKeyOf(relation));
-    const aliases = keys.map((_, i) => `${keyAlias}${i}`);
 
-    numbered
+    return numbered
       .clearSelect()
       .clearOrder()
       .clear('limit')
       .clear('offset')
-      .select(keys.map((key, i) => `${key} as ${aliases[i]}`))
+      .select(selects)
       .rowNumber(rowNumberColumn, (window: any) => window.orderBy(order).partitionBy(partition));
-
-    return knex
-      .queryBuilder()
-      .select(aliases.map((alias) => `${numberedAlias}.${alias}`))
-      .from(numbered.as(numberedAlias))
-      .where(`${numberedAlias}.${rowNumberColumn}`, '<=', this.limit);
   }
 
   clone(): this {
     const clone = super.clone();
     clone.limit = this.limit;
     clone.buildingFilter = false;
+    clone.joinTableIsNumbered = this.joinTableIsNumbered;
     return clone;
   }
+}
+
+// Whether the query can join the numbered rows of its join table. Not with more
+// joins, and not when it selects all the columns of the join table, which would
+// be the numbers too.
+function canNumberJoinTable(builder: QueryBuilder, relation: Relation): boolean {
+  const joinTable = builder.tableRefFor(relation.joinTableModelClass!);
+  let numJoins = 0;
+
+  builder.forEachOperation(/join/i, () => {
+    numJoins += 1;
+  });
+
+  return (
+    numJoins === 1 &&
+    !builder
+      .findAllSelections()
+      .some(({ table, column }) => column === '*' && (!table || table === joinTable))
+  );
 }
 
 // The property of the owner key that the related rows of an owner have: the
