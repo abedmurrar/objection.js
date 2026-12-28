@@ -2,6 +2,7 @@ import { withWhereScope } from '../whereScopes';
 import { isMySql, isSqlite } from '../../utils/knexUtils';
 import type { QueryBuilder } from './types';
 import type { QueryBuilderOperation as Operation } from './QueryBuilderOperation';
+import { DelegateOperation } from './DelegateOperation';
 import { UpdateOperation } from './UpdateOperation';
 import {
   conditionsReadTable,
@@ -129,7 +130,7 @@ function pickRowsOfOwnTable(builder: QueryBuilder, summary: WriteSummary): boole
 
   const modelClass = builder.modelClass();
   const tableName = builder.tableName();
-  const update = builder.findOperation(UpdateOperation);
+  const update = findUpdate(builder);
   const values = update === null ? [] : update.sqlValues();
   const valuesReadTable = valueReadsTable(values, tableName);
 
@@ -159,6 +160,14 @@ function pickRowsOfOwnTable(builder: QueryBuilder, summary: WriteSummary): boole
   }
 
   return true;
+}
+
+// The update of `builder`, also the one inside a `patchAndFetch()`.
+function findUpdate(builder: QueryBuilder): UpdateOperation | null {
+  const op: Operation | null = builder.findOperation(UpdateOperation);
+  return op instanceof DelegateOperation
+    ? (op.delegate as UpdateOperation)
+    : (op as UpdateOperation | null);
 }
 
 // Whether an `onBuild` hook of the context of `builder`, like the one of
@@ -229,11 +238,11 @@ function setJoinedValueQuery(
 
   valueQuery.whereComposite(idProp.refs(valueQuery), idProp.refs(builder));
 
-  builder.forEachOperation(true, (op) => {
-    if (op instanceof UpdateOperation) {
-      op.joinedValueQuery = valueQuery;
-    }
-  });
+  const update = findUpdate(builder);
+
+  if (update !== null) {
+    update.joinedValueQuery = valueQuery;
+  }
 }
 
 const JOINED_ROW_ALIAS = 'objection_joined_row';
