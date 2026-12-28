@@ -3,6 +3,7 @@ const expect = require('expect.js');
 const { Model, raw } = require('../../../');
 const { KEY_LAYOUTS, tablesOf } = require('../../../testUtils/keyLayouts');
 const { randomFilter, applyFilter, keepsRow } = require('../../../testUtils/randomFilters');
+const { recordOfSome } = require('../../../testUtils/randomRecords');
 
 // Random patches of one row with patchAndFetch(), updateAndFetch() and the `ById`
 // methods, of a model class, an instance and a relation. They must resolve to the
@@ -194,11 +195,7 @@ function defineTests(session, layoutName, layout) {
         ...(table === 'movies' ? { role } : {}),
       };
 
-      // `requiredKeys: []` leaves out few keys: a patch without an `id` and a
-      // `role` was rare.
-      return fc
-        .subarray(Object.keys(values))
-        .chain((keys) => fc.record(Object.fromEntries(keys.map((key) => [key, values[key]]))));
+      return recordOfSome(values);
     };
 
     for (const [form, names] of Object.entries(FORMS)) {
