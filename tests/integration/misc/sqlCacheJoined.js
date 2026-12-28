@@ -166,6 +166,10 @@ module.exports = (session) => {
       const Movie = defineModels(true);
       const expected = [];
 
+      // The first queries also look up the columns of the tables.
+      await build(Uncached.query(knex), values[0]);
+      await build(Movie.query(knex), values[0]);
+
       for (const value of values) {
         queries = [];
         const rows = JSON.stringify(await build(Uncached.query(knex), value));
@@ -173,9 +177,6 @@ module.exports = (session) => {
       }
 
       expect(expected.some(({ rows }) => rows !== '[]')).to.be(true);
-      // Also looks up the columns of the tables.
-      queries = [];
-      await build(Movie.query(knex), values[0]);
       compiles = 0;
 
       for (const [i, value] of values.entries()) {
