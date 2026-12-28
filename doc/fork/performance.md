@@ -113,6 +113,8 @@ So are the other common where clauses: `where({ ... })`, `whereNot()`, `whereNul
 
 The query that counts the rows for `resultSize()`, `page()` and `range()` is cached when the query it counts is. knex wraps that query in `select count(*) from (...)`, which it built again for each page. A `resultSize()` took 224.6 µs instead of 240.6 µs on MySQL 8.4, and a page of 5 with 5 rows, which runs both queries, 428.0 µs instead of 470.2 µs (medians of 10 rounds on a GitHub runner).
 
+So are `count()`, `max()` and the other aggregates of a column, and `groupBy()`. A `count()` of a filter took 266.0 µs instead of 277.1 µs on MySQL 8.4, and a `max()` for each group 215.6 µs instead of 237.1 µs (medians of 10 rounds on a GitHub runner). A query with `max()`, `count()` and `groupBy()` takes 31.6% fewer CPU instructions on the mocked knex.
+
 ### Prepared statements
 
 `static usePreparedStatements = true`, on top of the cache, runs the queries that the cache runs again with the driver's `execute()` on MySQL and MariaDB, so the server parses and plans each shape once for each connection. Measured on 2026-12-25 with one connection, the median of 7 rounds of 5,000 queries, each with the cache:

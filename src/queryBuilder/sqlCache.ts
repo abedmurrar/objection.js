@@ -678,6 +678,18 @@ function readKnexOperation(op: KnexOperation, shape: Shape): boolean {
       return false;
     }
 
+    case 'groupBy': {
+      // knex reads only the array of `groupBy(['a'], 'b')`.
+      const columns = args.length === 1 && Array.isArray(args[0]) ? args[0] : args;
+
+      if (columns.length > 0 && columns.every(isColumn)) {
+        shape.parts.push(`groupBy:${columns.join(',')}`);
+        return true;
+      }
+
+      return false;
+    }
+
     case 'limit':
     case 'offset': {
       if (args.length === 1 && Number.isSafeInteger(args[0]) && (args[0] as number) >= 0) {
@@ -971,13 +983,16 @@ function readRow(
 }
 
 function readSelect(builder: QueryBuilder, op: SelectOperation, shape: Shape): boolean {
-  if (op.name !== 'select' || op.args === null) {
+  const isAggregate = op.aggregateSelections !== null;
+
+  if ((op.name !== 'select' && !isAggregate) || op.args === null) {
     return false;
   }
 
   const columns: unknown[] = flatten(op.args);
 
-  if (columns.length === 0) {
+  // The second argument of an aggregate is its options, like `{ as: 'total' }`.
+  if (columns.length === 0 || (isAggregate && columns.length > 1)) {
     return false;
   }
 
@@ -987,7 +1002,7 @@ function readSelect(builder: QueryBuilder, op: SelectOperation, shape: Shape): b
     return false;
   }
 
-  shape.parts.push(`select:${selections.join(',')}`);
+  shape.parts.push(`${op.name}:${selections.join(',')}`);
   return true;
 }
 

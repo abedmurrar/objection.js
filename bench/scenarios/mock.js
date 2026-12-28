@@ -199,6 +199,20 @@ module.exports = {
         .whereNull('email');
   },
 
+  'sql cache: max() and count() with groupBy()': async (objection) => {
+    const { Person } = defineModels(objection);
+    Person.useSqlCache = true;
+    bind(objection, { Person }, { personCount: 1, compiles: true });
+
+    return () =>
+      Person.query()
+        .where('age', '>', 20)
+        .select('lastName')
+        .max('age as oldest')
+        .count('id as total')
+        .groupBy('lastName');
+  },
+
   'sql cache: page() of 7 with 7 rows, counted': async (objection) => {
     const { Person } = defineModels(objection);
     Person.useSqlCache = true;
