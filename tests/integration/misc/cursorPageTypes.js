@@ -318,14 +318,44 @@ module.exports = (session) => {
         expect([...first.results, ...second.results]).to.eql(wanted);
       });
 
-      it('compare the position, which an index has', async () => {
-        const Item = modelOf(table);
-        const { next } = await Item.query().orderBy('item_value').cursorPage(4);
+      it('are the position of an enum value in the cursor', async () => {
+        const { next } = await modelOf(table).query().orderBy('item_value').cursorPage(4);
         const cursor = JSON.parse(Buffer.from(next, 'base64url').toString());
 
         // The first row of 'new' follows three nulls.
         expect(cursor.v[0]).to.eql({ $number: '1' });
       });
+
+      for (const [type, values] of [
+        [ENUM, ['new', 'active', 'done']],
+        ['float', [0.1, 0.3, 1.2345678]],
+        ['bigint', ['9007199254740993', '9007199254740994', '9007199254740995']],
+      ]) {
+        it(`still read a range of an index on the column: ${type}`, async () => {
+          const indexed = `cpt_indexed_${type.slice(0, 4)}`;
+          await createItems(indexed, type, values);
+          await knex.schema.alterTable(indexed, (builder) => {
+            builder.index(['item_value', 'id'], 'cpt_index');
+          });
+          const query = () =>
+            modelOf(indexed).query().forceIndex('cpt_index').orderBy('item_value');
+          const { next } = await query().cursorPage(7);
+          const pages = [];
+          const onPage = (page) => pages.push(page);
+
+          knex.on('query', onPage);
+          await query().cursorPage(3, next);
+          knex.off('query', onPage);
+
+          expect(pages).to.have.length(1);
+          const [[plan]] = await knex.raw(
+            `explain format=traditional ${pages[0].sql}`,
+            pages[0].bindings,
+          );
+          expect(plan.type).to.equal('range');
+          expect(plan.key).to.equal('cpt_index');
+        });
+      }
     });
   });
 };
