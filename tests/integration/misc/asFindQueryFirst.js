@@ -71,5 +71,19 @@ module.exports = (session) => {
         expect(missing).to.equal(undefined);
       });
     }
+
+    const writesOfNoRow = {
+      'where()': () => Person.query().where('id', 3),
+      'findById()': () => Person.query().findById(3),
+      '$query()': () => Person.fromJson({ id: 3 }).$query(),
+      'a to-one $relatedQuery()': () => Person.fromJson({ id: 2 }).$relatedQuery('child'),
+    };
+
+    for (const [name, query] of Object.entries(writesOfNoRow)) {
+      it(`should resolve to an empty array without a row, and to undefined with first(), for ${name}`, async () => {
+        await query().patch({ name: 'Updated' });
+        expect(hookResults).to.eql([{ all: [], first: undefined, missing: undefined }]);
+      });
+    }
   });
 };
