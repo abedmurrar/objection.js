@@ -55,6 +55,22 @@ module.exports = (session) => {
       expect(notes.map((note) => note.toJSON())).to.eql([{ text: 'b' }]);
     });
 
+    it('returns an empty array when the conditions can match no row', async () => {
+      const none = await Note.query(knex).delete().whereIn('id', []).returning('*');
+      const never = await Note.query(knex).delete().whereRaw('1 = 0').returning('*');
+      const patched = await Note.query(knex).patch({ text: 'd' }).whereIn('id', []).returning('*');
+
+      expect(none).to.eql([]);
+      expect(never).to.eql([]);
+      // The number of rows on MariaDB before 13, whose updates have no `returning`.
+      expect(patched === 0 ? [] : patched).to.eql([]);
+
+      const note = await Note.query(knex).findById(1);
+      await knex('dr_note').delete();
+      expect(await note.$query(knex).delete().returning('*')).to.equal(undefined);
+      expect(note.toJSON()).to.eql({ id: 1, text: 'a' });
+    });
+
     it('returns an empty array when nothing is deleted', async () => {
       const notes = await Note.query(knex).delete().where('id', 9).returning('*');
 
