@@ -476,7 +476,7 @@ The default concurrency is 4 except for mssql, for which the default is 1. The m
 
 In a MySQL or MariaDB transaction, a write is only sent once the queries before it have been answered, whatever the concurrency (since 5.21.0), see [Writes of a transaction are sent one at a time](/fork/mysql.html#writes-of-a-transaction-are-sent-one-at-a-time).
 
-In a Postgres transaction (postgres, cockroachdb and redshift), queries run one at a time, whatever the concurrency. A transaction has one connection, node-postgres runs the queries of a connection one at a time, pg 8 warns when more than one waits for it, and pg 9 will reject them. With pg's pipeline mode (pg 8.23 or later), the concurrency applies again, and graph operations in a transaction are faster than without it, see [Graph operations in a Postgres transaction](/fork/performance.html#graph-operations-in-a-postgres-transaction):
+In a Postgres transaction (postgres, cockroachdb and redshift), queries run one at a time, whatever the concurrency. A transaction has one connection, node-postgres runs the queries of a connection one at a time, pg 8 warns when more than one waits for it, and pg 9 will reject them. Since 5.21.0, objection also sends the queries that your code starts at once in a transaction, like with `Promise.all()`, one at a time. With pg's pipeline mode (pg 8.23 or later), the concurrency applies again, and graph operations in a transaction are faster than without it, see [Graph operations in a Postgres transaction](/fork/performance.html#graph-operations-in-a-postgres-transaction):
 
 ```js
 const knex = Knex({

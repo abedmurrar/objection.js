@@ -1,7 +1,7 @@
 import { clone } from './modelClone';
 import { bindKnex } from './modelBindKnex';
 import { validate } from './modelValidate';
-import { getDialect, isMsSql, isPostgres } from '../utils/knexUtils';
+import { getDialect, isMsSql, isPostgres, usesPipelineMode } from '../utils/knexUtils';
 import { rejectAfterAll, waitForAll } from '../utils/promiseUtils';
 import { visitModels } from './modelVisitor';
 import { hasId, getSetId } from './modelId';
@@ -10,14 +10,7 @@ import { values, propKey, hasProps } from './modelValues';
 import { defineNonEnumerableProperty } from './modelUtils';
 import { parseRelationsIntoModelInstances } from './modelParseRelations';
 import { fetchTableMetadata, tableMetadata } from './modelTableMetadata';
-import {
-  asArray,
-  isFunction,
-  isObject,
-  isPlainObject,
-  isString,
-  asSingle,
-} from '../utils/objectUtils';
+import { asArray, isFunction, isPlainObject, isString, asSingle } from '../utils/objectUtils';
 import { setJson, setFast, setRelated, appendRelated, setDatabaseJson } from './modelSet';
 import {
   getJsonAttributes,
@@ -1262,14 +1255,6 @@ function getTraverseArgs(
 // is also `postgresql`), and redshift.
 function usesPg(knex: Knex): boolean {
   return isPostgres(knex) || getDialect(knex) === 'redshift';
-}
-
-// Whether the knex config turns on pg's pipeline mode: `connection: { ...,
-// pipeline: true }`. A connection string or function can't be read, and counts
-// as no.
-function usesPipelineMode(knex: Knex): boolean {
-  const connection = (knex.client as { config?: { connection?: unknown } }).config?.connection;
-  return isObject(connection) && (connection as { pipeline?: unknown }).pipeline === true;
 }
 
 function asPropsArray(props: OmitProps): string[] {

@@ -530,7 +530,16 @@ function hasConstructor(value: unknown): value is KnexValueLike & object {
   return isObject(value) && isFunction(value.constructor);
 }
 
+// Whether the knex config turns on pg's pipeline mode: `connection: { ...,
+// pipeline: true }`. A connection string or function can't be read, and counts
+// as no.
+function usesPipelineMode(knex: { client: unknown }): boolean {
+  const connection = (knex.client as { config?: { connection?: unknown } }).config?.connection;
+  return isObject(connection) && (connection as { pipeline?: unknown }).pipeline === true;
+}
+
 export {
+  usesPipelineMode,
   getDialect,
   isPostgres,
   isMySql,

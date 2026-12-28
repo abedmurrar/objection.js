@@ -1,10 +1,11 @@
 import type { Transform } from 'node:stream';
 import type { Knex } from 'knex';
-import { isMySql } from './utils/knexUtils';
+import { isMySql, usesPipelineMode } from './utils/knexUtils';
 
 // The writes of a transaction on MySQL and MariaDB, sent one at a time, and nothing
-// after an error that ended the transaction. And there and on PostgreSQL, a query with
-// an AbortSignal of its own, sent while no other one runs.
+// after an error that ended the transaction. The queries of one on PostgreSQL, sent one
+// at a time too. And on both, a query with an AbortSignal of its own, sent while no
+// other one runs.
 //
 // A transaction has one connection. The drivers take several queries for it, and
 // send them behind each other. But a deadlock rolls back the whole transaction, and
@@ -20,6 +21,9 @@ import { isMySql } from './utils/knexUtils';
 // The `ROLLBACK` of the transaction doesn't wait, and what still waits then is never
 // sent. knex waits 5 seconds for the `ROLLBACK`, and then gives the connection back to
 // the pool: what was sent after that would be part of another transaction.
+//
+// pg sends the queries of a connection one at a time itself, but version 8 warns when
+// one has to wait, and version 9 will reject it. Its pipeline mode takes several.
 //
 // A cancel stops whatever the connection runs. So a query that can be cancelled waits
 // for the queries before it, and the ones after it wait for its end.
@@ -88,7 +92,7 @@ function queueQueries(trx: Knex.Transaction): TransactionQueue {
   // called before the end of the transaction, which waits behind it.
   const clientClass = Object.getPrototypeOf(client) as TransactionClient;
   const { query, stream } = client;
-  const turnOf = isMySql(trx) ? turnOnMySql : () => 'behind' as const;
+  const turnOf = isMySql(trx) ? turnOnMySql : usesPipelineMode(trx) ? takesNoTurn : takesTurn;
 
   client.query = (connection, sql) => {
     // knex sends `BEGIN`, `COMMIT`, `ROLLBACK` and the like as strings.
@@ -191,6 +195,9 @@ function turnOnMySql(query: unknown): Turn {
   const isRead = method === 'select' || method === 'first' || method === 'pluck';
   return isRead ? 'behind' : 'after';
 }
+
+const takesNoTurn = (): Turn => 'behind';
+const takesTurn = (): Turn => 'after';
 
 function canStart(queue: TransactionQueue, turn: Turn): boolean {
   return !queue.isTaken && (turn === 'behind' || queue.running === 0);
