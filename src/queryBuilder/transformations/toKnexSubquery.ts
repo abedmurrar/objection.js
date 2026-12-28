@@ -2,7 +2,6 @@ import { isMySql, isMariaDb, getMariaDbVersion } from '../../utils/knexUtils';
 import type { QueryBuilder } from '../QueryBuilder';
 import type { ObjectionToKnexConvertingOperation } from '../operations/ObjectionToKnexConvertingOperation';
 import type { QueryBuilderOperation } from '../operations/QueryBuilderOperation';
-import { InsertOperation } from '../operations/InsertOperation';
 import { JoinRelatedOperation } from '../operations/JoinRelatedOperation';
 import { RelationExpression } from '../RelationExpression';
 import { derivedTable, LIMITED_IDS_ALIAS } from './derivedTable';
@@ -81,8 +80,12 @@ function readsTableOfWrite(query: QueryBuilder, builder: QueryBuilder): boolean 
     );
   }
 
-  // Not the query of an `insertSelect()`, which can read the table.
-  return parentQuery.has(InsertOperation) && valueReadsTable(query, parentQuery.tableName());
+  // The query of an `insertSelect()` can read the table.
+  return (
+    parentQuery.isInsert() &&
+    !parentQuery.has('insertSelect') &&
+    valueReadsTable(query, parentQuery.tableName())
+  );
 }
 
 function picksLimitedRows(query: QueryBuilder): boolean {
