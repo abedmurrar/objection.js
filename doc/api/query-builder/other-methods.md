@@ -954,7 +954,7 @@ Returns the knex instance or transaction the query runs with: the one given to [
 const clone = queryBuilder.clone();
 ```
 
-Create a clone of this builder.
+Create a clone of this builder. Calls on the clone don't change this builder, and both can be [executed](#execute), also more than once.
 
 | Type                                | Description                |
 | ----------------------------------- | -------------------------- |
@@ -968,7 +968,16 @@ const promise = queryBuilder.execute();
 
 Executes the query and returns a Promise.
 
-A query can be executed again, e.g. by awaiting it twice, except for the `*AndFetch()` writes: they merge the fetched row into their patch, which a second run would write back, so it throws. Create a new query for each run instead. A run that fails before the fetch, e.g. on a deadlock, can be retried.
+A query can be executed again, e.g. by awaiting it twice, and so can its [clones](#clone). Each run does what a new query with the same calls would do:
+
+```js
+const archive = Movie.query().patch({ 'metadata:archived': true });
+
+await archive.clone().findById(1);
+await archive.clone().findById(2);
+```
+
+Since 5.20.1, that's also true for the writes. Each run after the first one makes its models from the input again, so an insert gives its rows new ids, and hooks like a `$beforeInsert()` that hashes a password start from the value that was passed in, also when the first run failed. Before, the runs shared their models. A write that was given a [model](/api/model/) still uses that model in each run: a second `insert(person)` inserts the id that the first one gave `person`, and a second `patchAndFetch(person)` throws, because the first one merged the fetched row into `person`.
 
 ##### Return value
 
