@@ -55,6 +55,12 @@ function assertOneId(ids: unknown[]): void {
   if (ids.length > 1) {
     throw new Error('can only relate one model to a BelongsToOneRelation');
   }
+
+  if (ids.length === 0) {
+    throw new Error(
+      'relate() of a BelongsToOneRelation needs an id, got an empty array. Use unrelate() to remove the related row.',
+    );
+  }
 }
 
 export { BelongsToOneRelateOperation };
