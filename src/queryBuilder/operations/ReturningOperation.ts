@@ -1,6 +1,7 @@
 import { flatten, isObject, isPlainObject } from '../../utils/objectUtils';
 import { isMySql } from '../../utils/knexUtils';
 import { patchCompiler } from '../compilerPatches';
+import { valuesReadOwnTable } from './filterJoinedWriteByIds';
 import { ObjectionToKnexConvertingOperation } from './ObjectionToKnexConvertingOperation';
 import type { KnexCompiler } from '../compilerPatches';
 import type { KnexBuilder, QueryBuilder } from './types';
@@ -40,7 +41,9 @@ class ReturningOperation extends ObjectionToKnexConvertingOperation {
     // Always pass an array of columns to knex.returning.
     const columns = this.getKnexArgs(builder);
 
-    if (builder.isUpdate() && isMySql(builder.knex())) {
+    // With an order and a limit, MariaDB reads the table for a value while it
+    // changes the rows.
+    if (builder.isUpdate() && isMySql(builder.knex()) && !valuesReadOwnTable(builder)) {
       patchCompiler(knexBuilder, returnRowsOfSubqueries);
     }
 
@@ -52,12 +55,14 @@ class ReturningOperation extends ObjectionToKnexConvertingOperation {
   }
 
   // MariaDB sends no rows when it sees that a write can't match any, like one
-  // with an empty `whereIn()`, only the status of the write, which knex returns
-  // in their place.
+  // with an empty `whereIn()`, and when it runs an update as a join. knex returns
+  // the status of the write in their place.
   onRawResult(_builder: QueryBuilder, result: unknown): unknown {
-    return isObject(result) && (result as { affectedRows?: unknown }).affectedRows === 0
-      ? []
-      : result;
+    const affectedRows = isObject(result)
+      ? (result as { affectedRows?: number }).affectedRows
+      : undefined;
+
+    return affectedRows === undefined ? result : affectedRows === 0 ? [] : affectedRows;
   }
 
   clone(): this {
@@ -67,36 +72,27 @@ class ReturningOperation extends ObjectionToKnexConvertingOperation {
   }
 }
 
-const WITHOUT_SEMIJOIN = "set statement optimizer_switch='semijoin=off' for ";
-
-// MariaDB 13 runs an update with a subquery, like `where id in (select ...)`, as
-// a join of the tables, for which it has no `returning`: it changes the rows,
-// but sends none of them. This turns the join off for the statement. MariaDB
-// ignores the optimizer hint `NO_SEMIJOIN()` in updates.
+// MariaDB 13 runs an update whose conditions have a subquery, like
+// `where id in (select ...)`, as a join of the tables, for which it has no
+// `returning`: it changes the rows, but sends none of them. It doesn't do so for
+// an update with an order and a limit.
 function returnRowsOfSubqueries(compiler: KnexCompiler): void {
-  const update = compiler.update as (this: KnexCompiler) => unknown;
+  const { where, order, limit } = compiler as unknown as Record<string, () => string>;
+  let conditions = '';
 
-  compiler.update = function (this: KnexCompiler): unknown {
-    const result = update.call(this);
+  // knex's update has `where()`, `order()` and `limit()`, in this order.
+  const add = (clause: string) =>
+    /\bselect\b/i.test(conditions) && supportsReturning(compiler) ? clause : '';
 
-    // knex for MySQL and MariaDB only returns an object when the server has
-    // `returning` for the update.
-    if (!isObject(result)) {
-      return result;
-    }
-
-    const statement = result as { sql: string };
-    return /\bselect\b/i.test(statement.sql)
-      ? { ...statement, sql: WITHOUT_SEMIJOIN + statement.sql }
-      : statement;
-  };
+  compiler.where = () => (conditions = where.call(compiler));
+  compiler.order = () => order.call(compiler) || add('order by null');
+  compiler.limit = () => limit.call(compiler) || add('limit 18446744073709551615');
 }
 
-// `explain` goes after the `set statement ... for` of such an update.
-function addExplain(explain: string, sql: string): string {
-  return sql.startsWith(WITHOUT_SEMIJOIN)
-    ? WITHOUT_SEMIJOIN + explain + sql.slice(WITHOUT_SEMIJOIN.length)
-    : explain + sql;
+// Only knex's `mariadb` client has it, and knows the version of the server.
+function supportsReturning(compiler: KnexCompiler): boolean {
+  const { _supportsReturning } = compiler as { _supportsReturning?: (method: string) => boolean };
+  return _supportsReturning !== undefined && _supportsReturning.call(compiler, 'update');
 }
 
-export { ReturningOperation, addExplain };
+export { ReturningOperation };

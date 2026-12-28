@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model } = require('../../../');
+const { Model, raw } = require('../../../');
 const { getMariaDbVersion } = require('../../../lib/utils/knexUtils');
 
 // `patch().returning()` with a subquery in its conditions. MariaDB 13 ran such an
@@ -163,21 +163,71 @@ module.exports = (session) => {
       const ids = (rows) => rows.map((person) => person.id).sort();
 
       expect(ids(await rawPatch())).to.eql([1, 2]);
-      // The setting is only for the statement.
       expect(ids(await rawPatch('y').comment('job'))).to.eql([1, 2]);
     });
 
-    it('the SQL turns the join off on MariaDB only, and explain() works', async () => {
+    it('returns the rows of subqueries that read the updated table', async () => {
+      const others = () => Person.query(knex).alias('p').select('p.id').where('p.id', '<', 3);
+
+      const patches = [
+        (patch) => patch.whereIn('ur_person.id', others()),
+        (patch) => patch.whereExists(others().whereColumn('p.id', 'ur_person.id')),
+        (patch) => patch.whereIn('ur_person.id', others()).limit(5),
+        (patch) => patch.whereIn('ur_person.id', others()).orderBy('id').limit(5),
+      ];
+
+      for (const [i, addTo] of patches.entries()) {
+        const name = `x${i}`;
+        const people = await addTo(Person.query(knex).patch({ name })).returning('*');
+
+        expect(names(people)).to.eql([
+          [1, name],
+          [2, name],
+        ]);
+      }
+    });
+
+    it('a condition that reads the updated column sees the rows before the update', async () => {
+      const people = await Person.query(knex)
+        .patch({ name: 'Ada' })
+        .whereNotExists(
+          Person.query(knex).alias('p').where('p.name', 'Ada').whereRaw('p.id = ur_person.id - 1'),
+        )
+        .whereNot('id', 1)
+        .returning('*');
+
+      // Sam comes after Ada, and Nina after Sam.
+      expect(names(people)).to.eql([[3, 'Ada']]);
+    });
+
+    it('a value that reads the updated table is right', async () => {
+      const result = await Person.query(knex)
+        .patch({ name: raw('(select max(p.name) from ur_person as p)') })
+        .whereIn('id', Pet.query().select('ownerId'))
+        .returning('*');
+
+      // MariaDB can't return the rows then: the number of rows, as without
+      // `returning()`.
+      if (knex.client.driverName === 'mariadb') {
+        expect(result).to.equal(2);
+      }
+
+      expect(names(await knex('ur_person'))).to.eql([
+        [1, 'Sam'],
+        [2, 'Sam'],
+        [3, 'Nina'],
+      ]);
+    });
+
+    it('the SQL has an order and a limit on MariaDB only, and explain() works', async () => {
       const { sql } = rawPatch().toKnexQuery().toSQL();
+      const simple = Person.query(knex).patch({ name: 'x' }).where('id', 1).returning('*');
       const isMariaDb = knex.client.driverName === 'mariadb';
 
-      expect(sql.startsWith("set statement optimizer_switch='semijoin=off' for update")).to.equal(
+      expect(sql.includes('order by null limit 18446744073709551615 returning')).to.equal(
         isMariaDb,
       );
-      expect(
-        Person.query(knex).patch({ name: 'x' }).where('id', 1).returning('*').toKnexQuery().toSQL()
-          .sql,
-      ).to.match(/^update /);
+      expect(simple.toKnexQuery().toSQL().sql).to.not.contain('limit');
 
       expect((await rawPatch().explain()).length).to.be.greaterThan(0);
       expect(names(await knex('ur_person'))).to.eql([
