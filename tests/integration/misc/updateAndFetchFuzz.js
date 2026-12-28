@@ -10,15 +10,17 @@ const { randomFilter, applyFilter, keepsRow } = require('../../../testUtils/rand
 // relation, or to `undefined` if the filters don't match it. A patch can change
 // the id of the row, its owner, and the columns that the filters read.
 //
-// QUERY_FUZZ_RUNS sets the number of runs (30 by default), and QUERY_FUZZ_SEED
+// QUERY_FUZZ_RUNS sets the number of runs (60 by default), and QUERY_FUZZ_SEED
 // the seed. A failure prints the seed and the smallest case.
 const SEED = Number(process.env.QUERY_FUZZ_SEED || 4242);
-const RUNS = Number(process.env.QUERY_FUZZ_RUNS || 30);
+const RUNS = Number(process.env.QUERY_FUZZ_RUNS || 60);
 
 const n = fc.integer({ min: 0, max: 3 });
 const name = fc.constantFrom('a', 'b', 'c');
 const role = fc.constantFrom('x', 'y');
 const id = fc.integer({ min: 1, max: 4 });
+// PostgreSQL reads the row in the update itself without them.
+const rarely = fc.constantFrom(false, false, false, true);
 
 const rowsOf = (record) =>
   fc.uniqueArray(fc.record({ id, n, name, ...record }), {
@@ -32,7 +34,8 @@ const dataArb = fc.record({
   pets: rowsOf({ ownerId: fc.option(id, { freq: 4 }) }),
   movies: rowsOf({}),
   casts: fc.uniqueArray(fc.record({ personId: id, movieId: id, role }), {
-    maxLength: 9,
+    minLength: 6,
+    maxLength: 12,
     selector: (it) => `${it.personId},${it.movieId}`,
   }),
 });
@@ -207,10 +210,10 @@ function defineTests(session, layoutName, layout) {
               fc.nat(),
               fc.nat(),
               patchArb(table),
-              randomFilter({ n, name }),
+              fc.oneof(fc.constant([]), randomFilter({ n, name })),
               fc.constantFrom('patch', 'update'),
-              fc.boolean(),
-              fc.boolean(),
+              rarely,
+              rarely,
               async (data, ownerIndex, rowIndex, patch, filter, method, selects, hasHook) => {
                 await writeTables(data);
 
