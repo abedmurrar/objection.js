@@ -24,7 +24,7 @@ On MySQL 8.4, a `findById()` with the cache took 247 µs instead of 278 µs, 12%
 
 ## Keeping queries cacheable
 
-Only plain queries are cached: `findById()`, `where()`, `whereIn()`, `whereNull()`, `whereBetween()` and their variants of columns with values, `select()` of columns, `count()`, `max()` and the other aggregates of a column, `groupBy()`, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, `patch()` and `update()` of plain values, and `insert()` of one row. The queries that `withGraphFetched()` loads the relations with are such queries too, when the class of the related rows uses the cache. The count that `resultSize()` and `page()` run is cached along with them. A query with anything else is built as usual, with no error and no difference in its result. So the frequent queries of a class are the ones to keep plain:
+Only plain queries are cached: `findById()`, `where()`, `whereIn()`, `whereNull()`, `whereBetween()` and their variants of columns with values, `select()` of columns, `count()`, `max()` and the other aggregates of a column, `groupBy()`, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, `patch()` and `update()` of plain values, and `insert()` of one row. The queries that `withGraphFetched()` loads the relations with are such queries too, when the class of the related rows uses the cache, and so are `withGraphJoined()` and `joinRelated()` of relations without modifiers. The count that `resultSize()` and `page()` run is cached along with them. A query with anything else is built as usual, with no error and no difference in its result. So the frequent queries of a class are the ones to keep plain:
 
 ```js
 // Cached: a where of a column with a value, an order and a limit.
@@ -44,7 +44,13 @@ const perYear = await CachedMovie.query()
   .count('id as movieCount')
   .groupBy('releaseYear');
 
-// Built as usual: callbacks, joins, raw() and subqueries aren't cached.
+// Cached too: a joined relation, also with a where of its columns.
+const byDirector = await CachedMovie.query()
+  .withGraphJoined('director')
+  .where('director.name', 'Ada Brook');
+
+// Built as usual: callbacks, a join() of your own, raw() and subqueries aren't
+// cached.
 const others = await CachedMovie.query().where((query) => {
   query.where('id', 1).orWhere('title', 'Heat');
 });

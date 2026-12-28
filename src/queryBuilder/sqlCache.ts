@@ -597,7 +597,7 @@ function readOperation(builder: QueryBuilder, op: QueryBuilderOperation, shape: 
 function readJoin(op: JoinOperation, shape: Shape): boolean {
   const args = op.args;
 
-  if (op.name !== 'join' || args === null || args.length !== 2 || !isSource(args[0])) {
+  if (args === null || args.length !== 2 || !isSource(args[0])) {
     return false;
   }
 
@@ -607,7 +607,7 @@ function readJoin(op: JoinOperation, shape: Shape): boolean {
     return false;
   }
 
-  shape.parts.push(`join:${args[0] as string}:${columns.join(',')}`);
+  shape.parts.push(`${op.name}:${args[0] as string} on ${columns.join(',')}`);
   return true;
 }
 
@@ -917,7 +917,7 @@ function inColumn(builder: QueryBuilder, columns: unknown): string | null {
     }
 
     const fullColumn = ref.fullColumn(builder);
-    return isColumn(fullColumn) ? `ref:${fullColumn}` : null;
+    return isColumn(fullColumn) ? `ref(${fullColumn})` : null;
   }
 
   return isColumn(column) ? (column as string) : null;
@@ -967,9 +967,10 @@ function readRow(
   for (const column of columns) {
     const value = row[column];
 
-    // A field expression like `json:attr`, `raw()` or an object changes the SQL.
-    // knex binds a `null` like the other values here, unlike in a where clause.
-    if (!isColumn(column) || (value !== null && !isPlainValue(value))) {
+    // A field expression like `json:attr`, `raw()` or an object changes the SQL,
+    // so a column has no `:` here. knex binds a `null` like the other values,
+    // unlike in a where clause.
+    if (!/^[\w$.*]+$/.test(column) || (value !== null && !isPlainValue(value))) {
       return false;
     }
 
@@ -1013,21 +1014,26 @@ function selectedColumn(builder: QueryBuilder, column: unknown): string | null {
     const fullColumn = ref.isPlainColumnRef ? ref.fullColumn(builder) : null;
 
     return isColumn(fullColumn) && (ref.alias === null || isColumn(ref.alias))
-      ? `ref:${fullColumn as string}:${ref.alias ?? ''}`
+      ? `ref(${fullColumn as string}) as ${ref.alias ?? ''}`
       : null;
   }
 
   return isSource(column) ? (column as string) : null;
 }
 
-// A column name, like `id`, `persons.id` or `persons.*`. Not an alias or raw SQL.
 // A column or a table, with or without an alias.
 function isSource(value: unknown): boolean {
-  return typeof value === 'string' && /^[\w$.*]+( as [\w$]+)?$/.test(value);
+  return typeof value === 'string' && /^[\w$.*:]+( as [\w$:]+)?$/.test(value);
 }
 
+// A column name, like `id`, `persons.id`, `persons.*` or `pets:owner.id`, the
+// column of a relation that `withGraphJoined()` joins. Not an alias or raw SQL.
+//
+// Names are in the key as they are, so what follows one there must not look like
+// a part of it: `ref('x')` is `ref(x)` in the key, as `ref:x` is also the key of
+// a column with that name.
 function isColumn(value: unknown): boolean {
-  return typeof value === 'string' && /^[\w$.*]+$/.test(value);
+  return typeof value === 'string' && /^[\w$.*:]+$/.test(value);
 }
 
 export { buildCachedKnexQuery };

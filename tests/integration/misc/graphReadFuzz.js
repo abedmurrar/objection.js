@@ -287,6 +287,7 @@ module.exports = (session) => {
         fetchGraph: async (expression) => Person.fetchGraph(await Person.query(), expression),
         'fetched with the cache': (expression) => CachedPerson.query().withGraphFetched(expression),
         'joined with the cache': (expression) => CachedPerson.query().withGraphJoined(expression),
+        'joined from the cache': (expression) => CachedPerson.query().withGraphJoined(expression),
       };
 
       await fc.assert(

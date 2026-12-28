@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import { withWhereScope } from '../queryBuilder/whereScopes';
 import { hasFiltersToApply } from '../queryBuilder/filters';
+import { setJoinedColumns } from '../queryBuilder/joinedColumns';
 import { RelationProperty } from './RelationProperty';
 
 import { RelationFindOperation } from './RelationFindOperation';
@@ -276,7 +277,7 @@ class Relation {
       relatedJoinSelect = aliasedTableName(relatedTable, relatedTableAlias);
     }
 
-    return builder[joinOperation](relatedJoinSelect, (join: RelationQueryBuilder) => {
+    const onRelatedProp = (join: RelationQueryBuilder) => {
       const relatedProp = this.relatedProp;
       const ownerProp = this.ownerProp;
 
@@ -288,7 +289,16 @@ class Relation {
       });
 
       addJoinConditions(join, joinConditions);
-    });
+    };
+
+    if (joinConditions === undefined) {
+      setJoinedColumns(onRelatedProp, builder, () => [
+        ...this.relatedProp.refs(builder, relatedTableAlias),
+        ...this.ownerProp.refs(builder, ownerTable),
+      ]);
+    }
+
+    return builder[joinOperation](relatedJoinSelect, onRelatedProp);
   }
 
   find(_: RelationQueryBuilder, owner: RelationOwner): RelationFindOperation {
