@@ -173,7 +173,7 @@ module.exports = (session) => {
             .orderBy('pof_movies.id');
         case 'whereExists':
           return movies()
-            .whereExists(BoundMovie.relatedQuery('actors').where('pof_people.id', 2))
+            .whereExists(BoundMovie.relatedQuery('actors').where('actors.id', 2))
             .orderBy(name, direction)
             .orderBy('pof_movies.id');
         case 'withGraphFetched':
