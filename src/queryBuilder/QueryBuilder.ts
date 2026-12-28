@@ -1593,6 +1593,7 @@ const KIND_SELECT = 32;
 const KIND_WHERE = 64;
 const KIND_JOIN = 128;
 const KIND_RANGE = 256;
+const KIND_UPDATE = 512;
 const RangeSelector = /^(limit|offset)$/;
 const baseIs = QueryBuilderOperation.prototype.is;
 
@@ -1613,6 +1614,7 @@ function operationKind(op: Operation): number {
           ? KIND_WRITE
           : 0) |
         (op instanceof InsertOperation ? KIND_INSERT : 0) |
+        (op instanceof UpdateOperation ? KIND_UPDATE : 0) |
         // `insertSelect()` sets the table of the query itself.
         (op instanceof InsertSelectOperation ? KIND_INSERT | KIND_FROM : 0) |
         (op instanceof FindOperation ? KIND_FIND : 0) |
@@ -1623,6 +1625,7 @@ function operationKind(op: Operation): number {
       kind =
         (isWriteOperation(op) ? KIND_WRITE : 0) |
         (op.is(InsertOperation) ? KIND_INSERT : 0) |
+        (op.is(UpdateOperation) ? KIND_UPDATE : 0) |
         (op.is(InsertSelectOperation) ? KIND_INSERT | KIND_FROM : 0) |
         (op.is(FindOperation) ? KIND_FIND : 0) |
         (op.is(EagerOperation) ? KIND_EAGER : 0) |
@@ -1659,6 +1662,39 @@ function nameKind(op: Operation): number {
 }
 
 const nameKinds = new Map<string | null, number>();
+
+function hasObjectArg(op: Operation): boolean {
+  const { args } = op as { args?: unknown };
+
+  if (Array.isArray(args)) {
+    for (const arg of args) {
+      if ((typeof arg === 'object' && arg !== null) || typeof arg === 'function') {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+// Whether a condition or a value of an update or a delete could be a subquery,
+// so that `filterJoinedWrite()` has to look closer. Every such write asks this,
+// so it doesn't ask knex for the database, which is slow.
+function mayHaveSubquery(operations: Operation[]): boolean {
+  for (const op of operations) {
+    const kind = operationKind(op);
+
+    if (
+      ((kind & KIND_WHERE) !== 0 && hasObjectArg(op)) ||
+      ((kind & KIND_UPDATE) !== 0 && op.hasSqlValues()) ||
+      (op.childOperations.length !== 0 && mayHaveSubquery(op.childOperations as Operation[]))
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 function isWriteOperation(op: Operation): boolean {
   return (
@@ -2598,7 +2634,13 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
 
   const summary = builder.operationsSummary();
 
-  if (summary.hasWriteOperation) {
+  if (
+    summary.hasWriteOperation &&
+    !summary.hasInsertOperation &&
+    (summary.hasJoinOperation ||
+      summary.hasRangeOperation ||
+      mayHaveSubquery(builder._operations as Operation[]))
+  ) {
     filterJoinedWrite(builder);
   }
 
