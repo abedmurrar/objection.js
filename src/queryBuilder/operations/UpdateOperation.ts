@@ -46,12 +46,18 @@ class UpdateOperation extends QueryBuilderOperation {
     this.pickedRowsQuery = null;
   }
 
+  // `update()` without an argument has no model, and can still be asked about
+  // its conditions, like with `hasWheres()`.
   hasSqlValues(): boolean {
-    return hasSqlValue(this.model);
+    return this.model !== null && hasSqlValue(this.model);
   }
 
   // The values that are SQL, like a subquery, `raw()` or `ref()`.
   sqlValues(): unknown[] {
+    if (this.model === null) {
+      return [];
+    }
+
     const queryProps = getQueryProps(this.model);
     // A hook can set one as a property of the model.
     const values = Object.values(this.model).filter(isQueryProp);
