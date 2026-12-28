@@ -1,6 +1,7 @@
 import { ref } from '../../queryBuilder/ReferenceBuilder';
 import { isEmpty } from '../../utils/objectUtils';
 import { isKnexRaw, isKnexQueryBuilder, isMySql } from '../../utils/knexUtils';
+import { parseFieldExpression } from '../../utils/parseFieldExpression';
 import { toPgJsonPathLiteral, getJsonDialect } from '../../utils/postgresJsonPath';
 import { toMySqlJsonPath, toJsonSql } from '../../utils/mysqlJsonPath';
 import { QueryBuilderOperation } from './QueryBuilderOperation';
@@ -169,6 +170,48 @@ function createJsonColumnError(builder: QueryBuilder, key: string, column: strin
   });
 }
 
+function isSqlValue(value: unknown): boolean {
+  return isKnexQueryBuilder(value) || isKnexRaw(value);
+}
+
+// The keys of `json`, in the order in which their values are written.
+//
+// A model keeps the SQL values of a patch, like a `ref()`, apart from the other
+// values, so they come last in its json, and a field could be written before
+// the one it's in, or an item before the ones in front of it: the databases
+// append an item with an index past the end, so `{ 'tags:[0]': ref('a'),
+// 'tags:[1]': 'b' }` put `b` first in an empty array, and then replaced it. With
+// both kinds of values, the outer fields come first, and items by their index.
+function keysInWriteOrder(json: Record<string, unknown>): string[] {
+  const keys = Object.keys(json);
+  const fields = keys.filter((key) => key.indexOf(':') > -1);
+
+  if (fields.length < 2) {
+    return keys;
+  }
+
+  const numSqlValues = fields.filter((key) => isSqlValue(json[key])).length;
+
+  if (numSqlValues === 0 || numSqlValues === fields.length) {
+    return keys;
+  }
+
+  const places = new Map<string, [depth: number, index: number]>();
+
+  for (const key of keys) {
+    // A column has no path.
+    const { access } = parseFieldExpression(key);
+    const last = access[access.length - 1];
+    places.set(key, [access.length, last?.type === 'array' ? Number(last.ref) : -1]);
+  }
+
+  return keys.sort((a, b) => {
+    const [depthA, indexA] = places.get(a)!;
+    const [depthB, indexB] = places.get(b)!;
+    return depthA - depthB || indexA - indexB;
+  });
+}
+
 // The joins of an update moved to a subquery that filters the rows by their
 // ids, so a SQL value that reads a joined column, like
 // `ref('actedIn.directorId')`, named a table that isn't in the update. Each SQL
@@ -181,7 +224,6 @@ function readSqlValuesFromJoinedRow(
   convertedJson: Record<string, unknown>,
   joinedValueQuery: QueryBuilder,
 ): void {
-  const isSqlValue = (value: unknown) => isKnexQueryBuilder(value) || isKnexRaw(value);
   // A field expression like `metadata:budget` is converted to SQL of its
   // column even for a plain value, which doesn't read the joins.
   const columnsWithSqlFieldValues = new Set(
@@ -202,14 +244,17 @@ function readSqlValuesFromJoinedRow(
   }
 }
 
+// `table` is the table of the json columns that the values are built from, for
+// the statements in which a column alone is ambiguous.
 function convertFieldExpressionsToRaw(
   builder: QueryBuilder,
   json: Record<string, unknown>,
+  table: string | null = null,
 ): Record<string, unknown> {
   const knex = builder.knex();
   const convertedJson: Record<string, unknown> = {};
 
-  for (const key of Object.keys(json)) {
+  for (const key of keysInWriteOrder(json)) {
     let val = json[key];
 
     if (key.indexOf(':') > -1) {
@@ -229,12 +274,14 @@ function convertFieldExpressionsToRaw(
       }
 
       const access = parsed.parsedExpr.access;
-      const isSqlValue = isKnexQueryBuilder(val) || isKnexRaw(val);
+      const isSql = isSqlValue(val);
       // When the column is set by an earlier key, that expression is used instead.
-      const target = convertedJson[parsed.column] || parsed.column;
+      const target =
+        convertedJson[parsed.column] ||
+        (table === null ? parsed.column : `${table}.${parsed.column}`);
       const isFirstSet = !convertedJson[parsed.column];
 
-      if (!isSqlValue) {
+      if (!isSql) {
         val = JSON.stringify(val);
       }
 
@@ -245,7 +292,7 @@ function convertFieldExpressionsToRaw(
         // storing a string. SQLite's path syntax is MySQL's.
         const empty = access[0].type === 'array' ? 'json_array()' : 'json_object()';
         const column = isFirstSet ? `COALESCE(??, ${empty})` : '??';
-        const value = isSqlValue ? '?' : 'json(?)';
+        const value = isSql ? '?' : 'json(?)';
 
         convertedJson[parsed.column] = knex.raw(`json_set(${column}, ?, ${value})`, [
           target,
@@ -255,7 +302,7 @@ function convertFieldExpressionsToRaw(
       } else if (dialect === 'mysql') {
         const empty = access[0].type === 'array' ? 'JSON_ARRAY()' : 'JSON_OBJECT()';
         const column = isFirstSet ? `COALESCE(??, ${empty})` : '??';
-        const value = isSqlValue ? '?' : toJsonSql('?', knex);
+        const value = isSql ? '?' : toJsonSql('?', knex);
 
         convertedJson[parsed.column] = knex.raw(`JSON_SET(${column}, ?, ${value})`, [
           target,
@@ -265,7 +312,7 @@ function convertFieldExpressionsToRaw(
       } else {
         const empty = access[0].type === 'array' ? `'[]'::jsonb` : `'{}'::jsonb`;
         const column = isFirstSet ? `COALESCE(??, ${empty})` : '??';
-        const value = isSqlValue ? 'to_jsonb(?)' : '?';
+        const value = isSql ? 'to_jsonb(?)' : '?';
 
         convertedJson[parsed.column] = knex.raw(
           `jsonb_set(${column}, ${toPgJsonPathLiteral(access)}, ${value}, true)`,

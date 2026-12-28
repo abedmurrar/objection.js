@@ -164,6 +164,18 @@ describe('postgresJsonPath', () => {
         `update "Model" set "data" = jsonb_set(COALESCE("data", '{}'::jsonb), '{a,b}', '1', true)`,
       );
 
+      // The column alone is ambiguous in a merge.
+      expect(
+        TestModel.query(pg)
+          .insert({ id: 1 })
+          .onConflict('id')
+          .merge({ 'data:a': 1, 'data:b': 2 })
+          .toKnexQuery()
+          .toString(),
+      ).to.equal(
+        `insert into "Model" ("id") values (1) on conflict ("id") do update set "data" = jsonb_set(jsonb_set(COALESCE("Model"."data", '{}'::jsonb), '{a}', '1', true), '{b}', '2', true) returning "id"`,
+      );
+
       expect(
         TestModel.query(pg).whereJsonSupersetOf('Model.data:a', { a: 1 }).toKnexQuery().toString(),
       ).to.equal(

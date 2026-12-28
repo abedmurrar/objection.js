@@ -138,7 +138,9 @@ module.exports = (session) => {
 
     // The values to patch, and the JSON that they give. The objects and arrays
     // on the way to a field exist, and an index is at most the array's length.
-    const plan = ({ doc, other, writes }) => {
+    const plan = ({ doc, other, method, writes }) => {
+      // Alone, a column is ambiguous in a merge on postgres.
+      const otherColumn = method === 'merge' ? 'jfp_docs.other' : 'other';
       const values = {};
       const paths = [];
       let result = doc === null ? null : copy(doc);
@@ -163,7 +165,7 @@ module.exports = (session) => {
         const otherPaths = pathsOf(other);
         const fromPath = otherPaths[from % otherPaths.length];
         const isField = source.startsWith('field') && fromPath.length > 0;
-        const field = isField ? fieldOf('other', fromPath) : 'other';
+        const reference = ref(isField ? fieldOf(otherColumn, fromPath) : otherColumn);
         const written = source.startsWith('val')
           ? value
           : isField
@@ -176,9 +178,12 @@ module.exports = (session) => {
             ? value
             : source === 'val'
               ? val(value).castJson()
-              : source.endsWith('as JSON')
-                ? ref(field).castJson()
-                : ref(field);
+              : session.isSqlite() && !isField
+                ? // The JSON of a whole column is a text on SQLite.
+                  reference.castTo('json')
+                : source.endsWith('as JSON')
+                  ? reference.castJson()
+                  : reference;
         result ??= typeof last === 'number' ? [] : {};
         valueAt(result, parentPath)[last] = copy(written);
       }
