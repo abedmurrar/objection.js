@@ -836,6 +836,7 @@ const sam = await Person.query().patch({ name: 'Samuel Reed' }).where('id', 2).r
 
 - **Where there's no `RETURNING`, knex leaves it out** and logs `.returning() is not supported for ... and will not have any effect.` The query returns what it would without it: the number of updated or deleted rows, and the models for an insert.
 - **An update returns the new values** of the rows, like postgres.
+- **A write that can't match any row**, like one with an empty `whereIn()`, returns an empty array since 5.20.0. MariaDB sends no rows for it, and before, the query resolved to the status of the driver, like `{ affectedRows: 0, insertId: 0, warningStatus: 0 }`.
 - **knex decides from the server version**, from the `version` of the knex config, or else from the server when it connects. It builds the SQL of an update or delete after it has connected, so this also works for the first query of a knex without a `version`. The inserts of [the previous section](#mariadb-reads-the-ids-it-can-t-compute-with-returning) are decided earlier, by objection, so for them the first query needs the `version`.
 - `updateAndFetch()`, `patchAndFetchById()` and the other `*AndFetch()` methods still run a select after the update, on every database.
 

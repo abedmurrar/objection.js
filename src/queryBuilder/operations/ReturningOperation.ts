@@ -1,4 +1,4 @@
-import { flatten, isPlainObject } from '../../utils/objectUtils';
+import { flatten, isObject, isPlainObject } from '../../utils/objectUtils';
 import { ObjectionToKnexConvertingOperation } from './ObjectionToKnexConvertingOperation';
 import type { KnexBuilder, QueryBuilder } from './types';
 
@@ -42,6 +42,13 @@ class ReturningOperation extends ObjectionToKnexConvertingOperation {
     }
 
     return knexBuilder.returning(columns);
+  }
+
+  // MariaDB sends no rows when it sees that a write can't match any, like one
+  // with an empty `whereIn()`, only the status of the write, which knex returns
+  // in their place.
+  onRawResult(_builder: QueryBuilder, result: unknown): unknown {
+    return isObject(result) && !Array.isArray(result) && 'affectedRows' in result ? [] : result;
   }
 
   clone(): this {
