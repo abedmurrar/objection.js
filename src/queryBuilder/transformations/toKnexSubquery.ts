@@ -10,9 +10,18 @@ import type { Relation } from '../../relations/Relation';
 
 // The knex query of a subquery of `builder`.
 function toKnexSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexBuilder {
-  return readsTableOfWrite(subquery, builder)
-    ? derivedTable(subquery, 'mysql_subquery_fix', builder)
-    : (subquery.subqueryOf(builder).toKnexQuery() as KnexBuilder);
+  if (!readsTableOfWrite(subquery, builder)) {
+    return subquery.subqueryOf(builder).toKnexQuery() as KnexBuilder;
+  }
+
+  const table = derivedTable(subquery, 'mysql_subquery_fix', builder);
+
+  // The name of a subquery that the write joins, which its conditions use.
+  subquery.forEachOperation('as', (op) => {
+    table.as((op as ObjectionToKnexConvertingOperation).args![0]);
+  });
+
+  return table;
 }
 
 // Whether `query` reads the table that `builder`, or the query it's a part of,

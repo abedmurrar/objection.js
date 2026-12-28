@@ -281,6 +281,20 @@ module.exports = (session) => {
         expect(rows.map((row) => row.model1Prop1)).to.eql([expected, 'hello 2', 'hello 3']);
       });
 
+      it('should join a subquery of the same table', async () => {
+        const first = Model1.query().where('Model1.id', 1).as('first');
+
+        expect(
+          await Model1.query()
+            .patch({ model1Prop1: 'joined' })
+            .join(first, 'first.id', 'Model1.id')
+            .where('first.model1Prop1', 'hello 1'),
+        ).to.equal(1);
+
+        const rows = await session.knex('Model1').orderBy('id');
+        expect(rows.map((row) => row.model1Prop1)).to.eql(['joined', 'hello 2', 'hello 3']);
+      });
+
       if (session.isPostgres()) {
         it('should patch multiple and return updated rows if returning is useed', () => {
           return Model1.query()

@@ -430,6 +430,17 @@ module.exports = (session) => {
         expect(await names()).to.eql(['Alice', 'Carol', 'Dave']);
       });
 
+      it('a patch that joins its own table', async () => {
+        const count = await Person.query()
+          .filters(acme)
+          .patch({ name: 'New' })
+          .joinRelated('parent')
+          .where('parent.name', 'Alice');
+
+        expect(count).to.equal(1);
+        expect(await names()).to.eql(['Alice', 'New', 'Carol', 'Dave']);
+      });
+
       it('a subquery with a limit', async () => {
         const query = () => Person.query().filters(acme);
         const last = () => people().limit(1);
