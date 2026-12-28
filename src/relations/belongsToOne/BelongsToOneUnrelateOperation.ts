@@ -1,9 +1,9 @@
 import { UnrelateOperation } from '../../queryBuilder/operations/UnrelateOperation';
 import {
-  limitedInSubquery,
   OrderAndRangeSelector,
   RangeSelector,
 } from '../../queryBuilder/operations/filterJoinedWriteByIds';
+import { isMySql } from '../../utils/knexUtils';
 import type { Relation, RelationQueryBuilder } from '../Relation';
 import type { RelationOwner } from '../RelationOwner';
 import type { Model } from '../../model/Model';
@@ -71,7 +71,22 @@ class BelongsToOneUnrelateOperation extends UnrelateOperation {
           .copyFrom(builder, OrderAndRangeSelector);
 
         relatedQuery.clearSelect().select(relation.relatedProp.refs(relatedQuery));
-        query.whereInComposite(ownerProp.refs(query), limitedInSubquery(query, relatedQuery));
+
+        if (isMySql(builder.unsafeKnex())) {
+          // The query reads the keys of the owners from their table, which MySQL
+          // doesn't allow in an update of it, not even in a derived table when
+          // it's in a subquery there. So the related keys are fetched first.
+          query.runBefore(async (_: unknown, query: RelationQueryBuilder) => {
+            // The raw rows: no models, so that no hooks run for them.
+            const rows: Record<string, unknown>[] = await relatedQuery.toKnexQuery();
+            query.whereInComposite(
+              ownerProp.refs(query),
+              rows.map((row) => Object.values(row)),
+            );
+          });
+        } else {
+          query.whereInComposite(ownerProp.refs(query), relatedQuery);
+        }
       } else {
         query.whereExists(
           ownerModelClass

@@ -65,10 +65,12 @@ const RELATIONS = {
         data.people.filter((person) => owners.some((it) => it.ownerId === person.id)),
         'id',
       ),
-    unrelate: (data, owners, rows) => ({
+    // Without a filter, it clears the keys of all the owners, also a key that is
+    // of no row, and counts them all.
+    unrelate: (data, owners, rows, isFiltered) => ({
       ...data,
       pets: data.pets.map((pet) =>
-        owners.includes(pet) && rows.some((it) => it.id === pet.ownerId)
+        owners.includes(pet) && (!isFiltered || rows.some((it) => it.id === pet.ownerId))
           ? { ...pet, ownerId: null }
           : pet,
       ),
@@ -119,7 +121,8 @@ const WRITES = {
   },
   unrelate: {
     run: (query) => query.unrelate(),
-    apply: (data, relation, owners, rows) => relation.unrelate(data, owners, rows),
+    apply: (data, relation, owners, rows, isFiltered) =>
+      relation.unrelate(data, owners, rows, isFiltered),
   },
 };
 
@@ -318,7 +321,13 @@ module.exports = (session) => {
                 const found = [(await clauses(query())) ?? []].flat();
                 expect(found.map((it) => it.id).sort()).to.eql(rows.map((it) => it.id).sort());
 
-                const wanted = write.apply(data, relation, owners, rows);
+                const wanted = write.apply(
+                  data,
+                  relation,
+                  owners,
+                  rows,
+                  filter.length > 0 || range !== null,
+                );
                 const alias = writeName === 'unrelate' ? relation.unrelateAlias : undefined;
                 const count = await clauses(write.run(query()), alias);
                 const written = await readTables();

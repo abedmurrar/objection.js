@@ -198,6 +198,34 @@ module.exports = (session) => {
       });
     });
 
+    describe('patch() and delete() of a table that their filter reads too', () => {
+      const directedByAnn = () => Movie.query().select('ulMovies.id').where('directorId', 1);
+
+      it('should only patch the rows that the order and the limit pick', async () => {
+        const count = await Movie.query()
+          .patch({ title: 'New' })
+          .whereIn('id', directedByAnn())
+          .orderBy('title')
+          .limit(1)
+          .offset(1);
+
+        expect(count).to.equal(1);
+        expect((await Movie.query().where('title', 'New')).map((it) => it.id)).to.eql([2]);
+      });
+
+      it('should only delete the rows that the order and the limit pick', async () => {
+        const count = await Movie.query()
+          .delete()
+          .whereNotIn('id', directedByAnn().where('title', 'B'))
+          .whereIn('id', directedByAnn())
+          .orderBy('title')
+          .limit(1);
+
+        expect(count).to.equal(1);
+        expect((await Movie.query().orderBy('id')).map((it) => it.id)).to.eql([1, 3, 4]);
+      });
+    });
+
     describe('belongs to one', () => {
       it('should only unrelate the rows that the order and the limit pick', async () => {
         const movies = await Movie.query().orderBy('id');
@@ -210,6 +238,25 @@ module.exports = (session) => {
         expect(count).to.equal(1);
         expect(await directors()).to.eql([1, 1, 1, null]);
         expect(movies.map((it) => it.directorId)).to.eql([1, 1, 1, null]);
+      });
+
+      it('should unrelate the rows of owners given by their ids or a query', async () => {
+        const unrelate = (owners) =>
+          Movie.relatedQuery('director').for(owners).unrelate().orderBy('name').limit(1);
+
+        expect(await unrelate([1, 2, 4])).to.equal(2);
+        expect(await directors()).to.eql([null, null, 1, 2]);
+        expect(await unrelate(Movie.query().where('title', '<', 'C'))).to.equal(1);
+        expect(await directors()).to.eql([null, null, null, 2]);
+      });
+
+      it('should resolve to a count for an owner without a key', async () => {
+        const movie = await Movie.query().insertAndFetch({ id: 5, title: 'E', directorId: null });
+
+        expect(await movie.$relatedQuery('director').patch({ name: 'New' })).to.equal(0);
+        expect(await movie.$relatedQuery('director').delete()).to.equal(0);
+        expect(await movie.$relatedQuery('director')).to.equal(undefined);
+        expect(await Person.query().where('name', 'New')).to.eql([]);
       });
 
       it('should filter by the name of the relation, with and without a limit', async () => {
