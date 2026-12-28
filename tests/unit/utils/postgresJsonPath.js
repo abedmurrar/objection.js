@@ -164,6 +164,18 @@ describe('postgresJsonPath', () => {
         `update "Model" set "data" = jsonb_set(COALESCE("data", '{}'::jsonb), '{a,b}', '1', true)`,
       );
 
+      // The column alone is ambiguous in a merge.
+      expect(
+        TestModel.query(pg)
+          .insert({ id: 1 })
+          .onConflict('id')
+          .merge({ 'data:a': 1, 'data:b': 2 })
+          .toKnexQuery()
+          .toString(),
+      ).to.equal(
+        `insert into "Model" ("id") values (1) on conflict ("id") do update set "data" = jsonb_set(jsonb_set(COALESCE("Model"."data", '{}'::jsonb), '{a}', '1', true), '{b}', '2', true) returning "id"`,
+      );
+
       expect(
         TestModel.query(pg).whereJsonSupersetOf('Model.data:a', { a: 1 }).toKnexQuery().toString(),
       ).to.equal(
@@ -231,6 +243,15 @@ describe('postgresJsonPath', () => {
       expect(native(TestModel.query(sqlite).patch({ 'data:a[0]': { x: 1 } }))).to.eql({
         sql: 'update `Model` set `data` = json_set(COALESCE(`data`, json_object()), ?, json(?))',
         bindings: ['$.a[0]', '{"x":1}'],
+      });
+      // The JSON of a field, as a JSON `true` is 1 in SQL. A cast stays as it is.
+      expect(native(TestModel.query(sqlite).patch({ 'data:a': ref('data:b') }))).to.eql({
+        sql: "update `Model` set `data` = json_set(COALESCE(`data`, json_object()), ?, (`data` -> '$.b'))",
+        bindings: ['$.a'],
+      });
+      expect(native(TestModel.query(sqlite).patch({ 'data:a': ref('data:b').castInt() }))).to.eql({
+        sql: "update `Model` set `data` = json_set(COALESCE(`data`, json_object()), ?, CAST(json_extract(`data`, '$.b') AS integer))",
+        bindings: ['$.a'],
       });
       expect(native(TestModel.query(sqlite).whereJsonIsArray('data:tags'))).to.eql({
         sql: "select `Model`.* from `Model` where (json_type(`data`, ?) = 'array')",

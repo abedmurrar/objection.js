@@ -3,7 +3,7 @@ import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { convertFieldExpressionsToRaw } from './UpdateOperation';
 import { InsertOperation } from './InsertOperation';
 import { DelegateOperation } from './DelegateOperation';
-import { isMySql, mySqlHasRowAlias } from '../../utils/knexUtils';
+import { isMySql, isPostgres, mySqlHasRowAlias } from '../../utils/knexUtils';
 import { after } from '../../utils/promiseUtils';
 import { patchCompiler, type KnexCompiler } from '../compilerPatches';
 import type { KnexBuilder, Model, OperationOptions, QueryBuilder } from './types';
@@ -85,7 +85,10 @@ class MergeOperation extends QueryBuilderOperation {
 
     if (this.model) {
       const json = this.model.$toDatabaseJson(builder);
-      const convertedJson = convertFieldExpressionsToRaw(builder, json);
+      // On postgres, a column alone is ambiguous in the updates of a conflict: the
+      // table has it, and so has the row in `excluded`.
+      const table = isPostgres(builder.knex()) ? builder.tableRef() : null;
+      const convertedJson = convertFieldExpressionsToRaw(builder, json, table);
 
       return knexBuilder.merge(
         idColumn !== null ? withLastInsertId(builder, convertedJson, idColumn) : convertedJson,

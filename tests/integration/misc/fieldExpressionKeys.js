@@ -1,5 +1,5 @@
 const { expect } = require('chai');
-const { Model } = require('../../../');
+const { Model, val } = require('../../../');
 
 module.exports = (session) => {
   // Field expression patches write into json columns.
@@ -47,10 +47,7 @@ module.exports = (session) => {
       expect(item.meta).to.eql({ size: 1, color: 'red' });
     });
 
-    // On PostgreSQL, the unqualified column of a merge is ambiguous.
-    const itMySql = session.isMySql() ? it : it.skip;
-
-    itMySql('merge() should write the json path when the query was built before', async () => {
+    it('merge() should write the json path when the query was built before', async () => {
       const query = Item.query(knex)
         .insert({ id: 1 })
         .onConflict('id')
@@ -59,6 +56,36 @@ module.exports = (session) => {
       await query;
       const item = await Item.query(knex).findById(1);
       expect(item.meta).to.eql({ size: 1, color: 'red' });
+    });
+
+    // MySQL has no alias of the table in an insert.
+    const itPostgres = session.isPostgres() ? it : it.skip;
+
+    itPostgres('merge() should write the json path of an aliased table', async () => {
+      await Item.query(knex)
+        .alias('item')
+        .insert({ id: 1 })
+        .onConflict('id')
+        .merge({ 'meta:color': 'red', 'meta:size': 2 });
+      const item = await Item.query(knex).findById(1);
+      expect(item.meta).to.eql({ size: 2, color: 'red' });
+    });
+
+    it('patch() should write the items of an array by their index, and a field after the one it is in', async () => {
+      await knex('field_expression_keys').where('id', 1).update({ meta: null });
+      await Item.query(knex)
+        .findById(1)
+        .patch({ 'meta:[0]': val('a').castJson(), 'meta:[1]': 'b', 'meta:[2]': 'c' });
+      expect((await Item.query(knex).findById(1)).meta).to.eql(['a', 'b', 'c']);
+
+      await Item.query(knex)
+        .findById(1)
+        .patch({ 'meta:[0]': val({ size: 1 }).castJson(), 'meta:[0].color': 'red' });
+      expect((await Item.query(knex).findById(1)).meta).to.eql([
+        { size: 1, color: 'red' },
+        'b',
+        'c',
+      ]);
     });
 
     it('patchAndFetchById() should not return the field expression keys', async () => {
