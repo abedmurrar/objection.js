@@ -60,6 +60,19 @@ module.exports = (session) => {
       expect(await valuesOf(knex)).to.eql([2, 1, 1, 1, 1]);
     });
 
+    it('should run in a transaction of knex', async () => {
+      await knex.transaction(async (trx) => {
+        await Promise.all(IDS.map((id) => add(trx, id)));
+        await Promise.all([
+          add(trx, 1),
+          trx.transaction((nested) => Promise.all([add(nested, 1), add(nested, 2)])),
+          trx(ROWS).where('id', 3).increment('n'),
+        ]);
+      });
+
+      expect(await valuesOf(knex)).to.eql([3, 2, 2, 1, 1]);
+    });
+
     it('should run in the hooks of several models', async () => {
       await Row.transaction((trx) =>
         Row.query(trx).insert(IDS.map((id) => ({ id: 100 + id, n: 0, adds: id }))),

@@ -444,7 +444,7 @@ await Person.transaction(
 );
 ```
 
-In a transaction that you start with `knex.transaction()`, it holds from the first `insertGraph()` or `upsertGraph()` on. Await each other write before the next one there, or start the transaction with `Person.transaction()`. Reads don't wait for each other.
+In a transaction that you start with `knex.transaction()`, it holds from the first query of a model on (since 5.22.0, and in 5.21.0 from the first `insertGraph()` or `upsertGraph()` on). Reads don't wait for each other.
 
 objection builds the next queries while one runs, so the wait costs little. Measured on MySQL 8.4 with `bench/graph.js`, before and after: an `upsertGraph()` that changes 7 rows takes 3.34 and 3.37 ms, one that changes 70 rows 17.7 and 18.6 ms, and an `insertGraph()` of 7 rows 1.40 and 1.42 ms.
 

@@ -37,6 +37,7 @@ import {
 import type { OnConnection } from './abortSignal';
 import { RowStream } from './rowStream';
 import { tagKnexQuery } from './sqlTags';
+import { queueInTransaction } from '../transactionQueue';
 import { buildCachedKnexQuery } from './sqlCache';
 import type { StreamTrace, QueryTraceOperation } from './tracing';
 import { DeleteOperation } from './operations/DeleteOperation';
@@ -1915,6 +1916,7 @@ class StreamRowsOperation extends QueryBuilderOperation {
     const knexQuery = buildKnexQuery(builder);
     tagKnexQuery(builder, knexQuery);
     guardPlaceholders(knexQuery);
+    queueInTransaction(builder.unsafeKnex());
     const trace = isTracing() ? startStreamTrace(builder, knexQuery) : null;
     const rowStream = new RowStream(
       knexQuery,
@@ -2395,6 +2397,7 @@ function executeBuiltKnexQuery(
 ): unknown {
   tagKnexQuery(builder, knexQuery);
   guardPlaceholders(knexQuery);
+  queueInTransaction(builder.unsafeKnex());
 
   const signal = signalOf(builder);
   const onConnection = builder._onConnection;

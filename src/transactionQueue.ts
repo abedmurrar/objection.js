@@ -1,6 +1,6 @@
 import type { Transform } from 'node:stream';
 import type { Knex } from 'knex';
-import { isMySql, usesPipelineMode } from './utils/knexUtils';
+import { isMySql, isPostgres, usesPipelineMode } from './utils/knexUtils';
 
 // The writes of a transaction on MySQL and MariaDB, sent one at a time, and nothing
 // after an error that ended the transaction. The queries of one on PostgreSQL, sent one
@@ -74,6 +74,16 @@ const sendersWithSignal = new WeakMap<object, SendWithSignal>();
 
 // The errors after which the server has rolled back the whole transaction.
 const ENDS_TRANSACTION = new Set(['ER_LOCK_DEADLOCK', 'ER_CHECKREAD', 'ER_LOCK_TABLE_FULL']);
+
+// Called before each query of a model, for the transactions that objection didn't start:
+// one of `knex.transaction()` has its queue from the first of them on.
+function queueInTransaction(knex: unknown): void {
+  const trx = knex as Knex.Transaction | null;
+
+  if (trx?.isTransaction && (isMySql(trx) || isPostgres(trx))) {
+    queueQueries(trx);
+  }
+}
 
 function queueQueries(trx: Knex.Transaction): TransactionQueue {
   const existing = queues.get(trx);
@@ -390,5 +400,5 @@ function senderWithSignal(trx: Knex.Transaction): SendWithSignal {
   return sendersWithSignal.get(trx.client)!;
 }
 
-export { queueQueries, senderWithSignal };
+export { queueInTransaction, queueQueries, senderWithSignal };
 export type { SendWithSignal };
