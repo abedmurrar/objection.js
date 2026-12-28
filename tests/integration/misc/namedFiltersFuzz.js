@@ -1,6 +1,7 @@
 const fc = require('fast-check');
 const expect = require('expect.js');
 const { Model } = require('../../../');
+const softDelete = require('../../../packages/objection-soft-delete');
 
 // Random queries with `filters({ tenant: 1 })` on the rows of two tenants, whose
 // keys also point at each other's rows. Such a query must give what the same
@@ -16,6 +17,10 @@ const { Model } = require('../../../');
 //
 // A static `afterFind()` that filters the rows of tenant 2 out must give the same
 // graphs as the tables with only the rows of tenant 1.
+//
+// With the soft delete plugin, and the rows of tenant 2 deleted, finds and deletes
+// must do the same as in tables without those rows, and `restore()` and the writes
+// of `onlyDeleted()` must change the rows that a find with `onlyDeleted()` finds.
 //
 // QUERY_FUZZ_RUNS sets the number of runs (40 by default), and QUERY_FUZZ_SEED
 // the seed. A failure prints the seed and the smallest case.
@@ -185,8 +190,8 @@ module.exports = (session) => {
   describe('random queries with named filters', () => {
     const { knex } = session;
 
-    const createModels = (useSqlCache, hooks = {}) => {
-      class Base extends Model {
+    const createModels = (useSqlCache, hooks = {}, plugin = (modelClass) => modelClass) => {
+      class Base extends plugin(Model) {
         static useSqlCache = useSqlCache;
         static filters = {
           tenant: (query, value) => query.where(`${query.tableRef()}.tenant`, value),
@@ -289,6 +294,7 @@ module.exports = (session) => {
           builder.integer('id').primary();
           builder.integer('tenant').notNullable();
           builder.integer('n');
+          builder.timestamp('deletedAt').nullable();
 
           if (column !== null) {
             builder.integer(column);
@@ -322,12 +328,23 @@ module.exports = (session) => {
       }
     };
 
+    // Soft-deletes the rows of tenant 2.
+    const deleteTheirs = async () => {
+      for (const table of ROOTS) {
+        await knex(TABLES[table])
+          .where('tenant', 2)
+          .update({ deletedAt: new Date('2020-01-01T00:00:00Z') });
+      }
+    };
+
     const readTables = async () => {
       const data = {};
 
       for (const [name, table] of Object.entries(TABLES)) {
         const rows = await knex(table).orderBy(name === 'casts' ? ['personId', 'movieId'] : ['id']);
-        data[name] = rows.map((row) => ({ ...row }));
+        data[name] = rows.map(({ deletedAt, ...row }) =>
+          deletedAt ? { ...row, isDeleted: true } : row,
+        );
       }
 
       return data;
@@ -417,6 +434,10 @@ module.exports = (session) => {
           return joinRelated(root()).select(`${name}.id`, `${relation}.id as relatedId`);
         case 'related':
           return related();
+        case 'rows':
+          return limit === null ? root() : root().orderBy(`${name}.id`).limit(limit);
+        case 'relatedRows':
+          return limited(related());
         case 'fetchGraph': {
           const rows = data[table].filter(isMine);
           return modelClass.fetchGraph(
@@ -496,7 +517,14 @@ module.exports = (session) => {
       return typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
     };
 
-    const run = async (models, it, data, stored, filters, onBuild = null) => {
+    const run = async (
+      models,
+      it,
+      data,
+      stored,
+      filters,
+      { onBuild = null, isSoftDeleted = false } = {},
+    ) => {
       const query = createQuery(models, it, data);
 
       if (query === null) {
@@ -504,6 +532,10 @@ module.exports = (session) => {
       }
 
       await writeTables(stored);
+
+      if (isSoftDeleted) {
+        await deleteTheirs();
+      }
 
       if (filters) {
         query.filters(filters);
@@ -628,8 +660,10 @@ module.exports = (session) => {
               const written = WRITES_OF_ROOT.includes(kind) ? it.table : isOfRelated && to;
 
               if (written) {
-                const wanted = await run(models, it, data, data, null, (query) => {
-                  query.where(`${TABLES[written]}.tenant`, 1);
+                const wanted = await run(models, it, data, data, null, {
+                  onBuild: (query) => {
+                    query.where(`${TABLES[written]}.tenant`, 1);
+                  },
                 });
 
                 expect(found).to.eql(wanted);
@@ -711,6 +745,85 @@ module.exports = (session) => {
             );
           });
         }
+      }
+    }
+
+    const softModels = createModels(false, {}, softDelete());
+    const plainModels = createModels(false);
+    const softRun = (it, data) => run(softModels, it, data, data, null, { isSoftDeleted: true });
+    const alive = (rows) => rows.filter((row) => !row.isDeleted);
+
+    for (const kind of READS) {
+      it(`the soft delete plugin: ${kind}`, async () => {
+        await fc.assert(
+          fc.asyncProperty(dataArb, queryArb([kind]), async (data, it) => {
+            const mine = onlyMine(data);
+            const wanted = await run(plainModels, it, mine, mine, null);
+            const found = await softRun(it, data);
+
+            expect(found.error).to.equal(undefined);
+            expect(found.result).to.eql(wanted.result);
+          }),
+          { numRuns: RUNS, seed: SEED, endOnFailure: false },
+        );
+      });
+    }
+
+    for (const kind of ['delete', 'relatedDelete']) {
+      it(`the soft delete plugin: ${kind}`, async () => {
+        await fc.assert(
+          fc.asyncProperty(dataArb, queryArb([kind]), async (data, it) => {
+            const mine = onlyMine(data);
+            const wanted = await run(plainModels, it, mine, mine, null);
+            const found = await softRun(it, data);
+
+            expect(found.error).to.equal(undefined);
+            expect(found.result).to.eql(wanted.result);
+
+            for (const table of ROOTS) {
+              expect(alive(found.tables[table])).to.eql(wanted.tables[table]);
+              // No row is gone.
+              expect(found.tables[table].length).to.equal(data[table].length);
+            }
+          }),
+          { numRuns: RUNS, seed: SEED, endOnFailure: false },
+        );
+      });
+    }
+
+    const writesOfDeleted = {
+      'restore()': [(query) => query.restore(), ({ isDeleted, ...row }) => row],
+      'onlyDeleted().hardDelete()': [(query) => query.onlyDeleted().hardDelete(), () => null],
+      'onlyDeleted().patch()': [
+        (query) => query.onlyDeleted().patch({ n: 9 }),
+        (row) => ({ ...row, n: 9 }),
+      ],
+      'onlyDeleted().delete()': [(query) => query.onlyDeleted().delete(), (row) => row],
+    };
+
+    for (const kind of ['rows', 'relatedRows']) {
+      for (const [name, [write, change]] of Object.entries(writesOfDeleted)) {
+        it(`the soft delete plugin: ${name} of ${kind}`, async () => {
+          await fc.assert(
+            fc.asyncProperty(dataArb, queryArb([kind]), async (data, it) => {
+              const table = kind === 'rows' ? it.table : RELATIONS[it.table][it.relation].to;
+
+              await writeTables(data);
+              await deleteTheirs();
+              const before = await readTables();
+              const rows = await createQuery(softModels, it, data).onlyDeleted();
+              const ids = new Set(rows.map((row) => row.id));
+
+              await write(createQuery(softModels, it, data));
+
+              const wanted = before[table]
+                .map((row) => (ids.has(row.id) ? change(row) : row))
+                .filter((row) => row !== null);
+              expect(await readTables()).to.eql({ ...before, [table]: wanted });
+            }),
+            { numRuns: RUNS, seed: SEED, endOnFailure: false },
+          );
+        });
       }
     }
   });

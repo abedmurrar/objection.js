@@ -165,6 +165,44 @@ module.exports = (session) => {
       expect(ids(await Review.query())).to.eql([1, 2, 3]);
     });
 
+    it('onlyDeleted() also limits the writes to the deleted rows', async () => {
+      await Review.query().deleteById(1);
+
+      expect(await Review.query().onlyDeleted().patch({ score: 1 })).to.equal(1);
+      expect((await Review.query().orderBy('id')).map((review) => review.score)).to.eql([7, 8]);
+      expect(await Review.query().onlyDeleted().delete()).to.equal(0);
+      expect(ids(await Review.query())).to.eql([2, 3]);
+      expect(await Review.query().onlyDeleted().hardDelete()).to.equal(1);
+      expect(ids(await knex('sd_reviews'))).to.eql([2, 3]);
+    });
+
+    it('restore() and onlyDeleted() with a limit, an order and a join', async () => {
+      await Review.query().delete();
+
+      expect(await Review.query().orderBy('id', 'desc').limit(1).restore()).to.equal(1);
+      expect(ids(await Review.query())).to.eql([3]);
+      expect(await Review.query().onlyDeleted().hardDelete().orderBy('id').limit(1)).to.equal(1);
+      expect(ids(await knex('sd_reviews'))).to.eql([2, 3]);
+    });
+
+    it('restore() and onlyDeleted() with a join', async () => {
+      const ofReview = (id) => Movie.query().joinRelated('reviews').where('reviews.id', id);
+      await Movie.query().delete();
+
+      expect(await ofReview(3).restore()).to.equal(1);
+      expect(ids(await Movie.query())).to.eql([2]);
+      expect(await ofReview(3).onlyDeleted().patch({ title: 'New' })).to.equal(0);
+      expect(await ofReview(1).onlyDeleted().hardDelete()).to.equal(1);
+      expect(ids(await knex('sd_movies'))).to.eql([2]);
+    });
+
+    it('a write with an alias', async () => {
+      expect(await Review.query().alias('r').delete().where('r.id', 1)).to.equal(1);
+      expect(ids(await Review.query())).to.eql([2, 3]);
+      expect(await Review.query().alias('r').restore().where('r.id', 1)).to.equal(1);
+      expect(ids(await Review.query())).to.eql([1, 2, 3]);
+    });
+
     it('restore() of a relation, and of a model with an alias', async () => {
       await Movie.query().deleteById(2);
       await Review.query().delete();
