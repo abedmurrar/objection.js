@@ -63,6 +63,7 @@ class BelongsToOneUnrelateOperation extends UnrelateOperation {
             relation.relatedModelClass
               .query()
               .childQueryOf(query, { fork: true })
+              .copySettingsOf(builder)
               .alias(relation.name),
             owner,
           )
@@ -77,6 +78,7 @@ class BelongsToOneUnrelateOperation extends UnrelateOperation {
           ownerModelClass
             .relatedQuery(relation.name)
             .childQueryOf(builder)
+            .copySettingsOf(builder)
             .copyFrom(builder, notFromContext(builder, JoinSelector))
             .copyFrom(builder, notFromContext(builder, WhereSelector)),
         );

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `onlyDeleted()` also limits updates and deletes to the deleted rows. It only applied to finds, so `Review.query().onlyDeleted().hardDelete()`, which reads like emptying the trash, really deleted every review, also those that weren't deleted. `onlyDeleted().patch()` changed every row, and `onlyDeleted().delete()` soft-deleted every row.
+- With the next version of `@abedmurrar/objection`, `restore()` works through a many-to-many relation, and with a `limit()` or a join on PostgreSQL and SQLite, where it restored nothing. And a `delete()` with an `orWhere()` keeps the date of the rows that are deleted already.
 - `delete()` works with an alias: `Review.query().alias('r').delete()` threw, since its condition named the table and not the alias.
 
 ## 1.0.4 (2026-12-23)

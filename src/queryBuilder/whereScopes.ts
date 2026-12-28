@@ -80,6 +80,21 @@ function withWhereScope<T>(builder: QueryBuilderOperationSupport, callback: () =
   }
 }
 
+// Puts the where clauses that the query has now in a scope of their own, so that
+// one added later can't end up inside an `orWhere()` of them. The operations of
+// `builder` must be its own, as those of a clone are.
+function closeWhereScope(builder: QueryBuilderOperationSupport): void {
+  const scope = {};
+
+  for (const op of builder._operations) {
+    if (op.whereScope === null) {
+      op.whereScope = scope;
+    }
+  }
+
+  builder._operationsVersion++;
+}
+
 // Returns the where scope token, or null.
 function effectiveWhereScope(op: Operation | null): unknown {
   while (op) {
@@ -266,6 +281,7 @@ function containsRaw(value: any): boolean {
 
 export {
   withWhereScope,
+  closeWhereScope,
   effectiveWhereScope,
   createWhereGrouping,
   hasWhereAncestor,

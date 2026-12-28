@@ -31,6 +31,14 @@ module.exports = (session) => {
           deletedAt: { type: ['string', 'null'], format: 'date-time' },
         },
       };
+
+      static relationMappings = () => ({
+        movie: {
+          relation: Model.BelongsToOneRelation,
+          modelClass: Movie,
+          join: { from: 'sd_reviews.movieId', to: 'sd_movies.id' },
+        },
+      });
     }
 
     class Movie extends softDelete({ column: 'removedAt' })(Model) {
@@ -163,6 +171,32 @@ module.exports = (session) => {
       expect(await Review.query().findById(1).restore()).to.equal(0);
       expect(await Review.query().onlyDeleted().findById(1).restore()).to.equal(0);
       expect(ids(await Review.query())).to.eql([1, 2, 3]);
+    });
+
+    it('a delete with orWhere() keeps the date of the deleted rows', async () => {
+      await knex('sd_reviews')
+        .where('id', 1)
+        .update({ deletedAt: new Date('2020-01-01T00:00:00Z') });
+      const before = await deletedAt(1);
+
+      // `score = 9 or score = 7 and deletedAt is null` matches row 1.
+      expect(await Review.query().delete().where('score', 9).orWhere('score', 7)).to.equal(1);
+      expect(String(await deletedAt(1))).to.equal(String(before));
+      expect(ids(await Review.query())).to.eql([3]);
+    });
+
+    it('withDeleted() of an unrelate and of a write with a limit', async () => {
+      await Movie.query().deleteById(1);
+      const unrelate = () =>
+        Review.relatedQuery('movie').for(1).unrelate().where('title', 'The Long Night');
+
+      expect(await unrelate()).to.equal(0);
+      expect(await unrelate().withDeleted()).to.equal(1);
+
+      await Review.query().deleteById(1);
+      await Review.query().withDeleted().patch({ score: 1 }).orderBy('id').limit(1);
+      expect((await Review.query().withDeleted().findById(1)).score).to.equal(1);
+      expect((await Review.query().findById(2)).score).to.equal(7);
     });
 
     it('onlyDeleted() also limits the writes to the deleted rows', async () => {

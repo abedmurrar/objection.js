@@ -1,6 +1,7 @@
 import { asArray } from '../utils/objectUtils';
 import { after } from '../utils/promiseUtils';
 import { copyHookConditions, type QueryBuilder } from './QueryBuilder';
+import { closeWhereScope } from './whereScopes';
 import type { ModelClass, Operation } from './QueryBuilderOperationSupport';
 import type { QueryBuilderUserContext } from './QueryBuilderUserContext';
 
@@ -102,6 +103,11 @@ class StaticHookArguments {
       if (this[IS_BEFORE_SYMBOL] && !builder.isFind() && !builder.isInsert()) {
         copyHookConditions(builder, findQuery);
       }
+
+      // The clauses that the hook adds only narrow the rows. After a write with an
+      // `orWhere()`, the `whereNull('deletedAt')` of a soft delete was only for
+      // its last clause.
+      closeWhereScope(findQuery);
 
       // The rows are found for the hook, not loaded into the relation property
       // of the owners: after `$relatedQuery('pets').delete()`, the owner kept the

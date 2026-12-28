@@ -151,7 +151,10 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
       const builderClass = builder.constructor;
 
       // Create an empty subquery.
-      const modifyFilterSubquery = relatedModelClass.query().childQueryOf(builder);
+      const modifyFilterSubquery = relatedModelClass
+        .query()
+        .childQueryOf(builder)
+        .copySettingsOf(builder);
 
       // Add the necessary joins and wheres so that only rows related to
       // `this.owner` are selected.
@@ -312,7 +315,10 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
     createJoinRowFilterSubquery(builder: RelationQueryBuilder): RelationQueryBuilder {
       const { relation } = this;
       const builderClass = builder.constructor;
-      const subquery = relation.relatedModelClass.query().childQueryOf(builder);
+      const subquery = relation.relatedModelClass
+        .query()
+        .childQueryOf(builder)
+        .copySettingsOf(builder);
       const joinTableRef = builder.tableRefFor(relation.joinTable!);
 
       withWhereScope(subquery, () => {

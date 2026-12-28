@@ -46,6 +46,7 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   const subquery = modelClass
     .query()
     .childQueryOf(builder)
+    .copySettingsOf(builder)
     .copyFrom(builder, builderClass.WhereSelector);
   copyJoins(subquery, builder);
 
@@ -139,6 +140,7 @@ function setJoinedValueQuery(
   const valueQuery = modelClass
     .query()
     .childQueryOf(builder, { fork: true })
+    .copySettingsOf(builder)
     .alias(JOINED_ROW_ALIAS)
     .copyFrom(builder, builderClass.WhereSelector);
   copyJoins(valueQuery, builder);

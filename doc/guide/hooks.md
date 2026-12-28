@@ -159,7 +159,7 @@ class Person extends Model {
 }
 ```
 
-The beauty of `asFindQuery` and the static hooks is that they work in all cases, no matter how complex your query is.
+The beauty of `asFindQuery` and the static hooks is that they work in all cases, no matter how complex your query is. The conditions that you add to it only narrow its rows, also when the query has an `orWhere()`.
 
 ::: warning
 Warning!

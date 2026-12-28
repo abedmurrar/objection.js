@@ -82,7 +82,7 @@ The plugin extends the query builder class of the model you pass it, so a custom
 
 ## Before you use it
 
-- Only finds, `restore()` and the writes of `onlyDeleted()` are filtered. Without `onlyDeleted()`, a `patch()`, an `update()` or a `hardDelete()` changes the deleted rows too.
+- Only finds, `restore()` and the writes of `onlyDeleted()` are filtered. Without `onlyDeleted()`, a `patch()`, an `update()` or a `hardDelete()` changes the deleted rows too. Those that find their rows with a subquery leave them out, unless you add `withDeleted()`: through a many-to-many relation, and with a `limit()` or a join on PostgreSQL and SQLite.
 - Raw SQL and `knex('reviews')` see the deleted rows.
 - A soft delete doesn't cascade: `ON DELETE CASCADE` only runs for real deletes.
 - A unique index still counts the deleted rows. The [soft deletes recipe](https://abedmurrar.github.io/objection.js/recipes/soft-deletes.html#unique-columns) shows indexes that leave them out, on each database.
