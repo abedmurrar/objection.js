@@ -261,7 +261,10 @@ module.exports = (session) => {
     const { knex } = session;
     const Item = Object.assign(class Item extends Model {}, { tableName: TABLE }).bindKnex(knex);
 
+    let isMariaDb;
+
     before(async () => {
+      isMariaDb = await session.isMariaDb();
       await knex.schema.dropTableIfExists(TABLE);
       await knex.schema.createTable(TABLE, (table) => {
         table.integer('id').primary();
@@ -326,7 +329,10 @@ module.exports = (session) => {
           fc.asyncProperty(
             rowsArb,
             fc.array(call, { minLength: 1, maxLength: 3 }),
-            async (data, calls) => {
+            async (data, allCalls) => {
+              // MariaDB can compute a window in the order of another one of the
+              // same select, also in plain SQL.
+              const calls = isMariaDb ? allCalls.slice(0, 1) : allCalls;
               const rows = await writeRows(data);
               const found = await Item.query()
                 .select('id', ...calls.map((it, i) => it.sql().as(`x${i}`)))
