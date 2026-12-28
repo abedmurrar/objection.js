@@ -224,6 +224,15 @@ module.exports = (session) => {
         expect(count).to.equal(1);
         expect((await Movie.query().orderBy('id')).map((it) => it.id)).to.eql([1, 3, 4]);
       });
+
+      it('should leave the subquery as it is, to use it again', async () => {
+        const subquery = directedByAnn().where('title', '<', 'D');
+
+        expect(await Movie.query().patch({ title: 'New' }).whereIn('id', subquery)).to.equal(2);
+        expect(await Movie.query().whereIn('id', subquery)).to.eql([]);
+        await Movie.query().findByIds([2, 3]).patch({ title: 'A' });
+        expect(await Movie.query().whereIn('id', subquery)).to.have.length(2);
+      });
     });
 
     describe('belongs to one', () => {

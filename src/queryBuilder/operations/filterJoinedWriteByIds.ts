@@ -1,5 +1,6 @@
 import { withWhereScope } from '../whereScopes';
 import { isMySql, isSqlite } from '../../utils/knexUtils';
+import { LIMITED_IDS_ALIAS } from '../transformations/WrapMysqlModifySubqueryTransformation';
 import type { QueryBuilder } from './types';
 import { UpdateOperation } from './UpdateOperation';
 
@@ -97,7 +98,7 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
 // allows subqueries of the same table.
 function limitedInSubquery(builder: QueryBuilder, subquery: QueryBuilder): QueryBuilder {
   return isMySql(builder.unsafeKnex())
-    ? subquery.modelClass().query().childQueryOf(builder).from(subquery.as('objection_limited_ids'))
+    ? subquery.modelClass().query().childQueryOf(builder).from(subquery.as(LIMITED_IDS_ALIAS))
     : subquery;
 }
 
