@@ -7,6 +7,9 @@ const SLOTS = 'fw_slots';
 const TAGS = 'fw_tags';
 const OWNER_TAGS = 'fw_owner_tags';
 const LOG = 'fw_log';
+// Ids that the inserts without one don't reach.
+const IDS = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => 1000 + i);
+const OWNER_ID = IDS[0];
 const TABLES = [OWNERS, ITEMS, SLOTS, TAGS, OWNER_TAGS, LOG];
 
 // When a part of a query fails, like the hook of one model, the others may still run.
@@ -106,7 +109,7 @@ module.exports = (session) => {
             through: {
               from: `${OWNER_TAGS}.ownerId`,
               to: `${OWNER_TAGS}.tagId`,
-              extra: ['name'],
+              extra: { note: `${OWNER_TAGS}.name` },
               beforeInsert: (model, context) => hook('through', model, context),
             },
             to: `${TAGS}.id`,
@@ -154,16 +157,16 @@ module.exports = (session) => {
         await knex(table).delete();
       }
 
-      const rows = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({ id, name: `row ${id}`, ownerId: 1 }));
+      const rows = IDS.map((id) => ({ id, name: `row ${id}`, ownerId: OWNER_ID }));
 
       await knex(OWNERS).insert(rows);
       await knex(ITEMS).insert(rows);
       await knex(TAGS).insert(rows);
-      await knex(SLOTS).insert([{ id: 1, name: 'slot 1', ownerId: 1 }]);
+      await knex(SLOTS).insert([{ id: OWNER_ID, name: 'slot', ownerId: OWNER_ID }]);
     });
 
     const names = ['fails', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-    const rows = names.map((name, i) => ({ id: i + 1, name }));
+    const rows = names.map((name, i) => ({ id: IDS[i], name }));
     const newRows = names.slice(0, 3).map((name) => ({ name }));
 
     const CASES = {
@@ -174,22 +177,22 @@ module.exports = (session) => {
       'a find, $afterFind()': [
         '$afterFind',
         async (db) => {
-          await db(ITEMS).where('id', 1).update({ name: 'fails' });
+          await db(ITEMS).where('id', OWNER_ID).update({ name: 'fails' });
           await Item.query(db);
         },
       ],
       'a find with a graph, $afterFind()': [
         '$afterFind',
         async (db) => {
-          await db(ITEMS).where('id', 1).update({ name: 'fails' });
-          await Owner.query(db).findById(1).withGraphFetched('[items, slot]');
+          await db(ITEMS).where('id', OWNER_ID).update({ name: 'fails' });
+          await Owner.query(db).findById(OWNER_ID).withGraphFetched('[items, slot]');
         },
       ],
       'a joined graph, $afterFind()': [
         '$afterFind',
         async (db) => {
-          await db(ITEMS).where('id', 1).update({ name: 'fails' });
-          await Owner.query(db).findById(1).withGraphJoined('[items, slot]');
+          await db(ITEMS).where('id', OWNER_ID).update({ name: 'fails' });
+          await Owner.query(db).findById(OWNER_ID).withGraphJoined('[items, slot]');
         },
       ],
       'insertGraph(), $beforeInsert()': [
@@ -206,26 +209,30 @@ module.exports = (session) => {
       ],
       'insertGraph(), beforeInsert() of a join table': [
         'through',
-        (db) => Owner.query(db).insertGraph({ name: 'x', tags: newRows }),
+        (db) =>
+          Owner.query(db).insertGraph({
+            name: 'x',
+            tags: newRows.map(({ name }) => ({ name: 'tag', note: name })),
+          }),
       ],
       'upsertGraph(), $beforeUpdate() of a has-many row': [
         '$beforeUpdate',
         (db) =>
           Owner.query(db).upsertGraph({
-            id: 1,
+            id: OWNER_ID,
             name: 'x',
             items: rows,
-            slot: { id: 1, name: 's' },
+            slot: { id: OWNER_ID, name: 's' },
           }),
       ],
       'upsertGraph(), $beforeUpdate() of a has-one row': [
         '$beforeUpdate',
         (db) =>
           Owner.query(db).upsertGraph({
-            id: 1,
+            id: OWNER_ID,
             name: 'x',
             items: rows.map((row) => ({ ...row, name: `new ${row.id}` })),
-            slot: { id: 1, name: 'fails' },
+            slot: { id: OWNER_ID, name: 'fails' },
           }),
       ],
       'traverseAsync()': [
@@ -253,7 +260,7 @@ module.exports = (session) => {
         );
         const state = { running, started };
 
-        await sleep(150);
+        await sleep(100);
 
         expect(error?.message).to.equal('the hook failed');
         expect({ running: state.running, startedLater: started - state.started }).to.eql({
