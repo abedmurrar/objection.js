@@ -281,7 +281,8 @@ function readSqlValuesFromJoinedRow(
     if ((key in json && isSqlValue(json[key])) || columnsWithSqlFieldValues.has(key)) {
       convertedJson[key] = joinedValueQuery
         .clone()
-        .select(convertedJson[key] as never)
+        // In a raw, which puts a subquery in parentheses.
+        .select(builder.knex().raw('?', [convertedJson[key] as RawBinding]) as never)
         .limit(1)
         .subqueryOf(builder)
         .toKnexQuery();

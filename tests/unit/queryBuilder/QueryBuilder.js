@@ -1473,6 +1473,24 @@ describe('QueryBuilder', () => {
     });
   });
 
+  it('alias() and from() of a clone should not change the query it was cloned from', () => {
+    const people = TestModel.query().alias('p').findById(1);
+    expect(people.clone().alias('q').toKnexQuery().toQuery()).to.equal(
+      'select "q".* from "Model" as "q" where "q"."id" = 1',
+    );
+    expect(people.toKnexQuery().toQuery()).to.equal(
+      'select "p".* from "Model" as "p" where "p"."id" = 1',
+    );
+
+    const archive = TestModel.query().from('Archive').findById(1);
+    expect(archive.clone().from('Old').toKnexQuery().toQuery()).to.equal(
+      'select "Old".* from "Old" where "Old"."id" = 1',
+    );
+    expect(archive.toKnexQuery().toQuery()).to.equal(
+      'select "Archive".* from "Archive" where "Archive"."id" = 1',
+    );
+  });
+
   describe('clear() with the names of knex', () => {
     const sql = (query) => query.toKnexQuery().toString();
     const base = 'select "Model".* from "Model"';
