@@ -1162,7 +1162,7 @@ A query has one `onConflict()`, followed by one `ignore()` or `merge()`. A secon
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#ignore)
 
-`insert()` and `insertAndFetch()` still return all the input models when rows are ignored. Rows returned by the database are merged into the models by the columns passed to `onConflict()` (or the identifiers if no columns are passed), so ignored models never receive another row's values. Ignored models keep their input values, and an ignored model without an explicit identifier gets no `id` and isn't fetched by `insertAndFetch()`. On MySQL there is no `returning`, so objection can't tell which rows of a multi-row insert were ignored.
+`insert()` and `insertAndFetch()` still return all the input models when rows are ignored. Rows returned by the database are merged into the models by the columns passed to `onConflict()` (or the identifiers if no columns are passed), so ignored models never receive another row's values. When the database returns a key in another form than the model has it, like a `Date` for `'2026-01-01'`, a second query compares the keys in the database. Ignored models keep their input values, and an ignored model without an explicit identifier gets no `id` and isn't fetched by `insertAndFetch()`. On MySQL there is no `returning`, so objection can't tell which rows of a multi-row insert were ignored.
 
 ```js
 const posters = await Poster.query()
