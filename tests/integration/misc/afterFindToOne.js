@@ -85,23 +85,27 @@ module.exports = (session) => {
       const results = [];
       const Person = createPerson(({ result }) => void results.push(names(result)));
 
-      await Person.relatedQuery('parent').for(2);
-      await Person.relatedQuery('parent').for(1);
+      const person = Person.fromJson({ id: 2, parentId: 1 });
+      await person.$relatedQuery('parent');
+      await person.$relatedQuery('parent').where('id', -1);
       expect(results).to.eql([['Ann'], []]);
     });
 
-    it('should resolve to the models of several owners', async () => {
+    it('should resolve to an array for the static relatedQuery()', async () => {
       const Person = createPerson(({ result }) => result);
-      const parents = await Person.relatedQuery('parent').for([2, 3]).orderBy(`${table}.id`);
+      const parentsOf = (ids) => Person.relatedQuery('parent').for(ids).orderBy(`${table}.id`);
 
-      expect(names(parents)).to.eql(['Ann', 'Bob']);
+      expect(names(await parentsOf([2, 3]))).to.eql(['Ann', 'Bob']);
+      expect(names(await parentsOf([2]))).to.eql(['Ann']);
+      expect(await parentsOf([1])).to.eql([]);
     });
 
     it('should resolve to what else the hook returns', async () => {
       const Person = createPerson(({ result }) => ({ count: result.length }));
 
-      expect(await Person.relatedQuery('parent').for(2)).to.eql({ count: 1 });
-      expect(await Person.relatedQuery('parent').for(1)).to.eql({ count: 0 });
+      const person = Person.fromJson({ id: 2, parentId: 1 });
+      expect(await person.$relatedQuery('parent')).to.eql({ count: 1 });
+      expect(await person.$relatedQuery('parent').where('id', -1)).to.eql({ count: 0 });
     });
   });
 };
