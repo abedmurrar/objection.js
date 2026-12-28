@@ -54,6 +54,7 @@ const FINDS = {
   first: (q) => q.first(),
   union: (q, { Person }) => q.union(Person.query().where('n', 9)),
   with: (q, { Person }) => q.with('w', Person.query().select('id')),
+  forceIndex: (q) => q.forceIndex('idx_n'),
   forUpdate: (q) => q.forUpdate(),
   skipLocked: (q) => q.forUpdate().skipLocked(),
   clearWhere: (q) => q.clearWhere(),
@@ -70,6 +71,8 @@ const FINDS = {
   withGraphJoined: (q) => q.withGraphJoined('pets'),
   'withGraphJoined(nested)': (q) => q.withGraphJoined('parent.friends', { minimize: true }),
   'withGraphJoined(options)': (q) => q.withGraphJoined('friends', { joinOperation: 'innerJoin' }),
+  // The same relation as `withGraphJoined`, with another kind of join.
+  'withGraphJoined(inner)': (q) => q.withGraphJoined('pets', { joinOperation: 'innerJoin' }),
   modifyGraph: (q) => q.modifyGraph('pets', (it) => it.where('n', 6)),
   'modifyGraph(name)': (q) => q.modifyGraph('pets', 'small'),
   allowGraph: (q) => q.allowGraph('[pets, parent.pets]'),
@@ -106,6 +109,12 @@ const WRITES = {
 const NOT_ALONE = ['onConflict', 'merge', 'merge(columns)', 'ignore', 'relate', 'unrelate'];
 
 const METHODS = { ...FINDS, ...WRITES };
+
+// The methods whose SQL the other databases don't have.
+const ONLY_IN = {
+  forceIndex: ['mysql2'],
+  skipLocked: ['mysql2', 'pg'],
+};
 
 // Methods that change the same part of a query. A clone that shares such a part only
 // shows when one of them comes before it and another one after it, which hardly
@@ -234,8 +243,7 @@ describe('random clones of a query', function () {
 
           expect(call(query, [name])).to.equal(null);
 
-          // SQLite has no locks.
-          if (client !== 'sqlite3' || name !== 'skipLocked') {
+          if (!ONLY_IN[name] || ONLY_IN[name].includes(client)) {
             expect(stateOf(query).sql).to.have.property('sql');
           }
         });
@@ -252,6 +260,10 @@ describe('random clones of a query', function () {
         expect(sqlOf(query.clone().modifyGraph('pets', 'small'))).to.equal(
           sqlOf(models.Person.query().withGraphJoined('pets').modifyGraph('pets', 'small')),
         );
+        expect(
+          sqlOf(query.clone().withGraphJoined('pets', { joinOperation: 'innerJoin' })),
+        ).to.contain('inner join');
+        expect(sqlOf(query)).to.not.contain('inner join');
         expect(sqlOf(query.clone().alias('p'))).to.equal(
           sqlOf(models.Person.query().withGraphJoined('pets').alias('p')),
         );
