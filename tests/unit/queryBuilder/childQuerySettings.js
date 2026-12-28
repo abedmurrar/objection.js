@@ -1,0 +1,151 @@
+const Knex = require('knex');
+const expect = require('expect.js');
+const mockKnex = require('../../../testUtils/mockKnex');
+const { Model } = require('../../../');
+
+// The queries that a query starts get its settings, like the schema, the context
+// and the connection. A setting that one of them changes, e.g. in the modifier of a
+// relation, is its own: the other relations and the query that started it keep
+// theirs.
+describe('settings of the queries that a query starts', () => {
+  const SETTINGS = {
+    'withSchema()': (query) => query.withSchema('s2'),
+    'alias()': (query) => query.alias('x'),
+    'from()': (query) => query.from('others'),
+    'table()': (query) => query.table('others'),
+    'context()': (query) => query.context({ tenant: 2 }),
+    'clearContext()': (query) => query.clearContext(),
+    'sqlTags()': (query) => query.sqlTags({ job: 'b' }),
+    'timeout()': (query) => query.timeout(200),
+    'transacting()': (query, { other }) => query.transacting(other),
+    'knex()': (query, { other }) => query.knex(other),
+    'signal()': (query) => query.signal(new AbortController().signal),
+  };
+
+  for (const client of ['mysql2', 'pg', 'sqlite3']) {
+    describe(client, () => {
+      let queries;
+
+      const createKnex = (name) =>
+        mockKnex(Knex({ client, useNullAsDefault: client === 'sqlite3' }), function (_, __, args) {
+          const { sql, bindings, timeout } = this.toSQL();
+          queries.push({ connection: name, sql, bindings, timeout: timeout || null });
+          const rows = [{ id: 1, parentId: 1, tenant: null }];
+          return Promise.resolve(rows).then(...args);
+        });
+
+      const knex = createKnex('own');
+      const other = createKnex('other');
+
+      class Base extends Model {
+        static tableMetadata = () => ({ columns: ['id', 'parentId'] });
+
+        // What the hooks of the query see.
+        $afterFind({ tenant }) {
+          this.tenant = tenant ?? null;
+        }
+      }
+
+      class Toy extends Base {
+        static tableName = 'toys';
+      }
+
+      class Person extends Base {
+        static tableName = 'people';
+        static relationMappings = () => ({
+          toys: hasMany(Toy, 'toys'),
+          otherToys: hasMany(Toy, 'toys'),
+          kids: hasMany(Person, 'people'),
+        });
+      }
+
+      const hasMany = (modelClass, table) => ({
+        relation: Model.HasManyRelation,
+        modelClass,
+        join: { from: 'people.id', to: `${table}.parentId` },
+      });
+
+      // The queries that `run` runs, and what it returns.
+      const queriesOf = async (run) => {
+        queries = [];
+        const result = JSON.parse(JSON.stringify(await run()));
+        return { queries, result };
+      };
+
+      const start = () =>
+        Person.query(knex)
+          .context({ tenant: 1 })
+          .sqlTags({ route: '/a' })
+          .modifiers({ change: (query) => change(query, { other }) });
+
+      let change;
+
+      for (const [name, set] of Object.entries(SETTINGS)) {
+        for (const own of ['', ' of a query with a schema']) {
+          const query = () => (own ? start().withSchema('s1') : start());
+
+          it(`should keep ${name} to its relation${own}`, async () => {
+            change = set;
+
+            for (const graph of [
+              '[toys(change), otherToys, kids]',
+              '[otherToys, kids, toys(change)]',
+            ]) {
+              const all = await queriesOf(() => query().withGraphFetched(graph));
+              const alone = await queriesOf(() => query().withGraphFetched('toys(change)'));
+              const others = await queriesOf(() => query().withGraphFetched('[otherToys, kids]'));
+              const [root, changed] = alone.queries;
+              const [, ...rest] = others.queries;
+
+              expect(all.queries).to.eql(
+                graph.startsWith('[toys') ? [root, changed, ...rest] : [root, ...rest, changed],
+              );
+              expect(all.result).to.eql([{ ...others.result[0], toys: alone.result[0].toys }]);
+            }
+          });
+
+          it(`should keep ${name} to a query that a hook starts${own}`, async () => {
+            const run = (change) =>
+              queriesOf(() =>
+                query().runAfter(async (people, builder) => {
+                  await change(Toy.query().childQueryOf(builder), { other });
+                  await Toy.query().childQueryOf(builder);
+                  return { people, tenant: builder.context().tenant };
+                }),
+              );
+
+            const plain = await run((query) => query);
+            const changed = await run(set);
+
+            expect(changed.queries[2]).to.eql(plain.queries[2]);
+            expect(changed.result).to.eql(plain.result);
+          });
+        }
+      }
+
+      it('should use the last schema', async () => {
+        const last = await queriesOf(() => start().withSchema('s2').withGraphFetched('toys'));
+
+        for (const query of [
+          () => start().withSchema('s1').withSchema('s2').withGraphFetched('toys'),
+          () => start().withSchema('s1').clone().withSchema('s2').withGraphFetched('toys'),
+        ]) {
+          expect(await queriesOf(query)).to.eql(last);
+        }
+
+        expect(last.queries[1].sql).to.contain('s2');
+      });
+
+      it('should use the schema of the relation', async () => {
+        change = SETTINGS['withSchema()'];
+        const { queries } = await queriesOf(() =>
+          start().withSchema('s1').withGraphFetched('[kids(change).toys, otherToys]'),
+        );
+        const schemas = queries.map(({ sql }) => sql.match(/from .(s\d)/)[1]);
+
+        // The toys of the kids are loaded by the query of the kids.
+        expect(schemas.sort()).to.eql(['s1', 's1', 's2', 's2']);
+      });
+    });
+  }
+});
