@@ -7,6 +7,10 @@ const { Model } = require('../../../');
 // query without the filter gives when the tables only have the rows of tenant 1,
 // and a write must leave the rows of tenant 2 as they are.
 //
+// The writes also run with a filter that only applies to writes, so that a query
+// sees the rows of both tenants and may only change those of tenant 1. They must
+// change the same rows as with that condition in an `onBuild()` of the query.
+//
 // QUERY_FUZZ_RUNS sets the number of runs (40 by default), and QUERY_FUZZ_SEED
 // the seed. A failure prints the seed and the smallest case.
 const SEED = Number(process.env.QUERY_FUZZ_SEED || 3030);
@@ -157,6 +161,9 @@ const WRITES = [
   'relate',
   'upsertGraph',
 ];
+// The writes that only change the rows of one table, and join rows.
+const WRITES_OF_ROOT = ['patch', 'delete', 'patchJoined', 'patchMany', 'patchCount'];
+const WRITES_OF_RELATED = ['relatedPatch', 'relatedPatchRole', 'relatedDelete'];
 
 module.exports = (session) => {
   describe('random queries with named filters', () => {
@@ -167,6 +174,11 @@ module.exports = (session) => {
         static useSqlCache = useSqlCache;
         static filters = {
           tenant: (query, value) => query.where(`${query.tableRef()}.tenant`, value),
+          writes: (query, value) => {
+            if (!query.isFind()) {
+              query.where(`${query.tableRef()}.tenant`, value);
+            }
+          },
         };
       }
 
@@ -466,7 +478,7 @@ module.exports = (session) => {
       return typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
     };
 
-    const run = async (models, it, data, stored, filters) => {
+    const run = async (models, it, data, stored, filters, onBuild = null) => {
       const query = createQuery(models, it, data);
 
       if (query === null) {
@@ -479,11 +491,39 @@ module.exports = (session) => {
         query.filters(filters);
       }
 
+      if (onBuild) {
+        query.onBuild(onBuild);
+      }
+
       const outcome = await (it.kind === 'resultSize' ? query.resultSize() : query).then(
         (result) => ({ result: sorted(JSON.parse(JSON.stringify(result))) }),
         (error) => ({ error: error.message }),
       );
       return { ...outcome, tables: await readTables() };
+    };
+
+    // The rows of tenant 2, and the join rows of its related rows.
+    const expectTheirsUnchanged = (it, data, tables) => {
+      const byId = (rows) => [...rows].sort((a, b) => a.id - b.id);
+      const { to, isManyToMany } =
+        it.kind === 'upsertGraph' ? RELATIONS.people.movies : RELATIONS[it.table][it.relation];
+      const theirs = new Set(data[to].filter((row) => !isMine(row)).map((row) => row.id));
+      const relatedKey = to === 'movies' ? 'movieId' : 'personId';
+      const theirCasts = (rows) =>
+        rows
+          .filter((row) => isManyToMany && theirs.has(row[relatedKey]))
+          .map((row) => JSON.stringify(row))
+          .sort();
+
+      for (const table of ROOTS) {
+        expect(tables[table].filter((row) => !isMine(row))).to.eql(
+          byId(data[table].filter((row) => !isMine(row))),
+        );
+      }
+
+      if (it.kind !== 'relate') {
+        expect(theirCasts(tables.casts)).to.eql(theirCasts(data.casts));
+      }
     };
 
     for (const useSqlCache of [false, true]) {
@@ -523,27 +563,7 @@ module.exports = (session) => {
                 return;
               }
 
-              // The rows of tenant 2, and the join rows of its related rows.
-              const byId = (rows) => [...rows].sort((a, b) => a.id - b.id);
-              const { to, isManyToMany } =
-                kind === 'upsertGraph' ? RELATIONS.people.movies : RELATIONS[it.table][it.relation];
-              const theirs = new Set(data[to].filter((row) => !isMine(row)).map((row) => row.id));
-              const relatedKey = to === 'movies' ? 'movieId' : 'personId';
-              const theirCasts = (rows) =>
-                rows
-                  .filter((row) => isManyToMany && theirs.has(row[relatedKey]))
-                  .map((row) => JSON.stringify(row))
-                  .sort();
-
-              for (const table of ROOTS) {
-                expect(found.tables[table].filter((row) => !isMine(row))).to.eql(
-                  byId(data[table].filter((row) => !isMine(row))),
-                );
-              }
-
-              if (kind !== 'relate') {
-                expect(theirCasts(found.tables.casts)).to.eql(theirCasts(data.casts));
-              }
+              expectTheirsUnchanged(it, data, found.tables);
 
               if (wanted.error !== undefined) {
                 expect(found.error).not.to.equal(undefined);
@@ -565,6 +585,36 @@ module.exports = (session) => {
               if (kind !== 'upsertGraph') {
                 expect(found.result).to.eql(wanted.result);
                 expect(found.tables.casts).to.eql(wanted.tables.casts);
+              }
+            }),
+            { numRuns: RUNS, seed: SEED, endOnFailure: false },
+          );
+        });
+
+        it(`${kind}, with a filter of writes only`, async () => {
+          await fc.assert(
+            fc.asyncProperty(dataArb, queryArb([kind]), async (data, it) => {
+              const found = await run(models, it, data, data, { writes: 1 });
+
+              if (found === null) {
+                return;
+              }
+
+              expectTheirsUnchanged(it, data, found.tables);
+
+              // Only the unrelate of a many-to-many relation is a write of the
+              // query itself. The others update the table with the key.
+              const { to, isManyToMany } = RELATIONS[it.table][it.relation];
+              const isOfRelated =
+                WRITES_OF_RELATED.includes(kind) || (kind === 'unrelate' && isManyToMany);
+              const written = WRITES_OF_ROOT.includes(kind) ? it.table : isOfRelated && to;
+
+              if (written) {
+                const wanted = await run(models, it, data, data, null, (query) => {
+                  query.where(`${TABLES[written]}.tenant`, 1);
+                });
+
+                expect(found).to.eql(wanted);
               }
             }),
             { numRuns: RUNS, seed: SEED, endOnFailure: false },

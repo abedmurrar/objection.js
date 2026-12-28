@@ -91,6 +91,11 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
       return !this.modifiesJoinTableOnly && !this.skipRelationFilter;
     }
 
+    // The filters are copied to the subqueries below.
+    get buildsAfterHooks(): boolean {
+      return true;
+    }
+
     // At this point `builder` should only have the user's own wheres and joins. There can
     // be other operations (like orderBy) too, but those are meaningless with modify operations.
     onBuild(builder: RelationQueryBuilder) {

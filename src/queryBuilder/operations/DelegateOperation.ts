@@ -20,6 +20,10 @@ class DelegateOperation extends QueryBuilderOperation {
     return super.is(OperationClass) || this.delegate.is(OperationClass);
   }
 
+  get buildsAfterHooks(): boolean {
+    return this.delegate.buildsAfterHooks;
+  }
+
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
     return this.delegate.onAdd(builder, args);
   }
