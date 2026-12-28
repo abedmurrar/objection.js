@@ -45,19 +45,39 @@ class MergeOperation extends QueryBuilderOperation {
       return result;
     }
 
-    return after(insertOp.prepareMySqlMerge(builder), () => result);
+    return after(insertOp.prepareMySqlMerge(builder, this.updatesId(builder)), () => result);
+  }
+
+  // Whether an existing row gets the id of the inserted one.
+  updatesId(builder: QueryBuilder): boolean {
+    const updates = (this.args as unknown[])[0];
+
+    if (this.model !== null) {
+      return this.model.$hasId();
+    }
+
+    return !Array.isArray(updates) || updates.includes(builder.modelClass().getIdColumn());
   }
 
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
-    // knex's `onConflict()` returns a builder of its own, whose `merge()`
-    // returns the query.
-    const query = this.buildMerge(knexBuilder, builder);
-
-    if (this.usesRowAlias(builder)) {
-      useRowAlias(query);
+    if (!isFunction(knexBuilder.merge)) {
+      throw new Error('merge method can only be chained right after onConflict method');
     }
 
-    return query;
+    const insertOp = findInsertOperation(builder);
+    // An `AUTO_INCREMENT` id column on MySQL. See `prepareMySqlMerge()`.
+    const idColumn = insertOp !== null ? insertOp.mergeIdColumn : null;
+
+    if (this.usesRowAlias(builder)) {
+      // knex's `onConflict()` returns a builder of its own, whose `merge()`
+      // returns the query.
+      const query = knexBuilder.merge(...(this.args as unknown[]));
+      const id = idColumn !== null ? { column: idColumn, table: builder.tableName() } : null;
+      patchCompiler(query, (compiler) => mergeFromRowAlias(compiler, id));
+      return query;
+    }
+
+    return this.buildMerge(knexBuilder, builder, insertOp, idColumn);
   }
 
   // `merge()` and `merge([columns])` on MySQL 8.0.19+, whose updates the fork
@@ -74,15 +94,12 @@ class MergeOperation extends QueryBuilderOperation {
     );
   }
 
-  buildMerge(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
-    if (!isFunction(knexBuilder.merge)) {
-      throw new Error('merge method can only be chained right after onConflict method');
-    }
-
-    const insertOp = findInsertOperation(builder);
-    // An `AUTO_INCREMENT` id column on MySQL. See `prepareMySqlMerge()`.
-    const idColumn = insertOp !== null ? insertOp.mergeIdColumn : null;
-
+  buildMerge(
+    knexBuilder: KnexBuilder,
+    builder: QueryBuilder,
+    insertOp: InsertOperation | null,
+    idColumn: string | null,
+  ): KnexBuilder {
     if (this.model) {
       const json = this.model.$toDatabaseJson(builder);
       // On postgres, a column alone is ambiguous in the updates of a conflict: the
@@ -91,7 +108,9 @@ class MergeOperation extends QueryBuilderOperation {
       const convertedJson = convertFieldExpressionsToRaw(builder, json, table);
 
       return knexBuilder.merge(
-        idColumn !== null ? withLastInsertId(builder, convertedJson, idColumn) : convertedJson,
+        idColumn !== null
+          ? withLastInsertId(builder.knex(), convertedJson, idColumn)
+          : convertedJson,
       );
     }
 
@@ -107,19 +126,13 @@ class MergeOperation extends QueryBuilderOperation {
 
       if (columns !== null) {
         const knex = builder.knex();
-        const rowAlias = this.usesRowAlias(builder);
         const json: Record<string, unknown> = {};
 
         for (const column of columns) {
-          json[column] = rowAlias
-            ? knex.raw('??', [`${ROW_ALIAS}.${column}`])
-            : knex.raw('values(??)', [column]);
+          json[column] = knex.raw('values(??)', [column]);
         }
 
-        // The id column is in the row alias too, if the insert sets it to null.
-        return knexBuilder.merge(
-          withLastInsertId(builder, json, idColumn, rowAlias ? builder.tableName() : null),
-        );
+        return knexBuilder.merge(withLastInsertId(knex, json, idColumn));
       }
     }
 
@@ -152,42 +165,54 @@ interface MySqlCompiler extends KnexCompiler {
 // a = excluded.a`. knex 3.3 compiles `a = values(a)`, which MySQL deprecated in
 // 8.0.20 and warns about on every upsert.
 //
+// The row alias only has the columns of the insert. A column of
+// `merge([columns])` that the insert leaves out keeps `values(a)`, which is its
+// default, as `excluded.a` is on postgres and SQLite.
+//
 // knex adds the update clause, from its MySQL compiler's `_merge()`, right
 // after the values, where the alias goes. So the compiler of this query gets a
 // `_merge()` that writes the alias first, and turns `merge()` and
 // `merge([columns])` into updates from it. An insert of a raw or of a query
 // keeps `values(a)`: MySQL has no row alias after a select. This relies on
 // knex's `_merge()` and `_prepInsert()`, which the tests on MySQL 8.4 check.
-function useRowAlias(knexBuilder: KnexBuilder): void {
-  patchCompiler(knexBuilder, mergeFromRowAlias);
-}
-
-function mergeFromRowAlias(knexCompiler: KnexCompiler): void {
+//
+// `id` is the id column to report the existing row's id with, and its table:
+// the row alias can have the column too.
+function mergeFromRowAlias(
+  knexCompiler: KnexCompiler,
+  id: { column: string; table: string } | null,
+): void {
   const compiler = knexCompiler as MySqlCompiler;
   const merge = compiler._merge;
 
   compiler._merge = function (this: MySqlCompiler, updates: unknown, insert: unknown): string {
-    if (!isPlainObject(insert) && !(Array.isArray(insert) && insert.every(isPlainObject))) {
+    const rows = Array.isArray(insert) ? insert : [insert];
+
+    if (!rows.every(isPlainObject)) {
       return merge.call(this, updates, insert);
     }
 
-    if (updates === undefined || Array.isArray(updates)) {
-      const prepared = Array.isArray(updates) ? null : this._prepInsert(insert);
-      const columns = Array.isArray(updates)
-        ? (updates as string[])
-        : typeof prepared === 'string'
-          ? []
-          : prepared!.columns;
-      const json: Record<string, unknown> = {};
+    const { client } = this;
+    const prepared = Array.isArray(updates) ? null : this._prepInsert(insert);
+    const columns = Array.isArray(updates)
+      ? (updates as string[])
+      : typeof prepared === 'string'
+        ? []
+        : prepared!.columns;
+    const json: Record<string, unknown> = {};
 
-      for (const column of columns) {
-        json[column] = this.client.raw('??', [`${ROW_ALIAS}.${column}`]);
-      }
-
-      updates = json;
+    for (const column of columns) {
+      json[column] =
+        prepared !== null || rows.some((row) => Object.hasOwn(row as object, column))
+          ? client.raw('??', [`${ROW_ALIAS}.${column}`])
+          : client.raw('values(??)', [column]);
     }
 
-    return ` as \`${ROW_ALIAS}\`` + merge.call(this, updates, insert);
+    return ` as \`${ROW_ALIAS}\`${merge.call(
+      this,
+      id === null ? json : withLastInsertId(client, json, id.column, id.table),
+      insert,
+    )}`;
   };
 }
 
@@ -206,7 +231,7 @@ function findInsertOperation(builder: QueryBuilder): InsertOperation | null {
 // `id = LAST_INSERT_ID(id)` after the updates, unless they set the id
 // themselves. Makes MySQL report the id of the existing row.
 function withLastInsertId(
-  builder: QueryBuilder,
+  knex: { raw(sql: string, bindings: unknown[]): unknown },
   json: Record<string, unknown>,
   idColumn: string,
   table: string | null = null,
@@ -216,7 +241,7 @@ function withLastInsertId(
   }
 
   const column = table === null ? idColumn : `${table}.${idColumn}`;
-  return { ...json, [idColumn]: builder.knex().raw('LAST_INSERT_ID(??)', [column]) };
+  return { ...json, [idColumn]: knex.raw('LAST_INSERT_ID(??)', [column]) };
 }
 
 export { MergeOperation };

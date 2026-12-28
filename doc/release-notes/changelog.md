@@ -4,6 +4,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- **MySQL 8.0.19 and later: [merge([columns])](/api/query-builder/mutate-methods.md#merge) can list a column that the insert leaves out**, like `Movie.query().insert({ id: 1, title }).onConflict('id').merge(['title', 'rating'])`. The column gets its default, as on the other databases. Since 5.13.1 it failed with "Unknown column 'excluded.rating' in 'field list'"
+- **MySQL and MariaDB: a model that is inserted with an id gets the id of the row that a [merge()](/api/query-builder/mutate-methods.md#merge) updated**, when that row was found by another unique key and keeps its own id, as on Postgres and SQLite. The model kept the id it was inserted with, which no row has, so `insertAndFetch()` didn't find the row. Several rows get theirs on MariaDB with knex's `mariadb` client. See [The id of a MySQL upsert](/fork/knex.md#the-id-of-a-mysql-upsert)
+
 ## 5.20.0 (2026-12-28)
 
 ### Features
