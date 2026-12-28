@@ -1,10 +1,13 @@
 import { isMySql, isMariaDb, getMariaDbVersion } from '../../utils/knexUtils';
 import type { QueryBuilder } from '../QueryBuilder';
 import type { ObjectionToKnexConvertingOperation } from '../operations/ObjectionToKnexConvertingOperation';
+import type { QueryBuilderOperation } from '../operations/QueryBuilderOperation';
 import { JoinRelatedOperation } from '../operations/JoinRelatedOperation';
 import { RelationExpression } from '../RelationExpression';
 import { derivedTable, LIMITED_IDS_ALIAS } from './derivedTable';
 import { isFunction, isObject, isPlainObject, isString } from '../../utils/objectUtils';
+import { hasQueryBuilderMarker } from '../../utils/markers';
+import { isModelClass } from '../../utils/resolveModel';
 import type { KnexBuilder, ModelClass } from '../operations/types';
 import type { Relation } from '../../relations/Relation';
 
@@ -41,11 +44,7 @@ function toKnexSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexBuil
 function readsTableOfWrite(query: QueryBuilder, builder: QueryBuilder): boolean {
   const knex = builder.unsafeKnex();
 
-  // MariaDB 10.3.2+ allows these subqueries. Wrapping them would break
-  // correlated subqueries, since MariaDB doesn't support outer references in
-  // derived tables (MySQL 8.0.14+ does). Without a knex instance or a
-  // transaction the database isn't known.
-  if (!knex || !isMySql(knex) || allowsSameTableSubqueries(knex)) {
+  if (!rejectsSameTableSubqueries(knex)) {
     return false;
   }
 
@@ -85,15 +84,72 @@ function picksLimitedRows(query: QueryBuilder): boolean {
   return op !== null && op.args !== null && op.args[0] === LIMITED_IDS_ALIAS;
 }
 
-function allowsSameTableSubqueries(knex: unknown): boolean {
-  if (!isMariaDb(knex)) {
+// MariaDB 10.3.2+ allows these subqueries. Wrapping them would break
+// correlated subqueries, since MariaDB doesn't support outer references in
+// derived tables (MySQL 8.0.14+ does). Without a knex instance or a
+// transaction the database isn't known.
+function rejectsSameTableSubqueries(knex: unknown): boolean {
+  if (!isMySql(knex)) {
     return false;
+  } else if (!isMariaDb(knex)) {
+    return true;
   }
 
   const version = getMariaDbVersion(knex);
 
   // A MariaDB without a known version is assumed to be a current one.
-  return !version || version[0] > 10 || (version[0] === 10 && version[1] >= 3);
+  return version !== null && (version[0] < 10 || (version[0] === 10 && version[1] < 3));
+}
+
+type WhereCallback = (this: QueryBuilder, builder: QueryBuilder) => void;
+
+// Whether a condition of `query` has a subquery that reads the table `tableName`.
+function conditionsReadTable(query: QueryBuilder, tableName: string): boolean {
+  const { WhereSelector } = query.constructor as typeof QueryBuilder;
+
+  return query.has((op: QueryBuilderOperation) => {
+    const { args } = op as ObjectionToKnexConvertingOperation;
+
+    return (
+      Array.isArray(args) &&
+      WhereSelector.test(op.name as string) &&
+      args.some((arg) =>
+        isFunction(arg) && !isModelClass(arg)
+          ? conditionsReadTable(whereGroupOf(arg as WhereCallback, query), tableName)
+          : valueReadsTable(arg, tableName),
+      )
+    );
+  });
+}
+
+function whereGroupOf(callback: WhereCallback, query: QueryBuilder): QueryBuilder {
+  const group = (query.constructor as typeof QueryBuilder).forClass(query.modelClass());
+  group.isPartial(true).subqueryOf(query);
+  callback.call(group, group);
+  return group;
+}
+
+// Whether `value`, an argument or a value of a write, is or has a subquery that
+// reads the table `tableName`.
+function valueReadsTable(value: unknown, tableName: string): boolean {
+  if (!isObject(value)) {
+    return false;
+  } else if (Array.isArray(value)) {
+    return value.some((item) => valueReadsTable(item, tableName));
+  } else if (hasQueryBuilderMarker(value)) {
+    const query = value as QueryBuilder;
+
+    return (
+      query.tableName() === tableName ||
+      hasJoinsToTable(query, tableName) ||
+      conditionsReadTable(query, tableName)
+    );
+  } else if (isPlainObject(value)) {
+    return valueReadsTable(Object.values(value), tableName);
+  }
+
+  // The bindings of `raw()`, `fn()` and expressions like `ref('id').in(query)`.
+  return valueReadsTable((value as { _args?: unknown })._args, tableName);
 }
 
 // Whether `query` joins the table `tableName`, which MySQL rejects in a subquery
@@ -191,4 +247,4 @@ function joinRelatedReadsTable(
   );
 }
 
-export { toKnexSubquery };
+export { conditionsReadTable, rejectsSameTableSubqueries, toKnexSubquery, valueReadsTable };

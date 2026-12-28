@@ -113,6 +113,12 @@ class QueryBuilderOperation {
     return false;
   }
 
+  // Whether the operation's `onBuild()` has moved the conditions of the query to
+  // a subquery that picks its rows.
+  get hasConditionsInSubquery(): boolean {
+    return false;
+  }
+
   // The `HookBits` of the hooks this operation has. Worked out on the first
   // call: an operation's hooks are set when it is created or cloned, before it
   // takes part in a query.

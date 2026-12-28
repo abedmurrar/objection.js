@@ -2598,7 +2598,7 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
 
   const summary = builder.operationsSummary();
 
-  if (summary.hasWriteOperation && (summary.hasJoinOperation || summary.hasRangeOperation)) {
+  if (summary.hasWriteOperation) {
     filterJoinedWrite(builder);
   }
 

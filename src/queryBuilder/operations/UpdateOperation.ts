@@ -15,7 +15,7 @@ import type {
   QueryBuilder,
   RawBinding,
 } from './types';
-import { removeOverriddenValues } from '../../model/modelQueryProps';
+import { getQueryProps, isQueryProp, removeOverriddenValues } from '../../model/modelQueryProps';
 import { surelyHasColumns } from '../../model/modelToJson';
 import { ValidationErrorType } from '../../model/ValidationError';
 
@@ -32,6 +32,9 @@ class UpdateOperation extends QueryBuilderOperation {
   // joins: a query of the updated row with the joins, that SQL values like
   // `ref('joined.column')` are read from.
   declare joinedValueQuery: QueryBuilder | null;
+  // Set by `pickRowsOfOwnTable()`: a find of the updated rows, which the update
+  // joins as a derived table with the ids and the SQL values.
+  declare pickedRowsQuery: QueryBuilder | null;
 
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
@@ -40,6 +43,15 @@ class UpdateOperation extends QueryBuilderOperation {
     this.modelOptions = Object.assign({}, this.opt.modelOptions || {});
     this.hasNothingToUpdate = false;
     this.joinedValueQuery = null;
+    this.pickedRowsQuery = null;
+  }
+
+  // The values that are SQL, like a subquery, `raw()` or `ref()`.
+  sqlValues(): unknown[] {
+    const queryProps = getQueryProps(this.model);
+    // A hook can set one as a property of the model.
+    const values = Object.values(this.model).filter(isQueryProp);
+    return queryProps === undefined ? values : [...values, ...Object.values(queryProps)];
   }
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
@@ -75,6 +87,10 @@ class UpdateOperation extends QueryBuilderOperation {
   }
 
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
+    if (this.pickedRowsQuery !== null) {
+      return updatePickedRows(knexBuilder, builder, this.model, this.pickedRowsQuery);
+    }
+
     const json = this.model.$toDatabaseJson(builder);
     const convertedJson = convertFieldExpressionsToRaw(builder, json);
 
@@ -242,6 +258,51 @@ function readSqlValuesFromJoinedRow(
         .toKnexQuery();
     }
   }
+}
+
+const PICKED_ROWS_ALIAS = 'objection_picked_rows';
+
+// `update foo inner join (select id, (...) as value from foo where ...) as picked
+// on picked.id = foo.id set foo.bar = picked.value`, for the values and the
+// conditions that read the table of the update, see `pickRowsOfOwnTable()`.
+function updatePickedRows(
+  knexBuilder: KnexBuilder,
+  builder: QueryBuilder,
+  model: Model,
+  pickedRowsQuery: QueryBuilder,
+): KnexBuilder {
+  const knex = builder.knex();
+  const rowsQuery = pickedRowsQuery.clone();
+  const tableRef = builder.tableRef();
+  const json = convertFieldExpressionsToRaw(rowsQuery, model.$toDatabaseJson(rowsQuery));
+  const idColumns = builder.modelClass().getIdColumnArray();
+
+  idColumns.forEach((column, i) => {
+    rowsQuery.select(knex.raw('?? as ??', [`${tableRef}.${column}`, `id${i}`]));
+  });
+
+  Object.keys(json).forEach((column, i) => {
+    if (isSqlValue(json[column])) {
+      rowsQuery.select(knex.raw('? as ??', [json[column] as RawBinding, `value${i}`]));
+      json[column] = knex.raw('??', [`${PICKED_ROWS_ALIAS}.value${i}`]);
+    }
+  });
+
+  if (!rowsQuery.has(/^limit$/)) {
+    // MySQL merges a derived table without a limit into the update, and then
+    // rejects it for reading its own table.
+    rowsQuery.limit(Number.MAX_SAFE_INTEGER);
+  }
+
+  const rows = rowsQuery.as(PICKED_ROWS_ALIAS).subqueryOf(builder).toKnexQuery();
+
+  return knexBuilder
+    .join(rows, (join: KnexBuilder) => {
+      idColumns.forEach((column, i) => {
+        join.on(`${PICKED_ROWS_ALIAS}.id${i}`, `${tableRef}.${column}`);
+      });
+    })
+    .update(qualifyColumns(json, tableRef));
 }
 
 // `table` is the table of the json columns that the values are built from, for

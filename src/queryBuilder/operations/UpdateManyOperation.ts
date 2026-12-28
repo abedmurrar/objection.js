@@ -164,6 +164,11 @@ class UpdateManyOperation extends UpdateOperation {
     }
   }
 
+  // The values of a row are in the `case` of their column.
+  sqlValues(): unknown[] {
+    return [];
+  }
+
   onBuild(builder: QueryBuilder): void {
     const summary = builder.operationsSummary();
 

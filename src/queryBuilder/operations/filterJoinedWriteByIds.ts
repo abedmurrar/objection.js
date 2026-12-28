@@ -3,10 +3,20 @@ import { isMySql, isSqlite } from '../../utils/knexUtils';
 import type { QueryBuilder } from './types';
 import type { QueryBuilderOperation as Operation } from './QueryBuilderOperation';
 import { UpdateOperation } from './UpdateOperation';
+import {
+  conditionsReadTable,
+  rejectsSameTableSubqueries,
+  valueReadsTable,
+} from '../transformations/toKnexSubquery';
 
 interface BuilderClass {
   JoinSelector: RegExp;
   WhereSelector: RegExp;
+}
+
+interface WriteSummary {
+  hasJoinOperation: boolean;
+  hasRangeOperation: boolean;
 }
 
 const OrderSelector = /^orderBy/;
@@ -40,23 +50,7 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   }
 
   const idProp = modelClass.getIdRelationProperty();
-  // The hooks of the context run for the subquery again. It gets the conditions
-  // that they added here all the same, as it's a find: a hook that only adds them
-  // to writes doesn't add them there.
-  const subquery = modelClass
-    .query()
-    .childQueryOf(builder)
-    .copySettingsOf(builder)
-    .copyFrom(builder, builderClass.WhereSelector);
-  copyJoins(subquery, builder);
-
-  if (withRange) {
-    // With joins, the limit counts the joined rows, like that of a select with
-    // the same joins.
-    subquery.copyFrom(builder, OrderAndRangeSelector);
-    builder.clear(OrderAndRangeSelector);
-  }
-
+  const subquery = moveRangeToRowsQuery(builder, withRange);
   subquery.select(idProp.refs(subquery));
 
   // MySQL and MariaDB compile the joins of updates and deletes, but have no
@@ -72,11 +66,86 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   }
 
   if (!keepsJoins) {
-    builder.clear(builderClass.WhereSelector);
-    builder.clear(builderClass.JoinSelector);
+    clearFilters(builder);
   }
 
   withWhereScope(builder, () => builder.whereInComposite(idProp.refs(builder), subquery));
+}
+
+// A find of the rows that the write changes. With `withRange`, the order, the
+// limit and the offset of the write move there.
+function moveRangeToRowsQuery(builder: QueryBuilder, withRange: boolean): QueryBuilder {
+  const { WhereSelector } = builder.constructor as unknown as BuilderClass;
+  // The hooks of the context run for this query again. It gets the conditions
+  // that they added here all the same, as it's a find: a hook that only adds them
+  // to writes doesn't add them there.
+  const rowsQuery = builder
+    .modelClass()
+    .query()
+    .childQueryOf(builder)
+    .copySettingsOf(builder)
+    .copyFrom(builder, WhereSelector);
+  copyJoins(rowsQuery, builder);
+
+  if (withRange) {
+    // With joins, the limit counts the joined rows, like that of a select with
+    // the same joins.
+    rowsQuery.copyFrom(builder, OrderAndRangeSelector);
+    builder.clear(OrderAndRangeSelector);
+  }
+
+  return rowsQuery;
+}
+
+function clearFilters(builder: QueryBuilder): void {
+  const { JoinSelector, WhereSelector } = builder.constructor as unknown as BuilderClass;
+  builder.clear(WhereSelector);
+  builder.clear(JoinSelector);
+}
+
+// Picks the rows of a write before it changes any, if a subquery in its
+// conditions or its values reads the table of the write, and returns whether it
+// does. MySQL only takes such a subquery in a derived table, and reads one that
+// uses the columns of the written row again for each row, when the rows before
+// it have changed already. This deletes a person without children, then the
+// parent whose only child that was, and so on:
+//
+//   delete from persons where not exists (
+//     select * from (select 1 from persons as c where c.parentId = persons.id) as x
+//   )
+//
+// A write with joins does the same when MySQL reads its table before the others.
+function pickRowsOfOwnTable(builder: QueryBuilder, summary: WriteSummary): boolean {
+  const modelClass = builder.modelClass();
+  const tableName = builder.tableName();
+  const update = builder.findOperation(UpdateOperation);
+  const values = update === null ? [] : update.sqlValues();
+  const valuesReadTable = valueReadsTable(values, tableName);
+
+  if (
+    // Without an id, the rows can't be picked.
+    modelClass.getIdColumn() === null ||
+    !(valuesReadTable || conditionsReadTable(builder, tableName)) ||
+    (!valuesReadTable && builder.has((op: Operation) => op.hasConditionsInSubquery))
+  ) {
+    return false;
+  }
+
+  const rowsQuery = moveRangeToRowsQuery(builder, summary.hasRangeOperation);
+  clearFilters(builder);
+
+  if (update !== null && (valuesReadTable || (summary.hasJoinOperation && values.length !== 0))) {
+    // The values are picked with the rows, which the update joins. MySQL has no
+    // order in an update with joins.
+    update.pickedRowsQuery = rowsQuery;
+    builder.clear(OrderSelector);
+  } else {
+    const idProp = modelClass.getIdRelationProperty();
+    rowsQuery.select(idProp.refs(rowsQuery));
+    withWhereScope(builder, () => builder.whereInComposite(idProp.refs(builder), rowsQuery));
+  }
+
+  return true;
 }
 
 // Whether an `onBuild` hook of the context of `builder`, like the one of
@@ -160,9 +229,8 @@ function hasLateralJoin(builder: QueryBuilder, knex: unknown): boolean {
   return !isMySql(knex) && builder.has(/joinLateral$/i);
 }
 
-// Runs after the `onBuild()` hooks of a write with joins, a limit or an offset.
-// Those of the many-to-many writes have moved their joins, order and limit to
-// a subquery already.
+// Runs after the `onBuild()` hooks of a write. Those of the many-to-many writes
+// have moved their conditions, joins, order and limit to a subquery already.
 function filterJoinedWrite(builder: QueryBuilder): void {
   const isUpdate = builder.isUpdate();
 
@@ -171,7 +239,11 @@ function filterJoinedWrite(builder: QueryBuilder): void {
   }
 
   const knex = builder.unsafeKnex();
-  const summary = builder.operationsSummary() as { hasRangeOperation?: boolean };
+  const summary = builder.operationsSummary() as WriteSummary;
+
+  if (rejectsSameTableSubqueries(knex) && pickRowsOfOwnTable(builder, summary)) {
+    return;
+  }
 
   if (summary.hasRangeOperation && rangeNeedsIds(builder, isUpdate, isMySql(knex))) {
     filterJoinedWriteByIds(builder, true);
