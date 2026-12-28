@@ -107,11 +107,11 @@ module.exports = (session) => {
 
     // A table with each of the values three times, and three nulls, in a mixed
     // order: 31 is a prime, and more than the rows.
-    const createItems = async (table, type, values, idType = 'integer') => {
+    const createItems = async (table, type, values) => {
       created.add(table);
       await knex.schema.dropTableIfExists(table);
       await knex.schema.createTable(table, (builder) => {
-        builder.specificType('id', idType).notNullable().primary();
+        builder.integer('id').notNullable().primary();
         builder.specificType('item_value', type);
       });
       const rows = [...values, null].flatMap((value) => [value, value, value]);
