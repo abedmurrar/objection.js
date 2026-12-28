@@ -1,0 +1,560 @@
+const fc = require('fast-check');
+const expect = require('expect.js');
+const { Model } = require('../../../');
+
+// Random queries with `filters({ tenant: 1 })` on the rows of two tenants, whose
+// keys also point at each other's rows. Such a query must give what the same
+// query without the filter gives when the tables only have the rows of tenant 1,
+// and a write must leave the rows of tenant 2 as they are.
+//
+// QUERY_FUZZ_RUNS sets the number of runs (40 by default), and QUERY_FUZZ_SEED
+// the seed. A failure prints the seed and the smallest case.
+const SEED = Number(process.env.QUERY_FUZZ_SEED || 3030);
+const RUNS = Number(process.env.QUERY_FUZZ_RUNS || 40);
+
+const TABLES = { people: 'nfPeople', pets: 'nfPets', movies: 'nfMovies', casts: 'nfCasts' };
+
+const RELATIONS = {
+  people: {
+    parent: { to: 'people', isOne: true },
+    children: { to: 'people' },
+    pets: { to: 'pets' },
+    movies: { to: 'movies', isManyToMany: true },
+  },
+  pets: { owner: { to: 'people', isOne: true } },
+  movies: { actors: { to: 'people', isManyToMany: true } },
+};
+const ROOTS = Object.keys(RELATIONS);
+const relationNames = (table) => Object.keys(RELATIONS[table]);
+
+const id = fc.integer({ min: 1, max: 5 });
+const n = fc.integer({ min: 0, max: 3 });
+const key = fc.option(id, { freq: 4 });
+const tenant = fc.constantFrom(1, 2);
+const rowsOf = (columns) =>
+  fc.uniqueArray(fc.record({ id, tenant, n, ...columns }), {
+    maxLength: 5,
+    selector: (row) => row.id,
+  });
+
+const dataArb = fc.record({
+  people: rowsOf({ parentId: key }),
+  pets: rowsOf({ ownerId: key }),
+  movies: rowsOf({}),
+  casts: fc.uniqueArray(fc.record({ personId: id, movieId: id }), {
+    maxLength: 8,
+    selector: (it) => `${it.personId},${it.movieId}`,
+  }),
+});
+
+// A condition is a list: the first one is a `where`, and the others are joined
+// with `or` or `and`.
+const conditionsArb = (table, depth = 1) =>
+  fc.array(fc.record({ isOr: fc.boolean(), condition: conditionArb(table, depth) }), {
+    maxLength: 2,
+  });
+
+const conditionArb = (table, depth) => {
+  const compare = fc.record({
+    kind: fc.constant('compare'),
+    column: fc.constantFrom('n', 'id'),
+    op: fc.constantFrom('=', '>=', '<', '<>'),
+    value: n,
+  });
+
+  if (depth === 0) {
+    return compare;
+  }
+
+  const ofRelation = fc.constantFrom(...relationNames(table)).chain((relation) =>
+    fc.record({
+      kind: fc.constantFrom('exists', 'notExists', 'count'),
+      relation: fc.constant(relation),
+      min: fc.integer({ min: 0, max: 2 }),
+      where: conditionsArb(RELATIONS[table][relation].to, depth - 1),
+    }),
+  );
+  const inQuery = fc.constantFrom(...ROOTS).chain((from) =>
+    fc.record({
+      kind: fc.constantFrom('in', 'notIn'),
+      from: fc.constant(from),
+      limit: fc.option(fc.integer({ min: 1, max: 2 })),
+      where: conditionsArb(from, depth - 1),
+    }),
+  );
+
+  return fc.oneof(compare, ofRelation, inQuery);
+};
+
+const graphArb = (table, depth) =>
+  fc
+    .uniqueArray(fc.constantFrom(...relationNames(table)), {
+      minLength: depth === 2 ? 1 : 0,
+      maxLength: 2,
+    })
+    .chain((names) =>
+      fc.record(
+        Object.fromEntries(
+          names.map((name) => [
+            name,
+            depth === 1 ? fc.constant({}) : graphArb(RELATIONS[table][name].to, depth - 1),
+          ]),
+        ),
+      ),
+    );
+
+// The owners of a `relatedQuery()`: ids, of rows of both tenants, or a query.
+const ownersArb = (table) =>
+  fc.oneof(
+    fc.record({ ids: fc.uniqueArray(id, { minLength: 1, maxLength: 3 }) }),
+    fc.record({
+      where: conditionsArb(table, 0),
+      limit: fc.option(fc.integer({ min: 1, max: 2 })),
+    }),
+  );
+
+const queryArb = (kinds) =>
+  fc.constantFrom(...ROOTS).chain((table) =>
+    fc.constantFrom(...relationNames(table)).chain((relation) => {
+      const { to } = RELATIONS[table][relation];
+
+      return fc.record({
+        kind: fc.constantFrom(...kinds),
+        table: fc.constant(table),
+        relation: fc.constant(relation),
+        where: conditionsArb(table),
+        relatedWhere: conditionsArb(to),
+        owners: ownersArb(table),
+        graph: graphArb(table, 2),
+        limit: fc.option(fc.integer({ min: 1, max: 2 })),
+        page: fc.integer({ min: 0, max: 1 }),
+        isLeft: fc.boolean(),
+        ids: fc.uniqueArray(id, { minLength: 1, maxLength: 3 }),
+      });
+    }),
+  );
+
+const READS = [
+  'fetched',
+  'joined',
+  'page',
+  'resultSize',
+  'counts',
+  'joinRelated',
+  'related',
+  'fetchGraph',
+];
+const WRITES = [
+  'patch',
+  'delete',
+  'patchJoined',
+  'patchMany',
+  'patchCount',
+  'relatedPatch',
+  'relatedDelete',
+  'unrelate',
+  'relate',
+  'upsertGraph',
+];
+
+module.exports = (session) => {
+  describe('random queries with named filters', () => {
+    const { knex } = session;
+
+    const createModels = (useSqlCache) => {
+      class Base extends Model {
+        static useSqlCache = useSqlCache;
+        static filters = {
+          tenant: (query, value) => query.where(`${query.tableRef()}.tenant`, value),
+        };
+      }
+
+      class Person extends Base {
+        static tableName = TABLES.people;
+        static relationMappings = () => ({
+          parent: {
+            relation: Model.BelongsToOneRelation,
+            modelClass: Person,
+            join: { from: `${TABLES.people}.parentId`, to: `${TABLES.people}.id` },
+          },
+          children: {
+            relation: Model.HasManyRelation,
+            modelClass: Person,
+            join: { from: `${TABLES.people}.id`, to: `${TABLES.people}.parentId` },
+          },
+          pets: {
+            relation: Model.HasManyRelation,
+            modelClass: Pet,
+            join: { from: `${TABLES.people}.id`, to: `${TABLES.pets}.ownerId` },
+          },
+          movies: {
+            relation: Model.ManyToManyRelation,
+            modelClass: Movie,
+            join: {
+              from: `${TABLES.people}.id`,
+              through: { from: `${TABLES.casts}.personId`, to: `${TABLES.casts}.movieId` },
+              to: `${TABLES.movies}.id`,
+            },
+          },
+        });
+      }
+
+      class Pet extends Base {
+        static tableName = TABLES.pets;
+        static relationMappings = () => ({
+          owner: {
+            relation: Model.BelongsToOneRelation,
+            modelClass: Person,
+            join: { from: `${TABLES.pets}.ownerId`, to: `${TABLES.people}.id` },
+          },
+        });
+      }
+
+      class Movie extends Base {
+        static tableName = TABLES.movies;
+        static relationMappings = () => ({
+          actors: {
+            relation: Model.ManyToManyRelation,
+            modelClass: Person,
+            join: {
+              from: `${TABLES.movies}.id`,
+              through: { from: `${TABLES.casts}.movieId`, to: `${TABLES.casts}.personId` },
+              to: `${TABLES.people}.id`,
+            },
+          },
+        });
+      }
+
+      return {
+        people: Person.bindKnex(knex),
+        pets: Pet.bindKnex(knex),
+        movies: Movie.bindKnex(knex),
+      };
+    };
+
+    const drop = async () => {
+      for (const table of Object.values(TABLES)) {
+        await knex.schema.dropTableIfExists(table);
+      }
+    };
+
+    before(async () => {
+      await drop();
+
+      for (const [table, column] of Object.entries({
+        people: 'parentId',
+        pets: 'ownerId',
+        movies: null,
+      })) {
+        await knex.schema.createTable(TABLES[table], (builder) => {
+          builder.integer('id').primary();
+          builder.integer('tenant').notNullable();
+          builder.integer('n');
+
+          if (column !== null) {
+            builder.integer(column);
+          }
+        });
+      }
+
+      await knex.schema.createTable(TABLES.casts, (builder) => {
+        builder.integer('personId');
+        builder.integer('movieId');
+        builder.primary(['personId', 'movieId']);
+      });
+    });
+
+    after(drop);
+
+    const isMine = (row) => row.tenant === 1;
+    const onlyMine = (data) => ({
+      ...data,
+      ...Object.fromEntries(ROOTS.map((table) => [table, data[table].filter(isMine)])),
+    });
+
+    const writeTables = async (data) => {
+      for (const [name, table] of Object.entries(TABLES)) {
+        await knex(table).delete();
+
+        if (data[name].length > 0) {
+          await knex(table).insert(data[name]);
+        }
+      }
+    };
+
+    const readTables = async () => {
+      const data = {};
+
+      for (const [name, table] of Object.entries(TABLES)) {
+        const rows = await knex(table).orderBy(name === 'casts' ? ['personId', 'movieId'] : ['id']);
+        data[name] = rows.map((row) => ({ ...row }));
+      }
+
+      return data;
+    };
+
+    // A condition at the root names the table, as a joined graph has more of
+    // them. In a subquery, a column is one of the innermost table.
+    const addConditions = (models, table, query, conditions, prefix) => {
+      for (const { isOr, condition } of conditions) {
+        const { kind, relation, where, min } = condition;
+        const and = (method) => (isOr ? `or${method[0].toUpperCase()}${method.slice(1)}` : method);
+        const related = () => {
+          const { to } = RELATIONS[table][relation];
+          return addConditions(models, to, models[table].relatedQuery(relation), where, '');
+        };
+
+        if (kind === 'compare') {
+          query[and('where')](`${prefix}${condition.column}`, condition.op, condition.value);
+        } else if (kind === 'exists') {
+          query[and('whereExists')](related());
+        } else if (kind === 'notExists') {
+          query[and('whereNotExists')](related());
+        } else if (kind === 'count') {
+          query[and('where')](related().count(), '>=', min);
+        } else {
+          const subquery = models[condition.from].query().select('id');
+          addConditions(models, condition.from, subquery, where, '');
+
+          if (condition.limit !== null) {
+            subquery.orderBy('id').limit(condition.limit);
+          }
+
+          query[and(kind === 'in' ? 'whereIn' : 'whereNotIn')](`${prefix}id`, subquery);
+        }
+      }
+
+      return query;
+    };
+
+    const createQuery = (models, it, data) => {
+      const { kind, table, relation, limit } = it;
+      const modelClass = models[table];
+      const { to, isOne } = RELATIONS[table][relation];
+      const name = TABLES[table];
+      const root = () => addConditions(models, table, modelClass.query(), it.where, `${name}.`);
+      const joinRelated = (query) => query[it.isLeft ? 'leftJoinRelated' : 'joinRelated'](relation);
+      const related = (hasWhere = true) => {
+        // Only a belongs-to-one relation can be related for several owners.
+        const takesOne = kind === 'relate' && !isOne;
+        const { where } = it.owners;
+        const ids = takesOne ? it.owners.ids?.slice(0, 1) : it.owners.ids;
+        const ownerLimit = takesOne ? 1 : it.owners.limit;
+        const owners = ids ?? addConditions(models, table, modelClass.query(), where, '');
+
+        if (!ids && ownerLimit !== null) {
+          owners.orderBy('id').limit(ownerLimit);
+        }
+
+        const query = modelClass.relatedQuery(relation).for(owners);
+        return hasWhere
+          ? addConditions(models, to, query, it.relatedWhere, `${TABLES[to]}.`)
+          : query;
+      };
+
+      switch (kind) {
+        case 'fetched':
+          return limit === null
+            ? root().withGraphFetched(it.graph)
+            : root().withGraphFetched(it.graph).orderBy('id').limit(limit);
+        case 'joined':
+          return root().withGraphJoined(it.graph);
+        case 'page':
+          return root().orderBy('id').page(it.page, 2);
+        case 'resultSize':
+          return root();
+        case 'counts':
+          return root().select(
+            'id',
+            addConditions(models, to, modelClass.relatedQuery(relation), it.relatedWhere, '')
+              .count()
+              .as('count'),
+            modelClass.relatedQuery(relation).max('n').as('max'),
+          );
+        case 'joinRelated':
+          return joinRelated(root()).select(`${name}.id`, `${relation}.id as relatedId`);
+        case 'related':
+          return related();
+        case 'fetchGraph': {
+          const rows = data[table].filter(isMine);
+          return modelClass.fetchGraph(
+            rows.map((row) => modelClass.fromDatabaseJson({ ...row })),
+            it.graph,
+          );
+        }
+        case 'patch':
+          return limit === null
+            ? root().patch({ n: 9 })
+            : root().patch({ n: 9 }).orderBy('id').limit(limit);
+        case 'delete':
+          return limit === null ? root().delete() : root().delete().orderBy('id').limit(limit);
+        case 'patchJoined':
+          return joinRelated(root()).patch({ n: 9 }).where(`${relation}.n`, '>', 0);
+        case 'patchMany':
+          return modelClass
+            .query()
+            .patchMany(it.ids.map((rowId) => ({ id: rowId, n: 10 + rowId })));
+        case 'patchCount':
+          // MySQL can't read the table of an update in a subquery of its values.
+          return to === table
+            ? null
+            : root().patch({ n: modelClass.relatedQuery(relation).count() });
+        case 'relatedPatch':
+          return related().patch({ n: 9 });
+        case 'relatedDelete':
+          return related().delete();
+        case 'unrelate':
+          return related(false).unrelate();
+        case 'relate':
+          return related(false).relate(isOne ? it.ids[0] : it.ids);
+        case 'upsertGraph': {
+          // Only sees the rows of tenant 1, so the graph only has those.
+          const mine = onlyMine(data);
+          const [person] = mine.people;
+
+          if (person === undefined) {
+            return null;
+          }
+
+          const pick = (rows) => rows.filter((row) => it.ids.includes(row.id));
+          return models.people.query().upsertGraph(
+            {
+              id: person.id,
+              n: 7,
+              pets: [
+                ...pick(mine.pets).map((row) => ({ id: row.id, n: 8 })),
+                { id: 20, tenant: 1, n: 0 },
+              ],
+              movies: pick(mine.movies).map((row) => ({ id: row.id, n: 8 })),
+            },
+            { relate: true, unrelate: ['movies'] },
+          );
+        }
+        default:
+          throw new Error(kind);
+      }
+    };
+
+    // The rows of a result in one order, on every level.
+    const sorted = (value) => {
+      if (Array.isArray(value)) {
+        return value.map(sorted).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+      } else if (value !== null && typeof value === 'object') {
+        return Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((name) => [name, sorted(value[name])]),
+        );
+      }
+
+      // Counts are strings on Postgres.
+      return typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+    };
+
+    const run = async (models, it, data, stored, filters) => {
+      const query = createQuery(models, it, data);
+
+      if (query === null) {
+        return null;
+      }
+
+      await writeTables(stored);
+
+      if (filters) {
+        query.filters(filters);
+      }
+
+      const outcome = await (it.kind === 'resultSize' ? query.resultSize() : query).then(
+        (result) => ({ result: sorted(JSON.parse(JSON.stringify(result))) }),
+        (error) => ({ error: error.message }),
+      );
+      return { ...outcome, tables: await readTables() };
+    };
+
+    for (const useSqlCache of [false, true]) {
+      const models = createModels(useSqlCache);
+      const suffix = useSqlCache ? ', with the SQL cache' : '';
+
+      for (const kind of READS) {
+        it(`${kind}${suffix}`, async () => {
+          await fc.assert(
+            fc.asyncProperty(dataArb, queryArb([kind]), async (data, it) => {
+              const mine = onlyMine(data);
+              const wanted = await run(models, it, mine, mine, null);
+              const found = await run(models, it, data, data, { tenant: 1 });
+
+              expect(wanted.error).to.equal(undefined);
+              expect(found.error).to.equal(undefined);
+              expect(found.result).to.eql(wanted.result);
+            }),
+            { numRuns: RUNS, seed: SEED, endOnFailure: false },
+          );
+        });
+      }
+
+      if (useSqlCache) {
+        continue;
+      }
+
+      for (const kind of WRITES) {
+        it(`${kind}${suffix}`, async () => {
+          await fc.assert(
+            fc.asyncProperty(dataArb, queryArb([kind]), async (data, it) => {
+              const mine = onlyMine(data);
+              const wanted = await run(models, it, mine, mine, null);
+              const found = await run(models, it, data, data, { tenant: 1 });
+
+              if (wanted === null || found === null) {
+                return;
+              }
+
+              // The rows of tenant 2, and the join rows of its related rows.
+              const byId = (rows) => [...rows].sort((a, b) => a.id - b.id);
+              const { to, isManyToMany } =
+                kind === 'upsertGraph' ? RELATIONS.people.movies : RELATIONS[it.table][it.relation];
+              const theirs = new Set(data[to].filter((row) => !isMine(row)).map((row) => row.id));
+              const relatedKey = to === 'movies' ? 'movieId' : 'personId';
+              const theirCasts = (rows) =>
+                rows
+                  .filter((row) => isManyToMany && theirs.has(row[relatedKey]))
+                  .map((row) => `${row.personId},${row.movieId}`)
+                  .sort();
+
+              for (const table of ROOTS) {
+                expect(found.tables[table].filter((row) => !isMine(row))).to.eql(
+                  byId(data[table].filter((row) => !isMine(row))),
+                );
+              }
+
+              if (kind !== 'relate') {
+                expect(theirCasts(found.tables.casts)).to.eql(theirCasts(data.casts));
+              }
+
+              expect(found.error === undefined).to.equal(wanted.error === undefined);
+
+              if (wanted.error !== undefined) {
+                return;
+              }
+
+              // Without the filter, `unrelate()` also takes a key that points at
+              // a row that isn't there.
+              if (kind === 'unrelate') {
+                return;
+              }
+
+              for (const table of ROOTS) {
+                expect(found.tables[table].filter(isMine)).to.eql(wanted.tables[table]);
+              }
+
+              if (kind !== 'upsertGraph') {
+                expect(found.result).to.eql(wanted.result);
+                expect(found.tables.casts).to.eql(wanted.tables.casts);
+              }
+            }),
+            { numRuns: RUNS, seed: SEED, endOnFailure: false },
+          );
+        });
+      }
+    }
+  });
+};
