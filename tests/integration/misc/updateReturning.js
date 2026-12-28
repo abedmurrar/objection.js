@@ -188,16 +188,21 @@ module.exports = (session) => {
     });
 
     it('a condition that reads the updated column sees the rows before the update', async () => {
+      // Of those after an Ada, there's only Sam. Row by row, Nina would come
+      // after an Ada too, once Sam is one.
       const people = await Person.query(knex)
         .patch({ name: 'Ada' })
-        .whereNotExists(
+        .whereExists(
           Person.query(knex).alias('p').where('p.name', 'Ada').whereRaw('p.id = ur_person.id - 1'),
         )
-        .whereNot('id', 1)
         .returning('*');
 
-      // Sam comes after Ada, and Nina after Sam.
-      expect(names(people)).to.eql([[3, 'Ada']]);
+      expect(names(people)).to.eql([[2, 'Ada']]);
+      expect(names(await knex('ur_person'))).to.eql([
+        [1, 'Ada'],
+        [2, 'Ada'],
+        [3, 'Nina'],
+      ]);
     });
 
     it('a value that reads the updated table is right', async () => {
