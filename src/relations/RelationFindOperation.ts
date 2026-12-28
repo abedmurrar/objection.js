@@ -2,6 +2,7 @@ import { FindOperation } from '../queryBuilder/operations/FindOperation';
 import { RangeOperation } from '../queryBuilder/operations/RangeOperation';
 import { asArray } from '../utils/objectUtils';
 import { deprecate } from '../utils/deprecate';
+import { after } from '../utils/promiseUtils';
 import { propKey, valueKey } from '../model/modelValues';
 import { createModelsFromDatabaseRowsWithout } from '../model/modelDatabaseRows';
 import { HookBits } from '../queryBuilder/operations/QueryBuilderOperation';
@@ -200,22 +201,17 @@ class RelationFindOperation extends FindOperation {
   }
 
   // `related` is the array of the found models. It becomes a single model
-  // (or undefined) for one-to-one relations.
+  // (or undefined) for one-to-one relations, after the hooks: a static
+  // `afterFind()` gets an array, and can return a filtered one.
   onAfter3(builder: RelationQueryBuilder, related: any) {
-    const isOneToOne = this.relation.isOneToOne();
     const intOpt = builder.internalOptions();
 
     if (!intOpt.keepImplicitJoinProps) {
       this.omitImplicitJoinProps(related);
     }
 
-    // A context `runAfter()` can have returned anything, so `related` isn't
-    // always an array here.
-    if (!this.alwaysReturnArray && isOneToOne && Array.isArray(related) && related.length <= 1) {
-      related = related[0] || undefined;
-    }
-
-    return super.onAfter3(builder, related);
+    const result = super.onAfter3(builder, related);
+    return this.alwaysReturnArray || !this.relation.isOneToOne() ? result : after(result, asOne);
   }
 
   // Creates the found models from their rows here, without the join columns
@@ -385,6 +381,12 @@ class RelationFindOperation extends FindOperation {
 
     return clone;
   }
+}
+
+// The model of a one-to-one relation. A hook can have returned anything, and
+// several owners can have several models.
+function asOne(related: unknown): unknown {
+  return Array.isArray(related) && related.length <= 1 ? related[0] || undefined : related;
 }
 
 // The key of the owner of a row by its join columns `cols`, like
