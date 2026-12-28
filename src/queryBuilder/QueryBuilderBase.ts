@@ -21,6 +21,7 @@ import { checkSignal } from './abortSignal';
 import { checkSqlTags, mergeSqlTags } from './sqlTags';
 import { expression } from './expressions';
 import { MergeOperation } from './operations/MergeOperation';
+import { OnConflictOperation } from './operations/OnConflictOperation';
 import { SelectOperation } from './operations/select/SelectOperation';
 import { ReturningOperation } from './operations/ReturningOperation';
 import { WhereCompositeOperation } from './operations/WhereCompositeOperation';
@@ -1002,7 +1003,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
       );
     }
 
-    return this.addOperation(new KnexOperation('onConflict'), args);
+    return this.addOperation(new OnConflictOperation('onConflict'), args);
   }
 
   ignore(...args: unknown[]): this {

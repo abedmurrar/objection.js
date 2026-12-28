@@ -41,7 +41,7 @@ const FINDS = {
   'other schema': (q) => q.withSchema('s2'),
   joinRelated: (q) => q.joinRelated('pets'),
   'joinRelated(parent)': (q) => q.joinRelated('parent as p'),
-  'leftJoinRelated(nested)': (q) => q.leftJoinRelated('[movies, parent.pets]'),
+  'leftJoinRelated(nested)': (q) => q.leftJoinRelated('[friends, parent.pets]'),
   innerJoin: (q) => q.innerJoin('pets', 'pets.ownerId', 'people.id'),
   groupBy: (q) => q.groupBy('n'),
   having: (q) => q.having('n', '>', 0),
@@ -66,14 +66,14 @@ const FINDS = {
   modifiers: (q) => q.modifiers({ small: (it) => it.where('n', '<', 1) }),
   'other modifiers': (q) => q.modifiers({ big: (it) => it.where('n', '>', 100) }),
   withGraphFetched: (q) => q.withGraphFetched('pets'),
-  'withGraphFetched(nested)': (q) => q.withGraphFetched('parent(small).[pets, movies]'),
+  'withGraphFetched(nested)': (q) => q.withGraphFetched('parent(small).[pets, friends]'),
   withGraphJoined: (q) => q.withGraphJoined('pets'),
-  'withGraphJoined(nested)': (q) => q.withGraphJoined('parent.movies', { minimize: true }),
-  'withGraphJoined(options)': (q) => q.withGraphJoined('movies', { joinOperation: 'innerJoin' }),
+  'withGraphJoined(nested)': (q) => q.withGraphJoined('parent.friends', { minimize: true }),
+  'withGraphJoined(options)': (q) => q.withGraphJoined('friends', { joinOperation: 'innerJoin' }),
   modifyGraph: (q) => q.modifyGraph('pets', (it) => it.where('n', 6)),
   'modifyGraph(name)': (q) => q.modifyGraph('pets', 'small'),
   allowGraph: (q) => q.allowGraph('[pets, parent.pets]'),
-  'other allowGraph': (q) => q.allowGraph('movies'),
+  'other allowGraph': (q) => q.allowGraph('friends'),
   context: (q) => q.context({ a: 1 }),
   'other context': (q) => q.context({ b: { c: 2 } }),
   onBuild: (q) => q.onBuild((it) => it.where('n', 7)),
@@ -103,16 +103,16 @@ const WRITES = {
   unrelate: (q) => q.unrelate(),
 };
 // They are part of an insert, or of a query of a relation.
-const NOT_ALONE = ['merge', 'merge(columns)', 'ignore', 'relate', 'unrelate'];
+const NOT_ALONE = ['onConflict', 'merge', 'merge(columns)', 'ignore', 'relate', 'unrelate'];
 
 const METHODS = { ...FINDS, ...WRITES };
 
 const STARTS = {
   query: ({ Person }) => Person.query(),
   'relatedQuery(children)': ({ Person }) => Person.relatedQuery('children').for([1, 2]),
-  'relatedQuery(movies)': ({ Person }) => Person.relatedQuery('movies').for(1),
+  'relatedQuery(friends)': ({ Person }) => Person.relatedQuery('friends').for(1),
   '$query()': ({ Person }) => Person.fromJson({ id: 1, n: 1 }).$query(),
-  '$relatedQuery(movies)': ({ Person }) => Person.fromJson({ id: 1 }).$relatedQuery('movies'),
+  '$relatedQuery(friends)': ({ Person }) => Person.fromJson({ id: 1 }).$relatedQuery('friends'),
 };
 
 function defineModels(knex) {
@@ -123,10 +123,6 @@ function defineModels(knex) {
 
   class Pet extends Base {
     static tableName = 'pets';
-  }
-
-  class Movie extends Base {
-    static tableName = 'movies';
   }
 
   class Person extends Base {
@@ -147,13 +143,13 @@ function defineModels(knex) {
         modelClass: Pet,
         join: { from: 'people.id', to: 'pets.ownerId' },
       },
-      movies: {
+      friends: {
         relation: Model.ManyToManyRelation,
-        modelClass: Movie,
+        modelClass: Person,
         join: {
           from: 'people.id',
-          through: { from: 'casts.personId', to: 'casts.movieId', extra: ['role'] },
-          to: 'movies.id',
+          through: { from: 'friends.personId', to: 'friends.friendId', extra: ['since'] },
+          to: 'people.id',
         },
       },
     });
@@ -171,21 +167,26 @@ const messageOf = (get) => {
 };
 
 // What there is to see of a query, without changing it.
-const stateOf = (query) => ({
+const PARTS = {
   // `toKnexQuery()` calls the hooks of the query, so it gets a clone. Two of them,
   // as the first one must not change the query either.
-  sql: messageOf(() => query.clone().toKnexQuery().toSQL().toNative()),
-  sqlAgain: messageOf(() => query.clone().toKnexQuery().toSQL().toNative()),
-  graph: messageOf(() => query.graphExpressionObject()),
-  context: { ...query.context() },
-  isFind: query.isFind(),
-  hasWheres: query.hasWheres(),
-  hasSelects: query.hasSelects(),
-  hasWithGraph: query.hasWithGraph(),
-  has: Object.keys(METHODS).filter((name) => query.has(name)),
-  tableRef: query.tableRefFor(query.modelClass()),
-  tableName: query.tableNameFor(query.modelClass()),
-});
+  sql: (query) => query.clone().toKnexQuery().toSQL().toNative(),
+  sqlAgain: (query) => query.clone().toKnexQuery().toSQL().toNative(),
+  graph: (query) => query.graphExpressionObject(),
+  context: (query) => ({ ...query.context() }),
+  isFind: (query) => query.isFind(),
+  hasWheres: (query) => query.hasWheres(),
+  hasSelects: (query) => query.hasSelects(),
+  hasWithGraph: (query) => query.hasWithGraph(),
+  has: (query) => Object.keys(METHODS).filter((name) => query.has(name)),
+  tableRef: (query) => query.tableRefFor(query.modelClass()),
+  tableName: (query) => query.tableNameFor(query.modelClass()),
+};
+
+const stateOf = (query) =>
+  Object.fromEntries(
+    Object.entries(PARTS).map(([name, read]) => [name, messageOf(() => read(query))]),
+  );
 
 describe('random clones of a query', function () {
   this.timeout(300000);
@@ -216,7 +217,11 @@ describe('random clones of a query', function () {
           const query = models.Person.query();
 
           expect(call(query, [name])).to.equal(null);
-          expect(stateOf(query).sql).to.have.property('sql');
+
+          // SQLite has no locks.
+          if (client !== 'sqlite3' || name !== 'skipLocked') {
+            expect(stateOf(query).sql).to.have.property('sql');
+          }
         });
       }
 
