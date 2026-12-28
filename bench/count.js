@@ -9,9 +9,10 @@
 //
 // With `--max-change`, it exits with 1 when a scenario executes more than that
 // many percent more instructions than in the baseline. A scenario over the
-// limit is measured twice more, and only fails if the median of the three is
-// still over it: when the garbage collector runs moves single counts of
-// scenarios that allocate a lot by up to about 1%.
+// limit is measured again with ten times the target, and that count decides:
+// when V8 compiled a function in the measured iterations of one checkout, and in
+// the warmup of the other, that is a tenth of the difference then, and the work
+// that each operation does counts as much as before.
 //
 // `--counter valgrind` counts with valgrind's cachegrind instead of perf, for
 // machines without hardware counters, like GitHub's runners. Counts of the
@@ -136,11 +137,11 @@ function count(testCase, lib, warmup, iterations) {
   });
 }
 
-// The iterations for about `opt.target` instructions, from a short run.
-async function iterationsFor(testCase, lib) {
+// The iterations for about `target` instructions, from a short run.
+async function iterationsFor(testCase, lib, target) {
   const estimate =
     ((await count(testCase, lib, 100, 200)) - (await count(testCase, lib, 100, 0))) / 200;
-  return Math.min(20000, Math.max(300, Math.round(opt.target / Math.max(estimate, 1))));
+  return Math.min(20000, Math.max(300, Math.round(target / Math.max(estimate, 1))));
 }
 
 async function perOp(testCase, lib, iterations) {
@@ -191,10 +192,10 @@ async function withCheckout(slot, side, fn) {
   }
 }
 
-async function measure(testCase, slot) {
+async function measure(testCase, slot, target) {
   // The same number of iterations for both, so that they do the same work.
   const [iterations, before] = await withCheckout(slot, 'baseline', async (lib) => {
-    const iterations = await iterationsFor(testCase, lib);
+    const iterations = await iterationsFor(testCase, lib, target);
     return [iterations, await perOp(testCase, lib, iterations)];
   });
   const after = await withCheckout(slot, 'lib', (lib) => perOp(testCase, lib, iterations));
@@ -229,16 +230,17 @@ async function main() {
   const slots = Array.from({ length: Math.max(1, opt.jobs) }, (_, i) =>
     createSlot(path.join(dir, String(i))),
   );
-  const results = await mapInSlots(cases, slots, measure);
+  const results = await mapInSlots(cases, slots, (testCase, slot) =>
+    measure(testCase, slot, opt.target),
+  );
 
   if (opt.maxChange !== '') {
     const overLimit = results.filter((result) => changeOf(result) > Number(opt.maxChange));
 
     await mapInSlots(overLimit, slots, async (result, slot) => {
-      console.error(`${result.name}: over the limit, measuring twice more`);
-      const more = [await measure(result.testCase, slot), await measure(result.testCase, slot)];
-      result.before = median([result.before, ...more.map((it) => it.before)]);
-      result.after = median([result.after, ...more.map((it) => it.after)]);
+      const change = `+${changeOf(result).toFixed(1)}%`;
+      console.error(`${result.name}: ${change} is over the limit, measuring for longer`);
+      Object.assign(result, await measure(result.testCase, slot, opt.target * 10));
     });
   }
 
