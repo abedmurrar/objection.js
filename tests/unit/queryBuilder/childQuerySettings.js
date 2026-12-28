@@ -19,7 +19,6 @@ describe('settings of the queries that a query starts', () => {
     'timeout()': (query) => query.timeout(200),
     'transacting()': (query, { other }) => query.transacting(other),
     'knex()': (query, { other }) => query.knex(other),
-    'signal()': (query) => query.signal(new AbortController().signal),
   };
 
   for (const client of ['mysql2', 'pg', 'sqlite3']) {
@@ -122,6 +121,62 @@ describe('settings of the queries that a query starts', () => {
           });
         }
       }
+
+      it('should keep what only the running query reads', () => {
+        const parent = start();
+        const child = Toy.query().childQueryOf(parent);
+        const { signal } = new AbortController();
+
+        child.signal(signal).usePrimary().debug();
+        expect(child.internalContext()).to.have.property('signal', signal);
+        expect(child.internalContext()).to.have.property('primary', true);
+        expect(child.internalOptions()).to.have.property('debug', true);
+        expect(parent.internalContext().signal).to.not.equal(signal);
+        expect(parent.internalContext().primary).to.not.equal(true);
+        expect(parent.internalOptions()).to.have.property('debug', false);
+        expect(parent.internalContext().onBuild).to.eql([]);
+      });
+
+      it('should share the object of the context', async () => {
+        const { result } = await queriesOf(() =>
+          Person.query(knex)
+            .context({ tenant: 1 })
+            .runBefore((_, builder) => {
+              builder.context().tenant = 3;
+            })
+            .withGraphFetched('[toys, kids.toys]'),
+        );
+
+        expect(result[0].tenant).to.equal(3);
+        expect(result[0].toys[0].tenant).to.equal(3);
+        expect(result[0].kids[0].toys[0].tenant).to.equal(3);
+      });
+
+      it('should give the hooks the connection of their query', async () => {
+        const seen = [];
+        const names = new Map([
+          [knex, 'own'],
+          [other, 'other'],
+        ]);
+
+        class Hooked extends Toy {
+          static afterFind({ context }) {
+            seen.push(names.get(context.transaction));
+          }
+        }
+
+        const query = Hooked.query(knex).context({ tenant: 1 });
+        await queriesOf(() => query.clone().transacting(other));
+        await queriesOf(() => query);
+        await queriesOf(() =>
+          start().runAfter(async (_, builder) => {
+            await Hooked.query().childQueryOf(builder).transacting(other);
+            return Hooked.query().childQueryOf(builder);
+          }),
+        );
+
+        expect(seen).to.eql(['other', 'own', 'other', 'own']);
+      });
 
       it('should use the last schema', async () => {
         const last = await queriesOf(() => start().withSchema('s2').withGraphFetched('toys'));

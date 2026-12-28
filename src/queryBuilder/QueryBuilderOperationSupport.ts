@@ -87,6 +87,9 @@ class QueryBuilderOperationSupport {
   declare _operationsVersion: number;
   declare _operationsSummary: OperationsSummary | null;
   declare _context: QueryBuilderContextBase;
+  // Whether `_context` is the one of the query that started this query, see
+  // `ownContext()`.
+  declare _sharesContext: boolean;
   declare _parentQuery: QueryBuilderOperationSupport | null;
   declare _isPartialQuery: boolean;
   // The read replica that `execute()` chose for this query, see `replicas.ts`.
@@ -113,6 +116,7 @@ class QueryBuilderOperationSupport {
     self._operationsVersion = 0;
     self._operationsSummary = null;
     self._context = skipContext ? null! : new this.QueryBuilderContext(self);
+    self._sharesContext = false;
     self._parentQuery = null;
     self._isPartialQuery = false;
     self._replicaKnex = null;
@@ -155,18 +159,17 @@ class QueryBuilderOperationSupport {
   context(): QueryBuilderUserContext;
   context(obj: object): this;
   context(obj?: object): QueryBuilderUserContext | this {
-    const ctx = this._context;
-
     if (arguments.length === 0) {
-      return ctx.userContext;
+      return this._context.userContext;
     } else {
+      const ctx = this.ownContext();
       ctx.userContext = ctx.userContext.newMerge(this, obj!);
       return this;
     }
   }
 
   clearContext(): this {
-    const ctx = this._context;
+    const ctx = this.ownContext();
     ctx.userContext = new (
       this.constructor as typeof QueryBuilderOperationSupport
     ).QueryBuilderUserContext(this);
@@ -180,8 +183,22 @@ class QueryBuilderOperationSupport {
       return this._context;
     } else {
       this._context = ctx!;
+      this._sharesContext = false;
       return this;
     }
+  }
+
+  // The internal context, for changing it. The queries that a query starts share
+  // its context, so a query of a relation whose modifier called `withSchema()` or
+  // `alias()` changed the queries of the other relations too. This gives it a
+  // copy first.
+  ownContext(): this['_context'] {
+    if (this._sharesContext) {
+      this._context = this._context.clone();
+      this._sharesContext = false;
+    }
+
+    return this._context;
   }
 
   internalOptions(): this['_context']['options'];
@@ -192,8 +209,7 @@ class QueryBuilderOperationSupport {
     if (arguments.length === 0) {
       return this._context.options;
     } else {
-      const oldOpt = this._context.options;
-      this._context.options = Object.assign(oldOpt, opt);
+      Object.assign(this.ownContext().options, opt);
       return this;
     }
   }
@@ -218,12 +234,11 @@ class QueryBuilderOperationSupport {
   tableNameFor(modelClassOrTableName: TableSource, newTableName?: string): string | this;
   tableNameFor(modelClassOrTableName: TableSource, newTableName?: string): string | this {
     const tableName = getTableName(modelClassOrTableName);
-    const ctx = this.internalContext();
-    const tableMap = ctx.tableMap;
+    const { tableMap } = this.internalContext();
 
     if (isString(newTableName)) {
       // A copy, as the clones of the query share the map.
-      ctx.tableMap = new Map(tableMap).set(tableName, newTableName!);
+      this.ownContext().tableMap = new Map(tableMap).set(tableName, newTableName!);
       return this;
     } else {
       return (tableMap && tableMap.get(tableName)) || tableName;
@@ -235,11 +250,10 @@ class QueryBuilderOperationSupport {
   aliasFor(modelClassOrTableName: TableSource, alias?: string): string | null | this;
   aliasFor(modelClassOrTableName: TableSource, alias?: string): string | null | this {
     const tableName = getTableName(modelClassOrTableName);
-    const ctx = this.internalContext();
-    const aliasMap = ctx.aliasMap;
+    const { aliasMap } = this.internalContext();
 
     if (isString(alias)) {
-      ctx.aliasMap = new Map(aliasMap).set(tableName, alias!);
+      this.ownContext().aliasMap = new Map(aliasMap).set(tableName, alias!);
       return this;
     } else {
       return (aliasMap && aliasMap.get(tableName)) || null;
@@ -255,29 +269,33 @@ class QueryBuilderOperationSupport {
     { fork, isInternalQuery }: { fork?: boolean; isInternalQuery?: boolean } = {},
   ): this {
     if (query) {
-      const currentCtx = this.context();
-      let ctx = query.internalContext();
+      const { userContext, knexSettings } = this.internalContext();
+
+      this._parentQuery = query;
+      this.internalContext(query.internalContext());
+      this._sharesContext = true;
 
       if (fork) {
-        ctx = ctx.clone();
+        this.ownContext();
       }
 
       if (isInternalQuery) {
-        ctx.options.isInternalQuery = true;
+        this.internalOptions({ isInternalQuery: true });
       }
 
       // The settings of this query reach the queries it starts too.
-      if (this.internalContext().knexSettings) {
-        ctx.knexSettings = true;
+      if (knexSettings) {
+        this.ownContext().knexSettings = true;
       }
 
-      this._parentQuery = query;
-      this.internalContext(ctx);
-      this.context(currentCtx);
-
-      // Use the parent's knex if there was no knex in `ctx`.
+      // Use the parent's knex if there was no knex in its context.
       if (this.unsafeKnex() === null) {
         this.knex(query.unsafeKnex());
+      }
+
+      // The user context of the parent has the connection of the parent.
+      if (Object.keys(userContext).length !== 0 || this.unsafeKnex() !== query.unsafeKnex()) {
+        this.context(userContext);
       }
     }
 
@@ -322,7 +340,15 @@ class QueryBuilderOperationSupport {
 
       return knex;
     } else {
-      this._context.knex = args[0];
+      const ctx = this.ownContext();
+      ctx.knex = args[0];
+
+      // The context of a clone, or of a query that another one started, has the
+      // connection of that query as its `transaction`.
+      if (!ctx.userContext.isOf(this)) {
+        ctx.userContext = ctx.userContext.newMerge(this, {});
+      }
+
       return this;
     }
   }

@@ -23,6 +23,10 @@ class QueryBuilderUserContext {
     return this[SYMBOL_BUILDER].knex();
   }
 
+  isOf(builder: UserContextBuilder): boolean {
+    return this[SYMBOL_BUILDER] === builder;
+  }
+
   newFromObject(builder: UserContextBuilder, obj: object): this {
     const ctx = new (this.constructor as new (builder: UserContextBuilder) => this)(builder);
     Object.assign(ctx, obj);

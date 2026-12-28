@@ -1090,12 +1090,16 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   withSchema(schema: string): this {
-    this.internalOptions().schema = schema;
-    this.internalContext().onBuild.push((builder) => {
+    const { options, onBuild } = this.ownContext();
+    options.schema = schema;
+    onBuild.push((builder) => {
       if (!builder.has(/withSchema/)) {
         // Need to push this operation to the front because knex doesn't use the
-        // schema for operations called before `withSchema`.
-        builder.addOperationToFront(new KnexOperation('withSchema'), [schema]);
+        // schema for operations called before `withSchema`. The first hook adds
+        // the last schema.
+        builder.addOperationToFront(new KnexOperation('withSchema'), [
+          builder.internalOptions().schema,
+        ]);
       }
     });
 
@@ -1105,12 +1109,12 @@ class QueryBuilder extends QueryBuilderBase {
   // Like knex's `debug(enabled)`: `debug(false)` turns it off again. It reaches
   // the queries that the query starts, which share its internal options.
   debug /* istanbul ignore next */(enabled: unknown = true): this {
-    const options = this.internalOptions();
+    const { options, onBuild } = this.ownContext();
     const wasEnabled = options.debug;
     options.debug = !!enabled;
 
     if (options.debug && !wasEnabled) {
-      this.internalContext().onBuild.push((builder) => {
+      onBuild.push((builder) => {
         if (builder.internalOptions().debug) {
           builder.addOperation(new KnexOperation('debug'), []);
         }
