@@ -407,6 +407,31 @@ module.exports = (session) => {
         expect(rows.map(({ data }) => data?.best ?? null)).to.eql([null, 1, 2, 2, 3, null]);
       });
 
+      it('should set a value with patchAndFetchById() and patchAndFetch()', async () => {
+        const patch = () => ({ n: Person.relatedQuery('children').max('n') });
+
+        expect((await Person.query().patchAndFetchById(3, patch())).n).to.equal(2);
+        expect((await Person.query().updateAndFetchById(2, patch())).n).to.equal(1);
+        expect(
+          (await Person.relatedQuery('friends').for(1).patchAndFetchById(11, patch())).n,
+        ).to.equal(2);
+
+        const person = await Person.query().findById(12);
+        expect((await person.$query().patchAndFetch(patch())).n).to.equal(3);
+
+        const filtered = Person.query()
+          .patchAndFetchById(1, { n: 9 })
+          .whereNotExists(Person.relatedQuery('children'));
+        expect((await filtered).n).to.equal(9);
+        expect((await people()).map(({ n }) => n)).to.eql([9, 1, 2, 2, 3, 3]);
+      });
+
+      it('should set a value of a joined table with patchAndFetchById()', async () => {
+        const query = Person.query().patchAndFetchById(1, { n: ref('tags.m') });
+        expect((await query.joinRelated('tags')).n).to.equal(100);
+        expect((await people()).map(({ n }) => n)).to.eql([100, 2, 3, 1, 2, 3]);
+      });
+
       it('should set a value through $query() and a relation', async () => {
         const person = await Person.query().findById(3);
         await person.$query().patch({ n: Person.relatedQuery('children').max('n') });
