@@ -3,6 +3,9 @@ import { canFetchWithReturning } from './fetchWithReturning';
 import { DelegateOperation } from './DelegateOperation';
 import { FindByIdOperation } from './FindByIdOperation';
 import { UpdateOperation } from './UpdateOperation';
+import { isQueryProp } from '../../model/modelQueryProps';
+import { asArray } from '../../utils/objectUtils';
+import type { Relation } from '../../relations/Relation';
 import type { QueryBuilderOperation } from './QueryBuilderOperation';
 import type { Model, OperationOptions, QueryBuilder } from './types';
 
@@ -38,6 +41,11 @@ class UpdateAndFetchOperation extends DelegateOperation {
     return this.delegate.model;
   }
 
+  // The relation whose rows the query updates, if any.
+  get relation(): Relation | undefined {
+    return (this.delegate as { relation?: Relation }).relation;
+  }
+
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
     this.id = args[0];
     return this.delegate.onAdd(builder, args.slice(1));
@@ -68,9 +76,13 @@ class UpdateAndFetchOperation extends DelegateOperation {
     // The update finds out here whether it has nothing to update.
     const ret = super.onBefore3(builder, result);
 
-    // The selects of the query would need their own `returning`.
+    // The selects of the query would need their own `returning`, and the extras of
+    // a many-to-many relation are in the join table.
     this.returnsRow =
-      this.selects === null && !this.delegate.hasNothingToUpdate && canFetchWithReturning(builder);
+      this.selects === null &&
+      !this.delegate.hasNothingToUpdate &&
+      !this.relation?.joinTableExtras.length &&
+      canFetchWithReturning(builder);
 
     return ret;
   }
@@ -108,22 +120,15 @@ class UpdateAndFetchOperation extends DelegateOperation {
     // query was resolved with, the 0 of the empty patch, and its `runAfter()`.
     // Otherwise the model has the values of the patch too, merged with the
     // fetched row.
-    const selects = this.selects;
-    const fetchQuery: QueryBuilder = hasNothingToUpdate
-      ? builder.toFindQuery().clear('runAfter').clearResolve().clearWithGraphFetched().first()
-      : builder
-          .emptyInstance()
-          .childQueryOf(builder)
-          .modify((builder) => {
-            if (selects) {
-              builder.copyFrom(selects, builder.constructor.SelectSelector);
-            }
-
-            if (!this.skipIdWhere) {
-              builder.findById(this.id);
-            }
-          });
-    const fetched = await fetchQuery.castTo(builder.resultModelClass());
+    const fetched = hasNothingToUpdate
+      ? await builder
+          .toFindQuery()
+          .clear('runAfter')
+          .clearResolve()
+          .clearWithGraphFetched()
+          .first()
+          .castTo(builder.resultModelClass())
+      : await this.fetchUpdatedRow(builder);
 
     if (fetched) {
       this.model.$set(fetched);
@@ -132,6 +137,58 @@ class UpdateAndFetchOperation extends DelegateOperation {
 
     await super.onAfter2(builder, numUpdated);
     return fetched ? this.model : undefined;
+  }
+
+  // Reads the row where the update left it: the patch may have changed its id, or
+  // have moved it out of the relation.
+  async fetchUpdatedRow(builder: QueryBuilder): Promise<unknown> {
+    const { selects, relation } = this;
+    const id = this.idAfterUpdate(builder);
+
+    const fetch = (query: QueryBuilder, findsById: boolean): QueryBuilder => {
+      query.childQueryOf(builder);
+
+      if (selects) {
+        query.copyFrom(selects, builder.constructor.SelectSelector);
+      }
+
+      if (findsById) {
+        query.findById(id);
+      }
+
+      return query.castTo(builder.resultModelClass());
+    };
+
+    // The find query of an instance finds the row by the id of the instance.
+    if (!this.skipIdWhere || id === this.id) {
+      const fetched = await fetch(builder.emptyInstance(), !this.skipIdWhere);
+
+      // The selects of a relation with a join table can have its columns.
+      if (fetched || !relation || (selects && relation.joinTable)) {
+        return fetched;
+      }
+    }
+
+    return fetch(builder.constructor.forClass(builder.modelClass()), true);
+  }
+
+  // `this.id` if the patch doesn't change it. A value like `raw('id + 1')` can't
+  // be read back by.
+  idAfterUpdate(builder: QueryBuilder): unknown {
+    const ids = asArray(this.id);
+    const newIds = builder
+      .modelClass()
+      .getIdPropertyArray()
+      .map((prop, i) => {
+        const value = this.model[prop] as unknown;
+        return value == null || isQueryProp(value) ? ids[i] : value;
+      });
+
+    if (newIds.every((it, i) => it === ids[i])) {
+      return this.id;
+    }
+
+    return newIds.length === 1 ? newIds[0] : newIds;
   }
 
   async mergeReturnedRow(builder: QueryBuilder, rows: Model[]): Promise<unknown> {

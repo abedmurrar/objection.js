@@ -346,6 +346,8 @@ Just like [patch](/api/query-builder/mutate-methods.html#patch) for a single ite
 
 On PostgreSQL, the update reads the row back itself, with `returning *`, so there's no second query. The find query after the update stays when the query has a `select()`, and in the cases listed in [insertAndFetch()](#insertandfetch). The same goes for `patchAndFetch()`, `updateAndFetchById()` and `updateAndFetch()`.
 
+It resolves to `undefined` when no row matches the query, so nothing was updated. A patch can change the id of the row, or move it out of the relation, like `person.$relatedQuery('mentees').patchAndFetchById(5, { mentorId: 7 })`: the query still resolves to the updated row, since 5.20.0 on every database. Only a new id that the database computes, like `raw('id + 1')`, can't be read back, except on PostgreSQL.
+
 With an empty patch, like `patchAndFetchById(1, {})`, nothing is written, and the unchanged model is returned if a row matches the query, or `undefined` if none does.
 
 ##### Arguments

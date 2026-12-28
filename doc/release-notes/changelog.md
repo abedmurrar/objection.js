@@ -15,6 +15,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - MySQL: a `delete()` can have an alias and a join, like `Person.query().alias('p').delete().joinRelated('pets')`. It failed with a syntax error
 - Postgres: a `patch()` with a join takes a subquery as a value, like `Person.query().patch({ score: Person.relatedQuery('children').max('score') }).joinRelated('pets')`. It failed with a syntax error
 - **MySQL: a value of an `insert()` of one row can be a subquery of its own table**, like `Person.query().insert({ name, score: Person.query().max('score') })`. MySQL rejected it with "You can't specify target table 'people' for update in FROM clause". See [Writes that read their own table](/fork/mysql.md#writes-that-read-their-own-table)
+- **`patchAndFetchById()`, `patchAndFetch()`, `updateAndFetchById()` and `updateAndFetch()` resolve to the updated row when the update changes its id or moves it out of the relation.** `Tag.query().patchAndFetchById('sci-fi', { slug: 'science-fiction' })` and `ann.$relatedQuery('children').patchAndFetchById(2, { parentId: 7 })` updated the row and resolved to `undefined`, which means that there is no such row. PostgreSQL returned it, except with a `select()` or a find hook
+- PostgreSQL: `patchAndFetchById()` and `updateAndFetchById()` of a many-to-many relation return the extra columns of the join table, as on the other databases. They were missing, except those in the patch
 
 ## 5.19.6 (2026-12-28)
 
