@@ -222,7 +222,7 @@ Tests 33, in the same file, run the same finds and deletes with the soft delete 
 
 Tests 34, a model with the soft delete and the optimistic locking plugin, is in `tests/integration/misc/bothPlugins.js`. It checks the versions of soft deletes and restores, with the plugins in both orders. It found no bug.
 
-Tests 35 run tests 16, 17 and 27 also on tables whose keys have two columns with other names than the properties (`testUtils/keyLayouts.js`), with halves of keys and with `0` in them. They found fix 83 in their first run, and a test written for it fix 84.
+Tests 35 run tests 16, 17, 22 and 27 also on tables whose keys have two columns with other names than the properties (`testUtils/keyLayouts.js`), with halves of keys and with `0` in them. They found fix 83 in their first run, and a test written for it fix 84.
 
 Planned:
 
