@@ -236,19 +236,23 @@ describe('random clones of a query', function () {
             fc.boolean(),
             (start, before, after, cloneGoesOn) => {
               const query = STARTS[start](models);
-              const same = STARTS[start](models);
 
               if (call(query, before) !== null) {
                 return;
               }
 
+              // Not looked at before it goes on: a query that was built could
+              // miss what comes later, as its clones did.
+              const same = STARTS[start](models);
+              const sameBefore = STARTS[start](models);
               call(same, before);
+              call(sameBefore, before);
 
               const clone = query.clone();
               const [other, stays] = cloneGoesOn ? [clone, query] : [query, clone];
               const state = stateOf(stays);
 
-              expect({ equal: stateOf(clone) }).to.eql({ equal: stateOf(same) });
+              expect({ equal: stateOf(clone) }).to.eql({ equal: stateOf(sameBefore) });
               expect(call(other, after)).to.eql(call(same, after));
               expect({ stays: stateOf(stays) }).to.eql({ stays: state });
               expect({ goesOn: stateOf(other) }).to.eql({ goesOn: stateOf(same) });
