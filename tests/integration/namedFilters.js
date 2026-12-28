@@ -657,6 +657,111 @@ module.exports = (session) => {
         });
       }
 
+      // The graph finds the rows of all tenants, and may only change the join
+      // rows of the people of acme.
+      describe('join rows of upsertGraph()', () => {
+        const kinds = {
+          filter: [WritablePerson, (query) => query.filters({ writes: 'acme' })],
+          'context hook': [
+            Person,
+            (query) =>
+              query.context({
+                onBuild: (query) => {
+                  if (query.modelClass().getTableName() === 'nf_people') {
+                    writes(query, 'acme');
+                  }
+                },
+              }),
+          ],
+          'query builder hook': [PluginPerson, (query) => query],
+        };
+
+        for (const [name, [modelClass, prepare]] of Object.entries(kinds)) {
+          class CastMovie extends Movie {
+            static relationMappings = {
+              cast: {
+                relation: Model.ManyToManyRelation,
+                modelClass,
+                join: {
+                  from: 'nf_movies.id',
+                  through: {
+                    from: 'nf_people_movies.movieId',
+                    to: 'nf_people_movies.personId',
+                    extra: ['role'],
+                  },
+                  to: 'nf_people.id',
+                },
+              },
+            };
+          }
+
+          const upsert = (graph, options) =>
+            prepare(CastMovie.query(knex)).upsertGraph(graph, options);
+          const roles = async () =>
+            (await knex('nf_people_movies').orderBy(['movieId', 'personId'])).map(
+              ({ movieId, personId, role }) => [movieId, personId, role],
+            );
+
+          it(`${name}: changes of join rows only`, async () => {
+            await upsert({
+              id: 21,
+              cast: [
+                { id: 1, role: 'New' },
+                { id: 4, role: 'New' },
+              ],
+            });
+
+            expect(await roles()).to.eql([
+              [21, 1, 'New'],
+              [21, 4, null],
+              [22, 1, null],
+            ]);
+          });
+
+          it(`${name}: changes of join rows and related rows`, async () => {
+            await upsert({
+              id: 21,
+              cast: [
+                // The patch takes the row out of the condition.
+                { id: 1, tenantId: 'globex', role: 'New' },
+                { id: 4, name: 'New', role: 'New' },
+              ],
+            });
+
+            expect(await roles()).to.eql([
+              [21, 1, 'New'],
+              [21, 4, null],
+              [22, 1, null],
+            ]);
+            expect((await personRow(1)).tenantId).to.equal('globex');
+            expect((await personRow(4)).name).to.equal('Dave');
+          });
+
+          it(`${name}: unrelates from one and from two movies`, async () => {
+            await knex('nf_people_movies').insert({ personId: 4, movieId: 22 });
+            await upsert({ id: 21, cast: [] }, { unrelate: true });
+            expect(await roles()).to.eql([
+              [21, 4, null],
+              [22, 1, null],
+              [22, 4, null],
+            ]);
+
+            await knex('nf_people_movies').insert({ personId: 1, movieId: 21 });
+            await upsert(
+              [
+                { id: 21, cast: [] },
+                { id: 22, cast: [] },
+              ],
+              { unrelate: true },
+            );
+            expect(await roles()).to.eql([
+              [21, 4, null],
+              [22, 4, null],
+            ]);
+          });
+        }
+      });
+
       it('a context hook: a write through a relation', async () => {
         const count = await Person.relatedQuery('children')
           .for(1)

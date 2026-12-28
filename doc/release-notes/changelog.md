@@ -7,6 +7,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Security
 
 - **A condition that a [filter](/recipes/named-filters.md) or an `onBuild` hook of the [query context](/api/query-builder/other-methods.md#context) only adds to writes applies to every write.** On Postgres and SQLite, `patch()`, `update()` and `delete()` left it out without an error when they had a join (since 4.9.2), or a `limit()` or an `offset()` (since 5.1.0). With a filter like `(query, userId) => query.isFind() || query.where('ownerId', userId)`, which lets everyone read a row and only its owner change it, such a write changed the rows of others. Conditions that also apply to finds, like a tenant filter, weren't affected. On MySQL and MariaDB the condition applied, but the limit picked from the rows without it, so too few were written.
+- **[upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) applies such a condition to the join rows of a many-to-many relation too.** With a filter that lets a user read all people and only change their own, `Movie.query().filters({ writes: userId }).upsertGraph({ id: 1, actors: [{ id: 9, role: 'Extra' }] })` changed the `role` of person 9 in the movie, also when they belong to someone else. On MySQL and MariaDB, a graph that unrelated rows from two or more parents at once removed their join rows too. The rows of the people themselves were safe, and so were filters that also apply to finds
 
 ### Fixes
 

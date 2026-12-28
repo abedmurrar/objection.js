@@ -155,13 +155,18 @@ const queryArb = (kinds, depth = 1) =>
 
 // A graph to write. The values of `n` and `role` are not those of a stored row,
 // and the ids 6 and 7 are of no row.
-const nodeArb = (table, depth) =>
+const MARKERS = {
+  upsertGraph: [null, null, null, null, null, null, '#delete', '#unrelate', '#dbRef'],
+  insertGraph: [null, null, null, '#dbRef'],
+};
+
+const nodeArb = (table, depth, markers, isRoot = false) =>
   fc
     .record({
       id: fc.integer({ min: 1, max: 7 }),
       n: fc.integer({ min: 10, max: 12 }),
-      marker: fc.constantFrom(null, null, null, null, null, null, '#delete', '#unrelate', '#dbRef'),
-      related: depth === 0 ? fc.constant({}) : relatedNodesArb(table, depth),
+      marker: fc.constantFrom(...(isRoot ? [null] : markers)),
+      related: depth === 0 ? fc.constant({}) : relatedNodesArb(table, depth, markers),
     })
     .map(({ id, n, marker, related }) =>
       marker === '#dbRef'
@@ -169,13 +174,13 @@ const nodeArb = (table, depth) =>
         : { id, tenant: 1, n, ...(marker && { [marker]: true }), ...related },
     );
 
-const relatedNodesArb = (table, depth) =>
+const relatedNodesArb = (table, depth, markers) =>
   fc.uniqueArray(fc.constantFrom(...relationNames(table)), { maxLength: 2 }).chain((names) =>
     fc.record(
       Object.fromEntries(
         names.map((name) => {
           const { to, isOne, isManyToMany } = RELATIONS[table][name];
-          const node = nodeArb(to, depth - 1);
+          const node = nodeArb(to, depth - 1, markers);
           const role = fc.option(fc.integer({ min: 10, max: 12 }));
           const related = isManyToMany
             ? fc.tuple(node, role).map(([it, role]) => (role === null ? it : { ...it, role }))
@@ -198,10 +203,11 @@ const graphWriteArb = (method) =>
     fc.record({
       method: fc.constant(method),
       table: fc.constant(table),
-      nodes: fc.uniqueArray(
-        nodeArb(table, 2).filter((node) => node.id !== undefined),
-        { minLength: 1, maxLength: 2, selector: nodeId },
-      ),
+      nodes: fc.uniqueArray(nodeArb(table, 2, MARKERS[method], true), {
+        minLength: 1,
+        maxLength: 2,
+        selector: nodeId,
+      }),
       options:
         method === 'insertGraph'
           ? fc.record({ relate: fc.boolean() })
@@ -815,12 +821,17 @@ module.exports = (session) => {
         await fc.assert(
           fc.asyncProperty(dataArb, graphWriteArb(method), async (data, it) => {
             const mine = onlyMine(data);
-            let isOfMine = true;
-            visitNodes(it.table, it.nodes, (table, node) => {
-              isOfMine &&= !data[table].some((row) => row.id === nodeId(node) && !isMine(row));
-            });
+            const rows = [];
+            visitNodes(it.table, it.nodes, (table, node) => rows.push(`${table} ${nodeId(node)}`));
 
-            fc.pre(isOfMine);
+            // Of a row that the graph has twice, either one can be written last.
+            fc.pre(new Set(rows).size === rows.length);
+            fc.pre(
+              !ROOTS.some((table) =>
+                data[table].some((row) => !isMine(row) && rows.includes(`${table} ${row.id}`)),
+              ),
+            );
+
             const wanted = await writeGraph(models, it, mine, null);
             const found = await writeGraph(models, it, data, { tenant: 1 });
             expect(found.error === null).to.equal(wanted.error === null);

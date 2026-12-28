@@ -1,4 +1,5 @@
 import { withWhereScope } from '../../queryBuilder/whereScopes';
+import { FindByIdOperation } from '../../queryBuilder/operations/FindByIdOperation';
 import { FindByIdsOperation } from '../../queryBuilder/operations/FindByIdsOperation';
 import {
   OrderAndRangeSelector,
@@ -108,12 +109,13 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
       }
 
       // Patches that skip the relation filter filter the join rows by ids
-      // themselves.
+      // themselves, and by the other conditions of the query when it has some,
+      // like those of a filter that only applies to writes.
       if (
         this.modifiesJoinTable &&
         this.joinRowRelatedIds === null &&
         this.limitedJoinRowsQuery === null &&
-        (!this.skipRelationFilter || this.modifiesJoinTableOnly)
+        (!this.skipRelationFilter || this.modifiesJoinTableOnly || findIdsFilter(builder).hasOthers)
       ) {
         this.joinRowFilterSubquery = this.createJoinRowFilterSubquery(builder);
       }
@@ -268,41 +270,21 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
     // or the query has other filters.
     relatedIdsOfFilters(builder: RelationQueryBuilder): unknown[] | null {
       const { relation } = this;
-      const builderClass = builder.constructor;
       const idColumns = relation.relatedModelClass.getIdColumnArray();
       const relatedColumns = relation.relatedProp.cols;
 
       if (
         relation.modify ||
         idColumns.length !== relatedColumns.length ||
-        idColumns.some((column, i) => column !== relatedColumns[i]) ||
-        builder.has(builderClass.JoinSelector)
+        idColumns.some((column, i) => column !== relatedColumns[i])
       ) {
         return null;
       }
 
-      let findByIds: FindByIdsOperation | null = null;
-      let otherFilters = false;
+      const { idsFilter, hasOthers } = findIdsFilter(builder);
+      const ids = idsFilter instanceof FindByIdsOperation ? idsFilter.ids : null;
 
-      builder.forEachOperation(builderClass.WhereSelector, (op: unknown): boolean | void => {
-        if (op instanceof FindByIdsOperation && findByIds === null) {
-          findByIds = op;
-        } else if (
-          !((op as { parentOperation: unknown }).parentOperation instanceof FindByIdsOperation)
-        ) {
-          otherFilters = true;
-          return false;
-        }
-      });
-
-      const ids = (findByIds as FindByIdsOperation | null)?.ids;
-
-      if (
-        otherFilters ||
-        !Array.isArray(ids) ||
-        ids.length === 0 ||
-        !ids.every(isSimpleFilterArg)
-      ) {
+      if (hasOthers || !Array.isArray(ids) || ids.length === 0 || !ids.every(isSimpleFilterArg)) {
         return null;
       }
 
@@ -387,6 +369,34 @@ class ManyToManyModifyFindOperation extends ManyToManyFindOperation {
       }
     });
   }
+}
+
+type IdsFilter = FindByIdOperation | FindByIdsOperation;
+
+function isIdsFilter(op: unknown): op is IdsFilter {
+  return op instanceof FindByIdsOperation || op instanceof FindByIdOperation;
+}
+
+// The first `findById()` or `findByIds()` of a query, and whether the query has
+// joins or conditions besides it.
+function findIdsFilter(builder: RelationQueryBuilder): {
+  idsFilter: IdsFilter | null;
+  hasOthers: boolean;
+} {
+  const { JoinSelector, WhereSelector } = builder.constructor;
+  let idsFilter: IdsFilter | null = null;
+  let hasOthers = builder.has(JoinSelector);
+
+  builder.forEachOperation(WhereSelector, (op: unknown): boolean | void => {
+    if (idsFilter === null && isIdsFilter(op)) {
+      idsFilter = op;
+    } else if (!isIdsFilter((op as { parentOperation: unknown }).parentOperation)) {
+      hasOthers = true;
+      return false;
+    }
+  });
+
+  return { idsFilter, hasOthers };
 }
 
 // The references of `refs` without the ones to a column that an earlier one

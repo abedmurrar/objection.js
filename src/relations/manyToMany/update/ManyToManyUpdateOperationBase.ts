@@ -1,7 +1,7 @@
 import { withWhereScope } from '../../../queryBuilder/whereScopes';
 import { UpdateOperation } from '../../../queryBuilder/operations/UpdateOperation';
 import type * as WindowOrderModule from '../../../queryBuilder/operations/windowOrder';
-import { chunk } from '../../../utils/objectUtils';
+import { chunk, isObject } from '../../../utils/objectUtils';
 import { maxBoundValues } from '../../../utils/knexUtils';
 import type { RelationOperationOptions, RelationQueryBuilder } from '../../Relation';
 import type { RelationOwner } from '../../RelationOwner';
@@ -41,11 +41,18 @@ function derivedTableQuery(builder: RelationQueryBuilder): RelationQueryBuilder 
     .context({ onBuild: undefined });
 }
 
+// Whether the result of an update, a number or the rows of a `returning()`, says
+// that it updated rows.
+function hasUpdatedRows(result: unknown): boolean {
+  return Array.isArray(result) ? result.length > 0 : isObject(result) || Number(result) > 0;
+}
+
 class ManyToManyUpdateOperationBase extends UpdateOperation {
   // Defined by `ManyToManyModifyMixin`, which every concrete class uses.
   declare applyModifyFilterForRelatedTable: (builder: RelationQueryBuilder) => RelationQueryBuilder;
   declare applyModifyFilterForJoinTable: (builder: RelationQueryBuilder) => RelationQueryBuilder;
   declare modifyFilterSubquery: RelationQueryBuilder | null;
+  declare joinRowFilterSubquery: RelationQueryBuilder | null;
   declare modifyMainQuery: boolean;
 
   declare relation: ManyToManyRelation;
@@ -217,6 +224,7 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
   createJoinRowsUpdateQuery(
     builder: RelationQueryBuilder,
     relatedIds: unknown[][] | null,
+    isFilteredByIds = false,
   ): RelationQueryBuilder {
     const joinTableUpdateQuery = this.relation
       .getJoinModelClass(builder.knex())!
@@ -225,7 +233,7 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
       .patch(this.joinTablePatch);
 
     withWhereScope(joinTableUpdateQuery, () => {
-      if (this.skipRelationFilter) {
+      if (isFilteredByIds) {
         this.applyIdFilterForJoinTable(joinTableUpdateQuery);
       } else {
         this.applyModifyFilterForJoinTable(joinTableUpdateQuery);
@@ -293,7 +301,15 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
     }
 
     if (this.skipRelationFilter) {
-      const numUpdated: unknown = await this.createJoinRowsUpdateQuery(builder, null);
+      // A related row that the patch updated passed the other conditions of the
+      // query, and may not match them any more. Otherwise the join row is
+      // filtered by them too.
+      const isFilteredByIds = this.joinRowFilterSubquery === null || hasUpdatedRows(result);
+      const numUpdated: unknown = await this.createJoinRowsUpdateQuery(
+        builder,
+        null,
+        isFilteredByIds,
+      );
 
       if (this.hasNothingToUpdate && typeof numUpdated === 'number') {
         return numUpdated;
