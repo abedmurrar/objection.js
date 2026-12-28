@@ -58,6 +58,8 @@ const RELATIONS = {
     owners: 'pets',
     to: 'people',
     order: ['rwPeople.id'],
+    // The related table has the name of the relation in an unrelate.
+    unrelateAlias: 'owner',
     find: (data, owners) =>
       sortBy(
         data.people.filter((person) => owners.some((it) => it.ownerId === person.id)),
@@ -269,9 +271,6 @@ module.exports = (session) => {
     }
 
     for (const [relationName, relation] of Object.entries(RELATIONS)) {
-      const nameOf = (column) =>
-        `${column === 'role' ? TABLES.casts : TABLES[relation.to]}.${column}`;
-
       for (const [writeName, write] of Object.entries(WRITES)) {
         it(`${writeName}() should change the rows of the relation ${relationName} that a find returns`, async () => {
           await fc.assert(
@@ -291,12 +290,16 @@ module.exports = (session) => {
                   return;
                 }
 
-                const clauses = (builder) => {
+                const clauses = (builder, alias) => {
+                  const table = TABLES[relation.to];
+                  const nameOf = (column) =>
+                    column === 'role' ? `${TABLES.casts}.role` : `${alias ?? table}.${column}`;
+
                   applyFilter(builder, filter, nameOf);
 
                   if (range !== null) {
                     for (const column of relation.order) {
-                      builder.orderBy(column);
+                      builder.orderBy(alias ? column.replace(table, alias) : column);
                     }
 
                     builder.limit(range.limit).offset(range.offset);
@@ -311,11 +314,13 @@ module.exports = (session) => {
                   rows = rows.slice(range.offset, range.offset + range.limit);
                 }
 
-                const found = await clauses(query());
+                // One model or none for a belongs-to-one relation of one owner.
+                const found = [(await clauses(query())) ?? []].flat();
                 expect(found.map((it) => it.id).sort()).to.eql(rows.map((it) => it.id).sort());
 
                 const wanted = write.apply(data, relation, owners, rows);
-                const count = await clauses(write.run(query()));
+                const alias = writeName === 'unrelate' ? relation.unrelateAlias : undefined;
+                const count = await clauses(write.run(query()), alias);
                 const written = await readTables();
 
                 expect(written).to.eql(sortTables(wanted));

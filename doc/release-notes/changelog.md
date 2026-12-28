@@ -10,6 +10,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [unrelate()](/api/query-builder/mutate-methods.md#unrelate) respects `orderBy()`, `limit()` and `offset()`, as `patch()` and `delete()` do. It left them out without an error, so `person.$relatedQuery('directed').unrelate().orderBy('releaseDate').limit(1)` unrelated every movie of the person.
 - [unrelate()](/api/query-builder/mutate-methods.md#unrelate) of a belongs-to-one relation respects a join without a where clause, like `movie.$relatedQuery('director').unrelate().innerJoinRelated('actedIn')`. It left the join out, and unrelated the director without a role too.
+- MariaDB: `patch()` and `delete()` of a many-to-many relation work with a `limit()`, like `person.$relatedQuery('actedIn').delete().limit(1)`. They failed with "This version of MariaDB doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'".
 
 ### Performance
 

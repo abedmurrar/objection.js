@@ -54,9 +54,18 @@ class BelongsToOneUnrelateOperation extends UnrelateOperation {
       // and the relation's `modify` must filter the *related* items, not the
       // root query above, which is actually for the owners.
       if (isLimited) {
-        // The order, the limit and the offset pick related rows of all owners.
+        // The order, the limit and the offset pick from the related rows of all
+        // owners. The related table has the name of the relation, as in the
+        // subquery below. Forked, so that the owners' table doesn't get it too
+        // when it's the same one.
         const relatedQuery = relation
-          .findQuery(relation.relatedModelClass.query().childQueryOf(builder), owner)
+          .findQuery(
+            relation.relatedModelClass
+              .query()
+              .childQueryOf(builder, { fork: true })
+              .alias(relation.name),
+            owner,
+          )
           .copyFrom(builder, JoinSelector)
           .copyFrom(builder, WhereSelector)
           .copyFrom(builder, OrderAndRangeSelector);

@@ -2,10 +2,11 @@ const expect = require('expect.js');
 const { Model } = require('../../../');
 
 // `unrelate()` left the order, the limit and the offset of the query out, and
-// unrelated every row. For a belongs-to-one relation it left the joins out too,
-// when the query had no where clause.
+// unrelated every row. `patch()` and `delete()` of a many-to-many relation
+// failed with a limit on MariaDB. For a belongs-to-one relation, `unrelate()`
+// left the joins out too, when the query had no where clause.
 module.exports = (session) => {
-  describe('unrelate() with a limit or joins', () => {
+  describe('writes through relations with a limit or joins', () => {
     const knex = session.knex;
     let Person;
     let Movie;
@@ -169,6 +170,34 @@ module.exports = (session) => {
       });
     });
 
+    describe('patch() and delete() of a many-to-many relation', () => {
+      // MariaDB has no limit in an `in` subquery.
+      it('should only patch the rows that the order and the limit pick', async () => {
+        const person = await Person.query().findById(1);
+        const count = await person
+          .$relatedQuery('actedIn')
+          .patch({ title: 'New' })
+          .orderBy('ulActors.billing')
+          .limit(1);
+
+        expect(count).to.equal(1);
+        expect((await Movie.query().where('title', 'New')).map((it) => it.id)).to.eql([2]);
+      });
+
+      it('should only delete the rows that the order and the limit pick', async () => {
+        const person = await Person.query().findById(1);
+        const count = await person
+          .$relatedQuery('actedIn')
+          .delete()
+          .orderBy('ulActors.billing')
+          .limit(1)
+          .offset(1);
+
+        expect(count).to.equal(1);
+        expect((await Movie.query().orderBy('id')).map((it) => it.id)).to.eql([1, 2, 4]);
+      });
+    });
+
     describe('belongs to one', () => {
       it('should only unrelate the rows that the order and the limit pick', async () => {
         const movies = await Movie.query().orderBy('id');
@@ -183,13 +212,29 @@ module.exports = (session) => {
         expect(movies.map((it) => it.directorId)).to.eql([1, 1, 1, null]);
       });
 
+      it('should filter by the name of the relation, with and without a limit', async () => {
+        const build = () =>
+          Movie.relatedQuery('director')
+            .for([1, 2, 4])
+            .unrelate()
+            .where('director.name', '>', 'Ann');
+
+        expect(await build().orderBy('director.name').limit(1).offset(1)).to.equal(0);
+        expect(await build().orderBy('director.name').limit(1)).to.equal(1);
+        expect(await directors()).to.eql([1, 1, 1, null]);
+
+        await knex('ulMovies').where('id', 4).update({ directorId: 2 });
+        expect(await build()).to.equal(1);
+        expect(await directors()).to.eql([1, 1, 1, null]);
+      });
+
       it('should only unrelate the rows that a join matches', async () => {
         const movies = await Movie.query().orderBy('id');
         const count = await Movie.relatedQuery('director')
           .for(movies)
           .unrelate()
           .innerJoin('ulActors', (join) => {
-            join.on('ulActors.personId', 'ulPeople.id').onVal('ulActors.billing', 3);
+            join.on('ulActors.personId', 'director.id').onVal('ulActors.billing', 3);
           });
 
         expect(count).to.equal(3);

@@ -189,7 +189,10 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
       const idRefs = this.relation.relatedModelClass.getIdRelationProperty().refs(builder);
       const subquery = this.modifyFilterSubquery!.clone().select(idRefs);
 
-      return builder.whereInComposite(idRefs, subquery);
+      return builder.whereInComposite(
+        idRefs,
+        subquery.has(RangeSelector) ? limitedInSubquery(builder, subquery) : subquery,
+      );
     }
 
     applyIdFilterForRelatedTable(
