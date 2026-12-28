@@ -240,11 +240,14 @@ module.exports = (session) => {
       );
 
       const Item = modelOf(table);
-      const order = fc.record({
-        column: fc.constantFrom(...Object.keys(columns)),
-        order: fc.constantFrom('asc', 'desc'),
-        nulls: fc.constantFrom(undefined, 'first', 'last'),
-      });
+      const order = fc.record(
+        {
+          column: fc.constantFrom(...Object.keys(columns)),
+          order: fc.constantFrom('asc', 'desc'),
+          nulls: fc.constantFrom('first', 'last'),
+        },
+        { requiredKeys: ['column', 'order'] },
+      );
 
       await fc.assert(
         fc.asyncProperty(
@@ -390,15 +393,15 @@ module.exports = (session) => {
         const cursor = JSON.parse(Buffer.from(next, 'base64url').toString());
 
         // The first row of 'new' follows three nulls.
-        expect(cursor.v[0]).to.eql({ $number: '1' });
+        expect(cursor.v[0]).to.eql({ $number: '1', $text: 'new' });
       });
 
       // MySQL and MariaDB have no ranges of an enum or a set, so a page asks for
       // the rows with the value of the cursor first. `index` would be a scan of
       // the index from its start.
       for (const [type, values, access] of [
-        [ENUM, ['new', 'active', 'done'], /^(range|ref)$/],
-        ["set('new', 'active')", ['new', 'active', 'new,active'], /^(range|ref)$/],
+        [ENUM, ['new', 'active', 'done'], /^ref$/],
+        ["set('new', 'active')", ['new', 'active', 'new,active'], /^ref$/],
         ['float', [0.1, 0.3, 1.2345678], /^range$/],
         ['bigint', ['9007199254740993', '9007199254740994', '9007199254740995'], /^range$/],
       ]) {
