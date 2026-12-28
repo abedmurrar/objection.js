@@ -1,6 +1,6 @@
 const fc = require('fast-check');
 const expect = require('expect.js');
-const { Model, raw } = require('../../../');
+const { Model, raw, ref } = require('../../../');
 
 // Random writes whose conditions and values have subqueries of the table that
 // they write. A find with the same clauses reads the rows and the values right
@@ -50,6 +50,8 @@ const conditionArb = fc.record({
 const valueArb = fc.oneof(
   fc.record({ kind: fc.constant('plain'), n }),
   fc.record({ kind: fc.constantFrom('aggregate', 'sum'), subquery: subqueryArb }),
+  // Of the joined parent, or of the row itself without that join.
+  fc.record({ kind: fc.constantFrom('joined', 'joinedSum'), n }),
 );
 
 const patchArb = fc.record({ n: valueArb, parentId: fc.constantFrom('keep', 'null', 'parent') });
@@ -73,7 +75,7 @@ const caseArb = fc.record({
   conditions: fc.array(conditionArb, { maxLength: 3 }),
   owner: maybe(fc.record({ id, relation: fc.constantFrom('children', 'friends') })),
   alias: fc.constantFrom(null, null, 'p'),
-  joinsTags: fc.constantFrom(false, false, true),
+  join: fc.constantFrom(null, null, 'tags', 'parent'),
   range: maybe(
     fc.record({
       limit: fc.integer({ min: 1, max: 8 }),
@@ -199,15 +201,20 @@ module.exports = (session) => {
       n: (query, it, table) => query.where(`${table}.n`, it.op, it.n),
     };
 
-    const valueOf = (value, table) =>
-      value.kind === 'plain'
-        ? value.n
-        : value.kind === 'aggregate'
-          ? aggregateOf(value.subquery, table)
-          : raw('?? + coalesce(?, 0)', [`${table}.n`, aggregateOf(value.subquery, table)]);
+    const VALUES = {
+      plain: (value) => value.n,
+      aggregate: (value, table) => aggregateOf(value.subquery, table),
+      sum: (value, table) =>
+        raw('?? + coalesce(?, 0)', [`${table}.n`, aggregateOf(value.subquery, table)]),
+      joined: (_, table, joined) => ref(`${joined}.n`),
+      joinedSum: (value, table, joined) =>
+        raw('?? + ?? + ?', [`${table}.n`, `${joined}.n`, value.n]),
+    };
 
-    const patchOf = (patch, table) => ({
-      n: valueOf(patch.n, table),
+    const valueOf = (value, table, joined) => VALUES[value.kind](value, table, joined);
+
+    const patchOf = (patch, table, joined) => ({
+      n: valueOf(patch.n, table, joined),
       ...(patch.parentId === 'null' && { parentId: null }),
       ...(patch.parentId === 'parent' && {
         parentId: Person.relatedQuery('parent').select('parent.parentId'),
@@ -215,14 +222,16 @@ module.exports = (session) => {
     });
 
     // The values of `patch` for the row `id`, read by a find.
-    async function readPatch(patch, id) {
+    async function readPatch(patch, id, joinsParent) {
       const row = {};
+      const joined = joinsParent ? 'parent' : 'ofPeople';
 
-      for (const [column, value] of Object.entries(patchOf(patch, 'ofPeople'))) {
+      for (const [column, value] of Object.entries(patchOf(patch, 'ofPeople', joined))) {
         if (value === null || typeof value === 'number') {
           row[column] = value;
         } else {
-          const found = await Person.query().findById(id).select(value.as('value'));
+          const query = Person.query().findById(id).select(value.as('value'));
+          const found = await (joinsParent ? query.joinRelated('parent') : query);
           row[column] = found.value === null ? null : Number(found.value);
         }
       }
@@ -239,9 +248,10 @@ module.exports = (session) => {
           // whose conditions read its table.
           const isMariaDbDelete = session.isMariaDb() && isDelete;
           const alias = owner !== null || isMariaDbDelete ? null : options.alias;
-          const joinsTags = options.joinsTags && !isMany && !isMariaDbDelete;
+          const join = isMany || isMariaDbDelete ? null : options.join;
           const range = isMany ? null : options.range;
           const table = alias ?? 'ofPeople';
+          const joined = join === 'parent' ? join : table;
 
           await writeTables(data);
 
@@ -256,8 +266,8 @@ module.exports = (session) => {
               query.alias(alias);
             }
 
-            if (joinsTags) {
-              query.joinRelated('tags');
+            if (join !== null) {
+              query.joinRelated(join);
             }
 
             query.where((group) => {
@@ -286,7 +296,10 @@ module.exports = (session) => {
               wanted.delete(id);
             } else {
               const patch = isMany ? { n: patches.get(id).n } : write.patch;
-              wanted.set(id, { ...wanted.get(id), ...(await readPatch(patch, id)) });
+              wanted.set(id, {
+                ...wanted.get(id),
+                ...(await readPatch(patch, id, join === 'parent')),
+              });
             }
           }
 
@@ -295,9 +308,11 @@ module.exports = (session) => {
           if (isDelete) {
             query.delete();
           } else if (isMany) {
-            query.patchMany(write.patches.map(({ id, n }) => ({ id, n: valueOf(n, table) })));
+            query.patchMany(
+              write.patches.map(({ id, n }) => ({ id, n: valueOf(n, table, table) })),
+            );
           } else {
-            query.patch(patchOf(write.patch, table));
+            query.patch(patchOf(write.patch, table, joined));
           }
 
           const count = await withClauses(query);
