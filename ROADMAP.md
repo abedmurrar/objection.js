@@ -208,7 +208,7 @@ Tests 26, `joinLateral()` of random subqueries, is in `tests/integration/misc/jo
 
 Tests 27, random relates and inserts through relations, is in `tests/integration/misc/relationAddFuzz.js`. It runs `relate()`, `insert()`, `insertAndFetch()` and `insertGraph()` through each kind of relation, for owners given as models, ids and queries, and compares the tables and the result with the same writes in JavaScript. The first runs found fixes 69 to 71.
 
-Tests 28, random expressions, is in `tests/integration/misc/expressionFuzz.js`. It nests the comparison, logic and arithmetic methods of `ref()`, `val()` and `fn()` on columns and JSON fields, uses them in selects, where clauses and patches, and computes the results in JavaScript. 900 cases for each database had no difference.
+Tests 28, random expressions, is in `tests/integration/misc/expressionFuzz.js`. It nests the comparison, logic and arithmetic methods of `ref()`, `val()` and `fn()` on columns and JSON fields, uses them in selects, where clauses and patches, and computes the results in JavaScript. 5,400 cases for each database had no difference.
 
 Planned:
 
