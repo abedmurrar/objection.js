@@ -208,6 +208,48 @@ select `movies`.* from `movies` where `movies`.`directorId` in (
 
 This works for `whereIn()`, `whereInComposite()`, `havingIn()` and the like, for `ref('id').in()` and `notIn()`, and for the owners of [relatedQuery()](/api/model/static-methods.html#static-relatedquery), also in writes. A knex query builder or a callback as the subquery is compiled as knex does. On MariaDB, a derived table can't read the columns of the outer query, so there a subquery with a limit can't either.
 
+## Writes that read their own table
+
+MySQL rejects a subquery of the table that an `update` or a `delete` changes ("You can't specify target table 'people' for update in FROM clause"), unless it's in a derived table. If that one uses the columns of the changed row, MySQL reads it again for each row, when it has changed the rows before it already. A delete of the people without children then deletes a parent too, once their only child is gone.
+
+Since 5.19.6, objection picks the rows before the write:
+
+```js
+await Person.query().delete().whereNotExists(Person.relatedQuery('children'));
+```
+
+```sql
+delete from `people` where `people`.`id` in (
+  select * from (
+    select `people`.`id` from `people` where not exists (
+      select `children`.* from `people` as `children` where `children`.`parentId` = `people`.`id`
+    )
+  ) as `mysql_subquery_fix`
+)
+```
+
+An update whose values read the table joins the picked rows, which have the values too:
+
+```js
+await Person.query().patch({ score: Person.relatedQuery('children').max('score') });
+```
+
+```sql
+update `people` inner join (
+  select `people`.`id` as `id0`, (
+    select max(`score`) from `people` as `children` where `children`.`parentId` = `people`.`id`
+  ) as `value0`
+  from `people` limit 9007199254740991
+) as `objection_picked_rows` on `objection_picked_rows`.`id0` = `people`.`id`
+set `people`.`score` = `objection_picked_rows`.`value0`
+```
+
+- The model needs an [idColumn](/api/model/static-properties.md#static-idcolumn). Without one, the write is as before: only use subqueries that don't read the columns of the changed row.
+- A SQL value of [patchMany()](/api/query-builder/mutate-methods.md#patchmany) that reads the table is still read for each row, after the rows before it changed.
+- objection looks for query builders, also in the bindings of `raw()`. It doesn't read the SQL of a `raw()`: write the subquery as a query builder there, like `raw('coalesce(?, 0)', [Person.relatedQuery('children').max('score')])`.
+- MariaDB takes these subqueries as they are, and reads the rows before it changes them, except, from 11.4 on, for the values of an update with an `orderBy()` and a `limit()`. An update with one of these joins the picked rows there too.
+- SQLite reads the rows of the conditions first too, but not those of the values, like `max('score')` of related rows or the `ref('mentor.score')` of a joined row. An update with such a value is an `update ... from` there, which needs SQLite 3.33 or newer.
+
 ## Batch inserts
 
 `insert([...])`, `insertAndFetch([...])` and inserts through relations now accept arrays on MySQL and SQLite. Before, they threw `batch insert only works with Postgresql and SQL Server`.

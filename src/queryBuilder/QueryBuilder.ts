@@ -6,6 +6,7 @@ import { wrapDbError } from '../utils/wrapDbError';
 import { toFieldError } from '../model/constraintFields';
 
 import { raw } from './RawBuilder';
+import { ReferenceBuilder } from './ReferenceBuilder';
 import { createModifier } from '../utils/createModifier';
 import { addFilters, getFilters, inheritFilters } from './filters';
 import { ValidationErrorType } from '../model/ValidationError';
@@ -105,6 +106,9 @@ interface QueryOperationsSummary extends OperationsSummary {
   hasRangeOperation: boolean;
   // Whether a where operation has a where scope, see `whereScopes.ts`.
   hasScopedWhereOperation: boolean;
+  // Whether a where operation could have a subquery, see `mayBeSubquery()`.
+  mayHaveSubquery: boolean;
+  updateOperation: Operation | null;
   // The number of where operations that aren't inside another where
   // operation. The where scopes are those of these operations.
   whereOperationCount: number;
@@ -496,6 +500,8 @@ class QueryBuilder extends QueryBuilderBase {
       hasJoinOperation: false,
       hasRangeOperation: false,
       hasScopedWhereOperation: false,
+      mayHaveSubquery: false,
+      updateOperation: null,
       whereOperationCount: 0,
     };
   }
@@ -557,6 +563,14 @@ class QueryBuilder extends QueryBuilderBase {
       if (effectiveWhereScope(op) !== null) {
         summary.hasScopedWhereOperation = true;
       }
+
+      if (!summary.mayHaveSubquery && mayBeSubquery(argsOf(op), MAX_LIST_LENGTH)) {
+        summary.mayHaveSubquery = true;
+      }
+    }
+
+    if ((kind & KIND_UPDATE) !== 0) {
+      summary.updateOperation = op;
     }
 
     return true;
@@ -1593,6 +1607,7 @@ const KIND_SELECT = 32;
 const KIND_WHERE = 64;
 const KIND_JOIN = 128;
 const KIND_RANGE = 256;
+const KIND_UPDATE = 512;
 const RangeSelector = /^(limit|offset)$/;
 const baseIs = QueryBuilderOperation.prototype.is;
 
@@ -1602,28 +1617,30 @@ function operationKind(op: Operation): number {
   let kind = op._kindMask;
 
   if (kind === -1) {
+    // Each class is only asked for once, which is most of the cost.
     if (op.is === baseIs) {
       kind =
-        (op instanceof InsertOperation ||
-        op instanceof UpdateOperation ||
-        op instanceof DeleteOperation ||
+        (op instanceof InsertOperation ? KIND_WRITE | KIND_INSERT : 0) |
+        // `insertSelect()` sets the table of the query itself.
+        (op instanceof InsertSelectOperation ? KIND_WRITE | KIND_INSERT | KIND_FROM : 0) |
+        (op instanceof UpdateOperation ? KIND_WRITE | KIND_UPDATE : 0) |
+        (op instanceof DeleteOperation ||
         op instanceof RelateOperation ||
-        op instanceof UnrelateOperation ||
-        op instanceof InsertSelectOperation
+        op instanceof UnrelateOperation
           ? KIND_WRITE
           : 0) |
-        (op instanceof InsertOperation ? KIND_INSERT : 0) |
-        // `insertSelect()` sets the table of the query itself.
-        (op instanceof InsertSelectOperation ? KIND_INSERT | KIND_FROM : 0) |
         (op instanceof FindOperation ? KIND_FIND : 0) |
         (op instanceof EagerOperation ? KIND_EAGER : 0) |
         nameKind(op);
     } else {
       // A class like `DelegateOperation` answers `is()` itself.
       kind =
-        (isWriteOperation(op) ? KIND_WRITE : 0) |
-        (op.is(InsertOperation) ? KIND_INSERT : 0) |
-        (op.is(InsertSelectOperation) ? KIND_INSERT | KIND_FROM : 0) |
+        (op.is(InsertOperation) ? KIND_WRITE | KIND_INSERT : 0) |
+        (op.is(InsertSelectOperation) ? KIND_WRITE | KIND_INSERT | KIND_FROM : 0) |
+        (op.is(UpdateOperation) ? KIND_WRITE | KIND_UPDATE : 0) |
+        (op.is(DeleteOperation) || op.is(RelateOperation) || op.is(UnrelateOperation)
+          ? KIND_WRITE
+          : 0) |
         (op.is(FindOperation) ? KIND_FIND : 0) |
         (op.is(EagerOperation) ? KIND_EAGER : 0) |
         nameKind(op);
@@ -1660,15 +1677,67 @@ function nameKind(op: Operation): number {
 
 const nameKinds = new Map<string | null, number>();
 
-function isWriteOperation(op: Operation): boolean {
+// Whether `filterJoinedWrite()` could have something to do. Every write asks
+// this, so it doesn't ask knex for its database, which is slow.
+function mayFilterWrite(builder: QueryBuilder, summary: QueryOperationsSummary): boolean {
   return (
-    op.is(InsertOperation) ||
-    op.is(UpdateOperation) ||
-    op.is(DeleteOperation) ||
-    op.is(RelateOperation) ||
-    op.is(UnrelateOperation) ||
-    op.is(InsertSelectOperation)
+    summary.hasWriteOperation &&
+    !summary.hasInsertOperation &&
+    (summary.hasJoinOperation ||
+      summary.hasRangeOperation ||
+      (summary.mayHaveSubquery && hasPossibleSubquery(builder._operations as Operation[])) ||
+      summary.updateOperation?.hasSqlValues() === true)
   );
+}
+
+// Like `mayHaveSubquery` of the summary, which takes a long list for one that
+// could have a subquery, but looks into those too.
+function hasPossibleSubquery(operations: Operation[]): boolean {
+  for (let i = 0; i < operations.length; ++i) {
+    const op = operations[i];
+
+    if (
+      ((operationKind(op) & KIND_WHERE) !== 0 && mayBeSubquery(argsOf(op), Infinity)) ||
+      (op.childOperations.length !== 0 && hasPossibleSubquery(op.childOperations as Operation[]))
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+// The summary of every query looks into the lists of its where operations up to
+// this length. Only writes need to know more.
+const MAX_LIST_LENGTH = 5;
+
+function argsOf(op: Operation): unknown {
+  return (op as { args?: unknown }).args;
+}
+
+// Whether an argument of a where operation could be a subquery or have one. The
+// condition of a relation has none: its arguments are a list of references and
+// one of ids.
+function mayBeSubquery(value: unknown, maxLength: number): boolean {
+  if (typeof value !== 'object' || value === null) {
+    return typeof value === 'function';
+  }
+
+  if (!Array.isArray(value)) {
+    return !(value instanceof ReferenceBuilder);
+  }
+
+  if (value.length > maxLength) {
+    return true;
+  }
+
+  for (let i = 0; i < value.length; ++i) {
+    if (mayBeSubquery(value[i], maxLength)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 // Returns the eager operation, whose class depends on the algorithm.
@@ -2598,7 +2667,7 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
 
   const summary = builder.operationsSummary();
 
-  if (summary.hasWriteOperation && (summary.hasJoinOperation || summary.hasRangeOperation)) {
+  if (mayFilterWrite(builder, summary)) {
     filterJoinedWrite(builder);
   }
 

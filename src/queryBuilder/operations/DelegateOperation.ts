@@ -24,6 +24,14 @@ class DelegateOperation extends QueryBuilderOperation {
     return this.delegate.buildsAfterHooks;
   }
 
+  hasSqlValues(): boolean {
+    return this.delegate.hasSqlValues();
+  }
+
+  get hasConditionsInSubquery(): boolean {
+    return this.delegate.hasConditionsInSubquery;
+  }
+
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
     return this.delegate.onAdd(builder, args);
   }

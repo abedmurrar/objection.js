@@ -97,6 +97,10 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
       return true;
     }
 
+    get hasConditionsInSubquery(): boolean {
+      return this.modifyMainQuery;
+    }
+
     // At this point `builder` should only have the user's own wheres and joins. There can
     // be other operations (like orderBy) too, but those are meaningless with modify operations.
     onBuild(builder: RelationQueryBuilder) {

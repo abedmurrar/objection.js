@@ -204,6 +204,18 @@ await moveTo(2, 5); // Nina Cole is below Sam Reed
 
 Two moves at the same time can still make a loop together. Where that can happen, [lock](/recipes/locking-and-concurrent-updates.md#locking-the-row) a row that all moves share, like the root.
 
+## Writes that read the tree
+
+The condition and the values of a write can look at other rows of the tree. This moves everyone without mentees up one level, to the mentor of their mentor:
+
+```js
+await Person.query()
+  .patch({ mentorId: Person.relatedQuery('mentor').select('mentorId') })
+  .whereNotExists(Person.relatedQuery('mentees'));
+```
+
+objection picks the rows and their values before the write, so someone who only loses their last mentee by it stays where they are. Use 5.19.6 or newer for such a write: MySQL, and SQLite for the values, read the rows that the write had already changed. See [writes that read their own table](/fork/mysql.md#writes-that-read-their-own-table).
+
 ## What it needs
 
 Recursive queries work on MySQL 8, MariaDB 10.2, SQLite and Postgres. `^` works on every database.
