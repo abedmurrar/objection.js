@@ -14,19 +14,17 @@ module.exports = (session) => {
     };
 
     before(async () => {
-      const { schema } = session.knex;
-
       await dropTables();
-      await schema.createTable('movedPeople', (table) => {
+      await session.knex.schema.createTable('movedPeople', (table) => {
         table.integer('id').primary();
         table.integer('parentId');
         table.string('name');
       });
-      await schema.createTable('movedTags', (table) => {
+      await session.knex.schema.createTable('movedTags', (table) => {
         table.integer('id').primary();
         table.string('name');
       });
-      await schema.createTable('movedPeopleTags', (table) => {
+      await session.knex.schema.createTable('movedPeopleTags', (table) => {
         table.integer('personId');
         table.integer('tagId').references('movedTags.id').onUpdate('cascade');
         table.string('role');
