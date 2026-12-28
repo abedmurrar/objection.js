@@ -1,3 +1,5 @@
+import type { Knex } from 'knex';
+import { queueWrites } from '../../transactionQueue';
 import { isPostgres, isMySql, isSqlite } from '../../utils/knexUtils';
 import type { GraphData, GraphNode } from './GraphData';
 import type { QueryBuilder } from '../QueryBuilder';
@@ -55,16 +57,14 @@ class GraphAction {
     return null;
   }
 
-  // How many queries that write run at the same time. On MySQL and MariaDB it's one
-  // in a transaction, whatever the model says: a deadlock rolls back the whole
-  // transaction, and the queries that were sent behind the one that failed then run
-  // outside of it. On MySQL, and on newer versions of MariaDB, the `ROLLBACK` after
-  // it doesn't undo them.
+  // How many queries that write run at the same time. In a transaction on MySQL and
+  // MariaDB they are only sent one at a time, see `transactionQueue.ts`. objection
+  // sets that up for the transactions it starts, and here for those of knex.
   _getConcurrency(builder: QueryBuilder, nodes: GraphNode[]): number {
     const knex = builder.unsafeKnex();
 
-    if (isMySql(knex) && (knex as { isTransaction?: boolean }).isTransaction) {
-      return 1;
+    if (isMySql(knex) && (knex as Knex.Transaction).isTransaction) {
+      queueWrites(knex as Knex.Transaction);
     }
 
     return GraphAction.getConcurrency(builder, nodes);

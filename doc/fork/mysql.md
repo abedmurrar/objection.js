@@ -415,18 +415,36 @@ on duplicate key update `runtimeMinutes` = (`movies`.`runtimeMinutes` + VALUES(`
 
 Since 4.2.2, graph writes like `upsertGraph()` run up to 4 queries at a time on MySQL, like eager loading and like on the other databases. From 4.0.0 to 4.2.1 they ran one at a time, see [Breaking changes](./breaking-changes.md#graph-operations-run-one-query-at-a-time-on-mysql). The [`concurrency`](../api/model/static-properties.md#static-concurrency) of the model changes it.
 
-In a transaction, graph writes run one query at a time since 5.20.1, whatever the concurrency. All queries of a transaction go through one connection, and objection used to send the next ones without waiting for the previous result. When a query fails with a deadlock, the server rolls back the whole transaction, and the queries that were already sent then run outside of it. MySQL 8.4 and MariaDB 13 keep what they wrote, also after the `ROLLBACK`, so an `upsertGraph()` that ran again with [`attempts`](../guide/transactions.md#running-again-after-a-deadlock) could write up to 3 rows twice. MariaDB 10.6 rolls them back. For the same reason, don't start several writes of a transaction at once with `Promise.all()`: await one before the next.
-
-Without a transaction, each query takes a connection from the pool, so up to 4 run at the same time. Measured with `bench/orms` on MySQL 8.4, an `upsertGraph()` that updates a person, 2 pets and 4 toys:
+Without a transaction, each query takes a connection from the pool, so up to 4 run at the same time. Inside a transaction, all queries go through one connection and MySQL runs them one after another, but objection builds the next ones while it waits for the previous result. Measured with `bench/orms` on MySQL 8.4, an `upsertGraph()` that updates a person, 2 pets and 4 toys:
 
 | | 4.2.1, one at a time | 4.2.2, 4 at a time |
 | --- | --- | --- |
 | Without a transaction | 28.2 ms | 14.0 ms |
 | In a transaction | 7.5 ms | 6.6 ms |
 
-A transaction is faster either way, also with one query at a time as since 5.20.1: without one, MySQL commits each update to disk on its own.
+A transaction is faster either way: without one, MySQL commits each update to disk on its own.
 
 Graph patches and deletes of many-to-many rows filter the rows by their ids only, without a subquery that reads the join table. Such subqueries lock the join rows they read, and they deadlocked with concurrent writes of the join table, also between separate `upsertGraph()` calls at concurrency 1. Two calls that write the same rows at the same time can still deadlock, as with any other queries: run them in a transaction and retry on `ER_LOCK_DEADLOCK`.
+
+## Writes of a transaction are sent one at a time
+
+The drivers take several queries for a connection and send them behind each other. In a transaction on MySQL and MariaDB that isn't safe: a deadlock rolls back the whole transaction, and the server runs the queries behind the one that failed outside of it. MySQL 8.4 and MariaDB 13 keep what those write, even after the `ROLLBACK`. MariaDB 10.6 rolls them back. Before 5.20.1, an `upsertGraph()` that ran again with [`attempts`](../guide/transactions.md#running-again-after-a-deadlock) could write up to 3 of its rows twice.
+
+Since 5.20.1, a write waits in objection until the queries before it have been answered. After a deadlock, the writes that wait fail without being sent, with an error that has the deadlock as its `cause`. This holds for all queries of the transactions that objection starts, so also for hooks and for this:
+
+```js
+await Person.transaction(
+  async (trx) => {
+    await Promise.all([
+      Person.query(trx).findById(1).patch({ name: 'Ada Brook' }),
+      Person.query(trx).findById(2).patch({ name: 'Sam Reed' })
+    ]);
+  },
+  { attempts: 3 }
+);
+```
+
+In a transaction that you start with `knex.transaction()`, it holds from the first `insertGraph()` or `upsertGraph()` on. Await each other write before the next one there, or start the transaction with `Person.transaction()`. Reads don't wait for each other.
 
 ## Index hints
 
