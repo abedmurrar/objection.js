@@ -18,6 +18,8 @@ properties - see [this recipe](/recipes/returning-tricks.html) for some examples
 `returning(['only', 'some', 'props'])` note that the result object will still contain the input properties
 **plus** the properties listed in `returning`. On other databases you can use the [insertAndFetch](/api/query-builder/mutate-methods.html#insertandfetch) method.
 
+An empty array inserts nothing: the query resolves to an empty array.
+
 Batch inserts work on all databases. Postgres, SQL Server and SQLite return the
 ids of all inserted rows. On SQLite, an insert of rows without an id reads the ids with
 `returning`, which needs SQLite 3.35 or newer: without it, SQLite gives the rowid, which is the

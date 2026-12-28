@@ -145,6 +145,9 @@ class InsertOperation extends QueryBuilderOperation {
         this.queryBatches = this.insertColumnGroupBatches;
         this.hooksPerInstance();
       }
+    } else if (this.models.length === 0) {
+      // Like `insertGraph([])`. knex has no SQL for it: "The query is empty".
+      builder.resolve([]);
     }
 
     return true;

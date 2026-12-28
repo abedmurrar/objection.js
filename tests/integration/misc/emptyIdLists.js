@@ -1,7 +1,8 @@
 const expect = require('expect.js');
 const { Model } = require('../../../');
 
-// An empty list of ids is of no row, also when the ids have two columns.
+// An empty list of ids is of no row, also when the ids have two columns, and an
+// empty list of rows inserts none.
 module.exports = (session) => {
   for (const columns of [['a'], ['a', 'b']]) {
     describe(`empty lists of ids with ${columns.length} columns`, () => {
@@ -125,6 +126,31 @@ module.exports = (session) => {
           expect(await readTables()).to.eql(before);
         });
       }
+
+      for (const method of ['insert', 'insertAndFetch', 'insertGraph']) {
+        it(`${method}([]) inserts no rows and resolves to an empty array`, async () => {
+          const before = await readTables();
+          const person = await Person.query().findById(id);
+          const pet = await Pet.query().findById(id);
+
+          expect(await Person.query()[method]([])).to.eql([]);
+          expect(await person.$relatedQuery('pets')[method]([])).to.eql([]);
+          expect(await person.$relatedQuery('friends')[method]([])).to.eql([]);
+          expect(await pet.$relatedQuery('owner')[method]([])).to.eql([]);
+          expect(await readTables()).to.eql(before);
+        });
+      }
+
+      it('insert([]) with onConflict() and returning()', async () => {
+        const query = () => Person.query().insert([]);
+
+        expect(await query().onConflict(columns).ignore()).to.eql([]);
+        expect(await query().onConflict(columns).merge()).to.eql([]);
+
+        if (session.isPostgres()) {
+          expect(await query().returning('*')).to.eql([]);
+        }
+      });
 
       it('relate([]) of a belongs-to-one relation throws', async () => {
         const before = await readTables();
