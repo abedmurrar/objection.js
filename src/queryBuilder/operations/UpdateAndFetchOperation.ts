@@ -3,6 +3,7 @@ import { canFetchWithReturning } from './fetchWithReturning';
 import { DelegateOperation } from './DelegateOperation';
 import { FindByIdOperation } from './FindByIdOperation';
 import { UpdateOperation } from './UpdateOperation';
+import { renewModels } from './writeInput';
 import { isQueryProp } from '../../model/modelQueryProps';
 import { asArray } from '../../utils/objectUtils';
 import type { Relation } from '../../relations/Relation';
@@ -53,7 +54,7 @@ class UpdateAndFetchOperation extends DelegateOperation {
 
   onBefore1(builder: QueryBuilder, result: unknown): unknown {
     const { model } = this;
-    super.onBefore1(builder, result);
+    renewModels(this.delegate, builder);
 
     // A second run with a model that the user gave would write back the row
     // that the first one merged into it. Other patches are made again.

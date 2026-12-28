@@ -70,13 +70,10 @@ class UpdateOperation extends QueryBuilderOperation {
     return true;
   }
 
-  onBefore1(builder: QueryBuilder, result: unknown): unknown {
-    renewModels(this, builder);
-    return result;
-  }
-
   // Only returns a promise when a hook does.
   onBefore2(builder: QueryBuilder, result: unknown): unknown {
+    renewModels(this, builder);
+
     const maybePromise = this.model.$beforeUpdate(this.modelOptions, builder.context());
     const beforeHooks = after(maybePromise, () => callStaticBeforeHook(builder, 'beforeUpdate'));
     // The query properties are written over the values that the hooks set.

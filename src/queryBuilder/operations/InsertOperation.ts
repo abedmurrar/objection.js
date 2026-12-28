@@ -158,14 +158,11 @@ class InsertOperation extends QueryBuilderOperation {
     return true;
   }
 
-  onBefore1(builder: QueryBuilder, result: unknown): unknown {
-    renewModels(this, builder);
-    return result;
-  }
-
   // Returns synchronously when no hook returns a promise and no query is
   // needed, so that the query doesn't wait for promises it doesn't need.
   onBefore2(builder: QueryBuilder, result: unknown): unknown {
+    renewModels(this, builder);
+
     const hooks = this.callInstanceBeforeInsert
       ? callBeforeInsert(builder, this.models)
       : callStaticBeforeHook(builder, 'beforeInsert');
