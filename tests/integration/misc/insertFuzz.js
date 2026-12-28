@@ -31,8 +31,13 @@ const CONFLICTS = {
   none: (query) => query,
   ignore: (query) => query.onConflict('code').ignore(),
   merge: (query) => query.onConflict('code').merge(),
-  'merge name': (query) => query.onConflict('code').merge(['name']),
+  'merge columns': (query) => query.onConflict('code').merge(['name']),
+  'merge values': (query) => query.onConflict('code').merge({ name: 'c' }),
 };
+// The columns that an existing row keeps, or gets from the merge itself. The
+// models keep the values that they were inserted with, unless `returning()` has
+// the columns.
+const OWN_COLUMNS = { 'merge columns': ['n'], 'merge values': ['name', 'n'] };
 const RETURNING = { none: null, all: ['*'], some: ['code', 'name'] };
 
 module.exports = (session) => {
@@ -105,6 +110,7 @@ module.exports = (session) => {
 
               const result = await query;
               const models = isOne ? [result] : result;
+              const ownColumns = conflict in OWN_COLUMNS ? ['id', ...OWN_COLUMNS[conflict]] : [];
               const after = await readRows();
 
               expect(models).to.have.length(wanted.length);
@@ -119,21 +125,29 @@ module.exports = (session) => {
                   continue;
                 }
 
-                // Each value of the model is the one of its row, as far as the
-                // database tells.
-                expect(model).to.eql(
-                  Object.fromEntries(Object.keys(model).map((key) => [key, row[key]])),
-                );
+                const existed = before.has(input.code);
+                const returned = hasReturning ? RETURNING[returning] : null;
+                // MySQL only gives the ids of several rows without a conflict.
+                const givesId =
+                  returned === null
+                    ? hasReturning || conflict === 'none' || wanted.length === 1
+                    : returned.includes('*');
+                const isOwn = (key) =>
+                  existed &&
+                  ownColumns.includes(key) &&
+                  !(key === 'id' ? givesId : returned?.some((it) => it === '*' || it === key));
 
-                if (conflict === 'none' || !before.has(input.code)) {
+                // The other values of the model are those of its row.
+                for (const key of Object.keys(model).filter((key) => !isOwn(key))) {
+                  expect([key, model[key]]).to.eql([key, row[key]]);
+                }
+
+                if (!existed) {
                   expect(row).to.eql({ ...DEFAULTS, id: row.id, ...input });
                 }
 
-                // MySQL only gives the ids of several rows without a conflict.
-                if (hasReturning || conflict === 'none' || wanted.length === 1) {
-                  if (returning !== 'some' || !hasReturning) {
-                    expect(model.id).to.equal(row.id);
-                  }
+                if (givesId) {
+                  expect(model.id).to.equal(row.id);
                 }
 
                 if (returning === 'all' && hasReturning) {

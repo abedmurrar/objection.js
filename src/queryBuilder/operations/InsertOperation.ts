@@ -334,16 +334,39 @@ class InsertOperation extends QueryBuilderOperation {
   // `MergeOperation` adds, it always reports the id. The assignment doesn't
   // change the row. It's only added to an `AUTO_INCREMENT` id column:
   // `LAST_INSERT_ID()` converts its argument to an integer, so it would
-  // overwrite other ids, like a `uuid()` default. And only for a single model
-  // without an id: the ids of a multi-row merge can't be told apart.
+  // overwrite other ids, like a `uuid()` default. And only for a single model:
+  // the ids of a multi-row merge can't be told apart. MariaDB can return them.
+  //
+  // A model with an id needs it too when its row can conflict with an existing
+  // one by another key, and `updatesId` is false: the row keeps its own id.
   // Reads the columns of each table once per knex instance, and returns
   // synchronously after that. Called by `MergeOperation.onBefore2()`, after the
   // `$beforeInsert()` hooks, so that only upserts pay for it.
-  prepareMySqlMerge(builder: QueryBuilder): void | PromiseLike<void> {
+  prepareMySqlMerge(builder: QueryBuilder, updatesId: boolean): void | PromiseLike<void> {
     const idColumn = builder.modelClass().getIdColumn();
     this.mergeIdColumn = null;
 
-    if (this.models.length !== 1 || typeof idColumn !== 'string' || this.models[0].$hasId()) {
+    if (typeof idColumn !== 'string') {
+      return;
+    }
+
+    // `prepareMySqlInsertIds()` has set it for more models.
+    if (this.models.length === 1) {
+      this.returnsRows = false;
+    }
+
+    if (this.models.some((model) => model.$hasId())) {
+      if (updatesId || getConflictColumns(builder).includes(idColumn)) {
+        return;
+      }
+
+      if (mariaDbReturnsInsertedRows(builder.knex())) {
+        this.returnsRows = true;
+        return;
+      }
+    }
+
+    if (this.models.length !== 1) {
       return;
     }
 
@@ -548,6 +571,9 @@ class InsertOperation extends QueryBuilderOperation {
       // primary key value if the id is not generated in db, but given explicitly. With
       // `onConflict()`, MySQL returns `0` for ignored rows, which is not a valid id.
       if (!model.$id() && !(isOnConflict && !ret[i])) {
+        model.$id(ret[i]);
+      } else if (this.mergeIdColumn !== null && isOtherId(ret[i], model.$id())) {
+        // The row that the model conflicted with, see `prepareMySqlMerge()`.
         model.$id(ret[i]);
       }
     }
@@ -757,6 +783,17 @@ function isMySqlInnoDb(builder: QueryBuilder): boolean | Promise<boolean> {
     tables.set(key, isInnoDb);
     return isInnoDb;
   });
+}
+
+// Whether MySQL reported another id than the one a model was inserted with. The
+// drivers round an id from 2^53 on, unless they are configured to return a
+// string or a BigInt, so such a number doesn't tell.
+function isOtherId(insertId: InsertedId, id: unknown): boolean {
+  return (
+    !!insertId &&
+    (typeof insertId !== 'number' || Number.isSafeInteger(insertId)) &&
+    String(insertId) !== String(id)
+  );
 }
 
 // The id can be a string or a BigInt when the driver is configured to
