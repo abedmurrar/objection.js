@@ -8,6 +8,13 @@ module.exports = (session) => {
   describe('Model.useSqlCache with joined relations', () => {
     const knex = session.knex;
     const TABLES = ['scjCast', 'scjReview', 'scjMovie', 'scjPerson', 'scjNote'];
+    // MySQL returns the columns of a table in any order. These have one order for
+    // the classes with the cache and those without, and aren't looked up.
+    const COLUMNS = {
+      scjPerson: ['id', 'name'],
+      scjMovie: ['id', 'title', 'directorId'],
+      scjReview: ['id', 'movieId', 'authorId', 'stars'],
+    };
     let compiles;
     let queries;
     let restoreCompiler;
@@ -18,6 +25,14 @@ module.exports = (session) => {
         static modifiers = {
           good: (query) => query.where('stars', '>', 3),
         };
+
+        static tableMetadata() {
+          return { columns: COLUMNS[this.tableName] };
+        }
+
+        static async fetchTableMetadata() {
+          return this.tableMetadata();
+        }
       }
 
       class Person extends Base {
@@ -166,10 +181,6 @@ module.exports = (session) => {
       const Movie = defineModels(true);
       const expected = [];
 
-      // The first queries also look up the columns of the tables.
-      await build(Uncached.query(knex), values[0]);
-      await build(Movie.query(knex), values[0]);
-
       for (const value of values) {
         queries = [];
         const rows = JSON.stringify(await build(Uncached.query(knex), value));
@@ -177,6 +188,8 @@ module.exports = (session) => {
       }
 
       expect(expected.some(({ rows }) => rows !== '[]')).to.be(true);
+      queries = [];
+      await build(Movie.query(knex), values[0]);
       compiles = 0;
 
       for (const [i, value] of values.entries()) {
