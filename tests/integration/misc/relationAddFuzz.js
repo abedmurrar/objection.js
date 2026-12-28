@@ -101,7 +101,8 @@ const RELATIONS = {
           if (i === -1) {
             casts.push(cast);
           } else if (onConflict === 'merge') {
-            casts[i] = cast;
+            // Without a role, like with an id, `merge()` leaves the stored one.
+            casts[i] = { ...cast, role: newRole ?? casts[i].role };
           } else if (onConflict === 'none') {
             return null;
           }

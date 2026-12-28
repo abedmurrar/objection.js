@@ -25,6 +25,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - SQLite: a patch that copies a JSON field to another one, like `patch({ 'metadata:inCinemas': ref('metadata:isReleased') })`, copies `true` and `false`. They became `1` and `0`
 - **MySQL and MariaDB: a query with a `limit()` can be the subquery of [whereIn()](/api/query-builder/find-methods.md#wherein)**, `whereInComposite()` and the like, and the owners of [relatedQuery()](/api/model/static-methods.md#static-relatedquery), like `Person.relatedQuery('pets').for(Person.query().orderBy('id').limit(10))`. It failed with "This version of MySQL doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'". The subquery is written as a derived table, where they have a limit
 - `insert()` through a has-many relation whose owner isn't a model, like `Person.relatedQuery('pets').for(query).insert(pet)`, returned the pet with a query builder as its `ownerId`. The key is left out now when only the database knows it. [insertAndFetch()](/api/query-builder/mutate-methods.md#insertandfetch) returns it
+- Postgres and SQLite: `insert()` of several rows with `onConflict()` takes a SQL value as the key, like a `raw()` or a subquery, when some of the rows are ignored. So does `relate()` of a many-to-many relation whose owner is a query. The rows were written, and then the query threw "Converting circular structure to JSON"
 
 ### Performance
 

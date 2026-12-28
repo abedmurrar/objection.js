@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model } = require('../../../');
+const { Model, raw } = require('../../../');
 const { mariaDbReturnsInsertedRows } = require('../../../lib/utils/knexUtils');
 
 // An insert with `onConflict()` returns only the rows it wrote, which are
@@ -94,6 +94,37 @@ module.exports = (session) => {
       await check(items);
       expect(items.map((item) => item.name)).to.eql(rows.map((row) => row.name));
       expect(await knex(tableName).where('name', 'new 300')).to.eql([]);
+    });
+
+    it('keys that are SQL values', async () => {
+      const { tableName } = Item;
+      await knex.schema.dropTableIfExists(tableName);
+      await knex.schema.createTable(tableName, (table) => {
+        table.increments('id');
+        table.integer('user_id').notNullable();
+        table.integer('day').notNullable();
+        table.string('name', 40);
+        table.unique(['user_id', 'day']);
+      });
+      await knex(tableName).insert({ user_id: 7, day: 1, name: 'old' });
+
+      const old = () => Item.query().where('name', 'old');
+      const rows = [
+        { user_id: raw('3 + 4'), day: 1, name: 'ignored' },
+        { user_id: raw('3 + 5'), day: 1, name: 'raw' },
+        { user_id: 7, day: 2, name: 'plain' },
+        // MySQL can't read the table of an insert in its values.
+        { user_id: session.isMySql() ? 7 : old().select('user_id'), day: 3, name: 'subquery' },
+      ];
+      const items = await Item.query().insert(rows).onConflict(['user_id', 'day']).ignore();
+
+      await check(items);
+      expect(await knex(tableName).orderBy(['user_id', 'day']).pluck('name')).to.eql([
+        'old',
+        'plain',
+        'subquery',
+        'raw',
+      ]);
     });
 
     for (const [type, keys] of Object.entries({ ...KEYS.all, ...KEYS[dialect] })) {
