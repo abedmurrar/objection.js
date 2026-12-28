@@ -1,10 +1,11 @@
 import { asArray } from '../utils/objectUtils';
 import { after } from '../utils/promiseUtils';
-import type { QueryBuilder } from './QueryBuilder';
+import { copyHookConditions, type QueryBuilder } from './QueryBuilder';
 import type { ModelClass, Operation } from './QueryBuilderOperationSupport';
 import type { QueryBuilderUserContext } from './QueryBuilderUserContext';
 
 const BUILDER_SYMBOL = Symbol();
+const IS_BEFORE_SYMBOL = Symbol();
 
 // The static hooks of `Model`, which do nothing. Queries skip creating the
 // arguments and calling the hook when a model class hasn't overridden it.
@@ -32,7 +33,7 @@ function callStaticBeforeHook(builder: QueryBuilder, hookName: string): unknown 
 
   return (modelClass[hookName] as StaticHook).call(
     modelClass,
-    StaticHookArguments.create({ builder }),
+    StaticHookArguments.create({ builder, isBefore: true }),
   );
 }
 
@@ -59,18 +60,25 @@ function callStaticAfterHook(builder: QueryBuilder, hookName: string, result: un
 interface StaticHookArgumentsOptions {
   builder: QueryBuilder;
   result?: unknown;
+  isBefore?: boolean;
 }
 
 class StaticHookArguments {
   declare readonly [BUILDER_SYMBOL]: QueryBuilder;
+  // Whether the query hasn't run yet.
+  declare readonly [IS_BEFORE_SYMBOL]: boolean;
   declare readonly result: unknown[];
 
-  constructor({ builder, result = null }: StaticHookArgumentsOptions) {
+  constructor({ builder, result = null, isBefore = false }: StaticHookArgumentsOptions) {
     // The builder should never be accessed through the arguments.
     // Hide it as well as possible to discourage people from
     // digging it out.
     Object.defineProperty(this, BUILDER_SYMBOL, {
       value: builder,
+    });
+
+    Object.defineProperty(this, IS_BEFORE_SYMBOL, {
+      value: isBefore,
     });
 
     Object.defineProperty(this, 'result', {
@@ -87,7 +95,13 @@ class StaticHookArguments {
       // The value the query was resolved with, e.g. by `cancelQuery()` or the
       // 0 of a patch of only join table extras, isn't the result of the find
       // query either (dito a7f584ad).
-      const findQuery = this[BUILDER_SYMBOL].toFindQuery().clearResolve().clearWithGraphFetched();
+      const builder = this[BUILDER_SYMBOL];
+      const findQuery = builder.toFindQuery().clearResolve().clearWithGraphFetched();
+
+      // After the write, its rows may not meet the conditions anymore.
+      if (this[IS_BEFORE_SYMBOL] && !builder.isFind() && !builder.isInsert()) {
+        copyHookConditions(builder, findQuery);
+      }
 
       // The rows are found for the hook, not loaded into the relation property
       // of the owners: after `$relatedQuery('pets').delete()`, the owner kept the

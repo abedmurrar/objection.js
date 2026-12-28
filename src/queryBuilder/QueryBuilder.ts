@@ -2591,6 +2591,52 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
   return builder;
 }
 
+// Copies the conditions that the `onBuild` hooks add to `write`, which isn't
+// built yet, to `findQuery`, which finds the rows that it changes. The hooks run
+// for the find query too, but one that only adds its conditions to writes, like
+// a filter that lets everyone read a row, doesn't add them there.
+function copyHookConditions(write: QueryBuilder, findQuery: QueryBuilder): void {
+  const { JoinSelector, WhereSelector } = QueryBuilderBase;
+  const query = write.clone();
+  const ownOperations = new Set(query._operations);
+  callOnBuildFuncs(query, query.context().onBuild);
+  callOnBuildFuncs(query, query.internalContext().onBuild);
+  const hooked = new Set(query._operations.filter((op) => !ownOperations.has(op)));
+
+  for (const op of [...query._operations]) {
+    if (op.is(OnBuildOperation)) {
+      query.callOperationMethod(op, 'onBuild', [query]);
+      hooked.add(op);
+    }
+  }
+
+  const addedByHook = (selector: RegExp) => (op: Operation) =>
+    selector.test(op.name as string) && (hooked.has(op) || op.isAncestorInSet(hooked));
+
+  if (!query.has(addedByHook(JoinSelector))) {
+    findQuery.copyFrom(query, addedByHook(WhereSelector));
+    return;
+  }
+
+  // The conditions can be on the tables that a hook joins. Those joins stay in a
+  // subquery, as the caller's `select('id')` would be ambiguous with them.
+  const idProp = findQuery.modelClass().getIdRelationProperty();
+  const subquery = findQuery
+    .modelClass()
+    .query()
+    .childQueryOf(findQuery)
+    .copyFrom(query, addedByHook(WhereSelector))
+    .onBuild((subquery: QueryBuilder) => {
+      // A hook that joins in finds too has joined the table already.
+      if (!subquery.has(JoinSelector)) {
+        subquery.copyFrom(query, addedByHook(JoinSelector));
+      }
+    });
+
+  subquery.select(idProp.refs(subquery));
+  withWhereScope(findQuery, () => findQuery.whereInComposite(idProp.refs(findQuery), subquery));
+}
+
 function hasOnBuildFuncs(func: unknown): boolean {
   return isFunction(func) || (Array.isArray(func) && func.length !== 0);
 }
@@ -2943,4 +2989,4 @@ function deleteOperationFactory(): Operation {
   return new DeleteOperation('delete');
 }
 
-export { QueryBuilder };
+export { QueryBuilder, copyHookConditions };
