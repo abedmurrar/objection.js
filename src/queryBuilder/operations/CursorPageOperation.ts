@@ -6,30 +6,13 @@ import { isObject } from '../../utils/objectUtils';
 import { isPromise } from '../../utils/promiseUtils';
 import { ValidationErrorType } from '../../model/ValidationError';
 import { isMySql, isMsSql, sortsNullsLast } from '../../utils/knexUtils';
+import { NoNumberColumns, PositionSql, readNumberColumns } from './numberColumns';
+import type { NumberColumns } from './numberColumns';
 import type { Model, OperationOptions, QueryBuilder } from './types';
 
 // The longest cursor that `cursorPage()` decodes. A cursor holds one value per
 // sort column, so a longer one isn't a cursor that `cursorPage()` made.
 const MAX_CURSOR_LENGTH = 4096;
-
-// The methods that set what a query reads from.
-const TableMethods =
-  /^(from|fromRaw|into|table|with|withRaw|withRecursive|withMaterialized|withNotMaterialized)$/;
-
-// The columns of MySQL and MariaDB that sort by a number that isn't the value
-// the drivers return, with the SQL of that number: an `enum` sorts by the
-// position of its value, a `set` by its bits, and a `float` is returned with
-// six digits. `?? + 0` isn't for every column: MariaDB has none of a `uuid`.
-// The position comes with the value, like `2 active`, see `Position`.
-const PositionSql = "concat(cast(?? as unsigned), ' ', ??)";
-const FloatSql = '?? + 0e0';
-
-type NumberColumns = ReadonlyMap<string, string>;
-const NoNumberColumns: NumberColumns = new Map();
-
-// The types of the columns of a result, as mysql, mysql2 and mariadb have them.
-const FLOAT_TYPE = 4;
-const ENUM_OR_SET_FLAGS = 256 | 2048;
 
 // The value of an `enum` or a `set` column in a cursor. The rows after it are
 // found by the position, and the rows with the same value by the value, which
@@ -406,94 +389,6 @@ function createKey(
     nullsFirst: nulls ? nulls === 'first' : sortsNullsLast(builder.knex()) === desc,
     nullable: !modelClass.getIdColumnArray().includes(columnName),
   };
-}
-
-// The number columns of the tables that were read, for each knex configuration
-// (transactions share the configuration of their knex).
-const knownNumberColumns = new WeakMap<object, Map<string, NumberColumns>>();
-const MAX_KNOWN_TABLES = 1000;
-
-interface ResultColumn {
-  columnType?: unknown;
-  type?: unknown;
-  flags?: unknown;
-}
-
-interface KnexEvents {
-  on(
-    event: 'query-response',
-    listener: (response: unknown, query: { response?: unknown }) => void,
-  ): PromiseLike<unknown>;
-}
-
-// Which of the sort columns are number columns. Asks the database once for each
-// table and its sort columns: the drivers return the types with a result, and
-// one without rows is enough.
-function readNumberColumns(
-  builder: QueryBuilder,
-  keys: CursorKey[],
-): NumberColumns | Promise<NumberColumns> {
-  if (keys.length === 0) {
-    return NoNumberColumns;
-  }
-
-  const query = () =>
-    builder
-      .modelClass()
-      .query()
-      .childQueryOf(builder)
-      .copyFrom(builder, TableMethods)
-      .select(keys.map((key) => key.column))
-      .limit(0)
-      .toKnexQuery();
-
-  const { config } = builder.knex().client;
-  let tables = knownNumberColumns.get(config);
-
-  if (tables === undefined || tables.size >= MAX_KNOWN_TABLES) {
-    tables = new Map();
-    knownNumberColumns.set(config, tables);
-  }
-
-  const table = builder.has(TableMethods)
-    ? query().toSQL().sql
-    : JSON.stringify([
-        builder.internalOptions().schema,
-        builder.tableName(),
-        keys.map((key) => key.name),
-      ]);
-  const known = tables.get(table);
-
-  return known ?? askNumberColumns(query(), keys, tables, table);
-}
-
-async function askNumberColumns(
-  query: KnexEvents,
-  keys: CursorKey[],
-  tables: Map<string, NumberColumns>,
-  table: string,
-): Promise<NumberColumns> {
-  let types: unknown;
-
-  await query.on('query-response', (_, { response }) => {
-    // `[rows, columns]`
-    types = Array.isArray(response) ? response[1] : undefined;
-  });
-
-  const columns = new Map<string, string>();
-
-  if (Array.isArray(types) && types.length === keys.length) {
-    for (const [i, { columnType, type, flags }] of (types as ResultColumn[]).entries()) {
-      if (typeof flags === 'number' && (flags & ENUM_OR_SET_FLAGS) !== 0) {
-        columns.set(keys[i].name, PositionSql);
-      } else if ((columnType ?? type) === FLOAT_TYPE) {
-        columns.set(keys[i].name, FloatSql);
-      }
-    }
-  }
-
-  tables.set(table, columns);
-  return columns;
 }
 
 function orderByError(): Error {
