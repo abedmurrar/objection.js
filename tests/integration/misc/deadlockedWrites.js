@@ -297,5 +297,155 @@ module.exports = (session) => {
 
       expect(await valuesOf(knex)).to.eql([3, 2, 2, 1, 1, 0]);
     });
+
+    describe('after a deadlock that the code caught', () => {
+      const NOT_RUN = "The query didn't run";
+      const NOT_COMMITTED = 'The transaction was rolled back instead of committed';
+
+      const once = (work) => BoundOwner.transaction(work);
+
+      const errorOf = (query) =>
+        query.then(
+          () => null,
+          (err) => err.nativeError ?? err,
+        );
+
+      const expectEnded = (error, message, code = 'ER_LOCK_DEADLOCK') => {
+        expect(error.message).to.contain(message);
+        expect(error.code).to.equal(code);
+        expect(error.cause.code).to.equal(code);
+      };
+
+      const readStream = async (trx) => {
+        for await (const row of Row.query(trx).stream()) {
+          expect(row).to.equal(undefined);
+        }
+      };
+
+      it('should fail every query and the commit', async () => {
+        const events = [];
+        const errors = [];
+
+        const error = await errorOf(
+          deadlock(once, async (trx) => {
+            trx.afterCommit(() => events.push('commit'));
+            trx.afterRollback(() => events.push('rollback'));
+            await add(trx, 2);
+            await errorOf(add(trx, 1));
+
+            errors.push(
+              await errorOf(add(trx, 3)),
+              await errorOf(addWithKnex(trx, 3)),
+              await errorOf(valuesOf(trx)),
+              await errorOf(readStream(trx)),
+              await errorOf(trx.transaction((nested) => add(nested, 3))),
+            );
+          }),
+        );
+
+        expect(errors).to.have.length(5);
+        errors.forEach((it) => expectEnded(it, NOT_RUN));
+        expectEnded(error, NOT_COMMITTED);
+        expect(events).to.eql(['rollback']);
+        expect(await valuesOf(knex)).to.eql([0, 0, 0, 0, 0, 0]);
+      });
+
+      it('should run again with attempts', async () => {
+        const attempts = await deadlock(withObjection, async (trx) => {
+          await add(trx, 2);
+          await errorOf(add(trx, 1));
+        });
+
+        expect(attempts).to.equal(2);
+        expect(await valuesOf(knex)).to.eql([1, 1, 0, 0, 0, 0]);
+      });
+
+      it('should fail the commit() of startTransaction()', async () => {
+        let error;
+
+        await deadlock(
+          async (work) => {
+            const trx = await BoundOwner.startTransaction();
+            await work(trx);
+            error = await errorOf(trx.commit());
+          },
+          async (trx) => {
+            await add(trx, 2);
+            await errorOf(add(trx, 1));
+          },
+        );
+
+        expectEnded(error, NOT_COMMITTED);
+        expect(await valuesOf(knex)).to.eql([0, 0, 0, 0, 0, 0]);
+      });
+
+      it('should let rollback() succeed', async () => {
+        await deadlock(
+          async (work) => {
+            const trx = await BoundOwner.startTransaction();
+            await work(trx);
+            await trx.rollback();
+            expect(trx.isCompleted()).to.equal(true);
+          },
+          (trx) => errorOf(add(trx, 1)),
+        );
+
+        expect(await valuesOf(knex)).to.eql([0, 0, 0, 0, 0, 0]);
+      });
+
+      it('should fail the transaction around a nested one', async () => {
+        let inner;
+
+        const error = await errorOf(
+          deadlock(once, async (trx) => {
+            await add(trx, 2);
+            inner = await errorOf(trx.transaction((nested) => add(nested, 1)));
+          }),
+        );
+
+        expect(inner.code).to.equal('ER_LOCK_DEADLOCK');
+        expect(inner.cause).to.equal(undefined);
+        expectEnded(error, NOT_COMMITTED);
+        expect(await valuesOf(knex)).to.eql([0, 0, 0, 0, 0, 0]);
+      });
+
+      it('should fail a nested transaction that caught it', async () => {
+        let inner;
+
+        const error = await errorOf(
+          deadlock(once, async (trx) => {
+            await add(trx, 2);
+            inner = await errorOf(trx.transaction((nested) => errorOf(add(nested, 1))));
+          }),
+        );
+
+        expectEnded(inner, NOT_COMMITTED);
+        expectEnded(error, NOT_COMMITTED);
+        expect(await valuesOf(knex)).to.eql([0, 0, 0, 0, 0, 0]);
+      });
+
+      // MariaDB 11.6.2 and newer end the transaction for this too.
+      it('should do the same after the error for a row that has changed', async () => {
+        let changed;
+
+        const error = await errorOf(
+          BoundOwner.transaction(async (trx) => {
+            await valuesOf(trx);
+            await add(trx, 2);
+            await add(knex, 1);
+            changed = await errorOf(add(trx, 1));
+          }),
+        );
+
+        if (changed === null) {
+          expect(error).to.equal(null);
+          expect(await valuesOf(knex)).to.eql([2, 1, 0, 0, 0, 0]);
+        } else {
+          expect(changed.code).to.equal('ER_CHECKREAD');
+          expectEnded(error, NOT_COMMITTED, 'ER_CHECKREAD');
+          expect(await valuesOf(knex)).to.eql([1, 0, 0, 0, 0, 0]);
+        }
+      });
+    });
   });
 };

@@ -492,7 +492,7 @@ The queries that the query starts, like those of `withGraphFetched()` and `inser
 await Person.query().withSchema('archive').withGraphFetched('movies');
 ```
 
-The last call sets the schema. In the [modifier](/recipes/modifiers.html) of a relation, `withSchema()` sets the schema of that relation and of the relations under it. Before 5.20.1, the first call won, and the schema of a relation reached the other relations.
+The last call sets the schema. In the [modifier](/recipes/modifiers.html) of a relation, `withSchema()` sets the schema of that relation and of the relations under it. Before 5.21.0, the first call won, and the schema of a relation reached the other relations.
 
 ##### Return value
 

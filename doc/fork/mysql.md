@@ -428,9 +428,9 @@ Graph patches and deletes of many-to-many rows filter the rows by their ids only
 
 ## Writes of a transaction are sent one at a time
 
-The drivers take several queries for a connection and send them behind each other. In a transaction on MySQL and MariaDB that isn't safe: a deadlock rolls back the whole transaction, and the server runs the queries behind the one that failed outside of it. MySQL 8.4 and MariaDB 13 keep what those write, even after the `ROLLBACK`. MariaDB 10.6 rolls them back. Before 5.20.1, an `upsertGraph()` that ran again with [`attempts`](../guide/transactions.md#running-again-after-a-deadlock) could write up to 3 of its rows twice.
+The drivers take several queries for a connection and send them behind each other. In a transaction on MySQL and MariaDB that isn't safe: a deadlock rolls back the whole transaction, and the server runs the queries behind the one that failed outside of it. MySQL 8.4 and MariaDB 13 keep what those write, even after the `ROLLBACK`. MariaDB 10.6 rolls them back. Before 5.21.0, an `upsertGraph()` that ran again with [`attempts`](../guide/transactions.md#running-again-after-a-deadlock) could write up to 3 of its rows twice.
 
-Since 5.20.1, a write waits in objection until the queries before it have been answered. After a deadlock, the writes that wait fail without being sent, with an error that has the deadlock as its `cause`. This holds for all queries of the transactions that objection starts, so also for hooks and for this:
+Since 5.21.0, a write waits in objection until the queries before it have been answered. After a deadlock, every query of the transaction fails without being sent, and so does its commit, with an error that has the deadlock as its `cause`. The same goes for the other errors that end the whole transaction: `ER_CHECKREAD` of MariaDB 11.6.2 and newer, and `ER_LOCK_TABLE_FULL`. This holds for all queries of the transactions that objection starts, so also for hooks and for this:
 
 ```js
 await Person.transaction(
@@ -445,6 +445,8 @@ await Person.transaction(
 ```
 
 In a transaction that you start with `knex.transaction()`, it holds from the first `insertGraph()` or `upsertGraph()` on. Await each other write before the next one there, or start the transaction with `Person.transaction()`. Reads don't wait for each other.
+
+A lock wait timeout only undoes the query that waited, so the transaction can go on. With the server option `innodb_rollback_on_timeout`, which is off by default, it ends the whole transaction, and objection doesn't notice that.
 
 ## Index hints
 

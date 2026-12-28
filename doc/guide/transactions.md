@@ -297,7 +297,7 @@ const theLongNight = await Person.transaction(
 - Between attempts it waits a few milliseconds, a random time that grows with each attempt, so that the transactions in the conflict don't meet again at once.
 - `afterRollback()` callbacks run after each failed attempt, and `afterCommit()` callbacks once, after the commit.
 - MariaDB 11.6.2 and newer fail a transaction with `ER_CHECKREAD`, "Record has changed since last read", when it writes or locks a row that another transaction changed after its first read. That's its `innodb_snapshot_isolation` setting, which is on by default there. MySQL and older versions of MariaDB write the row, over a change that the transaction never saw. So code that reads and then writes can start to fail after an upgrade of MariaDB: give its transaction `attempts`, or read the rows with `forUpdate()` in its first query.
-- On MySQL and MariaDB, objection sends the writes of the transaction one at a time (since 5.20.1), also those of a `Promise.all()`: the server would run the ones behind a deadlock outside of the transaction, and could keep them. See [Writes of a transaction are sent one at a time](/fork/mysql.md#writes-of-a-transaction-are-sent-one-at-a-time), also for the transactions of `knex.transaction()`.
+- On MySQL and MariaDB, objection sends the writes of the transaction one at a time (since 5.21.0), also those of a `Promise.all()`: the server would run the ones behind a deadlock outside of the transaction, and could keep them. When the callback catches the deadlock, its next queries and the commit fail with the same code, so it runs again too. See [Writes of a transaction are sent one at a time](/fork/mysql.md#writes-of-a-transaction-are-sent-one-at-a-time), also for the transactions of `knex.transaction()`.
 - Everything in the callback runs again, so keep emails and calls to other services out of it, or in `afterCommit()`.
 - Every way to run a callback takes it: `Person.transaction(knex, callback, config)`, `transaction(Person, Movie, callback, config)`, `transaction(knex, callback, config)` and `$transaction()`. `Person.startTransaction()` and `transaction.start()` reject it: a transaction that you commit yourself has no callback to run again. So does a transaction in a transaction with `attempts` above 1, since the conflict rolls back the outer transaction too.
 
@@ -465,6 +465,8 @@ await Person.transaction(async (trx) => {
   await Person.query(trx).insert({ name: 'Sam Ortiz' });
 });
 ```
+
+A deadlock is different: MySQL and MariaDB roll back the whole transaction for it, also when it happens in a nested one, and so does MariaDB 11.6.2 and newer for `ER_CHECKREAD`. Since 5.21.0, the queries after it fail with "The query didn't run", and the commit rejects with "The transaction was rolled back instead of committed". Both have the deadlock as their `cause`. Before, the commit succeeded without the rows from before the deadlock. Let the error reach the transaction, and use [`attempts`](#running-again-after-a-deadlock) to run it again from the start.
 
 ## Transactions that are never finished
 
