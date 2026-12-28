@@ -250,12 +250,15 @@ class QueryBuilderOperationSupport {
     return this.aliasFor(modelClassOrTableName) || this.tableNameFor(modelClassOrTableName);
   }
 
+  // The query shares the context of `query`, so what it sets, like a schema, is set
+  // for `query` and for the other queries that `query` starts too. With `fork` it
+  // gets a copy: each query that a modifier of the user gets needs one.
   childQueryOf(
     query: QueryBuilderOperationSupport | null | undefined,
     { fork, isInternalQuery }: { fork?: boolean; isInternalQuery?: boolean } = {},
   ): this {
     if (query) {
-      const currentCtx = this.context();
+      const { userContext } = this.internalContext();
       let ctx = query.internalContext();
 
       if (fork) {
@@ -273,11 +276,19 @@ class QueryBuilderOperationSupport {
 
       this._parentQuery = query;
       this.internalContext(ctx);
-      this.context(currentCtx);
+
+      // The queries share the object of the user context, unless this one has values
+      // of its own.
+      if (Object.keys(userContext).length !== 0) {
+        this.context(userContext);
+      }
 
       // Use the parent's knex if there was no knex in `ctx`.
       if (this.unsafeKnex() === null) {
         this.knex(query.unsafeKnex());
+      } else if (fork && this.unsafeKnex() !== query.unsafeKnex()) {
+        // The model of this query is bound to another database.
+        ctx.userContext = ctx.userContext.copyFor(this);
       }
     }
 
@@ -322,7 +333,7 @@ class QueryBuilderOperationSupport {
 
       return knex;
     } else {
-      this._context.knex = args[0];
+      this._context.setKnex(this, args[0]);
       return this;
     }
   }

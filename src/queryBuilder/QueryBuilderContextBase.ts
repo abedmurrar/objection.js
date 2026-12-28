@@ -58,6 +58,17 @@ class QueryBuilderContextBase {
     return InternalOptions;
   }
 
+  // `builder` is the query of this context.
+  setKnex(builder: QueryBuilderOperationSupport, knex: KnexInstance | null | undefined): void {
+    this.knex = knex;
+
+    // A clone has the user context of its original, whose `transaction` is the
+    // connection of the original.
+    if (!this.userContext.isOf(builder)) {
+      this.userContext = this.userContext.copyFor(builder);
+    }
+  }
+
   clone(): this {
     const ctx = new (this.constructor as new () => this)();
 

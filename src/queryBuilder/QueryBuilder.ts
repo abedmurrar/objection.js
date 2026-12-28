@@ -1094,7 +1094,9 @@ class QueryBuilder extends QueryBuilderBase {
     this.internalContext().onBuild.push((builder) => {
       if (!builder.has(/withSchema/)) {
         // Need to push this operation to the front because knex doesn't use the
-        // schema for operations called before `withSchema`.
+        // schema for operations called before `withSchema`. Only the first hook
+        // gets here, so it takes the last schema.
+        const { schema } = builder.internalOptions();
         builder.addOperationToFront(new KnexOperation('withSchema'), [schema]);
       }
     });

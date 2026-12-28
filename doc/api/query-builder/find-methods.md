@@ -486,6 +486,14 @@ The same as [with](/api/query-builder/find-methods.html#with).
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#withschema)
 
+The queries that the query starts, like those of `withGraphFetched()` and `insertGraph()`, use the schema too:
+
+```js
+await Person.query().withSchema('archive').withGraphFetched('movies');
+```
+
+The last call sets the schema. In the [modifier](/recipes/modifiers.html) of a relation, `withSchema()` sets the schema of that relation and of the relations under it. Before 5.20.1, the first call won, and the schema of a relation reached the other relations.
+
 ##### Return value
 
 | Type                                | Description                        |
