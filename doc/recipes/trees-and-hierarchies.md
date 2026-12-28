@@ -75,6 +75,30 @@ const twoLevels = await Person.query().findById(1).withGraphFetched({
 
 :::
 
+Relations inside the recursive one are loaded for the people of every level, like the movies of each mentee, or the author of each comment in a thread:
+
+::: code-group
+
+```js [String]
+const withMovies = await Person.query().findById(1).withGraphFetched('mentees.^.actedIn');
+
+console.log(withMovies.mentees[0].actedIn.length); // 2
+console.log(withMovies.mentees[0].mentees[0].actedIn[0].title); // Paper Moons
+```
+
+```js [Object]
+const withMovies = await Person.query().findById(1).withGraphFetched({
+  mentees: { $recursive: true, actedIn: true },
+});
+
+console.log(withMovies.mentees[0].actedIn.length); // 2
+console.log(withMovies.mentees[0].mentees[0].actedIn[0].title); // Paper Moons
+```
+
+:::
+
+More than one goes in a list, like `mentees.^.[actedIn, directedMovies]`. Before 5.20.0, relations inside a recursive one were left out without an error.
+
 To load whole trees, start from the roots:
 
 ::: code-group

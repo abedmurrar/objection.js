@@ -244,6 +244,8 @@ The \* token, and `$allRecursive` in the object notation, must be used with caut
 
 Expression `mentor.^` is equivalent to `mentor.mentor.mentor.mentor...` up to the point a relation no longer has results for the `mentor` relation. The recursion can be limited to certain depth by giving the depth after the `^` character. For example `mentor.^3` is equal to `mentor.mentor.mentor`.
 
+The relations after `^` are loaded on each level: `mentor.^3.actedIn` is equal to `mentor.[actedIn, mentor.[actedIn, mentor.actedIn]]`, and `mentor.^.[actedIn, directedMovies]` loads both for every mentor. They can't have the name of the recursive relation, which is that of the next level: give such a relation an alias, like `mentor.^.mentor as other`. Before 5.20.0, relations after `^` were left out without an error.
+
 Relations can be aliased using the `as` keyword.
 
 For example the expression `mentees.[actedIn.actors.[directedMovies, mentees], directedMovies]` represents a tree:
@@ -396,7 +398,7 @@ Every string expression has an object form that loads the same relations, and th
 | --------------- | --------------------------------------------- | ------------------------ |
 | `$relation`     | The name of the relation when the key is an alias. | `mentees as students` |
 | `$modify`       | A modifier name, a modifier function, an object of `where()` values, or an array of them. The functions get the query builder of the related model. | `mentees(dramas)`, names only |
-| `$recursive`    | `true` to load the relation recursively, or the depth as a number. | `mentor.^`, `mentor.^5` |
+| `$recursive`    | `true` to load the relation recursively, or the depth as a number. The other relations of the object are loaded on each level. | `mentor.^`, `mentor.^5`, `mentor.^.actedIn` |
 | `$allRecursive` | `true` to load all relations recursively. See the warning above. | `mentor.*` |
 
 A relation's value is `true` to load it, `false` to leave it out, or an object for its own relations and keys. `false` makes it easy to build an expression from conditions, like `{ directedMovies: includeMovies }`.
@@ -466,6 +468,17 @@ The string expression in the comment is equivalent to the object expression belo
 {
   mentor: {
     $recursive: 5
+  }
+}
+```
+
+```js
+// `mentor.^.[actedIn, directedMovies]`
+{
+  mentor: {
+    $recursive: true,
+    actedIn: true,
+    directedMovies: true
   }
 }
 ```
