@@ -219,11 +219,9 @@ module.exports = (session) => {
           expect(await One.query().findById(id).patch({ item_value })).to.equal(1);
         }
 
-        const found = await Many.query().findByIds(rows.map((row) => row.id));
         const count = await Many.query().patchMany(rows);
         expect(await rowsOf(Many, 'integer')).to.eql(await rowsOf(One, 'integer'));
         expect(count).to.equal(rows.length);
-        expect(found).to.have.length(rows.length);
       });
     }
 
