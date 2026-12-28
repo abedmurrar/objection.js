@@ -39,25 +39,16 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   }
 
   const idProp = modelClass.getIdRelationProperty();
-  // The subquery is built with the context of the query, so its `onBuild`
-  // hooks add their joins and where clauses to it again: the ones they added
-  // here aren't copied, which put them in the subquery twice.
-  const contextOperations = builder._contextOperations;
-  const notFromContext = (selector: RegExp) =>
-    contextOperations === null
-      ? selector
-      : (op: { name: string | null }) =>
-          selector.test(op.name as string) && !contextOperations.has(op as never);
   const subquery = modelClass
     .query()
     .childQueryOf(builder)
-    .copyFrom(builder, notFromContext(builderClass.JoinSelector))
-    .copyFrom(builder, notFromContext(builderClass.WhereSelector));
+    .copyFrom(builder, notFromContext(builder, builderClass.JoinSelector))
+    .copyFrom(builder, notFromContext(builder, builderClass.WhereSelector));
 
   if (withRange) {
     // With joins, the limit counts the joined rows, like that of a select with
     // the same joins.
-    subquery.copyFrom(builder, notFromContext(OrderAndRangeSelector));
+    subquery.copyFrom(builder, notFromContext(builder, OrderAndRangeSelector));
     builder.clear(OrderAndRangeSelector);
   }
 
@@ -72,7 +63,7 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   // Elsewhere the values of an update read the joined row from a query of
   // their own, when there are joins: a write with only a limit has none.
   if (!keepsJoins && builder.isUpdate() && builder.has(builderClass.JoinSelector)) {
-    setJoinedValueQuery(builder, idProp, notFromContext);
+    setJoinedValueQuery(builder, idProp);
   }
 
   if (!keepsJoins) {
@@ -83,6 +74,20 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   withWhereScope(builder, () => builder.whereInComposite(idProp.refs(builder), subquery));
 }
 
+// Selects the operations of `builder` to copy to a subquery that is built with
+// its context, like a child query. The `onBuild` hooks of the context, like the
+// one of `filters()`, add their joins and where clauses to the subquery again:
+// the ones they added to `builder` would be there twice, and name the table of
+// `builder`, which can have another name in the subquery.
+function notFromContext(builder: QueryBuilder, selector: RegExp) {
+  const contextOperations = builder._contextOperations;
+
+  return contextOperations === null
+    ? selector
+    : (op: { name: string | null }) =>
+        selector.test(op.name as string) && !contextOperations.has(op as never);
+}
+
 // The values of an update can read the joined tables, like
 // `patch({ mentorId: ref('actedIn.directorId') })`. They're read from a query
 // of the same row with the joins: the table is aliased there, and the row is
@@ -90,7 +95,6 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
 function setJoinedValueQuery(
   builder: QueryBuilder,
   idProp: ReturnType<ReturnType<QueryBuilder['modelClass']>['getIdRelationProperty']>,
-  notFromContext: (selector: RegExp) => RegExp | ((op: { name: string | null }) => boolean),
 ): void {
   const builderClass = builder.constructor as unknown as BuilderClass;
   const modelClass = builder.modelClass();
@@ -99,8 +103,8 @@ function setJoinedValueQuery(
     .query()
     .childQueryOf(builder, { fork: true })
     .alias(JOINED_ROW_ALIAS)
-    .copyFrom(builder, notFromContext(builderClass.JoinSelector))
-    .copyFrom(builder, notFromContext(builderClass.WhereSelector));
+    .copyFrom(builder, notFromContext(builder, builderClass.JoinSelector))
+    .copyFrom(builder, notFromContext(builder, builderClass.WhereSelector));
 
   valueQuery.whereComposite(idProp.refs(valueQuery), idProp.refs(builder));
 
@@ -170,4 +174,10 @@ function hasNonZeroOffset(builder: QueryBuilder): boolean {
   return found;
 }
 
-export { filterJoinedWrite, filterJoinedWriteByIds, OrderAndRangeSelector, RangeSelector };
+export {
+  filterJoinedWrite,
+  filterJoinedWriteByIds,
+  notFromContext,
+  OrderAndRangeSelector,
+  RangeSelector,
+};

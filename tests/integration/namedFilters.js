@@ -384,6 +384,45 @@ module.exports = (session) => {
         expect((await petRow(12)).ownerId).to.equal(null);
         expect((await petRow(13)).ownerId).to.equal(1);
       });
+
+      it('unrelate() of a belongs-to-one relation', async () => {
+        const unrelate = (id) => Person.relatedQuery('parent').for(id).filters(acme).unrelate();
+
+        expect(await unrelate([2, 3])).to.equal(1);
+        expect((await personRow(2)).parentId).to.equal(null);
+        expect((await personRow(3)).parentId).to.equal(1);
+
+        // The parent belongs to globex.
+        await knex('nf_people').where('id', 2).update({ parentId: 3 });
+        expect(await unrelate(2)).to.equal(0);
+        expect((await personRow(2)).parentId).to.equal(3);
+      });
+
+      // The subqueries are derived tables on MySQL, and on MariaDB with a limit.
+      it('subqueries of the table of a write, and with a limit', async () => {
+        const people = () => Person.query().select('id').orderBy('id', 'desc');
+
+        expect(ids(await Person.query().filters(acme).whereIn('id', people().limit(1)))).to.eql([
+          2,
+        ]);
+        expect(
+          await Person.query()
+            .filters(acme)
+            .patch({ name: 'New' })
+            .whereIn('id', people().where('id', '>', 1)),
+        ).to.equal(1);
+        expect(
+          await Person.query().filters(acme).patch({ name: 'New' }).orderBy('id').limit(1),
+        ).to.equal(1);
+        expect(
+          await Person.query().filters(acme).delete().whereIn('id', people().limit(1)),
+        ).to.equal(1);
+        expect((await knex('nf_people').orderBy('id')).map((row) => row.name)).to.eql([
+          'New',
+          'Carol',
+          'Dave',
+        ]);
+      });
     });
 
     describe('a filter that only a related model declares', () => {

@@ -41,7 +41,7 @@ const dataArb = fc.record({
   people: rowsOf({ parentId: key }),
   pets: rowsOf({ ownerId: key }),
   movies: rowsOf({}),
-  casts: fc.uniqueArray(fc.record({ personId: id, movieId: id }), {
+  casts: fc.uniqueArray(fc.record({ personId: id, movieId: id, role: n }), {
     maxLength: 8,
     selector: (it) => `${it.personId},${it.movieId}`,
   }),
@@ -151,6 +151,7 @@ const WRITES = [
   'patchMany',
   'patchCount',
   'relatedPatch',
+  'relatedPatchRole',
   'relatedDelete',
   'unrelate',
   'relate',
@@ -192,7 +193,11 @@ module.exports = (session) => {
             modelClass: Movie,
             join: {
               from: `${TABLES.people}.id`,
-              through: { from: `${TABLES.casts}.personId`, to: `${TABLES.casts}.movieId` },
+              through: {
+                from: `${TABLES.casts}.personId`,
+                to: `${TABLES.casts}.movieId`,
+                extra: ['role'],
+              },
               to: `${TABLES.movies}.id`,
             },
           },
@@ -218,7 +223,11 @@ module.exports = (session) => {
             modelClass: Person,
             join: {
               from: `${TABLES.movies}.id`,
-              through: { from: `${TABLES.casts}.movieId`, to: `${TABLES.casts}.personId` },
+              through: {
+                from: `${TABLES.casts}.movieId`,
+                to: `${TABLES.casts}.personId`,
+                extra: ['role'],
+              },
               to: `${TABLES.people}.id`,
             },
           },
@@ -260,6 +269,7 @@ module.exports = (session) => {
       await knex.schema.createTable(TABLES.casts, (builder) => {
         builder.integer('personId');
         builder.integer('movieId');
+        builder.integer('role');
         builder.primary(['personId', 'movieId']);
       });
     });
@@ -330,10 +340,12 @@ module.exports = (session) => {
     const createQuery = (models, it, data) => {
       const { kind, table, relation, limit } = it;
       const modelClass = models[table];
-      const { to, isOne } = RELATIONS[table][relation];
+      const { to, isOne, isManyToMany } = RELATIONS[table][relation];
       const name = TABLES[table];
       const root = () => addConditions(models, table, modelClass.query(), it.where, `${name}.`);
       const joinRelated = (query) => query[it.isLeft ? 'leftJoinRelated' : 'joinRelated'](relation);
+      const limited = (query) =>
+        limit === null ? query : query.orderBy(`${TABLES[to]}.id`).limit(limit);
       const related = (hasWhere = true) => {
         // Only a belongs-to-one relation can be related for several owners.
         const takesOne = kind === 'relate' && !isOne;
@@ -400,9 +412,12 @@ module.exports = (session) => {
             ? null
             : root().patch({ n: modelClass.relatedQuery(relation).count() });
         case 'relatedPatch':
-          return related().patch({ n: 9 });
+          return limited(related().patch({ n: 9 }));
+        case 'relatedPatchRole':
+          // Also a column of the join rows, for the relations that have it.
+          return limited(related().patch(isManyToMany ? { n: 9, role: 8 } : { n: 9 }));
         case 'relatedDelete':
-          return related().delete();
+          return limited(related().delete());
         case 'unrelate':
           return related(false).unrelate();
         case 'relate':
@@ -517,7 +532,7 @@ module.exports = (session) => {
               const theirCasts = (rows) =>
                 rows
                   .filter((row) => isManyToMany && theirs.has(row[relatedKey]))
-                  .map((row) => `${row.personId},${row.movieId}`)
+                  .map((row) => JSON.stringify(row))
                   .sort();
 
               for (const table of ROOTS) {
@@ -530,11 +545,12 @@ module.exports = (session) => {
                 expect(theirCasts(found.tables.casts)).to.eql(theirCasts(data.casts));
               }
 
-              expect(found.error === undefined).to.equal(wanted.error === undefined);
-
               if (wanted.error !== undefined) {
+                expect(found.error).not.to.equal(undefined);
                 return;
               }
+
+              expect(found.error).to.equal(undefined);
 
               // Without the filter, `unrelate()` also takes a key that points at
               // a row that isn't there.
