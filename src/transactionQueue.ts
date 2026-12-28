@@ -9,15 +9,22 @@ import type { Knex } from 'knex';
 // transaction that ran again after a deadlock wrote some of its rows twice.
 //
 // So a write waits here until the queries before it have been answered, and fails
-// without being sent when one of them ended the transaction. Reads don't wait, unless
-// a write is waiting: the queries keep their order.
+// without being sent when one of them ended the transaction. Reads only wait behind
+// a write that waits, as the queries keep their order.
+
+type Method = (this: unknown, ...args: unknown[]) => PromiseLike<unknown>;
 
 interface TransactionClient {
-  query: (connection: unknown, query: unknown) => Promise<unknown>;
+  // Of the connection and the query.
+  query: Method;
+  stream: Method;
 }
 
 interface WaitingQuery {
-  query: unknown;
+  // Whether it can be sent behind the queries that run.
+  isRead: boolean;
+  // Whether it fails when the transaction has ended before it.
+  needsTransaction: boolean;
   start: () => void;
   reject: (error: Error) => void;
 }
@@ -44,48 +51,76 @@ function queueWrites(trx: Knex.Transaction): TransactionQueue {
   const queue: TransactionQueue = trx.parentTransaction
     ? queueWrites(trx.parentTransaction)
     : { running: 0, waiting: [] };
+
+  queues.set(trx, queue);
   const client = trx.client as TransactionClient;
-  const query = client.query;
   // Without knex's check that the transaction isn't over: a query that waits was
   // called before the end of the transaction, which waits behind it.
-  const queryAlways = (Object.getPrototypeOf(client) as TransactionClient).query;
+  const clientClass = Object.getPrototypeOf(client) as TransactionClient;
+  const { query, stream } = client;
 
   client.query = (connection, sql) => {
-    if (trx.isCompleted() || (queue.waiting.length === 0 && canStart(queue, sql))) {
+    const isRead = isSelect(sql);
+
+    if (trx.isCompleted() || (queue.waiting.length === 0 && (isRead || queue.running === 0))) {
       return run(queue, query.call(client, connection, sql));
     }
 
-    return new Promise((resolve, reject) => {
-      const start = (): void => {
-        try {
-          resolve(run(queue, queryAlways.call(client, connection, sql)));
-        } catch (err) {
-          reject(err);
-        }
-      };
+    // knex sends `COMMIT`, `ROLLBACK` and the like as strings.
+    const needsTransaction = !isRead && typeof sql !== 'string';
 
-      queue.waiting.push({ query: sql, start, reject });
-    });
+    return wait(queue, isRead, needsTransaction, () =>
+      run(queue, clientClass.query.call(client, connection, sql)),
+    );
   };
 
-  queues.set(trx, queue);
+  client.stream = (...args) =>
+    trx.isCompleted() || queue.waiting.length === 0
+      ? stream.apply(client, args)
+      : wait(queue, true, false, () => clientClass.stream.apply(client, args));
+
+  // knex sends the `SAVEPOINT` of a transaction in this one with another client.
+  const context = trx.context as unknown as { transaction: Method };
+  const begin = context.transaction;
+
+  context.transaction = function (...args) {
+    return queue.waiting.length === 0
+      ? begin.apply(this, args)
+      : wait(queue, true, true, () => begin.apply(this, args));
+  };
+
   return queue;
 }
 
-function canStart(queue: TransactionQueue, query: unknown): boolean {
-  return queue.running === 0 || isRead(query);
-}
-
-function isRead(query: unknown): boolean {
+function isSelect(query: unknown): boolean {
   const method = (query as { method?: unknown }).method;
   return method === 'select' || method === 'first' || method === 'pluck';
 }
 
-function run(queue: TransactionQueue, result: Promise<unknown>): Promise<unknown> {
+function wait(
+  queue: TransactionQueue,
+  isRead: boolean,
+  needsTransaction: boolean,
+  send: () => PromiseLike<unknown>,
+): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const start = (): void => {
+      try {
+        resolve(send());
+      } catch (err) {
+        reject(err);
+      }
+    };
+
+    queue.waiting.push({ isRead, needsTransaction, start, reject });
+  });
+}
+
+function run(queue: TransactionQueue, result: PromiseLike<unknown>): PromiseLike<unknown> {
   const onEnd = (): void => {
     queue.running -= 1;
 
-    while (queue.waiting.length !== 0 && canStart(queue, queue.waiting[0].query)) {
+    while (queue.waiting.length !== 0 && (queue.waiting[0].isRead || queue.running === 0)) {
       queue.waiting.shift()!.start();
     }
   };
@@ -102,13 +137,12 @@ function run(queue: TransactionQueue, result: Promise<unknown>): Promise<unknown
   return result;
 }
 
-// knex sends `BEGIN`, `COMMIT`, `ROLLBACK` and the like as strings. They still run.
 function rejectWaiting(queue: TransactionQueue, cause: { code: string }): void {
   const waiting = queue.waiting;
-  queue.waiting = waiting.filter(({ query }) => typeof query === 'string');
+  queue.waiting = waiting.filter((query) => !query.needsTransaction);
 
-  for (const { query, reject } of waiting) {
-    if (typeof query !== 'string') {
+  for (const { needsTransaction, reject } of waiting) {
+    if (needsTransaction) {
       const error = new Error(
         "The query didn't run: an earlier query of the transaction failed, and the database rolled back the whole transaction. The error of that query is this error's cause.",
         { cause },

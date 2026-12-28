@@ -45,6 +45,9 @@ module.exports = (session) => {
         .findById(id)
         .patch({ n: raw('n + 1') });
 
+    // Without objection, which takes a moment longer to send a query.
+    const addWithKnex = (trx, id) => trx(ROWS).where('id', id).increment('n');
+
     const valuesOf = (db) => db(ROWS).where('id', '<', 100).orderBy('id').pluck('n');
 
     const drop = async () => {
@@ -165,7 +168,7 @@ module.exports = (session) => {
         }
       });
 
-      const [first, ...others] = results.map((result) => result.reason.nativeError);
+      const [first, ...others] = results.map(({ reason }) => reason.nativeError ?? reason);
 
       expect(first.code).to.equal('ER_LOCK_DEADLOCK');
 
@@ -180,10 +183,10 @@ module.exports = (session) => {
       await BoundOwner.transaction(async (trx) => {
         const results = await Promise.all([
           valuesOf(trx),
-          add(trx, 1),
+          addWithKnex(trx, 1),
           valuesOf(trx),
-          add(trx, 1),
-          add(trx, 2),
+          addWithKnex(trx, 1),
+          addWithKnex(trx, 2),
           valuesOf(trx),
           valuesOf(trx),
         ]);
@@ -194,6 +197,48 @@ module.exports = (session) => {
           [2, 1, 0, 0, 0, 0],
           [2, 1, 0, 0, 0, 0],
         ]);
+      });
+    });
+
+    // Starts a slow write and one that waits for it.
+    const startWrites = async (trx) => {
+      const writes = [
+        trx.raw('update ?? set n = n + 1 where id = 1 and sleep(0.1) = 0', [ROWS]).then(),
+        addWithKnex(trx, 2).then(),
+      ];
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return writes;
+    };
+
+    it('should run before a transaction in it that starts later', async () => {
+      await BoundOwner.transaction(async (trx) => {
+        const writes = await startWrites(trx);
+        const error = await trx
+          .transaction(async (nested) => {
+            await add(nested, 1);
+            throw new Error('stop');
+          })
+          .catch((err) => err);
+
+        expect(error.message).to.equal('stop');
+        await Promise.all(writes);
+      });
+
+      expect(await valuesOf(knex)).to.eql([1, 1, 0, 0, 0, 0]);
+    });
+
+    it('should run before a stream that starts later', async () => {
+      await BoundOwner.transaction(async (trx) => {
+        const writes = await startWrites(trx);
+        const values = [];
+
+        for await (const row of Row.query(trx).findByIds([1, 2]).orderBy('id').stream()) {
+          values.push(row.n);
+        }
+
+        expect(values).to.eql([1, 1]);
+        await Promise.all(writes);
       });
     });
 
@@ -219,24 +264,19 @@ module.exports = (session) => {
 
     it('should run before the end of their transaction', async () => {
       await BoundOwner.transaction(async (trx) => {
-        for (const id of IDS) {
-          // Nobody waits for them.
-          add(trx, id).then();
-        }
+        // Nobody waits for them.
+        await startWrites(trx);
       });
 
-      expect(await valuesOf(knex)).to.eql([1, 1, 1, 1, 1, 0]);
+      expect(await valuesOf(knex)).to.eql([1, 1, 0, 0, 0, 0]);
 
-      const rolledBack = await BoundOwner.transaction(async (trx) => {
-        for (const id of IDS) {
-          add(trx, id).then();
-        }
-
+      const error = await BoundOwner.transaction(async (trx) => {
+        await startWrites(trx);
         throw new Error('stop');
       }).catch((err) => err);
 
-      expect(rolledBack.message).to.equal('stop');
-      expect(await valuesOf(knex)).to.eql([1, 1, 1, 1, 1, 0]);
+      expect(error.message).to.equal('stop');
+      expect(await valuesOf(knex)).to.eql([1, 1, 0, 0, 0, 0]);
     });
 
     it('should run in and next to a nested transaction', async () => {
