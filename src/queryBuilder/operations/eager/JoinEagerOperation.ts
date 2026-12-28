@@ -9,8 +9,6 @@ import type { TableTree } from '../../join/TableTree';
 import { warnOnce } from '../../../utils/warning';
 
 class JoinEagerOperation extends EagerOperation {
-  // Not shared with clones: it keeps the graph, the options and the tables of the
-  // query it was first used for. `null` until then.
   declare joiner: RelationJoiner | null;
   // The root models that the joined rows were parsed into.
   declare models: unknown;
@@ -23,6 +21,11 @@ class JoinEagerOperation extends EagerOperation {
 
   onAdd(builder: QueryBuilder): boolean {
     builder.findOptions({ callAfterFindDeeply: true });
+
+    this.joiner = new RelationJoiner({
+      modelClass: builder.modelClass(),
+    });
+
     return true;
   }
 
@@ -46,10 +49,7 @@ class JoinEagerOperation extends EagerOperation {
   }
 
   configureJoiner(builder: QueryBuilder) {
-    this.joiner ??= new RelationJoiner({ modelClass: builder.modelClass() });
-
-    return this.joiner
-      .setExpression(this.buildFinalExpression())
+    return this.joiner!.setExpression(this.buildFinalExpression())
       .setModifiers(this.buildFinalModifiers(builder))
       .setOptions(this.graphOptions)
       .setJoinOperations(this.joinOperations);
@@ -57,7 +57,7 @@ class JoinEagerOperation extends EagerOperation {
 
   // The query selected the columns that its tables had when they were looked up.
   onError(builder: QueryBuilder, error: unknown): never {
-    for (const { modelClass } of this.joiner?.tableTree?.nodes ?? []) {
+    for (const { modelClass } of this.joiner!.tableTree?.nodes ?? []) {
       checkTableMetadata(modelClass, builder, error);
     }
 
@@ -165,6 +165,7 @@ class JoinEagerOperation extends EagerOperation {
 
   clone(): this {
     const clone = super.clone();
+    clone.joiner = this.joiner;
     clone.models = this.models;
     return clone;
   }

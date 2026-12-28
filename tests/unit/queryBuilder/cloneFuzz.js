@@ -260,8 +260,8 @@ describe('random clones of a query', function () {
                 return;
               }
 
-              // Not looked at before it goes on: a query that was built could
-              // miss what comes later, as its clones did.
+              // Not looked at before it goes on: if building a query made it miss
+              // what comes later, this one would miss it too.
               const same = STARTS[start](models);
               const sameBefore = STARTS[start](models);
               call(same, before);
