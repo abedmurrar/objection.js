@@ -419,7 +419,7 @@ class InsertOperation extends QueryBuilderOperation {
       this.databaseRows ??
       this.models.map((model) => model.$toDatabaseJson(builder));
 
-    return knexBuilder.insert(withColumn(rows, builder));
+    return knexBuilder.insert(valuesOf(rows, builder));
   }
 
   // SQLite has no `DEFAULT` in the values of an insert, so knex writes `NULL`
@@ -922,16 +922,22 @@ function callInstanceAfterInsert(builder: QueryBuilder, models: Model[]): unknow
   return mapAfterAllReturn(models, (model: Model) => model.$afterInsert(builder.context()), models);
 }
 
-// knex has no SQL for several rows without any column, like `insert([{}, {}])`: "The
-// query is empty". Gives them the id column, with its default.
-function withColumn(rows: object[], builder: QueryBuilder): object[] {
-  const [idColumn] = asArray(builder.modelClass().getIdColumn());
-
-  if (rows.length < 2 || !idColumn || !rows.every(isEmpty)) {
+// What knex inserts. It has no SQL for several rows without any column, like
+// `insert([{}, {}])`: "The query is empty".
+function valuesOf(rows: object[], builder: QueryBuilder): unknown {
+  if (rows.length < 2 || !rows.every(isEmpty)) {
     return rows;
   }
 
-  return rows.map(() => ({ [idColumn]: builder.knex().raw('default') }));
+  const knex = builder.knex();
+
+  if (isMySql(knex)) {
+    return knex.raw(`() values ${rows.map(() => '()').join(', ')}`);
+  }
+
+  // Elsewhere an insert of several rows needs a column.
+  const [idColumn] = asArray(builder.modelClass().getIdColumn());
+  return idColumn ? rows.map(() => ({ [idColumn]: knex.raw('default') })) : rows;
 }
 
 export { InsertOperation, findMySqlInsertIdProperty };
