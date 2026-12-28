@@ -1617,30 +1617,30 @@ function operationKind(op: Operation): number {
   let kind = op._kindMask;
 
   if (kind === -1) {
+    // Each class is only asked for once, which is most of the cost.
     if (op.is === baseIs) {
       kind =
-        (op instanceof InsertOperation ||
-        op instanceof UpdateOperation ||
-        op instanceof DeleteOperation ||
+        (op instanceof InsertOperation ? KIND_WRITE | KIND_INSERT : 0) |
+        // `insertSelect()` sets the table of the query itself.
+        (op instanceof InsertSelectOperation ? KIND_WRITE | KIND_INSERT | KIND_FROM : 0) |
+        (op instanceof UpdateOperation ? KIND_WRITE | KIND_UPDATE : 0) |
+        (op instanceof DeleteOperation ||
         op instanceof RelateOperation ||
-        op instanceof UnrelateOperation ||
-        op instanceof InsertSelectOperation
+        op instanceof UnrelateOperation
           ? KIND_WRITE
           : 0) |
-        (op instanceof InsertOperation ? KIND_INSERT : 0) |
-        (op instanceof UpdateOperation ? KIND_UPDATE : 0) |
-        // `insertSelect()` sets the table of the query itself.
-        (op instanceof InsertSelectOperation ? KIND_INSERT | KIND_FROM : 0) |
         (op instanceof FindOperation ? KIND_FIND : 0) |
         (op instanceof EagerOperation ? KIND_EAGER : 0) |
         nameKind(op);
     } else {
       // A class like `DelegateOperation` answers `is()` itself.
       kind =
-        (isWriteOperation(op) ? KIND_WRITE : 0) |
-        (op.is(InsertOperation) ? KIND_INSERT : 0) |
-        (op.is(UpdateOperation) ? KIND_UPDATE : 0) |
-        (op.is(InsertSelectOperation) ? KIND_INSERT | KIND_FROM : 0) |
+        (op.is(InsertOperation) ? KIND_WRITE | KIND_INSERT : 0) |
+        (op.is(InsertSelectOperation) ? KIND_WRITE | KIND_INSERT | KIND_FROM : 0) |
+        (op.is(UpdateOperation) ? KIND_WRITE | KIND_UPDATE : 0) |
+        (op.is(DeleteOperation) || op.is(RelateOperation) || op.is(UnrelateOperation)
+          ? KIND_WRITE
+          : 0) |
         (op.is(FindOperation) ? KIND_FIND : 0) |
         (op.is(EagerOperation) ? KIND_EAGER : 0) |
         nameKind(op);
@@ -1704,17 +1704,6 @@ function mayFilterWrite(summary: QueryOperationsSummary): boolean {
       summary.hasRangeOperation ||
       summary.hasObjectInWhere ||
       summary.updateOperation?.hasSqlValues() === true)
-  );
-}
-
-function isWriteOperation(op: Operation): boolean {
-  return (
-    op.is(InsertOperation) ||
-    op.is(UpdateOperation) ||
-    op.is(DeleteOperation) ||
-    op.is(RelateOperation) ||
-    op.is(UnrelateOperation) ||
-    op.is(InsertSelectOperation)
   );
 }
 
