@@ -6,9 +6,9 @@ import type { QueryBuilder } from './operations/types';
 // objection makes itself have them, and a query with another isn't cached.
 //
 // They are a property of the callback, an object with what they are read from.
-// With a `WeakMap`, or a function as the property, V8 kept the objects of each
-// query alive for longer: 33 MB instead of 7 MB in 3,300 loads of a many-to-many
-// relation, which took 12% more CPU instructions.
+// With a function as the property, V8 kept the objects of each query alive for
+// longer: 33 MB instead of 7 MB in 3,300 loads of a many-to-many relation, which
+// took 12% more CPU instructions. A `WeakMap` cost as much.
 const JOINED_COLUMNS = Symbol('joinedColumns');
 
 interface JoinCallback {
