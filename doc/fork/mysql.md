@@ -355,7 +355,7 @@ MySQL and MariaDB sort these columns by a value that the drivers don't return. A
 const page = await Movie.query().orderBy('status').cursorPage(20, after);
 ```
 
-The condition is `status >= 2` then, which is a range of an index on the column. To know the types of the sort columns, `cursorPage()` runs `select status from movies limit 0` the first time that a process sorts a table by them, and remembers the answer.
+The condition is `status >= 2` then. For a `FLOAT` or a `BIGINT`, such a condition is a range of an index on the column. MySQL and MariaDB have no ranges for an `ENUM` or a `SET`: they read the index from its start, so a page far into the result takes longer than the first one. To know the types of the sort columns, `cursorPage()` runs `select status from movies limit 0` the first time that a process sorts a table by them, and remembers the answer.
 
 ## `fn` helpers for MySQL functions
 
