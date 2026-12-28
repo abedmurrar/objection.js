@@ -510,6 +510,8 @@ See these sections for more information:
 | ---- | ----------------------------------------------------------------------------------------- |
 | any  | If the return value is not `undefined`, it will be used as the return value of the query. |
 
+The `result` argument is an array of the found models, also for a query of one row, like `Movie.query().findById(1)` or `review.$relatedQuery('movie')`. Such a query resolves to the first model of the array that the hook returns, or to `undefined` if the array is empty.
+
 ##### With eager loading
 
 `withGraphJoined()` calls the hook of a related model class for the joined relations of the class, and the models that the hook returns, for example filtered ones, are what `withGraphJoined()` and `withGraphFetched()` put in the graph. Use it when `afterFind()` filters out models that the user may not see.

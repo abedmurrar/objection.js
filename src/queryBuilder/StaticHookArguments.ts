@@ -114,10 +114,11 @@ class StaticHookArguments {
         },
       );
 
-      // A find query resolves to an array. A write on it, like
+      // A find query resolves to an array, an empty one for a to-one relation
+      // without a row, which resolves to undefined. A write on it, like
       // `asFindQuery().patch()`, resolves to its count, not `[count]`.
       return findQuery.runAfter((result: unknown, builder: QueryBuilder) =>
-        builder.isFind() ? asArray(result) : result,
+        builder.isFind() ? (result === undefined ? [] : asArray(result)) : result,
       );
     };
   }

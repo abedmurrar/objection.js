@@ -11,6 +11,9 @@ const { Model } = require('../../../');
 // sees the rows of both tenants and may only change those of tenant 1. They must
 // change the same rows as with that condition in an `onBuild()` of the query.
 //
+// And `asFindQuery()` in a static `before` hook of a write must find the rows
+// that the write changes, without a filter and with each of the two.
+//
 // QUERY_FUZZ_RUNS sets the number of runs (40 by default), and QUERY_FUZZ_SEED
 // the seed. A failure prints the seed and the smallest case.
 const SEED = Number(process.env.QUERY_FUZZ_SEED || 3030);
@@ -164,12 +167,22 @@ const WRITES = [
 // The writes that only change the rows of one table, and join rows.
 const WRITES_OF_ROOT = ['patch', 'delete', 'patchJoined', 'patchMany', 'patchCount'];
 const WRITES_OF_RELATED = ['relatedPatch', 'relatedPatchRole', 'relatedDelete'];
+// The writes whose changed rows can be told from the values, which are 0 to 3.
+const WRITES_TO_FIND = [
+  'patch',
+  'delete',
+  'patchJoined',
+  'patchMany',
+  'relatedPatch',
+  'relatedPatchRole',
+  'relatedDelete',
+];
 
 module.exports = (session) => {
   describe('random queries with named filters', () => {
     const { knex } = session;
 
-    const createModels = (useSqlCache) => {
+    const createModels = (useSqlCache, beforeWrite = null) => {
       class Base extends Model {
         static useSqlCache = useSqlCache;
         static filters = {
@@ -244,6 +257,11 @@ module.exports = (session) => {
             },
           },
         });
+      }
+
+      if (beforeWrite) {
+        Base.beforeUpdate = beforeWrite;
+        Base.beforeDelete = beforeWrite;
       }
 
       return {
@@ -616,6 +634,45 @@ module.exports = (session) => {
 
                 expect(found).to.eql(wanted);
               }
+            }),
+            { numRuns: RUNS, seed: SEED, endOnFailure: false },
+          );
+        });
+      }
+    }
+
+    const filtersToFind = {
+      'without a filter': null,
+      'with a filter': { tenant: 1 },
+      'with a filter of writes only': { writes: 1 },
+    };
+
+    for (const kind of WRITES_TO_FIND) {
+      for (const [name, filters] of Object.entries(filtersToFind)) {
+        it(`asFindQuery() in a hook of ${kind}, ${name}`, async () => {
+          let found;
+          const models = createModels(false, async ({ asFindQuery }) => {
+            const query = asFindQuery();
+            const rows = await query.select(`${query.tableRef()}.id`);
+            // A row for each joined row.
+            found = [...new Set(rows.map((row) => row.id))].sort();
+          });
+
+          await fc.assert(
+            fc.asyncProperty(dataArb, queryArb([kind]), async (data, it) => {
+              const { error, tables } = await run(models, it, data, data, filters);
+              expect(error).to.equal(undefined);
+
+              const table = WRITES_OF_ROOT.includes(kind)
+                ? it.table
+                : RELATIONS[it.table][it.relation].to;
+              const after = new Map(tables[table].map((row) => [row.id, row]));
+              const changed = data[table]
+                .filter((row) => after.get(row.id)?.n !== row.n)
+                .map((row) => row.id)
+                .sort();
+
+              expect(found).to.eql(changed);
             }),
             { numRuns: RUNS, seed: SEED, endOnFailure: false },
           );
