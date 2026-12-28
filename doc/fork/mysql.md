@@ -430,7 +430,7 @@ Graph patches and deletes of many-to-many rows filter the rows by their ids only
 
 The drivers take several queries for a connection and send them behind each other. In a transaction on MySQL and MariaDB that isn't safe: a deadlock rolls back the whole transaction, and the server runs the queries behind the one that failed outside of it. MySQL 8.4 and MariaDB 13 keep what those write, even after the `ROLLBACK`. MariaDB 10.6 rolls them back. Before 5.21.0, an `upsertGraph()` that ran again with [`attempts`](../guide/transactions.md#running-again-after-a-deadlock) could write up to 3 of its rows twice.
 
-Since 5.21.0, a write waits in objection until the queries before it have been answered. After a deadlock, every query of the transaction fails without being sent, and so does its commit, with an error that has the deadlock as its `cause`. The same goes for the other errors that end the whole transaction: `ER_CHECKREAD` of MariaDB 11.6.2 and newer, and `ER_LOCK_TABLE_FULL`. This holds for all queries of the transactions that objection starts, so also for hooks and for this:
+Since 5.21.0, a write waits in objection until the queries before it have been answered. After a deadlock, every query of the transaction fails without being sent, and so does its commit, with an error that has the deadlock as its `cause`. When the callback fails while writes still wait, they aren't sent either, and the transaction rolls back at once. The same as after a deadlock goes for the other errors that end the whole transaction: `ER_CHECKREAD` of MariaDB 11.6.2 and newer, and `ER_LOCK_TABLE_FULL`. This holds for all queries of the transactions that objection starts, so also for hooks and for this:
 
 ```js
 await Person.transaction(

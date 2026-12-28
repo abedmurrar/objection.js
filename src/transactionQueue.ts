@@ -14,6 +14,10 @@ import type { Knex } from 'knex';
 // So a write waits here until the queries before it have been answered. Reads only
 // wait behind a write that waits, as the queries keep their order. After a deadlock,
 // every query fails without being sent, and so does the commit.
+//
+// The `ROLLBACK` of the transaction doesn't wait, and what still waits then is never
+// sent. knex waits 5 seconds for the `ROLLBACK`, and then gives the connection back to
+// the pool: what was sent after that would be part of another transaction.
 
 type Method = (this: unknown, ...args: unknown[]) => PromiseLike<unknown>;
 
@@ -28,6 +32,7 @@ interface WaitingQuery {
   // Whether it can be sent behind the queries that run.
   isRead: boolean;
   start: () => void;
+  reject: (error: Error) => void;
 }
 
 // A transaction shares its queue with the transactions in it, which are savepoints on
@@ -63,6 +68,12 @@ function queueWrites(trx: Knex.Transaction): TransactionQueue {
   const { query, stream } = client;
 
   client.query = (connection, sql) => {
+    // knex sends `BEGIN`, `COMMIT`, `ROLLBACK` and the like as strings.
+    if (typeof sql === 'string' && /^rollback;?$/i.test(sql)) {
+      rejectWaiting(queue);
+      return query.call(client, connection, sql);
+    }
+
     if (trx.isCompleted()) {
       return query.call(client, connection, sql);
     }
@@ -86,20 +97,12 @@ function queueWrites(trx: Knex.Transaction): TransactionQueue {
   client.stream = (...args) => {
     const rows = args[2] as Transform;
 
-    const send = (method: Method) => {
-      if (queue.endedBy !== null) {
-        const error = notSentError(queue.endedBy);
-        // knex only fails the stream for the errors of the driver.
-        rows.destroy(error);
-        return Promise.reject(error);
-      }
+    const send = (method: Method) =>
+      queue.endedBy === null
+        ? method.apply(client, args)
+        : Promise.reject(afterEndError(queue.endedBy));
 
-      const result = method.apply(client, args);
-      result.then(undefined, (err) => noteEnd(queue, err));
-      return result;
-    };
-
-    return inOrder(
+    const result = inOrder(
       queue,
       true,
       () => send(stream),
@@ -108,6 +111,17 @@ function queueWrites(trx: Knex.Transaction): TransactionQueue {
           ? Promise.reject(new Error('stream(): the stream was closed before its query ran.'))
           : send(clientClass.stream),
     );
+
+    result.then(undefined, (err) => {
+      noteEnd(queue, err);
+
+      // knex only fails the stream for the errors of the driver.
+      if (err instanceof NotSentError) {
+        rows.destroy(err);
+      }
+    });
+
+    return result;
   };
 
   // knex sends the `SAVEPOINT` of a transaction in this one with another client.
@@ -118,7 +132,7 @@ function queueWrites(trx: Knex.Transaction): TransactionQueue {
     const start = () =>
       queue.endedBy === null
         ? begin.apply(this, args)
-        : Promise.reject(notSentError(queue.endedBy));
+        : Promise.reject(afterEndError(queue.endedBy));
 
     return inOrder(queue, false, start, start);
   };
@@ -151,7 +165,7 @@ function inOrder(
       }
     };
 
-    queue.waiting.push({ isRead, start });
+    queue.waiting.push({ isRead, start, reject });
   });
 }
 
@@ -181,14 +195,13 @@ function noteEnd(queue: TransactionQueue, err: unknown): void {
   }
 }
 
-// knex sends `COMMIT`, `ROLLBACK` and the like as strings.
 async function answerAfterEnd(
   cause: { code: string },
   sql: unknown,
   rollBack: () => PromiseLike<unknown>,
 ): Promise<unknown> {
   if (typeof sql !== 'string') {
-    throw notSentError(cause);
+    throw afterEndError(cause);
   }
 
   // The savepoint is gone. knex would warn about it.
@@ -196,31 +209,42 @@ async function answerAfterEnd(
     return undefined;
   }
 
-  // Also instead of a commit: MariaDB 10.6 has started another transaction.
-  const result = /^(commit|rollback)\b/i.test(sql) ? await rollBack() : undefined;
-
-  if (!/^rollback\b/i.test(sql)) {
-    throw endError(
-      'The transaction was rolled back instead of committed: a query in it failed, and the database rolled back the whole transaction. Run it again from the start, for example with { attempts: 3 }.',
-      cause,
-    );
+  // MariaDB 10.6 has started another transaction.
+  if (/^commit\b/i.test(sql)) {
+    await rollBack();
   }
 
-  return result;
-}
-
-function notSentError(cause: { code: string }): Error {
-  return endError(
-    "The query didn't run: an earlier query of the transaction failed, and the database rolled back the whole transaction.",
+  throw withCause(
+    new Error(
+      "The transaction was rolled back instead of committed: a query in it failed, and the database rolled back the whole transaction. Run it again from the start, for example with { attempts: 3 }. The error of that query is this error's cause.",
+    ),
     cause,
   );
 }
 
-// Has the code of the cause: whichever error a transaction with `attempts` gets, it
-// runs again.
-function endError(message: string, cause: { code: string }): Error {
-  const error = new Error(`${message} The error of that query is this error's cause.`, { cause });
-  return Object.assign(error, { code: cause.code });
+function rejectWaiting(queue: TransactionQueue): void {
+  const waiting = queue.waiting;
+  queue.waiting = [];
+
+  for (const { reject } of waiting) {
+    reject(new NotSentError("The query didn't run: the transaction was rolled back before it."));
+  }
+}
+
+class NotSentError extends Error {}
+
+function afterEndError(cause: { code: string }): Error {
+  return withCause(
+    new NotSentError(
+      "The query didn't run: an earlier query of the transaction failed, and the database rolled back the whole transaction. The error of that query is this error's cause.",
+    ),
+    cause,
+  );
+}
+
+// The code too: whichever error a transaction with `attempts` gets, it runs again.
+function withCause(error: Error, cause: { code: string }): Error {
+  return Object.assign(error, { cause, code: cause.code });
 }
 
 export { queueWrites };

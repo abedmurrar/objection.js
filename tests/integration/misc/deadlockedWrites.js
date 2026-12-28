@@ -1,4 +1,6 @@
+const { setTimeout: sleep } = require('node:timers/promises');
 const expect = require('expect.js');
+const Knex = require('knex');
 const { Model, raw } = require('../../../');
 
 const OWNERS = 'dw_owners';
@@ -95,7 +97,7 @@ module.exports = (session) => {
             // Each transaction has a row that the other one wants.
             await trx(ROWS).where('id', 6).update({ n: 5 });
             otherUpdate = other(ROWS).where('id', 6).update({ ownerId: 2 }).then();
-            await new Promise((resolve) => setTimeout(resolve, 200));
+            await sleep(200);
           } else {
             await otherUpdate;
             await other.rollback();
@@ -207,7 +209,7 @@ module.exports = (session) => {
         addWithKnex(trx, 2).then(),
       ];
 
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await sleep(20);
       return writes;
     };
 
@@ -262,21 +264,63 @@ module.exports = (session) => {
       expect(await valuesOf(knex)).to.eql([1, 1, 1, 0, 0, 0]);
     });
 
-    it('should run before the end of their transaction', async () => {
+    it('should run before the commit of their transaction', async () => {
       await BoundOwner.transaction(async (trx) => {
         // Nobody waits for them.
         await startWrites(trx);
       });
 
       expect(await valuesOf(knex)).to.eql([1, 1, 0, 0, 0, 0]);
+    });
+
+    it('should not run after the rollback of their transaction', async () => {
+      let results;
 
       const error = await BoundOwner.transaction(async (trx) => {
-        await startWrites(trx);
+        results = Promise.allSettled(await startWrites(trx));
         throw new Error('stop');
       }).catch((err) => err);
 
       expect(error.message).to.equal('stop');
-      expect(await valuesOf(knex)).to.eql([1, 1, 0, 0, 0, 0]);
+
+      const [first, second] = await results;
+      expect(first.status).to.equal('fulfilled');
+      expect(second.reason.message).to.contain('the transaction was rolled back before it');
+      expect(await valuesOf(knex)).to.eql([0, 0, 0, 0, 0, 0]);
+    });
+
+    // knex waits 5 seconds for the answer to `ROLLBACK`, and then gives the connection
+    // back to the pool, although it may still run a query of the transaction.
+    it('should not reach the next transaction of their connection', async function () {
+      this.timeout(30000);
+      const oneConnection = Knex({ ...session.opt.knexConfig, pool: { min: 0, max: 1 } });
+      const Bound = Owner.bindKnex(oneConnection);
+
+      try {
+        let results;
+
+        const error = await Bound.transaction(async (trx) => {
+          results = Promise.allSettled([
+            trx.raw('update ?? set n = n + 1 where id = 1 and sleep(6) = 0', [ROWS]),
+            addWithKnex(trx, 2),
+          ]);
+          await sleep(50);
+          throw new Error('stop');
+        }).catch((err) => err);
+
+        expect(error.message).to.equal('stop');
+
+        await Bound.transaction(async (trx) => {
+          await addWithKnex(trx, 3);
+          await sleep(100);
+          await addWithKnex(trx, 4);
+        });
+
+        await results;
+        expect(await valuesOf(knex)).to.eql([0, 0, 1, 1, 0, 0]);
+      } finally {
+        await oneConnection.destroy();
+      }
     });
 
     it('should run in and next to a nested transaction', async () => {
