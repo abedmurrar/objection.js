@@ -103,7 +103,7 @@ module.exports = (session) => {
         (q) =>
           q.whereExists(
             Person.relatedQuery('tags').whereNotIn(
-              'owTags.personId',
+              'tags.personId',
               Person.query().select('parentId').whereNotNull('parentId'),
             ),
           ),
@@ -144,12 +144,14 @@ module.exports = (session) => {
       await knex('owFriends').insert(ROWS.map(({ id }) => ({ personId: 1, friendId: id })));
     });
 
-    beforeEach(async () => {
-      await knex('owPeople').delete();
-      await knex('owPeople').insert(ROWS);
-    });
+    beforeEach(resetPeople);
 
     after(dropTables);
+
+    async function resetPeople() {
+      await knex('owPeople').delete();
+      await knex('owPeople').insert(ROWS);
+    }
 
     async function dropTables() {
       for (const table of ['owPeople', 'owTags', 'owFriends', 'owPairs']) {
@@ -209,6 +211,18 @@ module.exports = (session) => {
           await expectPatched(await query.limit(ids.length - 1), ids.slice(1), () => patch);
         });
 
+        for (const direction of ['asc', 'desc']) {
+          it(`should write all of them with a larger limit, ${direction}`, async () => {
+            const patch = { parentId: null, n: 9 };
+            const patchQuery = filter(Person.query().patch(patch)).orderBy('id', direction);
+            await expectPatched(await patchQuery.limit(100), ids, () => patch);
+
+            await resetPeople();
+            const deleteQuery = filter(Person.query().delete()).orderBy('id', direction);
+            await expectDeleted(await deleteQuery.limit(100), ids);
+          });
+        }
+
         if (isJoinable) {
           it('should delete the rows with a join', async function () {
             if (session.isMariaDb()) {
@@ -237,12 +251,13 @@ module.exports = (session) => {
     }
 
     it('should use the alias of the write', async () => {
+      const patch = { parentId: null, n: 9 };
       const query = Person.query()
         .alias('p')
-        .delete()
+        .patch(patch)
         .whereNotExists(Person.query().alias('c').whereColumn('c.parentId', 'p.id'));
 
-      await expectDeleted(await query, [1, 13]);
+      await expectPatched(await query, [1, 13], () => patch);
     });
 
     it('should filter the writes of a relation', async () => {
@@ -351,17 +366,22 @@ module.exports = (session) => {
           await expectPatched(await query, ids, (row) => ({ n: max(row, relation) }));
         });
 
-        it(`should set the max of the ${relation} with an order and a limit`, async () => {
-          const value = () => Person.relatedQuery(relation).max('n');
+        for (const direction of ['asc', 'desc']) {
+          it(`should set the max of the ${relation} in the order ${direction}`, async () => {
+            const patch = () =>
+              Person.query()
+                .patch({ n: Person.relatedQuery(relation).max('n') })
+                .orderBy('id', direction);
+            const ids = direction === 'asc' ? allIds : allIds.toReversed();
+            const expected = (row) => ({ n: max(row, relation) });
 
-          const limited = Person.query().patch({ n: value() }).orderBy('id', 'desc').limit(4);
-          await expectPatched(await limited, [3, 11, 12, 13], (row) => ({ n: max(row, relation) }));
-
-          await knex('owPeople').delete();
-          await knex('owPeople').insert(ROWS);
-          const ordered = Person.query().patch({ n: value() }).orderBy('id', 'desc');
-          await expectPatched(await ordered, allIds, (row) => ({ n: max(row, relation) }));
-        });
+            await expectPatched(await patch(), allIds, expected);
+            await resetPeople();
+            await expectPatched(await patch().limit(4), ids.slice(0, 4), expected);
+            await resetPeople();
+            await expectPatched(await patch().limit(100), allIds, expected);
+          });
+        }
       }
 
       it('should set a field of a JSON column', async () => {
