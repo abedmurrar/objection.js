@@ -1,19 +1,19 @@
 const fc = require('fast-check');
 const expect = require('expect.js');
 const { Model } = require('../../../');
+const { KEY_LAYOUTS, tablesOf } = require('../../../testUtils/keyLayouts');
 
 // Random rows and random relation expressions for withGraphFetched(),
 // withGraphJoined() and fetchGraph(), with and without the SQL cache. The graph
 // they must load is computed here from the rows, not by objection. An
 // expression has up to 5 relations, on any level, some of them twice under
-// another name, and some with a modifier that filters the rows.
+// another name, and some with a modifier that filters the rows. The keys are an
+// `id`, or have two columns with other names than the properties.
 //
 // QUERY_FUZZ_RUNS sets the number of runs (30 by default), and QUERY_FUZZ_SEED
 // the seed. A failure prints the seed and the smallest case.
 const SEED = Number(process.env.QUERY_FUZZ_SEED || 4242);
 const RUNS = Number(process.env.QUERY_FUZZ_RUNS || 30);
-
-const TABLES = ['rfCasts', 'rfPets', 'rfMovies', 'rfPeople'];
 
 // The rows that each modifier keeps.
 const FILTERS = {
@@ -156,8 +156,12 @@ function sorted(value) {
   );
 }
 
-function defineModels(knex, useSqlCache) {
+function defineModels(knex, layout, tables, useSqlCache) {
+  const refs = (table, key) => layout.refs(key, tables[table]);
+
   class Base extends Model {
+    static idColumn = layout.refs('id');
+    static columnNameMappers = layout.columnNameMappers;
     static useSqlCache = useSqlCache;
     static modifiers = {
       few: (query) => query.where('n', '<', 2),
@@ -166,55 +170,63 @@ function defineModels(knex, useSqlCache) {
   }
 
   const cast = (from, to) => ({
-    from: `rfCasts.${from}`,
-    to: `rfCasts.${to}`,
+    from: refs('casts', from),
+    to: refs('casts', to),
     extra: ['role'],
   });
 
   class Person extends Base {
-    static tableName = 'rfPeople';
+    static tableName = tables.people;
     static relationMappings = () => ({
       parent: {
         relation: Model.BelongsToOneRelation,
         modelClass: Person,
-        join: { from: 'rfPeople.parentId', to: 'rfPeople.id' },
+        join: { from: refs('people', 'parentId'), to: refs('people', 'id') },
       },
       children: {
         relation: Model.HasManyRelation,
         modelClass: Person,
-        join: { from: 'rfPeople.id', to: 'rfPeople.parentId' },
+        join: { from: refs('people', 'id'), to: refs('people', 'parentId') },
       },
       pets: {
         relation: Model.HasManyRelation,
         modelClass: Pet,
-        join: { from: 'rfPeople.id', to: 'rfPets.ownerId' },
+        join: { from: refs('people', 'id'), to: refs('pets', 'ownerId') },
       },
       movies: {
         relation: Model.ManyToManyRelation,
         modelClass: Movie,
-        join: { from: 'rfPeople.id', through: cast('personId', 'movieId'), to: 'rfMovies.id' },
+        join: {
+          from: refs('people', 'id'),
+          through: cast('personId', 'movieId'),
+          to: refs('movies', 'id'),
+        },
       },
     });
   }
 
   class Pet extends Base {
-    static tableName = 'rfPets';
+    static tableName = tables.pets;
     static relationMappings = () => ({
       owner: {
         relation: Model.BelongsToOneRelation,
         modelClass: Person,
-        join: { from: 'rfPets.ownerId', to: 'rfPeople.id' },
+        join: { from: refs('pets', 'ownerId'), to: refs('people', 'id') },
       },
     });
   }
 
   class Movie extends Base {
-    static tableName = 'rfMovies';
+    static tableName = tables.movies;
     static relationMappings = () => ({
       actors: {
         relation: Model.ManyToManyRelation,
         modelClass: Person,
-        join: { from: 'rfMovies.id', through: cast('movieId', 'personId'), to: 'rfPeople.id' },
+        join: {
+          from: refs('movies', 'id'),
+          through: cast('movieId', 'personId'),
+          to: refs('people', 'id'),
+        },
       },
     });
   }
@@ -223,61 +235,68 @@ function defineModels(knex, useSqlCache) {
 }
 
 module.exports = (session) => {
-  describe('random graphs that a query loads', function () {
+  for (const [layoutName, layout] of Object.entries(KEY_LAYOUTS)) {
+    defineTests(session, layoutName, layout);
+  }
+};
+
+function defineTests(session, layoutName, layout) {
+  describe(`random graphs that a query loads with ${layoutName}`, function () {
     const knex = session.knex;
+    const tables = tablesOf('rf', layout);
     this.timeout(120000);
 
     before(async () => {
-      for (const table of TABLES) {
+      for (const table of Object.values(tables)) {
         await knex.schema.dropTableIfExists(table);
       }
 
-      await knex.schema.createTable('rfPeople', (table) => {
-        table.integer('id').primary();
-        table.integer('n');
-        table.integer('parentId');
-      });
-      await knex.schema.createTable('rfPets', (table) => {
-        table.integer('id').primary();
-        table.integer('n');
-        table.integer('ownerId');
-      });
-      await knex.schema.createTable('rfMovies', (table) => {
-        table.integer('id').primary();
-        table.integer('n');
-      });
-      await knex.schema.createTable('rfCasts', (table) => {
-        table.integer('personId').notNullable();
-        table.integer('movieId').notNullable();
+      const otherKeys = { people: ['parentId'], pets: ['ownerId'], movies: [] };
+
+      for (const [name, keys] of Object.entries(otherKeys)) {
+        await knex.schema.createTable(tables[name], (table) => {
+          for (const column of layout.columnsOf('id')) {
+            table.integer(column).notNullable();
+          }
+
+          table.primary(layout.columnsOf('id'));
+          table.integer('n');
+
+          for (const column of keys.flatMap((key) => layout.columnsOf(key))) {
+            table.integer(column);
+          }
+        });
+      }
+
+      await knex.schema.createTable(tables.casts, (table) => {
+        for (const column of ['personId', 'movieId'].flatMap((key) => layout.columnsOf(key))) {
+          table.integer(column).notNullable();
+        }
+
         table.string('role', 4);
       });
     });
 
     after(async () => {
-      for (const table of TABLES) {
+      for (const table of Object.values(tables)) {
         await knex.schema.dropTableIfExists(table);
       }
     });
 
-    async function write({ people, pets, movies, casts }) {
-      for (const [table, rows] of Object.entries({
-        rfPeople: people,
-        rfPets: pets,
-        rfMovies: movies,
-        rfCasts: casts,
-      })) {
+    async function write(data) {
+      for (const [name, table] of Object.entries(tables)) {
         await knex(table).delete();
 
-        if (rows.length > 0) {
-          await knex(table).insert(rows);
+        if (data[name].length > 0) {
+          await knex(table).insert(data[name].map((row) => layout.toColumns(row)));
         }
       }
     }
 
     it('should have the related rows of the data, however they are loaded', async () => {
-      const Person = defineModels(knex, false);
+      const Person = defineModels(knex, layout, tables, false);
       // The same classes in every run, so later runs find SQL in the cache.
-      const CachedPerson = defineModels(knex, true);
+      const CachedPerson = defineModels(knex, layout, tables, true);
 
       const loads = {
         fetched: (expression) => Person.query().withGraphFetched(expression),
@@ -298,7 +317,10 @@ module.exports = (session) => {
 
           for (const [name, load] of Object.entries(loads)) {
             const models = await load(expressionOf(tree));
-            expect({ name, graph: sorted(models.map((it) => it.toJSON())) }).to.eql({
+            expect({
+              name,
+              graph: sorted(layout.fromGraph(models.map((it) => it.toJSON()))),
+            }).to.eql({
               name,
               graph,
             });
@@ -308,4 +330,4 @@ module.exports = (session) => {
       );
     });
   });
-};
+}

@@ -9,6 +9,7 @@ const PAIRS = {
   id: { columns: ['key_a', 'key_b'], props: ['keyA', 'keyB'] },
   code: { columns: ['code_a', 'code_b'], props: ['codeA', 'codeB'] },
   ownerId: { columns: ['owner_a', 'owner_b'], props: ['ownerA', 'ownerB'] },
+  parentId: { columns: ['parent_a', 'parent_b'], props: ['parentA', 'parentB'] },
   vetCode: { columns: ['vet_a', 'vet_b'], props: ['vetA', 'vetB'] },
   personId: { columns: ['person_a', 'person_b'], props: ['personA', 'personB'] },
   movieId: { columns: ['movie_a', 'movie_b'], props: ['movieA', 'movieB'] },
@@ -55,6 +56,21 @@ class KeyLayout {
   // Leaves out the keys that a model doesn't have.
   fromProps(model) {
     return this._join(model, (key) => this.propsOf(key));
+  }
+
+  // Also converts the related models.
+  fromGraph(value) {
+    if (Array.isArray(value)) {
+      return value.map((it) => this.fromGraph(it));
+    }
+
+    if (value === null || typeof value !== 'object') {
+      return value;
+    }
+
+    return Object.fromEntries(
+      Object.entries(this.fromProps(value)).map(([name, it]) => [name, this.fromGraph(it)]),
+    );
   }
 
   _split(row, namesOf) {
