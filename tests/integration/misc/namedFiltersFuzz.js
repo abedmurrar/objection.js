@@ -22,6 +22,10 @@ const softDelete = require('../../../packages/objection-soft-delete');
 // must do the same as in tables without those rows, and `restore()` and the writes
 // of `onlyDeleted()` must change the rows that a find with `onlyDeleted()` finds.
 //
+// Graphs whose nodes have ids of both tenants, with random options and markers,
+// must leave the rows of tenant 2 as they are with each of the two filters. One
+// that only has ids of tenant 1 must write the same as without the filter.
+//
 // QUERY_FUZZ_RUNS sets the number of runs (40 by default), and QUERY_FUZZ_SEED
 // the seed. A failure prints the seed and the smallest case.
 const SEED = Number(process.env.QUERY_FUZZ_SEED || 3030);
@@ -148,6 +152,88 @@ const queryArb = (kinds, depth = 1) =>
       });
     }),
   );
+
+// A graph to write. The values of `n` and `role` are not those of a stored row,
+// and the ids 6 and 7 are of no row.
+const MARKERS = {
+  upsertGraph: [null, null, null, null, null, null, '#delete', '#unrelate', '#dbRef'],
+  insertGraph: [null, null, null, '#dbRef'],
+};
+
+const nodeArb = (table, depth, markers, isRoot = false) =>
+  fc
+    .record({
+      id: fc.integer({ min: 1, max: 7 }),
+      n: fc.integer({ min: 10, max: 12 }),
+      marker: fc.constantFrom(...(isRoot ? [null] : markers)),
+      related: depth === 0 ? fc.constant({}) : relatedNodesArb(table, depth, markers),
+    })
+    .map(({ id, n, marker, related }) =>
+      marker === '#dbRef'
+        ? { '#dbRef': id }
+        : { id, tenant: 1, n, ...(marker && { [marker]: true }), ...related },
+    );
+
+const relatedNodesArb = (table, depth, markers) =>
+  fc.uniqueArray(fc.constantFrom(...relationNames(table)), { maxLength: 2 }).chain((names) =>
+    fc.record(
+      Object.fromEntries(
+        names.map((name) => {
+          const { to, isOne, isManyToMany } = RELATIONS[table][name];
+          const node = nodeArb(to, depth - 1, markers);
+          const role = fc.option(fc.integer({ min: 10, max: 12 }));
+          const related = isManyToMany
+            ? fc.tuple(node, role).map(([it, role]) => (role === null ? it : { ...it, role }))
+            : node;
+          return [
+            name,
+            isOne
+              ? fc.option(node, { freq: 4 })
+              : fc.uniqueArray(related, { maxLength: 3, selector: nodeId }),
+          ];
+        }),
+      ),
+    ),
+  );
+
+const nodeId = (node) => node.id ?? node['#dbRef'];
+
+const graphWriteArb = (method) =>
+  fc.constantFrom(...ROOTS).chain((table) =>
+    fc.record({
+      method: fc.constant(method),
+      table: fc.constant(table),
+      nodes: fc.uniqueArray(nodeArb(table, 2, MARKERS[method], true), {
+        minLength: 1,
+        maxLength: 2,
+        selector: nodeId,
+      }),
+      options:
+        method === 'insertGraph'
+          ? fc.record({ relate: fc.boolean() })
+          : fc.record({
+              relate: fc.boolean(),
+              unrelate: fc.boolean(),
+              insertMissing: fc.boolean(),
+              update: fc.boolean(),
+              noDelete: fc.boolean(),
+              noUpdate: fc.constantFrom(false, false, true),
+              updateBatchSize: fc.constantFrom(1, 3),
+              fetchStrategy: fc.constantFrom('OnlyNeeded', 'OnlyIdentifiers', 'Everything'),
+            }),
+    }),
+  );
+
+// Calls `visit(table, node)` for each node of a graph.
+const visitNodes = (table, nodes, visit) => {
+  for (const node of nodes) {
+    visit(table, node);
+
+    for (const name of relationNames(table)) {
+      visitNodes(RELATIONS[table][name].to, [node[name] ?? []].flat(), visit);
+    }
+  }
+};
 
 const READS = [
   'fetched',
@@ -673,6 +759,96 @@ module.exports = (session) => {
           );
         });
       }
+    }
+
+    const writeGraph = async (models, { method, table, nodes, options }, stored, filters) => {
+      await writeTables(stored);
+
+      const query = models[table].query()[method](structuredClone(nodes), options);
+      const error = await (filters ? query.filters(filters) : query).then(
+        () => null,
+        (error) => error.message,
+      );
+      return { error, tables: await readTables() };
+    };
+
+    // The join rows that a graph may not change: those of the rows of tenant 2
+    // that it has as related rows of a many-to-many relation.
+    const theirCastsOf = ({ table, nodes }, data) => {
+      const relations = new Set();
+      // Also a relation without nodes, whose related rows the graph unrelates.
+      visitNodes(table, nodes, (_, node) => {
+        for (const name of Object.keys(node)) {
+          relations.add(name);
+        }
+      });
+      const theirs = (name) =>
+        new Set(data[name].filter((row) => !isMine(row)).map((row) => row.id));
+      const [people, movies] = [theirs('people'), theirs('movies')];
+
+      return data.casts.filter(
+        (row) =>
+          (!relations.has('movies') || movies.has(row.movieId)) &&
+          (!relations.has('actors') || people.has(row.personId)),
+      );
+    };
+
+    for (const method of ['upsertGraph', 'insertGraph']) {
+      const models = createModels(false);
+
+      for (const filters of [{ tenant: 1 }, { writes: 1 }]) {
+        const [name] = Object.keys(filters);
+
+        it(`${method}() of ids of both tenants, with the filter ${name}`, async () => {
+          await fc.assert(
+            fc.asyncProperty(dataArb, graphWriteArb(method), async (data, it) => {
+              const { tables } = await writeGraph(models, it, data, filters);
+
+              for (const table of ROOTS) {
+                const theirs = (rows) =>
+                  rows.filter((row) => !isMine(row)).sort((a, b) => a.id - b.id);
+                expect(theirs(tables[table])).to.eql(theirs([...data[table]]));
+              }
+
+              for (const row of theirCastsOf(it, data)) {
+                expect(tables.casts.map((it) => JSON.stringify(it))).to.contain(
+                  JSON.stringify(row),
+                );
+              }
+            }),
+            { numRuns: RUNS, seed: SEED, endOnFailure: false },
+          );
+        });
+      }
+
+      it(`${method}() of ids of one tenant`, async () => {
+        await fc.assert(
+          fc.asyncProperty(dataArb, graphWriteArb(method), async (data, it) => {
+            const mine = onlyMine(data);
+            const rows = [];
+            visitNodes(it.table, it.nodes, (table, node) => rows.push(`${table} ${nodeId(node)}`));
+
+            // Of a row that the graph has twice, either one can be written last.
+            fc.pre(new Set(rows).size === rows.length);
+            fc.pre(
+              !ROOTS.some((table) =>
+                data[table].some((row) => !isMine(row) && rows.includes(`${table} ${row.id}`)),
+              ),
+            );
+
+            const wanted = await writeGraph(models, it, mine, null);
+            const found = await writeGraph(models, it, data, { tenant: 1 });
+            expect(found.error === null).to.equal(wanted.error === null);
+
+            for (const table of ROOTS) {
+              expect(found.tables[table].filter(isMine)).to.eql(wanted.tables[table]);
+            }
+
+            expect(found.tables.casts).to.eql(wanted.tables.casts);
+          }),
+          { numRuns: RUNS, seed: SEED, endOnFailure: false },
+        );
+      });
     }
 
     const filtersToFind = {

@@ -3,6 +3,7 @@ import { asArray, groupBy } from '../../../utils/objectUtils';
 import * as promiseUtils from '../../../utils/promiseUtils';
 import { isMySql } from '../../../utils/knexUtils';
 import { hasStaticHook } from '../../StaticHookArguments';
+import { hasFiltersToApply } from '../../filters';
 import { withWhereScope } from '../../whereScopes';
 import { isSimpleFilterArg } from '../../../relations/manyToMany/ManyToManyModifyMixin';
 import { unrelateKeyIndexes } from '../../../relations/unrelateKeys';
@@ -163,6 +164,7 @@ class GraphDeleteAction extends GraphAction {
     return (
       parents.size > 1 &&
       !relation.modify &&
+      !canHaveConditions(nodes[0].parentNode!.obj.$relatedQuery(relation.name), builder) &&
       idColumns.length === relatedColumns.length &&
       idColumns.every((column, i) => column === relatedColumns[i]) &&
       joinModelClass !== null &&
@@ -274,6 +276,20 @@ class GraphDeleteAction extends GraphAction {
 
     return shouldUnrelate ? builder.unrelate() : builder.delete();
   }
+}
+
+// Whether the builder of `query`, a hook or a filter can add conditions to
+// `query`, a child query of `parentBuilder` that has none of its own.
+function canHaveConditions(query: QueryBuilder, parentBuilder: QueryBuilder): boolean {
+  query.childQueryOf(parentBuilder);
+
+  return (
+    query._operations.length !== 0 || hasHooks(query.context().onBuild) || hasFiltersToApply(query)
+  );
+}
+
+function hasHooks(onBuild: unknown): boolean {
+  return Array.isArray(onBuild) ? onBuild.length !== 0 : !!onBuild;
 }
 
 // The rows to delete, then the rows to unrelate, when there are both. The
