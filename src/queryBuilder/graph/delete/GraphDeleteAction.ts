@@ -182,7 +182,8 @@ class GraphDeleteAction extends GraphAction {
     const query = relation
       .getJoinModelClass(parentBuilder.knex())!
       .query()
-      .childQueryOf(parentBuilder)
+      // The `modify` of the join table gets the query.
+      .childQueryOf(parentBuilder, { fork: true })
       .delete();
 
     for (const node of nodes) {
