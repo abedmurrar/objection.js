@@ -81,6 +81,16 @@ expression =
         } else {
           node.$recursive = true;
         }
+
+        if (expr.$modify.length > 0 || expr.$recursive || expr.$allRecursive) {
+          error('"^" can only be followed by relations, like `a(modifier).^.b`');
+        }
+
+        // `a.^.b` and `a.^.[b, c]`: the relations of each level.
+        expr.$childNames.forEach(childName => {
+          node[childName] = expr[childName];
+          node.$childNames.push(childName);
+        });
       } else if (expr.$name === '*') {
         node.$allRecursive = true;
       } else {

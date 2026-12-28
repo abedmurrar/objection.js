@@ -180,12 +180,25 @@ class RelationExpression {
       return false;
     }
 
-    if (expr.maxRecursionDepth > 0) {
-      return remainingLevels(this) >= remainingLevels(expr);
+    let own: RelationExpression = this;
+
+    if (expr.maxRecursionDepth > 0 && this.maxRecursionDepth === 0) {
+      // `a.[a.^, b]` contains `a.^`, which is `a.a.^`.
+      expr = new RelationExpression(splitFirstLevel(expr.node));
+    } else if (expr.maxRecursionDepth > 0) {
+      const levels = remainingLevels(expr);
+
+      if (remainingLevels(this) < levels) {
+        return false;
+      }
+
+      // Each level loads the relations inside the node, so the last one must be
+      // allowed to: it has the fewest levels left.
+      own = new RelationExpression(this.node, this.recursionDepth + levels - 1);
     }
 
     for (const childName of expr.node.$childNames) {
-      const ownSubExpression = this.childExpression(childName);
+      const ownSubExpression = own.childExpression(childName);
       const subExpression = expr.childExpression(childName);
 
       if (!ownSubExpression || !ownSubExpression.isSubExpression(subExpression)) {
@@ -215,7 +228,8 @@ class RelationExpression {
     }
   }
 
-  // Loops throught all first level children.
+  // Loops through all first level children. A recursive node has itself, as long
+  // as it has levels left, and the relations inside it.
   forEachChildExpression<R>(
     modelClass: ModelClassWithRelations<R>,
     cb: (childExpr: RelationExpression, relation: R | null) => void,
@@ -230,12 +244,14 @@ class RelationExpression {
 
         cb(childExpr, relation);
       }
-    } else if (this.recursionDepth < maxRecursionDepth - 1) {
-      const relation = modelClass.getRelationUnsafe(this.node.$relation) || null;
-      const childExpr = new RelationExpression(this.node, this.recursionDepth + 1);
+    } else {
+      if (this.recursionDepth < maxRecursionDepth - 1) {
+        const relation = modelClass.getRelationUnsafe(this.node.$relation) || null;
+        const childExpr = new RelationExpression(this.node, this.recursionDepth + 1);
 
-      cb(childExpr, relation);
-    } else if (maxRecursionDepth === 0) {
+        cb(childExpr, relation);
+      }
+
       for (const childName of this.node.$childNames) {
         const node = this.node[childName] as RelationNode;
         const relation = modelClass.getRelationUnsafe(node.$relation);
@@ -538,6 +554,13 @@ function normalizeNode(
     }
   }
 
+  // The property of the next level.
+  if (normalized.$recursive && normalized.$childNames.includes(normalized.$name!)) {
+    throw new RelationExpressionParseError(
+      `the recursive relation "${normalized.$name}" loads itself, and can't have a relation with that name inside it. Give it an alias`,
+    );
+  }
+
   return normalized;
 }
 
@@ -592,7 +615,23 @@ function findExpressionsAtPath(
   return results;
 }
 
+// The merged node loads what either of the nodes loads, and nothing else: the
+// expressions of two `allowGraph()` calls are merged too.
 function mergeNodes(node1: RelationNode, node2: RelationNode): RelationNode {
+  if (node1.$relation !== node2.$relation) {
+    throw new RelationExpressionParseError(
+      `can't merge the relations "${node1.$relation}" and "${node2.$relation}", which both have the name "${node1.$name}". Give one of them another alias`,
+    );
+  }
+
+  const hasChildren = node1.$childNames.length > 0 || node2.$childNames.length > 0;
+
+  // `a.^` and `a.b` are `a.[a.^, b]`: the deeper levels have no `b`.
+  if (hasChildren && node1.$recursive !== node2.$recursive) {
+    node1 = splitFirstLevel(node1);
+    node2 = splitFirstLevel(node2);
+  }
+
   const node: RelationNode<string[] | null> = {
     $name: node1.$name,
     $relation: node1.$relation,
@@ -602,7 +641,11 @@ function mergeNodes(node1: RelationNode, node2: RelationNode): RelationNode {
     $childNames: null,
   };
 
-  if (!node.$recursive && !node.$allRecursive) {
+  if (node.$allRecursive) {
+    // It has all relations of all levels.
+    node.$recursive = false;
+    node.$childNames = [];
+  } else {
     node.$childNames = union(node1.$childNames, node2.$childNames);
 
     for (const childName of node.$childNames!) {
@@ -615,12 +658,29 @@ function mergeNodes(node1: RelationNode, node2: RelationNode): RelationNode {
         node[childName] = child1 || child2;
       }
     }
-  } else {
-    node.$childNames = [];
   }
 
   // `$childNames` was set above.
   return node as RelationNode;
+}
+
+// The same relations with a node of its own for the first level: `a.^3.b` as
+// `a.[a.^2.b, b]`.
+function splitFirstLevel(node: RelationNode): RelationNode {
+  if (!node.$recursive || node.$allRecursive) {
+    return node;
+  }
+
+  const first: RelationNode = { ...node, $recursive: false };
+
+  if (node.$recursive !== 1) {
+    const levels = node.$recursive === true || node.$recursive - 1;
+
+    first[node.$name!] = { ...node, $recursive: levels };
+    first.$childNames = [...node.$childNames, node.$name!];
+  }
+
+  return first;
 }
 
 function mergeRecursion(rec1: boolean | number, rec2: boolean | number): boolean | number {

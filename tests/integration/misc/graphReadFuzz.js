@@ -7,8 +7,9 @@ const { KEY_LAYOUTS, tablesOf } = require('../../../testUtils/keyLayouts');
 // withGraphJoined() and fetchGraph(), with and without the SQL cache. The graph
 // they must load is computed here from the rows, not by objection. An
 // expression has up to 5 relations, on any level, some of them twice under
-// another name, and some with a modifier that filters the rows. The keys are an
-// `id`, or have two columns with other names than the properties.
+// another name, and some with a modifier that filters the rows. One can be
+// recursive, with the others inside it. The keys are an `id`, or have two
+// columns with other names than the properties.
 //
 // QUERY_FUZZ_RUNS sets the number of runs (30 by default), and QUERY_FUZZ_SEED
 // the seed. A failure prints the seed and the smallest case.
@@ -82,30 +83,46 @@ const stepsArb = fc.array(
     parent: fc.nat(5),
     relation: fc.nat(3),
     modifier: fc.constantFrom(null, null, 'few', 'fewOrNone'),
+    // The levels of `^`, if the related rows are of the same table.
+    levels: fc.constantFrom(0, 0, 1, 2, 3, Infinity),
   }),
   { maxLength: 5 },
 );
 
 function treeOf(steps) {
-  const root = { table: 'people', children: {} };
+  const root = { table: 'people', levels: 0, children: {} };
   const nodes = [root];
 
   for (const [i, step] of steps.entries()) {
     const parent = nodes[step.parent % nodes.length];
     const names = Object.keys(RELATIONS[parent.table]);
     const relation = names[step.relation % names.length];
+    const table = RELATIONS[parent.table][relation].to;
+    // More of them would join too many tables.
+    const isRecursive = table === parent.table && nodes.every((it) => it.levels === 0);
+    // The next level of a recursive relation has its name.
+    const isTaken = relation in parent.children || (parent.levels > 0 && parent.name === relation);
     const node = {
+      name: isTaken ? `${relation}${i}` : relation,
       relation,
       modifier: step.modifier,
-      table: RELATIONS[parent.table][relation].to,
+      table,
+      levels: isRecursive ? step.levels : 0,
       children: {},
     };
 
-    parent.children[relation in parent.children ? `${relation}${i}` : relation] = node;
+    parent.children[node.name] = node;
     nodes.push(node);
   }
 
-  return root;
+  return Object.assign(root, { levelsOfTree: Math.max(...nodes.map((it) => it.levels)) });
+}
+
+// The relations of a row that the node `node` loaded.
+function childrenOf(node) {
+  return node.levels > 1
+    ? { ...node.children, [node.name]: { ...node, levels: node.levels - 1 } }
+    : node.children;
 }
 
 // The relation expression of a tree.
@@ -116,6 +133,7 @@ function expressionOf(node) {
     expression[name] = {
       $relation: child.relation,
       $modify: child.modifier === null ? [] : [child.modifier],
+      $recursive: child.levels === Infinity ? true : child.levels,
       ...expressionOf(child),
     };
   }
@@ -123,11 +141,24 @@ function expressionOf(node) {
   return expression;
 }
 
+// The same expression as a string.
+function textOf(node) {
+  const texts = Object.values(node.children).map((child) => {
+    const modifier = child.modifier === null ? '' : `(${child.modifier})`;
+    const levels = child.levels === Infinity ? '.^' : child.levels > 0 ? `.^${child.levels}` : '';
+    const below = Object.keys(child.children).length > 0 ? `.${textOf(child)}` : '';
+
+    return `${child.relation}${modifier} as ${child.name}${levels}${below}`;
+  });
+
+  return `[${texts.join(', ')}]`;
+}
+
 // The row with the relations of the tree, as the models must have them.
 function graphOf(data, row, node) {
   const graph = { ...row };
 
-  for (const [name, child] of Object.entries(node.children)) {
+  for (const [name, child] of Object.entries(childrenOf(node))) {
     const { isOne, find } = RELATIONS[node.table][child.relation];
     const related = find(data, row)
       .filter(child.modifier === null ? () => true : FILTERS[child.modifier])
@@ -137,6 +168,15 @@ function graphOf(data, row, node) {
   }
 
   return graph;
+}
+
+function withoutLoops(data) {
+  const people = data.people.map((row) => ({
+    ...row,
+    parentId: row.parentId < row.id ? row.parentId : null,
+  }));
+
+  return { ...data, people };
 }
 
 // The related rows have no order.
@@ -298,25 +338,39 @@ function defineTests(session, layoutName, layout) {
       // The same classes in every run, so later runs find SQL in the cache.
       const CachedPerson = defineModels(knex, layout, tables, true);
 
+      // The names of the joined tables of three levels can be too long.
+      const join = (query, tree) =>
+        query.withGraphJoined(expressionOf(tree), { minimize: tree.levelsOfTree > 0 });
+
       const loads = {
-        fetched: (expression) => Person.query().withGraphFetched(expression),
-        'fetched in batches': (expression) =>
-          Person.query().withGraphFetched(expression, { maxBatchSize: 2 }),
-        joined: (expression) => Person.query().withGraphJoined(expression),
-        fetchGraph: async (expression) => Person.fetchGraph(await Person.query(), expression),
-        'fetched with the cache': (expression) => CachedPerson.query().withGraphFetched(expression),
-        'joined with the cache': (expression) => CachedPerson.query().withGraphJoined(expression),
-        'joined from the cache': (expression) => CachedPerson.query().withGraphJoined(expression),
+        fetched: (tree) => Person.query().withGraphFetched(expressionOf(tree)),
+        'fetched by a string': (tree) => Person.query().withGraphFetched(textOf(tree)),
+        'fetched in batches': (tree) =>
+          Person.query().withGraphFetched(expressionOf(tree), { maxBatchSize: 2 }),
+        fetchGraph: async (tree) => Person.fetchGraph(await Person.query(), expressionOf(tree)),
+        'fetched with the cache': (tree) =>
+          CachedPerson.query().withGraphFetched(expressionOf(tree)),
+      };
+
+      // Not with a `^` without a number, which has no end in a join.
+      const joins = {
+        joined: (tree) => join(Person.query(), tree),
+        'joined with the cache': (tree) => join(CachedPerson.query(), tree),
+        'joined from the cache': (tree) => join(CachedPerson.query(), tree),
       };
 
       await fc.assert(
-        fc.asyncProperty(dataArb, stepsArb, async (data, steps) => {
-          await write(data);
+        fc.asyncProperty(dataArb, stepsArb, async (randomData, steps) => {
           const tree = treeOf(steps);
+          const isEndless = tree.levelsOfTree === Infinity;
+          // It loads until there are no more rows, so no person can be below itself.
+          const data = isEndless ? withoutLoops(randomData) : randomData;
           const graph = sorted(data.people.map((row) => graphOf(data, row, tree)));
 
-          for (const [name, load] of Object.entries(loads)) {
-            const models = await load(expressionOf(tree));
+          await write(data);
+
+          for (const [name, load] of Object.entries(isEndless ? loads : { ...loads, ...joins })) {
+            const models = await load(tree);
             expect({
               name,
               graph: sorted(layout.fromGraph(models.map((it) => it.toJSON()))),

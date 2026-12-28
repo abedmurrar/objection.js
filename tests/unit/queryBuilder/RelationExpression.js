@@ -1208,7 +1208,8 @@ describe('RelationExpression', () => {
     testMerge('a.^4', 'a.^3', 'a.^4');
     testMerge('a.^', 'a.^6', 'a.^');
     testMerge('a.^6', 'a.^', 'a.^');
-    testMerge('a.a', 'a.^', 'a.^');
+    // The same as `a.^`.
+    testMerge('a.a', 'a.^', 'a.a.^');
     testMerge('a(f)', 'a(g)', 'a(f, g)');
     testMerge('a.b(f)', 'a.b(g)', 'a.b(f, g)');
     testMerge('a(f, f)', 'a(g)', 'a(f, g)');
@@ -1348,6 +1349,77 @@ describe('RelationExpression', () => {
         expect(err.message).to.contain(message);
       });
     }
+  });
+
+  describe('relations inside a recursive relation', () => {
+    const nodes = { a: { $recursive: 3, b: true, c: { d: true } } };
+
+    it('are the same in both notations', () => {
+      const expr = RelationExpression.create('a.^3.[b, c.d]');
+
+      expect(expr.toJSON()).to.eql(RelationExpression.create(nodes).toJSON());
+      expect(RelationExpression.create('a(f) as x.^.b').toJSON()).to.eql(
+        RelationExpression.create({
+          x: { $relation: 'a', $modify: 'f', $recursive: true, b: true },
+        }).toJSON(),
+      );
+    });
+
+    it('throw when one of them has the name of the recursive relation', () => {
+      for (const expr of ['a.^.a', 'a.^2.[b, a.c]', { a: { $recursive: true, a: { b: true } } }]) {
+        expect(() => RelationExpression.create(expr)).to.throwException(/"a" loads itself/);
+      }
+
+      expect(RelationExpression.create('a.^.a as x').toString()).to.equal('a.^.a as x');
+    });
+
+    it('throw when something else follows the ^', () => {
+      for (const expr of ['a.^(f)', 'a.^.^', 'a.^2.*']) {
+        expect(() => RelationExpression.create(expr)).to.throwException(/can only be followed by/);
+      }
+    });
+
+    testToString('a.^.b');
+    testToString('a.^3.[b, c.d]');
+    testToString('[a(f) as x.^2.b.^.c, d]');
+
+    testMerge('a.^.b', 'a.^.c', 'a.^.[b, c]');
+    testMerge('a.^2.b', 'a.^2', 'a.^2.b');
+    // The other expression has `b` or `c` on some of the levels only.
+    testMerge('a.^', 'a.b', 'a.[a.^, b]');
+    testMerge('a.b', 'a.^3', 'a.[b, a.^2]');
+    testMerge('a.^1.b', 'a.^', 'a.[b, a.^]');
+    testMerge('a.^2.b', 'a.^3.c', 'a.[b, a.[b, c, a.^1.c], c]');
+    testMerge('a.^.b', 'a.*', 'a.*');
+    testMerge('a.^', 'a.*', 'a.*');
+
+    it('should not merge two relations with the same name', () => {
+      expect(() => RelationExpression.create('a as x').merge('b as x.c')).to.throwException(
+        /both have the name "x"/,
+      );
+    });
+
+    testSubExpression('a.^.b', 'a.^.b');
+    testSubExpression('a.^.b', 'a.^3.b');
+    testSubExpression('a.^.b', 'a.a.a.b');
+    testSubExpression('a.^2.[b, c.d]', 'a.[b, a.c]');
+    testSubExpression('a.*', 'a.^.b');
+    testSubExpression('a.a.^', 'a.^');
+    testSubExpression('a.[a.^, b]', 'a.^');
+    testSubExpression('a.[a.^2.b, b]', 'a.^3.b');
+    testNotSubExpression('a.^', 'a.^.b');
+    testNotSubExpression('a.a', 'a.^');
+    testNotSubExpression('a.[a.^, b]', 'a.^.b');
+    testNotSubExpression('a.[a.^2.b, b]', 'a.^4.b');
+    testNotSubExpression('a.^', 'a.b');
+    testNotSubExpression('a.^2.b', 'a.^3.b');
+    testNotSubExpression('a.^2.b', 'a.a.a.b');
+    testNotSubExpression('a.^.b', 'a.^.c');
+    testNotSubExpression('a.^.b', 'a.^.b.c');
+    testNotSubExpression('a.^3.b', 'a.^2.[b, a as x]');
+    // Would load four levels, the last one through the relation inside.
+    testNotSubExpression('a.^3', { a: { $name: 'x', $recursive: 3, a: true } });
+    testSubExpression('a.^3', { a: { $name: 'x', $recursive: 2, a: true } });
   });
 
   describe('#toString', () => {
