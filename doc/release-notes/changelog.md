@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.21.0 (2026-12-28)
+
 ### Behaviour changes
 
 - **MySQL and MariaDB: a transaction rejects when its code caught a deadlock.** The server rolls back the whole transaction for a deadlock, but `Model.transaction()` resolved: the rows from before the deadlock were gone, and those from after it were saved without a transaction. Now the queries after it fail without being sent, and the commit rejects. Both errors have the code of the deadlock and the deadlock as their `cause`, so a transaction with [attempts](/guide/transactions.md#running-again-after-a-deadlock) runs again. The same goes for `ER_CHECKREAD` of MariaDB 11.6.2 and later, see [A MySQL transaction that a deadlock ended rejects](/fork/breaking-changes.md#a-mysql-transaction-that-a-deadlock-ended-rejects)
