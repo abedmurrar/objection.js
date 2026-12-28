@@ -2596,25 +2596,45 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
 // for the find query too, but one that only adds its conditions to writes, like
 // a filter that lets everyone read a row, doesn't add them there.
 function copyHookConditions(write: QueryBuilder, findQuery: QueryBuilder): void {
+  const { JoinSelector, WhereSelector } = QueryBuilderBase;
   const query = write.clone();
-  const operations = new Set(query._operations);
+  const ownOperations = new Set(query._operations);
   callOnBuildFuncs(query, query.context().onBuild);
   callOnBuildFuncs(query, query.internalContext().onBuild);
-  const hooked = new Set(query._operations.filter((op) => !operations.has(op)));
+  const hooked = new Set(query._operations.filter((op) => !ownOperations.has(op)));
 
-  for (const op of operations) {
+  for (const op of [...query._operations]) {
     if (op.is(OnBuildOperation)) {
       query.callOperationMethod(op, 'onBuild', [query]);
       hooked.add(op);
     }
   }
 
-  findQuery.copyFrom(
-    query,
-    (op: Operation) =>
-      QueryBuilderBase.WhereSelector.test(op.name as string) &&
-      (hooked.has(op) || op.isAncestorInSet(hooked)),
-  );
+  const addedByHook = (selector: RegExp) => (op: Operation) =>
+    selector.test(op.name as string) && (hooked.has(op) || op.isAncestorInSet(hooked));
+
+  if (!query.has(addedByHook(JoinSelector))) {
+    findQuery.copyFrom(query, addedByHook(WhereSelector));
+    return;
+  }
+
+  // The conditions can be on the tables that a hook joins. Those joins stay in a
+  // subquery, as the caller's `select('id')` would be ambiguous with them.
+  const idProp = findQuery.modelClass().getIdRelationProperty();
+  const subquery = findQuery
+    .modelClass()
+    .query()
+    .childQueryOf(findQuery)
+    .copyFrom(query, addedByHook(WhereSelector))
+    .onBuild((subquery: QueryBuilder) => {
+      // A hook that joins in finds too has joined the table already.
+      if (!subquery.has(JoinSelector)) {
+        subquery.copyFrom(query, addedByHook(JoinSelector));
+      }
+    });
+
+  subquery.select(idProp.refs(subquery));
+  withWhereScope(findQuery, () => findQuery.whereInComposite(idProp.refs(findQuery), subquery));
 }
 
 function hasOnBuildFuncs(func: unknown): boolean {

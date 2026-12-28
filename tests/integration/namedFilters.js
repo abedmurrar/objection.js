@@ -494,6 +494,72 @@ module.exports = (session) => {
       });
     });
 
+    describe('asFindQuery() with hooks that join a table', () => {
+      // The hooks run for the query of the joined pets too, which have no pets.
+      const ownsDog = (query) => {
+        if (query.modelClass().getTableName() === 'nf_people') {
+          query.joinRelated('pets').where('pets.species', 'dog');
+        }
+      };
+      const hooks = {
+        'in writes only': (query) => {
+          if (!query.isFind()) {
+            ownsDog(query);
+          }
+        },
+        'in every query': ownsDog,
+      };
+
+      for (const [name, hook] of Object.entries(hooks)) {
+        const run = async (modelClass, prepare) => {
+          const found = [];
+
+          class HookedPerson extends modelClass {
+            static async beforeUpdate({ asFindQuery }) {
+              // A row for each dog, when the find has the join too.
+              found.push(...new Set(ids(await asFindQuery().select('nf_people.id'))));
+            }
+          }
+
+          await prepare(HookedPerson.query(knex)).patch({ name: 'New' });
+          expect(ids(await knex('nf_people').where('name', 'New'))).to.eql([1, 4]);
+          expect(found).to.eql([1, 4]);
+        };
+
+        it(`${name}: context hook`, () => run(Person, (query) => query.context({ onBuild: hook })));
+
+        it(`${name}: query builder hook`, () => {
+          class HookedQueryBuilder extends Model.QueryBuilder {
+            constructor(...args) {
+              super(...args);
+              this.onBuild(hook);
+            }
+          }
+
+          class PluginPerson extends Person {
+            static QueryBuilder = HookedQueryBuilder;
+          }
+
+          return run(PluginPerson, (query) => query);
+        });
+      }
+
+      it('in writes only: the caller can select the id without the table', async () => {
+        let found;
+
+        class HookedPerson extends Person {
+          static async beforeUpdate({ asFindQuery }) {
+            found = ids(await asFindQuery().select('id'));
+          }
+        }
+
+        await HookedPerson.query(knex)
+          .patch({ name: 'New' })
+          .context({ onBuild: hooks['in writes only'] });
+        expect(found).to.eql([1, 4]);
+      });
+    });
+
     // Like "anyone can read, only the owner can write". A limit or a join moves
     // the conditions of a write to a subquery, which is a find.
     describe('conditions that only apply to writes', () => {
@@ -564,6 +630,23 @@ module.exports = (session) => {
 
           // After the patch, the find has the conditions of the query only.
           expect(found).to.eql([[1, 2], [1, 2, 3, 4], [2]]);
+        });
+
+        it(`${name}: asFindQuery() of a write with an orWhere() keeps the condition`, async () => {
+          const found = [];
+
+          class HookedPerson extends modelClass {
+            static async beforeUpdate({ asFindQuery }) {
+              found.push(ids(await asFindQuery().select('id')));
+            }
+          }
+
+          await prepare(HookedPerson.query(knex))
+            .patch({ name: 'New' })
+            .where('id', 1)
+            .orWhere('id', 3);
+          expect(await patched()).to.eql([1]);
+          expect(found).to.eql([[1]]);
         });
 
         it(`${name}: patchAndFetchById() returns a row that a patch takes out of the condition`, async () => {
