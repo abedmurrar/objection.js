@@ -142,7 +142,8 @@ class UpdateManyOperation extends UpdateOperation {
     return afterReturn(removed, result);
   }
 
-  onBefore3(builder: QueryBuilder, result: unknown): unknown {
+  // Only returns a promise when it asks the database.
+  onBefore3(builder: QueryBuilder): void | PromiseLike<void> {
     this.rows = this.rowsToWrite(builder);
 
     if (this.rows.length === 0) {
@@ -157,13 +158,10 @@ class UpdateManyOperation extends UpdateOperation {
     if (isMySql(builder.knex())) {
       const numberColumns = readNumberColumns(builder, columnsNextToNumberTexts(this.rows));
 
-      return after(numberColumns, (columns: unknown) => {
-        this.numberColumns = columns as NumberColumns;
-        return result;
+      return after(numberColumns, (columns) => {
+        this.numberColumns = columns;
       });
     }
-
-    return result;
   }
 
   onBuild(builder: QueryBuilder): void {
