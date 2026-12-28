@@ -399,29 +399,27 @@ module.exports = (session) => {
       });
 
       // The subqueries are derived tables on MySQL, and on MariaDB with a limit.
-      it('subqueries of the table of a write, and with a limit', async () => {
-        const people = () => Person.query().select('id').orderBy('id', 'desc');
+      const people = () => Person.query().select('id').orderBy('id', 'desc');
+      const names = async () => (await knex('nf_people').orderBy('id')).map((row) => row.name);
 
-        expect(ids(await Person.query().filters(acme).whereIn('id', people().limit(1)))).to.eql([
-          2,
-        ]);
-        expect(
-          await Person.query()
-            .filters(acme)
-            .patch({ name: 'New' })
-            .whereIn('id', people().where('id', '>', 1)),
-        ).to.equal(1);
-        expect(
-          await Person.query().filters(acme).patch({ name: 'New' }).orderBy('id').limit(1),
-        ).to.equal(1);
-        expect(
-          await Person.query().filters(acme).delete().whereIn('id', people().limit(1)),
-        ).to.equal(1);
-        expect((await knex('nf_people').orderBy('id')).map((row) => row.name)).to.eql([
-          'New',
-          'Carol',
-          'Dave',
-        ]);
+      it('a subquery of the table of a write', async () => {
+        const others = () => people().where('id', '>', 1);
+        const query = () => Person.query().filters(acme);
+
+        expect(await query().patch({ name: 'New' }).whereIn('id', others())).to.equal(1);
+        expect(await names()).to.eql(['Alice', 'New', 'Carol', 'Dave']);
+        expect(await query().delete().whereIn('id', others())).to.equal(1);
+        expect(await names()).to.eql(['Alice', 'Carol', 'Dave']);
+      });
+
+      it('a subquery with a limit', async () => {
+        const query = () => Person.query().filters(acme);
+        const last = () => people().limit(1);
+
+        expect(ids(await query().whereIn('id', last()))).to.eql([2]);
+        expect(await query().patch({ name: 'New' }).orderBy('id').limit(1)).to.equal(1);
+        expect(await query().delete().whereIn('id', last())).to.equal(1);
+        expect(await names()).to.eql(['New', 'Carol', 'Dave']);
       });
     });
 

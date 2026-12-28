@@ -20,6 +20,14 @@ function hasLimit(builder: RelationQueryBuilder): boolean {
   return builder.has(LimitSelector);
 }
 
+// The `onBuild` hooks, like those of `filters()` and of plugins, add conditions
+// on the table of the model class to each query. The numbered query has them,
+// and the query that selects from it doesn't have that table.
+function withoutOnBuildHooks(query: RelationQueryBuilder): RelationQueryBuilder {
+  query.internalContext().onBuild = [];
+  return query.context({ onBuild: undefined }).clear('onBuild');
+}
+
 class ManyToManyUpdateOperationBase extends UpdateOperation {
   // Defined by `ManyToManyModifyMixin`, which every concrete class uses.
   declare applyModifyFilterForRelatedTable: (builder: RelationQueryBuilder) => RelationQueryBuilder;
@@ -145,9 +153,10 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
         knexBuilder.rowNumber(rowNumberColumn, (window: any) => window.orderBy(order)),
       );
 
-    const relatedIdsQuery = relatedModelClass
-      .query()
-      .childQueryOf(builder)
+    // The context is a copy, which `withoutOnBuildHooks()` changes.
+    const relatedIdsQuery = withoutOnBuildHooks(
+      relatedModelClass.query().childQueryOf(builder, { fork: true }),
+    )
       .from(numberedQuery.as(rowNumberColumn))
       .select(idProperty.cols)
       .groupBy(idProperty.cols)
