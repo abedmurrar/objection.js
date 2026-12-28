@@ -1,7 +1,7 @@
 const { setTimeout: sleep } = require('node:timers/promises');
 const expect = require('expect.js');
 const Knex = require('knex');
-const { Model } = require('../../../');
+const { Model, raw } = require('../../../');
 
 // The server closes the connection of a running `stream()`, as when it restarts
 // or an admin ends the connection. The loop must reject, and the pool get its
@@ -12,8 +12,10 @@ module.exports = (session) => {
   }
 
   describe('a stream that loses its connection', () => {
-    // 4 MB, more than what fits in the buffers of the sockets.
+    // 400 MB. What fits in the buffers of the sockets arrives also after the server has
+    // closed the connection, and 4 MB did when the test was slow to close it.
     const ROWS = 4000;
+    const TEXT = raw("repeat('x', 100000)").as('text');
     // True for no row, after 10 seconds.
     const SLOW = session.isPostgres() ? 'pg_sleep(10) is null' : 'sleep(10) = 2';
 
@@ -28,9 +30,8 @@ module.exports = (session) => {
       await session.knex.schema.dropTableIfExists('lost_line');
       await session.knex.schema.createTable('lost_line', (table) => {
         table.integer('id').primary();
-        table.text('text');
       });
-      const rows = Array.from({ length: ROWS }, (_, i) => ({ id: i + 1, text: 'x'.repeat(1000) }));
+      const rows = Array.from({ length: ROWS }, (_, i) => ({ id: i + 1 }));
       await session.knex.batchInsert('lost_line', rows, 400);
     });
 
@@ -69,6 +70,8 @@ module.exports = (session) => {
         sleep(3000, 'hangs'),
       ]);
 
+    const readLines = (db) => Line.query(db).select('id', TEXT).orderBy('id').stream();
+
     async function readAll(rows) {
       for await (const line of rows) {
         expect(line.id).to.be.greaterThan(1);
@@ -81,7 +84,7 @@ module.exports = (session) => {
     };
 
     it('should reject between two rows', async () => {
-      const rows = Line.query(knex).orderBy('id').stream();
+      const rows = readLines(knex);
       await rows.next();
       await closeConnection();
 
@@ -102,7 +105,7 @@ module.exports = (session) => {
 
     it('should reject in a transaction', async () => {
       const read = knex.transaction(async (trx) => {
-        const rows = Line.query(trx).orderBy('id').stream();
+        const rows = readLines(trx);
         await rows.next();
         await closeConnection();
         await readAll(rows);
@@ -113,7 +116,7 @@ module.exports = (session) => {
     });
 
     it('should end when the loop stops', async () => {
-      const rows = Line.query(knex).orderBy('id').stream();
+      const rows = readLines(knex);
       await rows.next();
       await closeConnection();
 
