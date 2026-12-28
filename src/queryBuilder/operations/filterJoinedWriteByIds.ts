@@ -1,5 +1,6 @@
 import { withWhereScope } from '../whereScopes';
 import { isMySql, isSqlite } from '../../utils/knexUtils';
+import { isFunction, isObject } from '../../utils/objectUtils';
 import type { QueryBuilder } from './types';
 import type { QueryBuilderOperation as Operation } from './QueryBuilderOperation';
 import { DelegateOperation } from './DelegateOperation';
@@ -16,6 +17,7 @@ interface BuilderClass {
 }
 
 interface WriteSummary {
+  hasInsertOperation: boolean;
   hasJoinOperation: boolean;
   hasRangeOperation: boolean;
 }
@@ -164,10 +166,34 @@ function pickRowsOfOwnTable(builder: QueryBuilder, summary: WriteSummary): boole
 
 // The update of `builder`, also the one inside a `patchAndFetch()`.
 function findUpdate(builder: QueryBuilder): UpdateOperation | null {
-  const op: Operation | null = builder.findOperation(UpdateOperation);
-  return op instanceof DelegateOperation
-    ? (op.delegate as UpdateOperation)
-    : (op as UpdateOperation | null);
+  return updateOf(builder.findOperation(UpdateOperation) as Operation | null);
+}
+
+function updateOf(op: Operation | null): UpdateOperation | null {
+  const update = op instanceof DelegateOperation ? op.delegate : op;
+  return update instanceof UpdateOperation ? update : null;
+}
+
+// Whether a condition or a value could be a subquery: a quick look, without
+// what `pickRowsOfOwnTable()` finds out about them.
+function mayHaveSubquery(operations: Operation[]): boolean {
+  for (const op of operations) {
+    const { args } = op as { args?: unknown };
+
+    if (
+      (Array.isArray(args) && args.some(isObjectOrFunction)) ||
+      updateOf(op)?.hasSqlValues() ||
+      mayHaveSubquery(op.childOperations)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function isObjectOrFunction(value: unknown): boolean {
+  return isObject(value) || isFunction(value);
 }
 
 // Whether an `onBuild` hook of the context of `builder`, like the one of
@@ -266,8 +292,13 @@ function filterJoinedWrite(builder: QueryBuilder): void {
   // Postgres always reads the rows before it changes any.
   const canReadChangedRows = isMySql(knex) || isSqlite(knex);
 
-  // Most writes, so this comes first.
-  if (!hasJoinOrRange && !canReadChangedRows) {
+  // Every write comes here, and most of them have nothing to do.
+  if (
+    !hasJoinOrRange &&
+    (summary.hasInsertOperation ||
+      !canReadChangedRows ||
+      !mayHaveSubquery(builder._operations as Operation[]))
+  ) {
     return;
   }
 
