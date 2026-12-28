@@ -95,6 +95,10 @@ function queueWrites(trx: Knex.Transaction): TransactionQueue {
 
   // The loop over a stream can run queries, so they don't wait for its end.
   client.stream = (...args) => {
+    if (trx.isCompleted()) {
+      return stream.apply(client, args);
+    }
+
     const rows = args[2] as Transform;
 
     const send = (method: Method) =>
