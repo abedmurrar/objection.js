@@ -974,6 +974,10 @@ join columns to null.
 Note that, unlike for `relate`, you shouldn't pass arguments for the `unrelate` method.
 Use `unrelate` like `delete` and filter the rows using the returned query builder.
 
+`limit()`, `offset()` and `orderBy()` pick the rows to unrelate, like they pick the rows of a find. For many owners, as in `relatedQuery().for([1, 2])`, they pick from the rows of all of them. Join rows of a many-to-many relation are picked by the ids of the owner and the related row, so two join rows with the same ids are both deleted.
+
+In the filters of a belongs-to-one relation, the related table has the name of the relation: `movie.$relatedQuery('director').unrelate().where('director.name', 'Ann')`, not `people.name`.
+
 The return value of the query is the number of affected items.
 
 ##### Return value

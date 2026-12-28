@@ -1,13 +1,16 @@
 import { withWhereScope } from '../../queryBuilder/whereScopes';
 import { FindByIdsOperation } from '../../queryBuilder/operations/FindByIdsOperation';
+import {
+  limitedInSubquery,
+  OrderAndRangeSelector,
+  RangeSelector,
+} from '../../queryBuilder/operations/filterJoinedWriteByIds';
+import type { ReferenceBuilder } from '../../queryBuilder/ReferenceBuilder';
 import { isPlainObject } from '../../utils/objectUtils';
 import { ManyToManyFindOperation } from './find/ManyToManyFindOperation';
 import type { RelationOperationOptions, RelationQueryBuilder } from '../Relation';
 import type { RelationOwner } from '../RelationOwner';
 import type { ManyToManyRelation } from './ManyToManyRelation';
-
-const RangeSelector = /^(limit|offset)$/;
-const OrderAndRangeSelector = /^(orderBy\w*|limit|offset)$/;
 
 // What the mixin needs from the operation class it extends (one of the
 // ManyToMany*OperationBase classes).
@@ -56,6 +59,8 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
   return class extends Operation {
     declare modifyFilterSubquery: RelationQueryBuilder | null;
     declare joinRowFilterSubquery: RelationQueryBuilder | null;
+    // Selects the join rows of an unrelate with a limit or an offset.
+    declare limitedJoinRowsQuery: RelationQueryBuilder | null;
     declare skipRelationFilter: boolean;
     declare joinRowRelatedIds: unknown[] | null;
 
@@ -64,6 +69,7 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
       super(...args);
       this.modifyFilterSubquery = null;
       this.joinRowFilterSubquery = null;
+      this.limitedJoinRowsQuery = null;
       this.skipRelationFilter = false;
       this.joinRowRelatedIds = null;
     }
@@ -93,11 +99,16 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
         this.joinRowRelatedIds = this.relatedIdsOfFilters(builder);
       }
 
+      if (this.modifiesJoinTableOnly && builder.has(RangeSelector)) {
+        this.limitedJoinRowsQuery = this.createLimitedJoinRowsQuery(builder);
+      }
+
       // Patches that skip the relation filter filter the join rows by ids
       // themselves.
       if (
         this.modifiesJoinTable &&
         this.joinRowRelatedIds === null &&
+        this.limitedJoinRowsQuery === null &&
         (!this.skipRelationFilter || this.modifiesJoinTableOnly)
       ) {
         this.joinRowFilterSubquery = this.createJoinRowFilterSubquery(builder);
@@ -178,7 +189,10 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
       const idRefs = this.relation.relatedModelClass.getIdRelationProperty().refs(builder);
       const subquery = this.modifyFilterSubquery!.clone().select(idRefs);
 
-      return builder.whereInComposite(idRefs, subquery);
+      return builder.whereInComposite(
+        idRefs,
+        subquery.has(RangeSelector) ? limitedInSubquery(builder, subquery) : subquery,
+      );
     }
 
     applyIdFilterForRelatedTable(
@@ -196,12 +210,39 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
         return this.applyRelatedIdFilterForJoinTable(builder);
       }
 
+      if (this.limitedJoinRowsQuery !== null) {
+        return builder.whereInComposite(
+          this.joinRowKeyRefs(builder),
+          limitedInSubquery(builder, this.limitedJoinRowsQuery),
+        );
+      }
+
       const joinTableOwnerRefs = this.relation.joinTableOwnerProp.refs(builder);
       const ownerValues = this.owner.getProps(this.relation);
 
       return builder
         .whereInComposite(joinTableOwnerRefs, ownerValues)
         .whereExists(this.joinRowFilterSubquery!);
+    }
+
+    // Selects the keys of the join rows of the related rows that a find with
+    // the same order, limit and offset returns. Join rows with the same keys
+    // can't be told apart, as a join table doesn't need an id.
+    createLimitedJoinRowsQuery(builder: RelationQueryBuilder): RelationQueryBuilder {
+      const query = this.createModifyFilterSubquery(builder);
+      return query.select(this.joinRowKeyRefs(query));
+    }
+
+    // The columns of the join table that refer to the owner and the related
+    // row. A column can be part of both keys, like a `tenant_id` of both the
+    // owner and the related rows. The rows of a select have each column once,
+    // so the list of columns needs it once too.
+    joinRowKeyRefs(builder: RelationQueryBuilder): ReferenceBuilder[] {
+      const { joinTableOwnerProp, joinTableRelatedProp } = this.relation;
+      return uniqueColumnRefs([
+        ...joinTableOwnerProp.refs(builder),
+        ...joinTableRelatedProp!.refs(builder),
+      ]);
     }
 
     // The join rows of the owner and the related ids.
@@ -315,6 +356,7 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
       const clone = super.clone();
       clone.modifyFilterSubquery = this.modifyFilterSubquery;
       clone.joinRowFilterSubquery = this.joinRowFilterSubquery;
+      clone.limitedJoinRowsQuery = this.limitedJoinRowsQuery;
       clone.skipRelationFilter = this.skipRelationFilter;
       clone.joinRowRelatedIds = this.joinRowRelatedIds;
       return clone;
@@ -341,6 +383,23 @@ class ManyToManyModifyFindOperation extends ManyToManyFindOperation {
       }
     });
   }
+}
+
+// The references of `refs` without the ones to a column that an earlier one
+// refers to.
+function uniqueColumnRefs(refs: ReferenceBuilder[]): ReferenceBuilder[] {
+  const seen = new Set<string>();
+
+  return refs.filter((ref) => {
+    const key = `${ref.tableName}.${ref.column}`;
+
+    if (seen.has(key)) {
+      return false;
+    }
+
+    seen.add(key);
+    return true;
+  });
 }
 
 // A value, a column reference, or an array or object of those: arguments that

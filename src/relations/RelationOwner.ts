@@ -81,7 +81,7 @@ class RelationOwner {
       if (values.length !== 0) {
         builder.whereInComposite(relatedRefs, values);
       } else {
-        builder.where(false).resolve([]);
+        resolveWithoutOwner(builder);
       }
     } else if (this.isModels || this.isIdentifiers || this.isQueryBuilder) {
       const values = this.getProps(relation);
@@ -89,10 +89,10 @@ class RelationOwner {
       if (values) {
         builder.whereInComposite(relatedRefs, values);
       } else {
-        builder.where(false).resolve([]);
+        resolveWithoutOwner(builder);
       }
     } else {
-      builder.where(false).resolve([]);
+      resolveWithoutOwner(builder);
     }
 
     return builder;
@@ -323,6 +323,13 @@ function assertSingleOwner(
       ].join(' '),
     );
   }
+}
+
+// Without an owner there are no related rows, so the query doesn't run. It
+// resolves to what it would return: no rows, or the count of a write.
+function resolveWithoutOwner(builder: RelationQueryBuilder): void {
+  const isCount = (builder.isUpdate() || builder.isDelete()) && !builder.has(/returning/);
+  builder.where(false).resolve(isCount ? 0 : []);
 }
 
 export { RelationOwner, assertSingleOwner, assertOwnerModelsHaveProps };

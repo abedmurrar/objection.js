@@ -1,6 +1,7 @@
 const fc = require('fast-check');
 const expect = require('expect.js');
 const { Model } = require('../../../');
+const { randomFilter, applyFilter, keepsRow } = require('../../../testUtils/randomFilters');
 
 // Random queries checked against what the data says, computed here and not by
 // objection:
@@ -201,101 +202,10 @@ module.exports = (session) => {
 
       const PETS = [];
 
-      // A condition on a pet, or `and`, `or` and `not` of conditions.
-      const conditionArb = fc.letrec((tie) => ({
-        node: fc.oneof(
-          { depthSize: 'small', withCrossShrink: true },
-          tie('compare'),
-          tie('and'),
-          tie('or'),
-          tie('not'),
-        ),
-        compare: fc.oneof(
-          fc.record({
-            kind: fc.constant('compare'),
-            column: fc.constant('n'),
-            op: fc.constantFrom('=', '<', '>', '<>'),
-            value: fc.integer({ min: 0, max: 4 }),
-          }),
-          fc.record({
-            kind: fc.constant('compare'),
-            column: fc.constant('name'),
-            op: fc.constantFrom('=', '<>'),
-            value: fc.constantFrom('a', 'b', 'c'),
-          }),
-        ),
-        and: fc.record({
-          kind: fc.constant('and'),
-          children: fc.array(tie('node'), { minLength: 1, maxLength: 3 }),
-        }),
-        or: fc.record({
-          kind: fc.constant('or'),
-          children: fc.array(tie('node'), { minLength: 1, maxLength: 3 }),
-        }),
-        not: fc.record({ kind: fc.constant('not'), child: tie('node') }),
-      })).node;
-
-      // What a user writes on the relation query: conditions joined with where
-      // or orWhere, without a group around them.
-      const userFilterArb = fc.array(
-        fc.record({ method: fc.constantFrom('where', 'orWhere'), condition: conditionArb }),
-        { minLength: 1, maxLength: 4 },
+      const userFilterArb = randomFilter(
+        { n: fc.integer({ min: 0, max: 4 }), name: fc.constantFrom('a', 'b', 'c') },
+        { minLength: 1 },
       );
-
-      function apply(qb, method, node, column) {
-        if (node.kind === 'compare') {
-          qb[method](column(node.column), node.op, node.value);
-        } else if (node.kind === 'and') {
-          qb[method]((sub) => node.children.forEach((it) => apply(sub, 'where', it, column)));
-        } else if (node.kind === 'or') {
-          qb[method]((sub) => node.children.forEach((it) => apply(sub, 'orWhere', it, column)));
-        } else {
-          qb[method === 'where' ? 'whereNot' : 'orWhereNot']((sub) =>
-            apply(sub, 'where', node.child, column),
-          );
-        }
-      }
-
-      function evaluate(pet, node) {
-        if (node.kind === 'compare') {
-          const value = pet[node.column];
-          return {
-            '=': value === node.value,
-            '<>': value !== node.value,
-            '<': value < node.value,
-            '>': value > node.value,
-          }[node.op];
-        } else if (node.kind === 'and') {
-          return node.children.every((it) => evaluate(pet, it));
-        } else if (node.kind === 'or') {
-          return node.children.some((it) => evaluate(pet, it));
-        } else {
-          return !evaluate(pet, node.child);
-        }
-      }
-
-      // SQL's precedence: `a or b and c` is `a or (b and c)`.
-      function evaluateFilter(pet, filter) {
-        const groups = [[]];
-
-        for (const { method, condition } of filter) {
-          if (method === 'orWhere' && groups[groups.length - 1].length > 0) {
-            groups.push([]);
-          }
-
-          groups[groups.length - 1].push(condition);
-        }
-
-        return groups.some((group) => group.every((it) => evaluate(pet, it)));
-      }
-
-      const applyFilter = (qb, filter, column) => {
-        for (const { method, condition } of filter) {
-          apply(qb, method, condition, column);
-        }
-
-        return qb;
-      };
 
       const sortedIds = (models) => models.map((it) => it.id).sort((a, b) => a - b);
 
@@ -303,7 +213,7 @@ module.exports = (session) => {
         PETS.filter((pet) =>
           relation === 'pets' ? pet.ownerId === ownerId : pet.ownerId !== ownerId,
         )
-          .filter((pet) => evaluateFilter(pet, filter))
+          .filter((pet) => keepsRow(filter, pet))
           .map((it) => it.id)
           .sort((a, b) => a - b);
 
