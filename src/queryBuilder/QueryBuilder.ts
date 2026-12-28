@@ -39,6 +39,7 @@ import { UpdateManyOperation } from './operations/UpdateManyOperation';
 import { InsertOperation } from './operations/InsertOperation';
 import { InsertSelectOperation } from './operations/InsertSelectOperation';
 import { IndexHintOperation } from './operations/IndexHintOperation';
+import { addExplain } from './operations/ReturningOperation';
 import { RelateOperation } from './operations/RelateOperation';
 import { UnrelateOperation } from './operations/UnrelateOperation';
 
@@ -837,7 +838,7 @@ class QueryBuilder extends QueryBuilderBase {
     // driver's result, which has the rows.
     knexQuery.toSQL = () => ({
       ...compiled,
-      sql: prefix + compiled.sql,
+      sql: addExplain(prefix, compiled.sql),
       method: 'select',
       returning: undefined,
     });
