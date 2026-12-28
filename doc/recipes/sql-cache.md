@@ -24,7 +24,7 @@ On MySQL 8.4, a `findById()` with the cache took 247 µs instead of 278 µs, 12%
 
 ## Keeping queries cacheable
 
-Only plain queries are cached: `findById()`, `where()` of a column with a value, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, `patch()` and `update()` of plain values, and `insert()` of one row. The queries that `withGraphFetched()` loads the relations with are such queries too, when the class of the related rows uses the cache. A query with anything else is built as usual, with no error and no difference in its result. So the frequent queries of a class are the ones to keep plain:
+Only plain queries are cached: `findById()`, `where()`, `whereIn()`, `whereNull()`, `whereBetween()` and their variants of columns with values, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, `patch()` and `update()` of plain values, and `insert()` of one row. The queries that `withGraphFetched()` loads the relations with are such queries too, when the class of the related rows uses the cache. A query with anything else is built as usual, with no error and no difference in its result. So the frequent queries of a class are the ones to keep plain:
 
 ```js
 // Cached: a where of a column with a value, an order and a limit.
@@ -33,11 +33,18 @@ const recent = await CachedMovie.query()
   .orderBy('releaseYear', 'desc')
   .limit(10);
 
-// Built as usual: whereIn(), joins, raw() and subqueries aren't cached.
-const some = await CachedMovie.query().whereIn('id', [1, 2]);
+// Cached too: an object of columns, a list and an or.
+const some = await CachedMovie.query()
+  .where({ title: 'Heat', releaseYear: 1995 })
+  .orWhereIn('id', [1, 2]);
+
+// Built as usual: callbacks, joins, raw() and subqueries aren't cached.
+const others = await CachedMovie.query().where((query) => {
+  query.where('id', 1).orWhere('title', 'Heat');
+});
 ```
 
-A `null` in a `where()` makes another shape, `IS NULL`, which isn't cached either. In an insert or a patch it is: a row with a `null` is a shape of its own, next to the one with a value. The order of the columns of an insert doesn't matter. An insert through a relation, like `movie.$relatedQuery('reviews').insert()`, is cached too, when the class of the related rows has the setting. Inserts of several rows aren't cached, since each number of rows is SQL of its own:
+A `null` makes another shape than a value: `IS NULL` in a `where()`, and a row of its own in an insert or a patch. Both are cached. The order of the columns of an insert doesn't matter. An insert through a relation, like `movie.$relatedQuery('reviews').insert()`, is cached too, when the class of the related rows has the setting. Inserts of several rows aren't cached, since each number of rows is SQL of its own:
 
 ```js
 // Two inserts of one shape: the second runs the SQL of the first.

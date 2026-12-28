@@ -172,6 +172,18 @@ module.exports = {
     return () => person.$relatedQuery('pets').insert({ name: 'Fluffy', species: 'dog' });
   },
 
+  'sql cache: find with where({ ... }), whereIn() and whereNull()': async (objection) => {
+    const { Person } = defineModels(objection);
+    Person.useSqlCache = true;
+    bind(objection, { Person }, { personCount: 1, compiles: true });
+
+    return () =>
+      Person.query()
+        .where({ firstName: 'Jennifer', lastName: 'Aniston' })
+        .whereIn('age', [40, 41, 42])
+        .whereNull('email');
+  },
+
   'sql cache: load a many-to-many relation of 1 row': async (objection) => {
     const { Person, Movie } = defineModels(objection);
     Movie.useSqlCache = true;

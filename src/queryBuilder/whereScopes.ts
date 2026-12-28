@@ -159,6 +159,27 @@ function createWhereGrouping(builder: QueryBuilderOperationSupport): WhereGroupi
   };
 }
 
+// Which where clauses of the query are in the same scope, for the key of the SQL
+// cache: with the clauses themselves, it decides the groups.
+function whereScopeKey(builder: QueryBuilderOperationSupport): string {
+  const scopes = new Map<unknown, number>();
+  let key = '';
+
+  builder.forEachOperation(WhereSelector, (op) => {
+    if (!hasWhereAncestor(op)) {
+      const scope = effectiveWhereScope(op);
+
+      if (!scopes.has(scope)) {
+        scopes.set(scope, scopes.size);
+      }
+
+      key += `${scopes.get(scope)},`;
+    }
+  });
+
+  return key;
+}
+
 function buildOperationTree(
   builder: QueryBuilderOperationSupport,
   op: Operation,
@@ -208,11 +229,13 @@ function isAndOnlyTree(op: Operation): boolean {
   return andOnly;
 }
 
+function isAndOnlyName(name: string): boolean {
+  return AND_ONLY_OPERATIONS.has(name);
+}
+
 function isAndOnly(op: Operation): boolean {
   // The operations that convert their arguments for knex have `args`.
-  return (
-    AND_ONLY_OPERATIONS.has(op.name as string) && !containsRaw((op as { args?: unknown }).args)
-  );
+  return isAndOnlyName(op.name as string) && !containsRaw((op as { args?: unknown }).args);
 }
 
 // `value` is a user value of any shape: operation arguments.
@@ -247,5 +270,7 @@ export {
   createWhereGrouping,
   hasWhereAncestor,
   WhereSelector,
+  isAndOnlyName,
+  whereScopeKey,
 };
 export type { WhereScope, WhereGrouping };

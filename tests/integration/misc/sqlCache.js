@@ -667,34 +667,19 @@ module.exports = (session) => {
       expect(plain(await Item.query(knex).findById(2))).to.eql({ id: 2, name: 'b', num: 20 });
     });
 
-    it('a value that changes the SQL should not be cached', async () => {
-      await expectRuns(
-        async (name) => plain(await Item.query(knex).where('name', name).select('id')),
-        [
-          [null, [{ id: 3 }]],
-          [null, [{ id: 3 }]],
-        ],
-        { cached: false },
-      );
+    it('a null, which changes the SQL, should be another shape than a value', async () => {
+      const query = (name) => Item.query(knex).where('name', name).select('id');
 
-      // A string after null in the same shape is compiled too.
-      compiles = 0;
-      expect(plain(await Item.query(knex).where('name', 'a').select('id'))).to.eql([{ id: 1 }]);
+      for (let run = 0; run < 2; ++run) {
+        expect(plain(await query(null))).to.eql([{ id: 3 }]);
+        expect(queries.at(-1).bindings).to.eql([]);
+        expect(plain(await query('a'))).to.eql([{ id: 1 }]);
+        expect(queries.at(-1).bindings).to.eql(['a']);
+        expect(plain(await query('b'))).to.eql([{ id: 2 }]);
+      }
     });
 
     it('operations whose SQL depends on their values should not be cached', async () => {
-      await expectRuns(
-        async (ids) => plain(await Item.query(knex).whereIn('id', ids).select('id').orderBy('id')),
-        [
-          [[1], [{ id: 1 }]],
-          [
-            [1, 2],
-            [{ id: 1 }, { id: 2 }],
-          ],
-        ],
-        { cached: false },
-      );
-
       await expectRuns(
         async (num) =>
           plain(
@@ -703,13 +688,6 @@ module.exports = (session) => {
               .select('id'),
           ),
         [[25, [{ id: 3 }]]],
-        { cached: false },
-      );
-
-      await expectRuns(
-        async (name) =>
-          plain(await Item.query(knex).where('name', name).orWhere('id', 3).select('id')),
-        [['a', [{ id: 1 }, { id: 3 }]]],
         { cached: false },
       );
     });

@@ -24,6 +24,8 @@ The items of the tenth roadmap come from that comparison with 5.19.2, in which o
 
 The items of the eleventh roadmap come from the security bug of `usePreparedStatements` that 5.19.3 fixed. Reading the drivers for more of the kind gave fixes 50 and 51 and tests 13, and the same question for the rest of objection gave tests 14. The queries that the SQL cache still doesn't take gave optimizations 19 and 20.
 
+The items of the twelfth roadmap come from the SQL cache too: which common queries it still builds each time (optimizations 21 and 23), how to test clauses that can be combined without end (tests 15), and the count of `page()`, which was read for optimization 23 and often isn't needed at all (optimization 22).
+
 ## Rules for every item
 
 - **One item, one pull request.** A change to `src/` gets a release when it merges: a patch for a fix or a speed-up, a minor for a feature.
@@ -111,7 +113,11 @@ So there is no hot spot of our own left in small queries. The large gain that re
 
 Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sql-cache) and [Prepared statements](doc/fork/performance.md#prepared-statements). Optimizations 6 to 10 shipped in 5.13.0 and 5.14.0, and Optimization 12, the copies of a graph write that nothing used, in 5.16.1 (#382). Optimization 17, one-row inserts in the SQL cache, saves 7 µs of an insert on MySQL. Optimization 20 does the same for inserts through a relation, and optimization 19 caches the loads of many-to-many relations.
 
-Planned: nothing.
+Planned:
+
+- `[~]` **Optimization 21: the common where clauses in the SQL cache.** `where({ ... })`, `whereIn()`, `whereNull()`, `whereBetween()`, `whereNot()`, a `null` and the `or` variants were built each time. **Size:** medium.
+- `[ ]` **Optimization 22: `page()` and `range()` without a count when the page has the answer.** They count every row with a second query. When a page has fewer rows than it asked for, and at least one or no offset, the total is the offset plus those rows. **Size:** small. **Checked:** `RangeOperation.onAfter3()` always calls `resultSize()`. The rows must be counted before a hook changes them, and a `withGraphJoined()` keeps its count.
+- `[ ]` **Optimization 23: the count of `resultSize()` in the SQL cache.** It wraps the query in `select count(*) from (...)`, which is built each time. Measure first what building it takes on MySQL. **Size:** medium. **Checked:** `resultSize()` builds its query without `buildCachedKnexQuery()`.
 
 Optimization 16, the comparison with the other ORMs in the benchmark workflow, shipped on 2026-12-27.
 
@@ -163,6 +169,8 @@ Tests 13, the rows of prepared statements with each setting of the connection, i
 
 Tests 14, writes on connections with other settings, is merged (`tests/integration/misc/upsertValues.js`). It changes a column of each type from each value to each other one, with `patch()` and with `upsertGraph()`, and compares the rows, with the drivers' defaults and with settings that read dates, large numbers, decimals and JSON as other types. It found fix 52: `upsertGraph()` left out changes that `==` calls equal, and dates of another class.
 
+Tests 15, random queries with and without the SQL cache, comes with optimization 21 (`tests/integration/misc/sqlCacheWhere.js`). It builds 400 queries of 1 to 4 random clauses, also through relations, always the same ones. Each finds the rows that it finds without the cache, and runs the SQL and the values of a class whose cache is empty.
+
 Planned:
 
 Nothing now.
@@ -185,6 +193,6 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-Every item of the eleventh roadmap shipped.
+Optimization 21 with tests 15, optimization 22, optimization 23. Every item of the eleventh roadmap shipped.
 
 The check of the issues of knex, mysql2 and objection on 2026-12-27 found nothing new: the knex issues since 2026-12-18 are the fork's own or fixed here already, and [mysql2 #4830](https://github.com/sidorares/node-mysql2/issues/4830), a callback of `execute()` that runs twice, doesn't reach objection, which settles a promise in it.

@@ -12,6 +12,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [useSqlCache](/api/model/static-properties.md#static-usesqlcache) also caches the `insert()` of one row through a relation, like `$relatedQuery('pets').insert()`, which writes the same SQL as `Pet.query().insert()`. The setting is read from the class of the related row.
 - [useSqlCache](/api/model/static-properties.md#static-usesqlcache) also caches the queries that `withGraphFetched()` and `fetchGraph()` load a many-to-many relation with, unless its `join.through` has a `modify` or a filter applies to the join table. Loading the relation of one row took 168 µs instead of 195 µs on MySQL 8.4, and of ten rows 220 µs instead of 246 µs. With [usePreparedStatements](/api/model/static-properties.md#static-usepreparedstatements), these queries run as prepared statements too. A `select()` with an alias, like `select('name as title')`, is also cached.
+- [useSqlCache](/api/model/static-properties.md#static-usesqlcache) also caches the common where clauses: `where({ ... })`, `whereNot()`, `whereNull()`, `whereBetween()`, `whereIn()`, `where('column', null)` and their `or` variants. Only a `where()` of a column with a value and `findByIds()` were cached. A find with three of them took 186 µs instead of 195 µs on MySQL 8.4. With the setting, the list of a `whereIn()` is padded by repeating its last value, as `findByIds()` does.
 
 ## 5.19.4 (2026-12-27)
 

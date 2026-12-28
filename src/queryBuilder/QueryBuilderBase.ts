@@ -13,6 +13,7 @@ import { WhereLikeOperation } from './operations/WhereLikeOperation';
 import { UnionOperation } from './operations/UnionOperation';
 import { JoinLateralOperation } from './operations/JoinLateralOperation';
 import { JoinOperation } from './operations/JoinOperation';
+import { createWhereInOperation } from './operations/WhereInListOperation';
 import { OrderByOperation, hasNullsOrder } from './operations/OrderByOperation';
 import { ForShareOperation } from './operations/ForShareOperation';
 import { HintCommentOperation } from './operations/HintCommentOperation';
@@ -288,19 +289,19 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   whereIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('whereIn'), args);
+    return this.addOperation(createWhereInOperation(this, 'whereIn'), args);
   }
 
   orWhereIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orWhereIn'), args);
+    return this.addOperation(createWhereInOperation(this, 'orWhereIn'), args);
   }
 
   whereNotIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('whereNotIn'), args);
+    return this.addOperation(createWhereInOperation(this, 'whereNotIn'), args);
   }
 
   orWhereNotIn(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orWhereNotIn'), args);
+    return this.addOperation(createWhereInOperation(this, 'orWhereNotIn'), args);
   }
 
   whereNull(...args: unknown[]): this {
