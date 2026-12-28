@@ -126,6 +126,8 @@ In addition to properties added using this method the query context object alway
 
 This method merges the given object with the current context. You can use `clearContext` to clear the context if needed.
 
+In the [modifier](/recipes/modifiers.html) of a relation, `context()` changes the context of the query of that relation and of the queries it starts. The other relations keep theirs (since 5.20.1).
+
 See the methods [runBefore](/api/query-builder/other-methods.html#runbefore), [onBuild](/api/query-builder/other-methods.html#onbuild) and [runAfter](/api/query-builder/other-methods.html#runafter)
 for more information about the hooks.
 

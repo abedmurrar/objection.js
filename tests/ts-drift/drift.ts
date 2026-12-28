@@ -142,6 +142,7 @@ type InternalQueryBuilderMembers =
   | 'isSelectAll'
   | 'needsWhereGrouping'
   | 'operationsSummary'
+  | 'ownContext'
   | 'parentQuery'
   | 'patchOperationFactory'
   | 'relateOperationFactory'

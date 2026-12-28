@@ -55,6 +55,15 @@ describe('settings of the queries that a query starts', () => {
           toys: hasMany(Toy, 'toys'),
           otherToys: hasMany(Toy, 'toys'),
           kids: hasMany(Person, 'people'),
+          games: {
+            relation: Model.ManyToManyRelation,
+            modelClass: Toy,
+            join: {
+              from: 'people.id',
+              through: { from: 'plays.personId', to: 'plays.toyId' },
+              to: 'toys.id',
+            },
+          },
         });
       }
 
@@ -121,6 +130,66 @@ describe('settings of the queries that a query starts', () => {
           });
         }
       }
+
+      describe('of a joined relation', () => {
+        const sqlOf = (query) => query.toKnexQuery().toSQL().sql.replace(/[`"]/g, '');
+        const joinOf = (sql, alias) =>
+          sql.match(
+            new RegExp(`join (?:(?! join ).)*\\b${alias} on .*?(?= (?:left|inner) join|$)`),
+          )[0];
+        const toys = '(select toys.* from s2.toys) as toys on toys.parentId = people.id';
+
+        for (const [name, start] of Object.entries({
+          'withGraphJoined()': (graph) => Person.query(knex).withGraphJoined(graph),
+          'joinRelated()': (graph) => Person.query(knex).joinRelated(graph),
+        })) {
+          it(`should use the table of the relation: ${name}`, () => {
+            for (const from of ['from()', 'table()']) {
+              for (const relations of ['toys(change), otherToys', 'otherToys, toys(change)']) {
+                const query = start(`[${relations}]`).modifiers({ change: SETTINGS[from] });
+
+                expect(joinOf(sqlOf(query), 'toys')).to.contain('join others as toys on ');
+                expect(joinOf(sqlOf(query), 'otherToys')).to.contain('join toys as otherToys on ');
+              }
+            }
+          });
+
+          it(`should use the schema of the relation: ${name}`, () => {
+            const query = start('[toys(change), otherToys]').modifiers({
+              change: SETTINGS['withSchema()'],
+            });
+
+            expect(joinOf(sqlOf(query), 'toys')).to.contain(toys);
+            expect(joinOf(sqlOf(query), 'otherToys')).to.contain('join toys as otherToys on ');
+            expect(sqlOf(query)).to.contain('from people');
+
+            query.withSchema('s1');
+            expect(joinOf(sqlOf(query), 'toys')).to.contain(toys);
+            expect(joinOf(sqlOf(query), 'otherToys')).to.contain('join s1.toys as otherToys on ');
+
+            // The same schema needs no subquery.
+            query.withSchema('s2');
+            expect(joinOf(sqlOf(query), 'toys')).to.contain('join s2.toys on ');
+          });
+
+          it(`should use the table and the schema of a many-to-many relation: ${name}`, () => {
+            const { 'from()': from, 'withSchema()': withSchema } = SETTINGS;
+            const sqlWith = (change) => sqlOf(start('[games(change), toys]').modifiers({ change }));
+
+            expect(joinOf(sqlWith(from), 'games')).to.contain('join others as games on ');
+            expect(joinOf(sqlWith(withSchema), 'games')).to.contain(
+              'join (select toys.* from s2.toys) as games on ',
+            );
+
+            for (const change of [from, withSchema]) {
+              expect(joinOf(sqlWith(change), 'games_join')).to.contain(
+                'join plays as games_join on ',
+              );
+              expect(joinOf(sqlWith(change), 'toys')).to.contain('join toys on ');
+            }
+          });
+        }
+      });
 
       it('should keep what only the running query reads', () => {
         const parent = start();

@@ -1,11 +1,11 @@
 import { withWhereScope } from '../../queryBuilder/whereScopes';
-import { hasFiltersToApply } from '../../queryBuilder/filters';
 import { setJoinedColumns } from '../../queryBuilder/joinedColumns';
 import { getModel } from '../../model/getModel';
 import {
   Relation,
   addJoinConditions,
   aliasedTableName,
+  isWholeTable,
   mappingModifier,
   mappingBeforeInsert,
 } from '../Relation';
@@ -120,7 +120,7 @@ class ManyToManyRelation extends Relation {
       .childQueryOf(builder)
       .modify(this.joinTableModify)
       .as(joinTableAlias);
-    if (joinTableSelect.isSelectAll() && !hasFiltersToApply(joinTableSelect)) {
+    if (isWholeTable(joinTableSelect, builder)) {
       joinTableSelect = aliasedTableName(joinTable, joinTableAlias);
     }
 
@@ -164,7 +164,7 @@ class ManyToManyRelation extends Relation {
       joinOperation = 'join',
       relatedTableAlias = builder.tableRefFor(this.relatedModelClass),
       relatedJoinSelectQuery = this.relatedModelClass.query().childQueryOf(builder),
-      relatedTable = builder.tableNameFor(this.relatedModelClass),
+      relatedTable,
       ownerTable = builder.tableRefFor(this.ownerModelClass),
       joinTableAlias = defaultJoinTableAlias(this, relatedTableAlias, builder),
       joinConditions,
@@ -172,9 +172,12 @@ class ManyToManyRelation extends Relation {
   ): RelationQueryBuilder {
     let relatedJoinSelect = this.applyModify(relatedJoinSelectQuery).as(relatedTableAlias);
 
-    if (relatedJoinSelect.isSelectAll() && !hasFiltersToApply(relatedJoinSelect)) {
-      // No need to join a subquery if the query is `select * from "RelatedTable"`.
-      relatedJoinSelect = aliasedTableName(relatedTable, relatedTableAlias);
+    if (isWholeTable(relatedJoinSelect, builder)) {
+      // The modifiers can set another table with `from()`.
+      relatedJoinSelect = aliasedTableName(
+        relatedTable ?? relatedJoinSelect.tableNameFor(this.relatedModelClass),
+        relatedTableAlias,
+      );
     }
 
     let joinTableSelect: RelationQueryBuilder = this.joinTableModelClass
@@ -182,7 +185,7 @@ class ManyToManyRelation extends Relation {
       .childQueryOf(builder)
       .modify(this.joinTableModify)
       .as(joinTableAlias);
-    if (joinTableSelect.isSelectAll() && !hasFiltersToApply(joinTableSelect)) {
+    if (isWholeTable(joinTableSelect, builder)) {
       joinTableSelect = aliasedTableName(this.joinTable!, joinTableAlias);
     }
 

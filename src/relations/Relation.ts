@@ -265,16 +265,19 @@ class Relation {
       joinOperation = 'join',
       relatedTableAlias = builder.tableRefFor(this.relatedModelClass),
       relatedJoinSelectQuery = this.relatedModelClass.query().childQueryOf(builder),
-      relatedTable = builder.tableNameFor(this.relatedModelClass),
+      relatedTable,
       ownerTable = builder.tableRefFor(this.ownerModelClass),
       joinConditions,
     }: RelationJoinOptions = {},
   ): RelationQueryBuilder {
     let relatedJoinSelect = this.applyModify(relatedJoinSelectQuery).as(relatedTableAlias);
 
-    if (relatedJoinSelect.isSelectAll() && !hasFiltersToApply(relatedJoinSelect)) {
-      // No need to join a subquery if the query is `select * from "RelatedTable"`.
-      relatedJoinSelect = aliasedTableName(relatedTable, relatedTableAlias);
+    if (isWholeTable(relatedJoinSelect, builder)) {
+      // The modifiers can set another table with `from()`.
+      relatedJoinSelect = aliasedTableName(
+        relatedTable ?? relatedJoinSelect.tableNameFor(this.relatedModelClass),
+        relatedTableAlias,
+      );
     }
 
     const onRelatedProp = (join: RelationQueryBuilder) => {
@@ -541,6 +544,17 @@ function mappingBeforeInsert(mapping: { beforeInsert?: unknown }): RelationBefor
   }
 }
 
+// No need to join a subquery if the query to join is `select * from "RelatedTable"`,
+// unless its table is in another schema: knex adds the schema of the whole query to
+// each joined table.
+function isWholeTable(query: RelationQueryBuilder, builder: RelationQueryBuilder): boolean {
+  return (
+    query.isSelectAll() &&
+    !hasFiltersToApply(query) &&
+    query.internalOptions().schema === builder.internalOptions().schema
+  );
+}
+
 function aliasedTableName(tableName: string, alias: string): string {
   if (tableName === alias) {
     return tableName;
@@ -549,4 +563,4 @@ function aliasedTableName(tableName: string, alias: string): string {
   }
 }
 
-export { Relation, aliasedTableName, mappingModifier, mappingBeforeInsert };
+export { Relation, aliasedTableName, isWholeTable, mappingModifier, mappingBeforeInsert };
