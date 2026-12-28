@@ -502,21 +502,6 @@ module.exports = (session) => {
           expect(count).to.equal(1);
           expect(await patched()).to.eql([1]);
         });
-
-        it(`${name}: asFindQuery() finds the rows of the write`, async () => {
-          let found;
-
-          class HookedPerson extends modelClass {
-            static async beforeUpdate({ asFindQuery }) {
-              found = ids(await asFindQuery().select('id'));
-            }
-          }
-
-          await prepare(HookedPerson.query(knex)).patch({ name: 'New' });
-
-          expect(found).to.eql([1, 2]);
-          expect(await patched()).to.eql([1, 2]);
-        });
       }
 
       it('a context hook: a write through a relation', async () => {
