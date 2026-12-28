@@ -2064,6 +2064,10 @@ class ModelStream implements AsyncIterableIterator<unknown> {
     return this;
   }
 
+  get modelName(): string {
+    return this.builder.modelClass().name;
+  }
+
   next(): Promise<IteratorResult<unknown>> {
     // Most calls return a model of the batch that has been turned into models.
     if (this.index < this.models.length) {
@@ -2201,6 +2205,7 @@ class ModelStream implements AsyncIterableIterator<unknown> {
 
     this.rowStream = rowStream;
     this.rows = rows;
+    rowStream.loop = this;
     rowStream.onRows = wake;
     rows.on('end', () => {
       this.ended = true;

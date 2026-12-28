@@ -8,6 +8,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - **MySQL and MariaDB: a transaction of `knex.transaction()` rejects when its code caught a deadlock**, as the ones that objection starts do since 5.21.0. It does from the first query of a model in it on. Before, it did from the first `insertGraph()` or `upsertGraph()` on. See [A MySQL transaction that a deadlock ended rejects](/fork/breaking-changes.md#a-mysql-transaction-that-a-deadlock-ended-rejects)
 
+### Features
+
+- A query that waits for a `stream()` of its transaction gives a warning, `OBJECTION_QUERY_BEHIND_STREAM`, when the loop over the stream has taken no row for 5 seconds. A loop that awaits a query of the same transaction hangs, as both need the one connection, and nothing said why. With few rows it works, so tests can miss it. See [Streaming in a transaction](/recipes/streaming.md#in-a-transaction)
+
 ### Fixes
 
 - **The queries of a transaction of `knex.transaction()` take turns like those of `Person.transaction()`**, from the first query of a model on. On MySQL and MariaDB, the writes of a `Promise.all()` in one were sent behind each other. When one failed with a deadlock, the server ran the others outside of the transaction, and MySQL 8.4 and MariaDB 13 kept what they wrote. On PostgreSQL and CockroachDB, pg 8 warned about queries that started at the same time, and pg 9 will reject them

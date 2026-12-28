@@ -1,5 +1,6 @@
 import type { Transform } from 'node:stream';
 import type { Knex } from 'knex';
+import { warnIfStuck } from './queryBuilder/heldConnections';
 import { isMySql, isPostgres, usesPipelineMode } from './utils/knexUtils';
 
 // The writes of a transaction on MySQL and MariaDB, sent one at a time, and nothing
@@ -117,7 +118,7 @@ function queueQueries(trx: Knex.Transaction): TransactionQueue {
 
     const send = (method: Method) =>
       queue.endedBy === null
-        ? run(queue, method.call(client, connection, sql))
+        ? run(queue, warnIfStuck(connection, method.call(client, connection, sql)))
         : answerAfterEnd(queue.endedBy, sql, () =>
             clientClass.query.call(client, connection, 'ROLLBACK'),
           );
@@ -140,7 +141,9 @@ function queueQueries(trx: Knex.Transaction): TransactionQueue {
       queue.endedBy === null
         ? run(
             queue,
-            cancellable(() => clientClass.query.call(client, connection, sql)),
+            cancellable(() =>
+              warnIfStuck(connection, clientClass.query.call(client, connection, sql)),
+            ),
             turn,
           )
         : Promise.reject(afterEndError(queue.endedBy));

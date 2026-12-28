@@ -84,7 +84,7 @@ Nothing now.
 
 ## Features
 
-Features 1 to 18 shipped; see the changelog.
+Features 1 to 19 shipped; see the changelog. Feature 19 is the warning for a query that waits for a `stream()` of its transaction, whose loop waits for the query.
 
 Looked at on 2026-12-25 and left out, so they aren't looked at again:
 
