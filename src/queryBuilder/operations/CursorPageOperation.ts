@@ -3,6 +3,7 @@ import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { withWhereScope } from '../whereScopes';
 import { JoinEagerOperation } from './eager/JoinEagerOperation';
 import { isObject } from '../../utils/objectUtils';
+import { isPromise } from '../../utils/promiseUtils';
 import { ValidationErrorType } from '../../model/ValidationError';
 import { isMySql, isMsSql, sortsNullsLast } from '../../utils/knexUtils';
 import type { Model, OperationOptions, QueryBuilder } from './types';
@@ -10,6 +11,24 @@ import type { Model, OperationOptions, QueryBuilder } from './types';
 // The longest cursor that `cursorPage()` decodes. A cursor holds one value per
 // sort column, so a longer one isn't a cursor that `cursorPage()` made.
 const MAX_CURSOR_LENGTH = 4096;
+
+// The methods that set what a query reads from.
+const TableMethods =
+  /^(from|fromRaw|into|table|with|withRaw|withRecursive|withMaterialized|withNotMaterialized)$/;
+
+// The columns of MySQL and MariaDB that sort by a number that isn't the value
+// the drivers return, with the SQL of that number: an `enum` sorts by the
+// position of its value, a `set` by its bits, and a `float` is returned with
+// six digits. `?? + 0` isn't for every column: MariaDB has none of a `uuid`.
+const PositionSql = 'cast(?? as unsigned)';
+const FloatSql = '?? + 0e0';
+
+type NumberColumns = ReadonlyMap<string, string>;
+const NoNumberColumns: NumberColumns = new Map();
+
+// The types of the columns of a result, as mysql, mysql2 and mariadb have them.
+const FLOAT_TYPE = 4;
+const ENUM_OR_SET_FLAGS = 256 | 2048;
 
 interface CursorKey {
   // The column as the query sorts by it, maybe with the table.
@@ -52,6 +71,8 @@ class CursorPageOperation extends QueryBuilderOperation {
   declare hasOtherPart: boolean;
   // Whether the query being built reads that part.
   declare readsOtherPart: boolean;
+  // The sort columns whose cursor value is a number, see `readNumberColumns()`.
+  declare numberColumns: NumberColumns;
 
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
@@ -62,6 +83,7 @@ class CursorPageOperation extends QueryBuilderOperation {
     this.lastRowText = null;
     this.hasOtherPart = false;
     this.readsOtherPart = false;
+    this.numberColumns = NoNumberColumns;
   }
 
   onAdd(_: QueryBuilder, args: unknown[]): boolean {
@@ -93,6 +115,23 @@ class CursorPageOperation extends QueryBuilderOperation {
   // reads the columns of the tables.
   onBefore1(builder: QueryBuilder, result: unknown): unknown {
     assertCursorPageable(builder);
+    return result;
+  }
+
+  // After the `beforeFind()` hooks, which can add an `orderBy()`.
+  onBefore3(builder: QueryBuilder, result: unknown): unknown {
+    const numberColumns = isMySql(builder.knex())
+      ? readNumberColumns(builder, sortKeys(builder))
+      : NoNumberColumns;
+
+    if (isPromise(numberColumns)) {
+      return numberColumns.then((columns) => {
+        this.numberColumns = columns as NumberColumns;
+        return result;
+      });
+    }
+
+    this.numberColumns = numberColumns as NumberColumns;
     return result;
   }
 
@@ -129,8 +168,9 @@ class CursorPageOperation extends QueryBuilderOperation {
     // The sort columns again, as text. The drivers return timestamps as
     // `Date`s, which have milliseconds, and a column can have microseconds:
     // a cursor of the rounded value would return the rows of the same
-    // millisecond on every page. `onRawResult()` takes the text of the last
-    // row, and removes the columns before the rows become models.
+    // millisecond on every page. Integers from 2^53 on are rounded, too.
+    // `onRawResult()` takes the text of the last row, and removes the columns
+    // before the rows become models.
     const knex = builder.knex();
     const textType = isMySql(knex) ? 'char' : isMsSql(knex) ? 'nvarchar(max)' : 'text';
 
@@ -139,7 +179,10 @@ class CursorPageOperation extends QueryBuilderOperation {
     }
 
     builder.select(
-      keys.map((key, i) => knex.raw(`cast(?? as ${textType}) as ${textColumn(i)}`, [key.column])),
+      keys.map((key, i) => {
+        const value = this.numberColumns.get(key.name) ?? '??';
+        return knex.raw(`cast(${value} as ${textType}) as ${textColumn(i)}`, [key.column]);
+      }),
     );
   }
 
@@ -195,6 +238,7 @@ class CursorPageOperation extends QueryBuilderOperation {
         this.keys,
         result[result.length - 1] as Model,
         this.lastRowText,
+        this.numberColumns,
       );
     }
 
@@ -213,6 +257,7 @@ class CursorPageOperation extends QueryBuilderOperation {
     clone.next = this.next;
     clone.lastRowText = this.lastRowText;
     clone.hasOtherPart = this.hasOtherPart;
+    clone.numberColumns = this.numberColumns;
     return clone;
   }
 }
@@ -240,11 +285,9 @@ function assertCursorPageable(builder: QueryBuilder): void {
   }
 }
 
-// The sort columns of the query, then the id columns that aren't among them,
-// so that every row has its own place in the order.
-function cursorKeys(builder: QueryBuilder): CursorKey[] {
+// The columns of the query's `orderBy()` calls.
+function sortKeys(builder: QueryBuilder): CursorKey[] {
   const modelClass = builder.resultModelClass();
-  const tableRef = builder.tableRef();
   const keys: CursorKey[] = [];
 
   builder.forEachOperation(/^orderBy/, (op) => {
@@ -277,6 +320,16 @@ function cursorKeys(builder: QueryBuilder): CursorKey[] {
       throw orderByError();
     }
   });
+
+  return keys;
+}
+
+// The sort columns of the query, then the id columns that aren't among them,
+// so that every row has its own place in the order.
+function cursorKeys(builder: QueryBuilder): CursorKey[] {
+  const modelClass = builder.resultModelClass();
+  const tableRef = builder.tableRef();
+  const keys = sortKeys(builder);
 
   for (const idColumn of modelClass.getIdColumnArray()) {
     const sorted = keys.some(
@@ -331,6 +384,94 @@ function createKey(
     nullsFirst: nulls ? nulls === 'first' : sortsNullsLast(builder.knex()) === desc,
     nullable: !modelClass.getIdColumnArray().includes(columnName),
   };
+}
+
+// The number columns of the tables that were read, for each knex configuration
+// (transactions share the configuration of their knex).
+const knownNumberColumns = new WeakMap<object, Map<string, NumberColumns>>();
+const MAX_KNOWN_TABLES = 1000;
+
+interface ResultColumn {
+  columnType?: unknown;
+  type?: unknown;
+  flags?: unknown;
+}
+
+interface KnexEvents {
+  on(
+    event: 'query-response',
+    listener: (response: unknown, query: { response?: unknown }) => void,
+  ): PromiseLike<unknown>;
+}
+
+// Which of the sort columns are number columns. Asks the database once for each
+// table and its sort columns: the drivers return the types with a result, and
+// one without rows is enough.
+function readNumberColumns(
+  builder: QueryBuilder,
+  keys: CursorKey[],
+): NumberColumns | Promise<NumberColumns> {
+  if (keys.length === 0) {
+    return NoNumberColumns;
+  }
+
+  const query = () =>
+    builder
+      .modelClass()
+      .query()
+      .childQueryOf(builder)
+      .copyFrom(builder, TableMethods)
+      .select(keys.map((key) => key.column))
+      .limit(0)
+      .toKnexQuery();
+
+  const { config } = builder.knex().client;
+  let tables = knownNumberColumns.get(config);
+
+  if (tables === undefined || tables.size >= MAX_KNOWN_TABLES) {
+    tables = new Map();
+    knownNumberColumns.set(config, tables);
+  }
+
+  const table = builder.has(TableMethods)
+    ? query().toSQL().sql
+    : JSON.stringify([
+        builder.internalOptions().schema,
+        builder.tableName(),
+        keys.map((key) => key.name),
+      ]);
+  const known = tables.get(table);
+
+  return known ?? askNumberColumns(query(), keys, tables, table);
+}
+
+async function askNumberColumns(
+  query: KnexEvents,
+  keys: CursorKey[],
+  tables: Map<string, NumberColumns>,
+  table: string,
+): Promise<NumberColumns> {
+  let types: unknown;
+
+  await query.on('query-response', (_, { response }) => {
+    // `[rows, columns]`
+    types = Array.isArray(response) ? response[1] : undefined;
+  });
+
+  const columns = new Map<string, string>();
+
+  if (Array.isArray(types) && types.length === keys.length) {
+    for (const [i, { columnType, type, flags }] of (types as ResultColumn[]).entries()) {
+      if (typeof flags === 'number' && (flags & ENUM_OR_SET_FLAGS) !== 0) {
+        columns.set(keys[i].name, PositionSql);
+      } else if ((columnType ?? type) === FLOAT_TYPE) {
+        columns.set(keys[i].name, FloatSql);
+      }
+    }
+  }
+
+  tables.set(table, columns);
+  return columns;
 }
 
 function orderByError(): Error {
@@ -403,12 +544,14 @@ function hashOfColumns(keys: CursorKey[]): string {
 // A cursor is `{ "k": hashOfColumns(), "v": the values of the sort columns of
 // the last row of a page }`, as base64url-encoded JSON. Dates are kept as `{ "$date": iso string, "$text":
 // the value as the database writes it }`: the text keeps the microseconds that
-// the `Date` loses, and is what the next page compares with.
+// the `Date` loses, and is what the next page compares with. Numbers that the
+// drivers don't return as the database sorts them are `{ "$number": text }`.
 function encodeCursor(
   builder: QueryBuilder,
   keys: CursorKey[],
   model: Model,
   text: unknown[] | null,
+  numberColumns: NumberColumns,
 ): string {
   const values = keys.map((key, i) => {
     const value = (model as Record<string, unknown>)[key.property];
@@ -427,9 +570,17 @@ function encodeCursor(
       throw new Error(`cursorPage(): the id column ${key.column} is null in a row.`);
     }
 
-    if (value instanceof Date) {
-      const exact = text !== null ? text[i] : null;
+    const exact = text !== null ? text[i] : null;
 
+    if (typeof exact === 'string' && isNumberText(exact)) {
+      const isRounded = typeof value === 'number' && Math.abs(value) > Number.MAX_SAFE_INTEGER;
+
+      if (numberColumns.has(key.name) || (isRounded && !exact.includes('e'))) {
+        return { $number: exact };
+      }
+    }
+
+    if (value instanceof Date) {
       return typeof exact === 'string' && isDateText(exact)
         ? { $date: value.toISOString(), $text: exact }
         : { $date: value.toISOString() };
@@ -479,7 +630,16 @@ function decodeCursor(builder: QueryBuilder, cursor: string, keys: CursorKey[]):
 
     if (isObject(value)) {
       const props = Object.keys(value as object);
-      const { $date: date, $text: text } = value as { $date?: unknown; $text?: unknown };
+      const {
+        $date: date,
+        $text: text,
+        $number: number,
+      } = value as { $date?: unknown; $text?: unknown; $number?: unknown };
+
+      if (props.length === 1 && typeof number === 'string' && isNumberText(number)) {
+        return numberOfText(builder, number);
+      }
+
       const hasText = props.length === 2 && props.includes('$text');
 
       if ((props.length === 1 || hasText) && typeof date === 'string') {
@@ -507,6 +667,29 @@ function decodeCursor(builder: QueryBuilder, cursor: string, keys: CursorKey[]):
 // 12:00:00.123456+00`.
 function isDateText(value: string): boolean {
   return value.length <= 40 && /^[0-9][0-9 :.T+Z-]*$/.test(value);
+}
+
+// A number as databases write it, like `-1.5` or `1e300`.
+function isNumberText(value: string): boolean {
+  return value.length <= 100 && /^-?[0-9]+(\.[0-9]+)?(e[+-]?[0-9]+)?$/.test(value);
+}
+
+// The value to bind for a number of a cursor. An integer is bound as a number,
+// as an `enum` is only compared by its position with a number. Others stay
+// text, which the databases read with all its digits.
+function numberOfText(builder: QueryBuilder, text: string): number | bigint | string {
+  if (!/^-?[0-9]+$/.test(text)) {
+    return text;
+  }
+
+  const value = Number(text);
+
+  if (Number.isSafeInteger(value)) {
+    return value;
+  }
+
+  // MySQL compares an integer column and a string as doubles.
+  return isMySql(builder.knex()) ? BigInt(text) : text;
 }
 
 function isCursorScalar(value: unknown): boolean {

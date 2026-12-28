@@ -1,10 +1,11 @@
 const expect = require('expect.js');
-const { Model } = require('../../../');
+const { Model, snakeCaseMappers } = require('../../../');
 
 // `cursorPage()` by a column of every type: the pages must have every row once,
 // in the order of the same query without pages. A cursor has the value of the
 // last row as the driver reads it, which isn't always the value that the
-// database sorts by.
+// database sorts by: MySQL sorts an `enum` by the position of its value, and
+// the drivers round a `float` and a large `bigint`.
 const VALUES = {
   mysql: {
     tinyint: [-3, 0, 2, 7],
@@ -24,6 +25,8 @@ const VALUES = {
     'varchar(20) character set utf8mb4 collate utf8mb4_bin': ['a', 'A', 'b', 'é', 'z', '10', '9'],
     text: ['a', 'A', 'b', ''],
     "enum('new', 'active', 'done')": ['new', 'active', 'done'],
+    // Labels that look like positions, in another order.
+    "enum('10', '2', '1')": ['10', '2', '1'],
     "set('new', 'active', 'done')": ['new', 'active', 'done', 'new,done'],
     date: ['2026-01-01', '2026-01-02', '2025-12-31'],
     datetime: ['2026-01-01 10:00:00', '2026-01-01 10:00:01'],
@@ -71,19 +74,64 @@ module.exports = (session) => {
   describe('cursorPage() by a column of every type', () => {
     const { knex } = session;
     const dialect = session.isMySql() ? 'mysql' : session.isPostgres() ? 'postgres' : 'sqlite';
-    const TABLE = 'cptItems';
+    const types = Object.entries(VALUES[dialect]);
+    const tableOf = (i) => `cpt_items_${i}`;
+    const created = new Set();
 
-    class Item extends Model {
-      static tableName = TABLE;
-    }
-
-    const BoundItem = Item.bindKnex(knex);
     const drop = async () => {
-      await knex.schema.dropTableIfExists(TABLE);
+      for (const table of created) {
+        await knex.schema.dropTableIfExists(table);
+      }
 
       if (dialect === 'postgres') {
         await knex.raw('drop type if exists cpt_status');
       }
+    };
+
+    // A table with each of the values three times, and three nulls, in a mixed
+    // order: 31 is a prime, and more than the rows.
+    const createItems = async (table, type, values, idType = 'integer') => {
+      created.add(table);
+      await knex.schema.dropTableIfExists(table);
+      await knex.schema.createTable(table, (builder) => {
+        builder.specificType('id', idType).notNullable().primary();
+        builder.specificType('item_value', type);
+      });
+      const rows = [...values, null].flatMap((value) => [value, value, value]);
+      await knex(table).insert(
+        rows.map((value, i) => ({ id: ((i * 11) % 31) + 1, item_value: value })),
+      );
+      return rows.length;
+    };
+
+    const modelOf = (table, props) =>
+      Object.assign(class Item extends Model {}, { tableName: table, ...props }).bindKnex(knex);
+
+    // Compares the ids of all pages with the ids of the query without pages.
+    const check = async (query, limits = [1, 2, 5]) => {
+      const failures = [];
+
+      for (const limit of limits) {
+        for (const direction of ['asc', 'desc']) {
+          const wanted = (await query(direction).orderBy('id')).map((it) => it.id);
+          const ids = [];
+          let after = null;
+
+          do {
+            const page = await query(direction).cursorPage(limit, after);
+            ids.push(...page.results.map((it) => it.id));
+            after = page.next;
+          } while (after !== null && ids.length <= wanted.length);
+
+          expect(wanted).not.to.be.empty();
+
+          if (ids.join() !== wanted.join()) {
+            failures.push({ direction, limit, ids: ids.join(), wanted: wanted.join() });
+          }
+        }
+      }
+
+      expect(failures).to.eql([]);
     };
 
     before(async () => {
@@ -96,43 +144,141 @@ module.exports = (session) => {
 
     after(drop);
 
-    for (const [type, values] of Object.entries(VALUES[dialect])) {
+    types.forEach(([type, values], i) => {
       it(type, async () => {
-        await knex.schema.dropTableIfExists(TABLE);
-        await knex.schema.createTable(TABLE, (table) => {
-          table.integer('id').primary();
-          table.specificType('value', type);
-        });
+        await createItems(tableOf(i), type, values);
+        const Item = modelOf(tableOf(i));
 
-        // Each value three times, and three nulls, in a mixed order (31 is a prime, and
-        // more than the rows).
-        const rows = [...values, null].flatMap((value) => [value, value, value]);
-        await knex(TABLE).insert(rows.map((value, i) => ({ id: ((i * 11) % 31) + 1, value })));
-
-        const failures = [];
-
-        for (const direction of ['asc', 'desc']) {
-          const query = () => BoundItem.query().orderBy('value', direction);
-          const wanted = (await query().orderBy('id')).map((it) => it.id);
-
-          for (const limit of [1, 2, 5]) {
-            const ids = [];
-            let after = null;
-
-            do {
-              const page = await query().cursorPage(limit, after);
-              ids.push(...page.results.map((it) => it.id));
-              after = page.next;
-            } while (after !== null && ids.length <= rows.length);
-
-            if (JSON.stringify(ids) !== JSON.stringify(wanted)) {
-              failures.push({ direction, limit, ids: ids.join(), wanted: wanted.join() });
-            }
-          }
-        }
-
-        expect(failures).to.eql([]);
+        await check((direction) => Item.query().orderBy('item_value', direction));
       });
+    });
+
+    it('a bigint id from 2^53 on', async () => {
+      const table = 'cpt_big_ids';
+      created.add(table);
+      await knex.schema.dropTableIfExists(table);
+      await knex.schema.createTable(table, (builder) => {
+        builder.bigInteger('id').notNullable().primary();
+      });
+      const ids = Array.from({ length: 9 }, (_, i) => `900719925474099${i + 1}`);
+
+      for (const id of ids) {
+        // As SQL: sqlite3 has no way to bind them.
+        await knex.raw(`insert into ${table} (id) values (${id})`);
+      }
+
+      const Item = modelOf(table);
+      const seen = [];
+      let after = null;
+
+      do {
+        const page = await Item.query()
+          .select('id', knex.raw(`cast(id as ${dialect === 'mysql' ? 'char' : 'text'}) as id_text`))
+          .cursorPage(2, after);
+        seen.push(...page.results.map((it) => it.id_text));
+        after = page.next;
+      } while (after !== null && seen.length <= ids.length);
+
+      expect(seen).to.eql(ids);
+    });
+
+    if (!session.isMySql()) {
+      return;
     }
+
+    describe('the types of the columns', () => {
+      const ENUM = "enum('new', 'active', 'done')";
+      const values = ['new', 'active', 'done'];
+      const queries = [];
+      const onQuery = ({ sql }) => queries.push(sql);
+      const table = 'cpt_enum_items';
+
+      before(() => createItems(table, ENUM, values));
+
+      beforeEach(() => {
+        queries.length = 0;
+        knex.on('query', onQuery);
+      });
+
+      afterEach(() => {
+        knex.off('query', onQuery);
+      });
+
+      it('are read once for a table and its sort columns', async () => {
+        const Item = modelOf(table);
+        const { next } = await Item.query().orderBy('item_value').cursorPage(3);
+        expect(queries).to.have.length(2);
+        expect(queries[0]).to.match(/^select `item_value` from `cpt_enum_items` limit \?$/);
+
+        await Item.query().orderBy('item_value').cursorPage(3, next);
+        await Item.query().orderBy('item_value').cursorPage(3);
+        await knex.transaction((trx) =>
+          Item.query(trx).orderBy('item_value', 'desc').cursorPage(3),
+        );
+        expect(
+          queries.filter((sql) => /limit \?$/.test(sql) && !/cast\(/.test(sql)),
+        ).to.have.length(1);
+      });
+
+      it('are not read for the order of the ids', async () => {
+        await modelOf(table).query().cursorPage(3);
+        expect(queries).to.have.length(1);
+      });
+
+      it('are read with an alias', () =>
+        check(
+          (direction) => modelOf(table).query().alias('i').orderBy('i.item_value', direction),
+          [2],
+        ));
+
+      it('are read from a subquery and a with()', async () => {
+        const Item = modelOf(table);
+        const items = () => Item.query().whereNot('item_value', 'done');
+
+        await check(
+          (direction) => Item.query().from(items().as(table)).orderBy('item_value', direction),
+          [2],
+        );
+        await check(
+          (direction) =>
+            Item.query()
+              .with('some', items())
+              .from(`some as ${table}`)
+              .orderBy('item_value', direction),
+          [2],
+        );
+      });
+
+      it('are read for renamed columns', () =>
+        check(
+          (direction) =>
+            modelOf(table, { columnNameMappers: snakeCaseMappers() })
+              .query()
+              .orderBy('item_value', direction),
+          [2],
+        ));
+
+      it('are read for an orderBy() of a runBefore() hook', async () => {
+        const Item = modelOf(table);
+        const query = () =>
+          Item.query().runBefore((_, builder) => {
+            builder.orderBy('item_value', 'desc');
+          });
+        const wanted = await Item.query().orderBy('item_value', 'desc').orderBy('id');
+        const first = await query().cursorPage(4);
+        const second = await query().cursorPage(20, first.next);
+
+        expect([...first.results, ...second.results]).to.eql(wanted);
+      });
+
+      it('compare the position, which an index has', async () => {
+        const Item = modelOf(table);
+        const { next } = await Item.query().orderBy('item_value').cursorPage(4);
+        const cursor = JSON.parse(Buffer.from(next, 'base64url').toString());
+
+        // The first row of 'new' follows three nulls.
+        expect(cursor.v[0]).to.eql({ $number: '1' });
+      });
+    });
   });
 };
