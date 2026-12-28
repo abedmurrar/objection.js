@@ -5,7 +5,7 @@ import { expression, type ExpressionQueryBuilder } from './expressions';
 import { asArray, asSingle, isNumber, isObject, isPlainObject } from '../utils/objectUtils';
 import { getDialect, isMySql, isMariaDb, isSqlite } from '../utils/knexUtils';
 import { hasQueryBuilderMarker } from '../utils/markers';
-import { limitedInSubquery } from './transformations/limitedInSubquery';
+import { limitedInSubquery } from './transformations/derivedTable';
 import type { QueryBuilder } from './QueryBuilder';
 import { jsonCastsForDialect, JSON_CAST } from '../utils/mysqlJsonPath';
 import {
@@ -538,8 +538,8 @@ function distinctFrom(left: unknown, right: unknown, distinct: boolean): Functio
 class InSubqueryBuilder extends FunctionBuilder {
   toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
     const [left, subquery] = this._args;
-    const query = limitedInSubquery(subquery as QueryBuilder, builder);
-    return new RawBuilder(this._sql, [left, query]).as(this._as).toKnexRaw(builder);
+    const limited = limitedInSubquery(subquery as QueryBuilder, builder as QueryBuilder);
+    return new RawBuilder(this._sql, [left, limited ?? subquery]).as(this._as).toKnexRaw(builder);
   }
 }
 

@@ -202,6 +202,24 @@ module.exports = (session) => {
       expect(ids(await Review.query().onlyDeleted())).to.eql([2, 3]);
     });
 
+    // The subqueries are derived tables on MySQL, and on MariaDB with a limit.
+    const reviewIds = () => Review.query().select('id').orderBy('id');
+
+    it('a subquery of the table of a write', async () => {
+      await Review.query().deleteById(1);
+
+      expect(await Review.query().patch({ score: 1 }).whereIn('id', reviewIds())).to.equal(2);
+      expect((await knex('sd_reviews').orderBy('id')).map((row) => row.score)).to.eql([9, 1, 1]);
+    });
+
+    it('a subquery with a limit', async () => {
+      await Review.query().deleteById(1);
+
+      expect(ids(await Review.query().whereIn('id', reviewIds().limit(1)))).to.eql([2]);
+      expect(await Review.query().delete().whereIn('id', reviewIds().limit(1))).to.equal(1);
+      expect(ids(await Review.query())).to.eql([3]);
+    });
+
     it('relations leave the deleted rows out', async () => {
       await Review.query().deleteById(1);
 

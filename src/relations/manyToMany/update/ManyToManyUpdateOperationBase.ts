@@ -6,6 +6,7 @@ import { maxBoundValues } from '../../../utils/knexUtils';
 import type { RelationOperationOptions, RelationQueryBuilder } from '../../Relation';
 import type { RelationOwner } from '../../RelationOwner';
 import type { ManyToManyRelation } from '../ManyToManyRelation';
+import type { Model } from '../../../model/Model';
 
 const LimitSelector = /^(limit|offset)$/;
 const LimitAndOrderSelector = /^(orderBy\w*|limit|offset)$/;
@@ -18,6 +19,26 @@ let windowOrderModule: typeof WindowOrderModule | undefined;
 // the databases without a limit in updates, which then changed every row.
 function hasLimit(builder: RelationQueryBuilder): boolean {
   return builder.has(LimitSelector);
+}
+
+// A query that selects from another one, which gets no conditions of its own:
+// those that `filters()`, the `onBuild` hooks and plugins add to each query are
+// for the table of its model class. The class is created when it's first needed,
+// as `Model` requires this file.
+let derivedTableClass: typeof Model | undefined;
+
+function derivedTableQuery(builder: RelationQueryBuilder): RelationQueryBuilder {
+  derivedTableClass ??= class extends (
+    (require('../../../model/Model') as { Model: typeof Model }).Model
+  ) {
+    static tableName = 'objection_derived_table';
+  };
+
+  // The context is a copy, as the hooks of the other queries stay.
+  return derivedTableClass
+    .query()
+    .childQueryOf(builder, { fork: true })
+    .context({ onBuild: undefined });
 }
 
 class ManyToManyUpdateOperationBase extends UpdateOperation {
@@ -145,9 +166,7 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
         knexBuilder.rowNumber(rowNumberColumn, (window: any) => window.orderBy(order)),
       );
 
-    const relatedIdsQuery = relatedModelClass
-      .query()
-      .childQueryOf(builder)
+    const relatedIdsQuery = derivedTableQuery(builder)
       .from(numberedQuery.as(rowNumberColumn))
       .select(idProperty.cols)
       .groupBy(idProperty.cols)

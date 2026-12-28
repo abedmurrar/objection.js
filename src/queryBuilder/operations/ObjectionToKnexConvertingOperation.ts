@@ -2,8 +2,8 @@ import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { isPlainObject, isObject, isFunction, once } from '../../utils/objectUtils';
 import { isKnexQueryBuilder, isKnexJoinBuilder } from '../../utils/knexUtils';
 import { hasModelMarker, hasQueryBuilderMarker } from '../../utils/markers';
-import { transformation } from '../transformations';
-import { limitedInSubquery } from '../transformations/limitedInSubquery';
+import { limitedInSubquery } from '../transformations/derivedTable';
+import { toKnexSubquery } from '../transformations/toKnexSubquery';
 import { isModelClass } from '../../utils/resolveModel';
 import type { QueryBuilderBase } from '../QueryBuilderBase';
 import type {
@@ -95,8 +95,10 @@ function convertArgs(opName: string | null, builder: QueryBuilder, args: unknown
       return convertToKnexRaw(arg, builder);
     } else if (isObjectionQueryBuilderBase(arg)) {
       const isIn = i === 1 && InOperation.test(opName as string);
-      const query = isIn ? limitedInSubquery(arg as QueryBuilder, builder) : arg;
-      return subqueryAsColumn(opName, builder, args, i, convertQueryBuilderBase(query, builder));
+      const limited = isIn ? limitedInSubquery(arg as QueryBuilder, builder) : null;
+      return (
+        limited ?? subqueryAsColumn(opName, builder, args, i, convertQueryBuilderBase(arg, builder))
+      );
     } else if (isArray(arg)) {
       return convertArray(arg, builder, i, opName);
     } else if (isModelClass(arg)) {
@@ -155,8 +157,7 @@ function convertQueryBuilderBase(
   item: ObjectionQueryBuilderBase,
   builder: QueryBuilder,
 ): KnexBuilder {
-  item = transformation.onConvertQueryBuilderBase(item, builder);
-  return item.subqueryOf(builder).toKnexQuery();
+  return toKnexSubquery(item as QueryBuilder, builder);
 }
 
 function isArray(item: unknown): item is unknown[] {

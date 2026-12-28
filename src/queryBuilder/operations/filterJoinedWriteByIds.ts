@@ -1,6 +1,7 @@
 import { withWhereScope } from '../whereScopes';
 import { isMySql, isSqlite } from '../../utils/knexUtils';
 import type { QueryBuilder } from './types';
+import type { QueryBuilderOperation as Operation } from './QueryBuilderOperation';
 import { UpdateOperation } from './UpdateOperation';
 
 interface BuilderClass {
@@ -39,25 +40,19 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   }
 
   const idProp = modelClass.getIdRelationProperty();
-  // The subquery is built with the context of the query, so its `onBuild`
-  // hooks add their joins and where clauses to it again: the ones they added
-  // here aren't copied, which put them in the subquery twice.
-  const contextOperations = builder._contextOperations;
-  const notFromContext = (selector: RegExp) =>
-    contextOperations === null
-      ? selector
-      : (op: { name: string | null }) =>
-          selector.test(op.name as string) && !contextOperations.has(op as never);
+  // The hooks of the context run for the subquery again. It gets the conditions
+  // that they added here all the same, as it's a find: a hook that only adds them
+  // to writes doesn't add them there.
   const subquery = modelClass
     .query()
     .childQueryOf(builder)
-    .copyFrom(builder, notFromContext(builderClass.JoinSelector))
-    .copyFrom(builder, notFromContext(builderClass.WhereSelector));
+    .copyFrom(builder, builderClass.WhereSelector);
+  copyJoins(subquery, builder);
 
   if (withRange) {
     // With joins, the limit counts the joined rows, like that of a select with
     // the same joins.
-    subquery.copyFrom(builder, notFromContext(OrderAndRangeSelector));
+    subquery.copyFrom(builder, OrderAndRangeSelector);
     builder.clear(OrderAndRangeSelector);
   }
 
@@ -72,7 +67,7 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   // Elsewhere the values of an update read the joined row from a query of
   // their own, when there are joins: a write with only a limit has none.
   if (!keepsJoins && builder.isUpdate() && builder.has(builderClass.JoinSelector)) {
-    setJoinedValueQuery(builder, idProp, notFromContext);
+    setJoinedValueQuery(builder, idProp);
   }
 
   if (!keepsJoins) {
@@ -83,6 +78,53 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   withWhereScope(builder, () => builder.whereInComposite(idProp.refs(builder), subquery));
 }
 
+// Whether an `onBuild` hook of the context of `builder`, like the one of
+// `filters()`, added the operation, also inside another one, like the joins of
+// `joinRelated()`.
+function isFromContext(builder: QueryBuilder, op: Operation): boolean {
+  const contextOperations = builder._contextOperations;
+  return (
+    contextOperations !== null &&
+    (contextOperations.has(op) || op.isAncestorInSet(contextOperations))
+  );
+}
+
+// Selects the operations of `builder` to copy to a subquery that is built with
+// its context, like a child query: the hooks of the context run for it again.
+function notFromContext(builder: QueryBuilder, selector: RegExp) {
+  return builder._contextOperations === null
+    ? selector
+    : (op: Operation) => selector.test(op.name as string) && !isFromContext(builder, op);
+}
+
+// Copies the joins to a subquery that is built with the context of `builder`.
+// Its hooks run for the subquery again, and a table can't be joined twice. But
+// the subquery is a find: a hook that only adds its joins to writes doesn't add
+// them there, and they're copied then.
+function copyJoins(subquery: QueryBuilder, builder: QueryBuilder): void {
+  const { JoinSelector } = builder.constructor as unknown as BuilderClass;
+  subquery.copyFrom(builder, notFromContext(builder, JoinSelector));
+
+  const isContextJoin = (op: Operation) =>
+    JoinSelector.test(op.name as string) && isFromContext(builder, op);
+
+  if (builder._contextOperations === null || !builder.has(isContextJoin)) {
+    return;
+  }
+
+  // The write removes its own ones after this.
+  const contextJoins = builder.modelClass().query().copyFrom(builder, isContextJoin);
+
+  subquery.onBuild((subquery: QueryBuilder) => {
+    const added = subquery._contextOperations;
+
+    // `joinRelated()` has its joins later.
+    if (added === null || ![...added].some((op) => /join/i.test(op.name as string))) {
+      subquery.copyFrom(contextJoins, JoinSelector);
+    }
+  });
+}
+
 // The values of an update can read the joined tables, like
 // `patch({ mentorId: ref('actedIn.directorId') })`. They're read from a query
 // of the same row with the joins: the table is aliased there, and the row is
@@ -90,7 +132,6 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
 function setJoinedValueQuery(
   builder: QueryBuilder,
   idProp: ReturnType<ReturnType<QueryBuilder['modelClass']>['getIdRelationProperty']>,
-  notFromContext: (selector: RegExp) => RegExp | ((op: { name: string | null }) => boolean),
 ): void {
   const builderClass = builder.constructor as unknown as BuilderClass;
   const modelClass = builder.modelClass();
@@ -99,8 +140,8 @@ function setJoinedValueQuery(
     .query()
     .childQueryOf(builder, { fork: true })
     .alias(JOINED_ROW_ALIAS)
-    .copyFrom(builder, notFromContext(builderClass.JoinSelector))
-    .copyFrom(builder, notFromContext(builderClass.WhereSelector));
+    .copyFrom(builder, builderClass.WhereSelector);
+  copyJoins(valueQuery, builder);
 
   valueQuery.whereComposite(idProp.refs(valueQuery), idProp.refs(builder));
 
@@ -112,6 +153,10 @@ function setJoinedValueQuery(
 }
 
 const JOINED_ROW_ALIAS = 'objection_joined_row';
+
+function hasLateralJoin(builder: QueryBuilder, knex: unknown): boolean {
+  return !isMySql(knex) && builder.has(/joinLateral$/i);
+}
 
 // Runs after the `onBuild()` hooks of a write with joins, a limit or an offset.
 // Those of the many-to-many writes have moved their joins, order and limit to
@@ -128,9 +173,10 @@ function filterJoinedWrite(builder: QueryBuilder): void {
 
   if (summary.hasRangeOperation && rangeNeedsIds(builder, isUpdate, isMySql(knex))) {
     filterJoinedWriteByIds(builder, true);
-  } else if (isUpdate ? !isMySql(knex) : isSqlite(knex)) {
+  } else if (isUpdate ? !isMySql(knex) : isSqlite(knex) || hasLateralJoin(builder, knex)) {
     // knex only compiles the joins of updates on MySQL, and those of deletes on
-    // every database but SQLite.
+    // every database but SQLite. On Postgres it writes them as `using`, which
+    // takes no raw SQL like that of a lateral join.
     filterJoinedWriteByIds(builder);
   }
 }
@@ -170,4 +216,10 @@ function hasNonZeroOffset(builder: QueryBuilder): boolean {
   return found;
 }
 
-export { filterJoinedWrite, filterJoinedWriteByIds, OrderAndRangeSelector, RangeSelector };
+export {
+  filterJoinedWrite,
+  filterJoinedWriteByIds,
+  notFromContext,
+  OrderAndRangeSelector,
+  RangeSelector,
+};

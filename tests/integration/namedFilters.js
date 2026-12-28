@@ -46,6 +46,14 @@ module.exports = (session) => {
         tenant,
         species: (query, species) => query.where(`${query.tableRef()}.species`, species),
       };
+
+      static relationMappings = () => ({
+        owner: {
+          relation: Model.BelongsToOneRelation,
+          modelClass: Person,
+          join: { from: 'nf_pets.ownerId', to: 'nf_people.id' },
+        },
+      });
     }
 
     // No filters: unaffected by them.
@@ -80,6 +88,7 @@ module.exports = (session) => {
       await knex.schema.createTable('nf_people_movies', (table) => {
         table.integer('personId');
         table.integer('movieId');
+        table.string('role');
       });
 
       Person.knex(knex);
@@ -383,6 +392,185 @@ module.exports = (session) => {
         expect((await petRow(11)).ownerId).to.equal(null);
         expect((await petRow(12)).ownerId).to.equal(null);
         expect((await petRow(13)).ownerId).to.equal(1);
+      });
+
+      it('unrelate() of a belongs-to-one relation', async () => {
+        const unrelate = (id) => Person.relatedQuery('parent').for(id).filters(acme).unrelate();
+
+        expect(await unrelate([2, 3])).to.equal(1);
+        expect((await personRow(2)).parentId).to.equal(null);
+        expect((await personRow(3)).parentId).to.equal(1);
+
+        // The parent belongs to globex.
+        await knex('nf_people').where('id', 2).update({ parentId: 3 });
+        expect(await unrelate(2)).to.equal(0);
+        expect((await personRow(2)).parentId).to.equal(3);
+
+        // Of another table. The pet 13 belongs to globex, and its owner to acme.
+        const pets = Pet.query().where('id', '>', 11);
+        expect(await Pet.relatedQuery('owner').for(pets).filters(acme).unrelate()).to.equal(1);
+        expect((await knex('nf_pets').orderBy('id')).map((row) => row.ownerId)).to.eql([
+          1,
+          null,
+          1,
+          4,
+        ]);
+      });
+
+      // The subqueries are derived tables on MySQL, and on MariaDB with a limit.
+      const people = () => Person.query().select('id').orderBy('id', 'desc');
+      const names = async () => (await knex('nf_people').orderBy('id')).map((row) => row.name);
+
+      it('a subquery of the table of a write', async () => {
+        const others = () => people().where('id', '>', 1);
+        const query = () => Person.query().filters(acme);
+
+        expect(await query().patch({ name: 'New' }).whereIn('id', others())).to.equal(1);
+        expect(await names()).to.eql(['Alice', 'New', 'Carol', 'Dave']);
+        expect(await query().delete().whereIn('id', others())).to.equal(1);
+        expect(await names()).to.eql(['Alice', 'Carol', 'Dave']);
+      });
+
+      it('a patch that joins its own table', async () => {
+        const count = await Person.query()
+          .filters(acme)
+          .patch({ name: 'New' })
+          .joinRelated('parent')
+          .where('parent.name', 'Alice');
+
+        expect(count).to.equal(1);
+        expect(await names()).to.eql(['Alice', 'New', 'Carol', 'Dave']);
+      });
+
+      it('a patch of the join table with a limit', async () => {
+        class TitledMovie extends Movie {
+          static filters = {
+            title: (query, title) => query.where(`${query.tableRef()}.title`, title),
+          };
+        }
+
+        class Actor extends Person {
+          static relationMappings = () => ({
+            movies: {
+              relation: Model.ManyToManyRelation,
+              modelClass: TitledMovie,
+              join: {
+                from: 'nf_people.id',
+                through: {
+                  from: 'nf_people_movies.personId',
+                  to: 'nf_people_movies.movieId',
+                  extra: ['role'],
+                },
+                to: 'nf_movies.id',
+              },
+            },
+          });
+        }
+
+        const count = await Actor.relatedQuery('movies', knex)
+          .for(1)
+          .filters({ title: 'Heat' })
+          .patch({ title: 'New', role: 'lead' })
+          .orderBy('nf_movies.id', 'desc')
+          .limit(1);
+        const leads = await knex('nf_people_movies').where('role', 'lead');
+
+        expect(count).to.equal(1);
+        expect(leads.map((row) => [row.personId, row.movieId])).to.eql([[1, 21]]);
+        expect((await knex('nf_movies').orderBy('id')).map((row) => row.title)).to.eql([
+          'New',
+          'Ronin',
+        ]);
+      });
+
+      it('a subquery with a limit', async () => {
+        const query = () => Person.query().filters(acme);
+        const last = () => people().limit(1);
+
+        expect(ids(await query().whereIn('id', last()))).to.eql([2]);
+        expect(await query().patch({ name: 'New' }).orderBy('id').limit(1)).to.equal(1);
+        expect(await query().delete().whereIn('id', last())).to.equal(1);
+        expect(await names()).to.eql(['New', 'Carol', 'Dave']);
+      });
+    });
+
+    // Like "anyone can read, only the owner can write". A limit or a join moves
+    // the conditions of a write to a subquery, which is a find.
+    describe('conditions that only apply to writes', () => {
+      const writes = (query, tenantId) => query.isFind() || tenant(query, tenantId);
+
+      class WritablePerson extends Person {
+        static filters = { writes };
+      }
+
+      // Like a plugin.
+      class HookedQueryBuilder extends Model.QueryBuilder {
+        constructor(...args) {
+          super(...args);
+          this.onBuild((query) => void writes(query, 'acme'));
+        }
+      }
+
+      class PluginPerson extends Person {
+        static QueryBuilder = HookedQueryBuilder;
+      }
+
+      const people = {
+        filter: [WritablePerson, (query) => query.filters({ writes: 'acme' })],
+        'context hook': [
+          Person,
+          (query) => query.context({ onBuild: (query) => void writes(query, 'acme') }),
+        ],
+        'query builder hook': [PluginPerson, (query) => query],
+      };
+
+      for (const [name, [modelClass, prepare]] of Object.entries(people)) {
+        const query = () => prepare(modelClass.query(knex));
+        const patched = async () => ids(await knex('nf_people').where('name', 'New'));
+
+        it(`${name}: a write with a limit`, async () => {
+          expect(await query().patch({ name: 'New' }).orderBy('id', 'desc').limit(3)).to.equal(2);
+          expect(await patched()).to.eql([1, 2]);
+          expect(await query().delete().orderBy('id', 'desc').limit(1)).to.equal(1);
+          expect(ids(await knex('nf_people'))).to.eql([1, 3, 4]);
+        });
+
+        it(`${name}: a write with a join`, async () => {
+          const count = await query()
+            .patch({ name: 'New' })
+            .joinRelated('pets')
+            .where('pets.species', 'dog');
+
+          expect(count).to.equal(1);
+          expect(await patched()).to.eql([1]);
+        });
+      }
+
+      it('a context hook: a write through a relation', async () => {
+        const count = await Person.relatedQuery('children')
+          .for(1)
+          .context({ onBuild: (query) => void writes(query, 'acme') })
+          .patch({ name: 'New' })
+          .orderBy('id', 'desc')
+          .limit(2);
+
+        expect(count).to.equal(1);
+        expect(ids(await knex('nf_people').where('name', 'New'))).to.eql([2]);
+      });
+
+      it('a context hook: joins, orders and limits of writes', async () => {
+        const count = await Person.query()
+          .context({
+            onBuild: (query) => {
+              if (!query.isFind()) {
+                query.joinRelated('pets').orderBy('nf_people.id', 'desc').limit(1);
+              }
+            },
+          })
+          .patch({ name: 'New' });
+
+        expect(count).to.equal(1);
+        expect(ids(await knex('nf_people').where('name', 'New'))).to.eql([4]);
       });
     });
 

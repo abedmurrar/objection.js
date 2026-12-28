@@ -405,7 +405,7 @@ queryBuilder = queryBuilder.joinLateral(subquery, on);
 queryBuilder = queryBuilder.leftJoinLateral(subquery, on);
 ```
 
-Joins a subquery that reads the columns of the rows before it, with `LATERAL`, like the two best reviews of each movie. `leftJoinLateral()` keeps the rows the subquery has no rows for, with nulls. The subquery needs an alias. Without `on`, the join is `on true`. Works on MySQL 8.0.14+ and PostgreSQL. MariaDB and SQLite have no `LATERAL`, so it throws there.
+Joins a subquery that reads the columns of the rows before it, with `LATERAL`, like the two best reviews of each movie. `leftJoinLateral()` keeps the rows the subquery has no rows for, with nulls. The subquery needs an alias. Without `on`, the join is `on true`. Works on MySQL 8.0.14+ and PostgreSQL. MariaDB and SQLite have no `LATERAL`, so it throws there. A `patch()` or a `delete()` changes the rows of the join.
 
 ```js
 const best = Review.query()

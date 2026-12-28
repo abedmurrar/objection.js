@@ -1,5 +1,6 @@
 import { UnrelateOperation } from '../../queryBuilder/operations/UnrelateOperation';
 import {
+  notFromContext,
   OrderAndRangeSelector,
   RangeSelector,
 } from '../../queryBuilder/operations/filterJoinedWriteByIds';
@@ -65,9 +66,9 @@ class BelongsToOneUnrelateOperation extends UnrelateOperation {
               .alias(relation.name),
             owner,
           )
-          .copyFrom(builder, JoinSelector)
-          .copyFrom(builder, WhereSelector)
-          .copyFrom(builder, OrderAndRangeSelector);
+          .copyFrom(builder, notFromContext(builder, JoinSelector))
+          .copyFrom(builder, notFromContext(builder, WhereSelector))
+          .copyFrom(builder, notFromContext(builder, OrderAndRangeSelector));
 
         relatedQuery.clearSelect().select(relation.relatedProp.refs(relatedQuery));
         query.whereInComposite(ownerProp.refs(query), relatedQuery);
@@ -76,8 +77,8 @@ class BelongsToOneUnrelateOperation extends UnrelateOperation {
           ownerModelClass
             .relatedQuery(relation.name)
             .childQueryOf(builder)
-            .copyFrom(builder, JoinSelector)
-            .copyFrom(builder, WhereSelector),
+            .copyFrom(builder, notFromContext(builder, JoinSelector))
+            .copyFrom(builder, notFromContext(builder, WhereSelector)),
         );
       }
 

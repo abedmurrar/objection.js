@@ -106,5 +106,24 @@ module.exports = (session) => {
 
       expect(pairs(rows)).to.eql(['Alien:5', 'Alien:4']);
     });
+
+    it('a patch and a delete change the joined rows', async function () {
+      if (!hasLateral) this.skip();
+
+      const titles = async () => (await knex('jl_movie').orderBy('id')).map((row) => row.title);
+      const atLeast = (stars) => (join) => join.on('best.stars', '>=', knex.raw('?', [stars]));
+
+      expect(
+        await Movie.query(knex).patch({ title: 'New' }).joinLateral(best(), atLeast(5)),
+      ).to.equal(1);
+      expect(await titles()).to.eql(['New', 'Aliens', 'Alien 3']);
+
+      const limited = Movie.query(knex).patch({ title: 'Last' }).joinLateral(best());
+      expect(await limited.orderBy('jl_movie.id', 'desc').limit(1)).to.equal(1);
+      expect(await titles()).to.eql(['New', 'Last', 'Alien 3']);
+
+      expect(await Movie.query(knex).delete().joinLateral(best())).to.equal(2);
+      expect(await titles()).to.eql(['Alien 3']);
+    });
   });
 };
