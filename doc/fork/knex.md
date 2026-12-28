@@ -188,7 +188,7 @@ MySQL reports the id of the existing row after `on duplicate key update` only wh
 It's added when:
 
 - one model is inserted;
-- it has no id, or, since 5.20.1, it has one but the row can keep another: `onConflict()` names other columns than the id, and the merge doesn't update the id;
+- it has no id, or, since 5.21.0, it has one but the row can keep another: `onConflict()` names other columns than the id, and the merge doesn't update the id;
 - the id is one column, and that column is `AUTO_INCREMENT`.
 
 To find out whether the id column is `AUTO_INCREMENT`, objection reads it once per table with `show columns`, in the schema of `withSchema()` if the query has one. `LAST_INSERT_ID()` turns its argument into a number, so it would overwrite other ids, like a `uuid()` default.

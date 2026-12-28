@@ -1,38 +1,34 @@
 import { isPromise } from './isPromise';
-import { handleRejections } from './handleRejections';
+import { rejectAfterAll, waitForAll } from './waitForAll';
 
 // Map `arr` with `mapper` and after that return `returnValue`. If none of
 // the mapped values is a promise, return synchronously for performance
-// reasons.
+// reasons. If one fails, the others have finished before this rejects.
 function mapAfterAllReturn<T, R>(
   arr: ArrayLike<T>,
   mapper: (item: T) => unknown,
   returnValue: R,
 ): R | Promise<R> {
-  const results = new Array<unknown>(arr.length);
-  let containsPromise = false;
-  let i = 0;
+  let promises: Promise<unknown>[] | null = null;
 
   try {
-    for (const l = arr.length; i < l; ++i) {
-      results[i] = mapper(arr[i]);
+    for (let i = 0, l = arr.length; i < l; ++i) {
+      const result = mapper(arr[i]);
 
-      if (isPromise(results[i])) {
-        containsPromise = true;
+      if (isPromise(result)) {
+        promises ??= [];
+        promises.push(Promise.resolve(result));
       }
     }
   } catch (err) {
-    // The error of this item is thrown. The earlier items' promises may
-    // still reject, with nobody waiting for them.
-    handleRejections(results, i);
-    throw err;
+    if (promises === null) {
+      throw err;
+    }
+
+    return rejectAfterAll(promises, err);
   }
 
-  if (containsPromise) {
-    return Promise.all(results).then(() => returnValue);
-  } else {
-    return returnValue;
-  }
+  return promises === null ? returnValue : waitForAll(promises, returnValue);
 }
 
 export { mapAfterAllReturn };

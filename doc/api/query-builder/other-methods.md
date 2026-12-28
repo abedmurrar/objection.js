@@ -126,7 +126,7 @@ In addition to properties added using this method the query context object alway
 
 This method merges the given object with the current context. You can use `clearContext` to clear the context if needed.
 
-In the [modifier](/recipes/modifiers.html) of a relation, `context()` changes the context of the query of that relation and of the queries it starts. The other relations keep theirs (since 5.20.1).
+In the [modifier](/recipes/modifiers.html) of a relation, `context()` changes the context of the query of that relation and of the queries it starts. The other relations keep theirs (since 5.21.0).
 
 See the methods [runBefore](/api/query-builder/other-methods.html#runbefore), [onBuild](/api/query-builder/other-methods.html#onbuild) and [runAfter](/api/query-builder/other-methods.html#runafter)
 for more information about the hooks.
@@ -979,7 +979,7 @@ await archive.clone().findById(1);
 await archive.clone().findById(2);
 ```
 
-Since 5.20.1, that's also true for the writes. Each run after the first one makes its models from the input again, so an insert gives its rows new ids, and hooks like a `$beforeInsert()` that hashes a password start from the value that was passed in, also when the first run failed. Before, the runs shared their models. A write that was given a [model](/api/model/) still uses that model in each run: a second `insert(person)` inserts the id that the first one gave `person`, and a second `patchAndFetch(person)` throws, because the first one merged the fetched row into `person`.
+Since 5.21.0, that's also true for the writes. Each run after the first one makes its models from the input again, so an insert gives its rows new ids, and hooks like a `$beforeInsert()` that hashes a password start from the value that was passed in, also when the first run failed. Before, the runs shared their models. A write that was given a [model](/api/model/) still uses that model in each run: a second `insert(person)` inserts the id that the first one gave `person`, and a second `patchAndFetch(person)` throws, because the first one merged the fetched row into `person`.
 
 ##### Return value
 

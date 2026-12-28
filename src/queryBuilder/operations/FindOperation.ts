@@ -1,6 +1,12 @@
 import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { callStaticBeforeHook, callStaticAfterHook } from '../StaticHookArguments';
-import { isPromise, after, afterReturn, handleRejections } from '../../utils/promiseUtils';
+import {
+  isPromise,
+  after,
+  afterReturn,
+  rejectAfterAll,
+  waitForAll,
+} from '../../utils/promiseUtils';
 import { isObject } from '../../utils/objectUtils';
 import { hasModelMarker } from '../../utils/markers';
 import type { Model, QueryBuilder } from './types';
@@ -46,34 +52,26 @@ function callAfterFindArray(ctx: unknown, results: unknown[], deep: boolean | un
   }
 
   const start = deep ? 0 : firstWithAfterFindHook(results);
-  let promises: unknown[] | null = null;
+  let promises: Promise<unknown>[] | null = null;
 
   try {
     for (let i = start, l = results.length; i < l; ++i) {
       const maybePromise = callAfterFindForOne(ctx, results[i], results[i], deep);
 
       if (isPromise(maybePromise)) {
-        if (promises === null) {
-          promises = [maybePromise];
-        } else {
-          promises.push(maybePromise);
-        }
+        promises ??= [];
+        promises.push(Promise.resolve(maybePromise));
       }
     }
   } catch (err) {
-    // See `handleRejections()`.
-    if (promises !== null) {
-      handleRejections(promises);
+    if (promises === null) {
+      throw err;
     }
 
-    throw err;
+    return rejectAfterAll(promises, err);
   }
 
-  if (promises !== null) {
-    return Promise.all(promises).then(() => results);
-  } else {
-    return results;
-  }
+  return promises === null ? results : waitForAll(promises, results);
 }
 
 // The index of the first result that may have its own `$afterFind`, or the
@@ -110,13 +108,10 @@ function callAfterFindForOne(
   }
 
   if (deep) {
-    const results: unknown[] = [];
-    const containsPromise = callAfterFindForRelations(ctx, model as Model, results);
+    const promise = callAfterFindForRelations(ctx, model as Model);
 
-    if (containsPromise) {
-      return Promise.all(results).then(() => {
-        return doCallAfterFind(ctx, model as Model, result);
-      });
+    if (promise !== null) {
+      return promise.then(() => doCallAfterFind(ctx, model as Model, result));
     } else {
       return doCallAfterFind(ctx, model as Model, result);
     }
@@ -125,32 +120,33 @@ function callAfterFindForOne(
   }
 }
 
-function callAfterFindForRelations(ctx: unknown, model: Model, results: unknown[]): boolean {
+// Returns a promise if one of the hooks does, and null otherwise.
+function callAfterFindForRelations(ctx: unknown, model: Model): Promise<null> | null {
   const keys = Object.keys(model);
-  let containsPromise = false;
+  let promises: Promise<unknown>[] | null = null;
 
   try {
     for (let i = 0, l = keys.length; i < l; ++i) {
-      const key = keys[i];
-      const value = model[key];
+      const value = model[keys[i]];
 
       if (isRelation(value)) {
         const maybePromise = callInstanceAfterFind(ctx, value, true);
 
         if (isPromise(maybePromise)) {
-          containsPromise = true;
+          promises ??= [];
+          promises.push(Promise.resolve(maybePromise));
         }
-
-        results.push(maybePromise);
       }
     }
   } catch (err) {
-    // See `handleRejections()`.
-    handleRejections(results);
-    throw err;
+    if (promises === null) {
+      throw err;
+    }
+
+    return rejectAfterAll(promises, err);
   }
 
-  return containsPromise;
+  return promises === null ? null : waitForAll(promises, null);
 }
 
 // This runs for every property of every model, so it only reads the marker.

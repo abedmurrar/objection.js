@@ -415,7 +415,7 @@ on duplicate key update `runtimeMinutes` = (`movies`.`runtimeMinutes` + VALUES(`
 
 Since 4.2.2, graph writes like `upsertGraph()` run up to 4 queries at a time on MySQL, like eager loading and like on the other databases. From 4.0.0 to 4.2.1 they ran one at a time, see [Breaking changes](./breaking-changes.md#graph-operations-run-one-query-at-a-time-on-mysql). The [`concurrency`](../api/model/static-properties.md#static-concurrency) of the model changes it.
 
-Without a transaction, each query takes a connection from the pool, so up to 4 run at the same time. Inside a transaction, all queries go through one connection and MySQL runs them one after another, but the next query is sent without waiting for objection to handle the previous result. Measured with `bench/orms` on MySQL 8.4, an `upsertGraph()` that updates a person, 2 pets and 4 toys:
+Without a transaction, each query takes a connection from the pool, so up to 4 run at the same time. Inside a transaction, all queries go through one connection and MySQL runs them one after another, but objection builds the next ones while it waits for the previous result. Measured with `bench/orms` on MySQL 8.4, an `upsertGraph()` that updates a person, 2 pets and 4 toys:
 
 | | 4.2.1, one at a time | 4.2.2, 4 at a time |
 | --- | --- | --- |
@@ -425,6 +425,28 @@ Without a transaction, each query takes a connection from the pool, so up to 4 r
 A transaction is faster either way: without one, MySQL commits each update to disk on its own.
 
 Graph patches and deletes of many-to-many rows filter the rows by their ids only, without a subquery that reads the join table. Such subqueries lock the join rows they read, and they deadlocked with concurrent writes of the join table, also between separate `upsertGraph()` calls at concurrency 1. Two calls that write the same rows at the same time can still deadlock, as with any other queries: run them in a transaction and retry on `ER_LOCK_DEADLOCK`.
+
+## Writes of a transaction are sent one at a time
+
+The drivers take several queries for a connection and send them behind each other. In a transaction on MySQL and MariaDB that isn't safe: a deadlock rolls back the whole transaction, and the server runs the queries behind the one that failed outside of it. MySQL 8.4 and MariaDB 13 keep what those write, even after the `ROLLBACK`. MariaDB 10.6 rolls them back. Before 5.21.0, an `upsertGraph()` that ran again with [`attempts`](../guide/transactions.md#running-again-after-a-deadlock) could write up to 3 of its rows twice.
+
+Since 5.21.0, a write waits in objection until the queries before it have been answered. After a deadlock, every query of the transaction fails without being sent, and so does its commit, with an error that has the deadlock as its `cause`. The same goes for the other errors that end the whole transaction: `ER_CHECKREAD` of MariaDB 11.6.2 and newer, and `ER_LOCK_TABLE_FULL`. When the callback fails for another reason while writes still wait, they aren't sent either. This holds for all queries of the transactions that objection starts, so also for hooks and for this:
+
+```js
+await Person.transaction(
+  async (trx) => {
+    await Promise.all([
+      Person.query(trx).findById(1).patch({ name: 'Ada Brook' }),
+      Person.query(trx).findById(2).patch({ name: 'Sam Reed' })
+    ]);
+  },
+  { attempts: 3 }
+);
+```
+
+In a transaction that you start with `knex.transaction()`, it holds from the first `insertGraph()` or `upsertGraph()` on. Await each other write before the next one there, or start the transaction with `Person.transaction()`. Reads don't wait for each other.
+
+A lock wait timeout only undoes the query that waited, so the transaction can go on. With the server option `innodb_rollback_on_timeout`, which is off by default, it ends the whole transaction, and objection doesn't notice that.
 
 ## Index hints
 

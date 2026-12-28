@@ -1105,7 +1105,7 @@ Calls the callback for each related model recursively. The callback is called al
 
 In the second example the traverser function is only called for `Person` instances.
 
-The callbacks run at the same time, and the returned promise resolves when all of them have. It resolves `undefined`; before 5.0 it resolved an array of what the callbacks returned.
+The callbacks run at the same time, and the returned promise resolves when all of them have. If one fails, it rejects once the others have finished too (since 5.21.0). It resolves `undefined`; before 5.0 it resolved an array of what the callbacks returned.
 
 ##### Arguments
 

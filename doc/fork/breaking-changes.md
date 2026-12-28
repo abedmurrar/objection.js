@@ -144,7 +144,29 @@ await Person.transaction(async (trx) => {
 // Now: rejects with "The transaction was rolled back instead of committed".
 ```
 
-Run the query that can fail in a nested transaction, see [Going on after a query that failed](/guide/transactions.md#going-on-after-a-query-that-failed). MySQL, MariaDB and SQLite save the rest of the transaction, as before.
+Run the query that can fail in a nested transaction, see [Going on after a query that failed](/guide/transactions.md#going-on-after-a-query-that-failed). MySQL, MariaDB and SQLite save the rest of the transaction, as before, except after a deadlock on MySQL and MariaDB, see the next section.
+
+## A MySQL transaction that a deadlock ended rejects
+
+Since 5.21.0, a transaction that objection starts on MySQL or MariaDB rejects when the callback caught a deadlock. The server rolls back the whole transaction for a deadlock, runs the queries after it outside of any transaction, and calls the commit a success:
+
+```js
+await Person.transaction(async (trx) => {
+  await Person.query(trx).insert({ name: 'Ada Brook' });
+
+  try {
+    await Movie.query(trx).findById(1).patch({ title: 'The Long Night' });
+  } catch (err) {
+    // A deadlock.
+  }
+
+  await Person.query(trx).insert({ name: 'Sam Ortiz' });
+});
+// Before: resolved. Sam Ortiz was saved, and Ada Brook wasn't.
+// Now: the insert of Sam Ortiz rejects with "The query didn't run", and nothing is saved.
+```
+
+Let the error reach the transaction, and run it again with [`attempts`](/guide/transactions.md#running-again-after-a-deadlock). The errors that end only their query, like a unique key that exists or a lock wait timeout, change nothing: the transaction can go on, as before.
 
 ## `orWhere` no longer escapes the conditions objection adds
 
@@ -268,7 +290,7 @@ Older versions of knex compile some queries differently, so the queries objectio
 
 ## Graph operations run one query at a time on MySQL
 
-**Undone in 4.2.2:** graph writes on MySQL run up to 4 queries at a time again, like on the other databases.
+**Undone in 4.2.2:** graph writes on MySQL run up to 4 queries at a time again, like on the other databases. Since 5.21.0, the writes [of a transaction](./mysql.md#writes-of-a-transaction-are-sent-one-at-a-time) are sent one at a time.
 
 From 4.0.0 to 4.2.1, the default [`concurrency`](../api/model/static-properties.md#static-concurrency) of graph writes (`insertGraph()`, `upsertGraph()`, ...) on MySQL was 1, as it is on mssql. Without a transaction, concurrent `upsertGraph()` calls deadlocked. The statements that deadlocked read the join table of a many-to-many relation in a subquery, which locks its rows: the patches of related rows, until 4.1.4, and the deletes of related rows, until 4.2.2. Both now filter the rows by their ids only, since `upsertGraph()` has just fetched them through the relation.
 

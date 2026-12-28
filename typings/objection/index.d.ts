@@ -5070,8 +5070,8 @@ declare namespace Objection {
     static cloneObjectAttributes: boolean;
     /**
      * How many queries graph operations and eager loading run at a time. The
-     * default, `null`, means 4, except for graph writes on MySQL and mssql,
-     * which run one at a time.
+     * default, `null`, means 4, or 1 on mssql. In a Postgres transaction, queries
+     * run one at a time.
      */
     static concurrency: number | (() => number) | null;
     static ValidationError: typeof ValidationError;
