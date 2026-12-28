@@ -143,10 +143,11 @@ await Person.query().where('awards', val(['Best Director']));
 
 ## The `whereJson*` methods
 
-`whereJsonSupersetOf()`, `whereJsonSubsetOf()`, `whereJsonIsArray()`, `whereJsonIsObject()`, `whereJsonHasAny()`, `whereJsonHasAll()` and their `or`/`not` variants work on MySQL. They compile to `JSON_CONTAINS()`, `JSON_TYPE()`, `JSON_CONTAINS_PATH()` and `JSON_OVERLAPS()`, and they find the same rows as on postgres.
+`whereJsonSupersetOf()`, `whereJsonSubsetOf()`, `whereJsonIsArray()`, `whereJsonIsObject()`, `whereJsonHasAny()`, `whereJsonHasAll()` and their `or`/`not` variants work on MySQL. They compile to `JSON_CONTAINS()`, `JSON_TYPE()`, `JSON_CONTAINS_PATH()` and `MEMBER OF()`, and they find the same rows as on postgres, except below the top level and with `[0]`:
 
 - At the top level, an object only contains an object, as on postgres: `whereJsonSupersetOf('arrayColumn', { a: 1 })` doesn't find `[{ "a": 1 }]`. To enforce this, MySQL gets an extra `JSON_TYPE()` check. Below the top level, MySQL's own rules apply, which also find objects inside arrays.
 - `whereJsonHasAny()` and `whereJsonHasAll()` match object keys, the string items of an array, or a string. To match array items of other types, use `whereJsonSupersetOf('numbers', [1, 2])`.
+- In a JSON path, a value that isn't an array is its own item 0. So a field expression that ends with `[0]`, like `'metadata:genres[0]'`, also reads `"drama"` from `{ "genres": "drama" }`, where postgres finds nothing.
 
 ## `whereJsonOverlaps()` and `whereJsonNotOverlaps()`
 
@@ -683,7 +684,8 @@ MariaDB has no JSON data type: its JSON columns are text. objection generates di
 
 - `CAST(... AS JSON)` is `JSON_COMPACT(...)`, in `val()` of objects and arrays, `castJson()`, patches of JSON fields, the `whereJson*` methods and the arguments of the `fn` JSON helpers.
 - Field expressions compared with values, like `where(ref('data:a'), val({ b: 1 }))`, are wrapped in `JSON_COMPACT()`, since MariaDB's `JSON_EXTRACT()` returns the JSON with spaces.
-- `whereJsonHasAny()` checks arrays with `JSON_CONTAINS()`, so it also works before 10.9.
+- `whereJsonHasAny()` and `whereJsonHasAll()` check arrays and strings with `JSON_CONTAINS()`, as MariaDB has no `MEMBER OF()`. It also finds the strings of an array in the array, like `"drama"` in `[["drama"]]`.
+- `JSON_CONTAINS()` looks for the items of an array in the whole other array, so `whereJsonSupersetOf('metadata:matrix', [[1, 2]])` also finds `[1, 2]`.
 
 Comparisons of JSON objects compare the text. Objects with the same keys in a different order aren't equal on MariaDB, unlike on MySQL.
 

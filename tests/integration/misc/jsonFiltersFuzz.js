@@ -145,12 +145,17 @@ module.exports = (session) => {
 
     const BoundDoc = Doc.bindKnex(knex);
 
-    const jsonContains = session.isMariaDb() ? mariaDbContains : mysqlContains;
-    const containsFor = session.isMySql()
-      ? (target, candidate) =>
-          jsonContains(target, candidate) && (!isObject(candidate) || isObject(target))
-      : contains;
-    const hasKeyFor = session.isMariaDb() ? mariaDbHasKey : hasKey;
+    // With mysql2, a MariaDB server is only known after the first query.
+    const containsFor = (target, candidate) => {
+      if (!session.isMySql()) {
+        return contains(target, candidate);
+      }
+
+      const jsonContains = session.isMariaDb() ? mariaDbContains : mysqlContains;
+      return jsonContains(target, candidate) && (!isObject(candidate) || isObject(target));
+    };
+    const hasKeyFor = (value, key) =>
+      session.isMariaDb() ? mariaDbHasKey(value, key) : hasKey(value, key);
 
     // SQL's three values: null when a side is missing.
     const compare = (target, candidate) =>
