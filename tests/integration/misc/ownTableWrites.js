@@ -324,6 +324,12 @@ module.exports = (session) => {
       expect(await values()).to.eql([null, 1, 2]);
     });
 
+    it('should tell about an update without values', () => {
+      const update = () => Person.query().update();
+      expect(update().hasWheres()).to.equal(false);
+      expect(update().whereIn('id', Person.query().select('id')).hasWheres()).to.equal(true);
+    });
+
     it('should still write a model without an id', async () => {
       class Row extends Person {
         static idColumn = null;
