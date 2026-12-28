@@ -343,14 +343,31 @@ module.exports = (session) => {
         expect(await rowOf(20)).to.eql({ id: 20, parentId: null, n: 3 });
       });
 
-      it('should insert several rows, whose values are read before the insert', async () => {
-        await Person.query().insert([
+      it('should insert a value with the subquery in a raw()', async () => {
+        await Person.query().insert({ id: 20, n: raw('? + 1', [maxN()]) });
+        expect((await rowOf(20)).n).to.equal(4);
+      });
+
+      it('should not insert several rows whose values see each other', async () => {
+        const insert = Person.query().insert([
           { id: 20, n: raw('? + 1', [maxN()]) },
           { id: 21, n: raw('? + 2', [maxN()]) },
         ]);
 
-        expect((await rowOf(20)).n).to.equal(4);
-        expect((await rowOf(21)).n).to.equal(5);
+        if (session.isMySql() && !session.isMariaDb()) {
+          // In a derived table, the second value would be 6.
+          const error = await insert.then(
+            () => null,
+            (err) => err,
+          );
+
+          expect(error.message).to.contain("You can't specify target table");
+          expect(await rowOf(20)).to.equal(undefined);
+        } else {
+          await insert;
+          expect((await rowOf(20)).n).to.equal(4);
+          expect((await rowOf(21)).n).to.equal(5);
+        }
       });
 
       it('should insert a value of another table, with a condition on the table', async () => {
@@ -389,13 +406,9 @@ module.exports = (session) => {
       });
 
       it('should ignore a row that is there', async () => {
-        await Person.query()
-          .insert([
-            { id: 2, n: maxN() },
-            { id: 20, n: maxN() },
-          ])
-          .onConflict('id')
-          .ignore();
+        for (const id of [2, 20]) {
+          await Person.query().insert({ id, n: maxN() }).onConflict('id').ignore();
+        }
 
         expect(await rowOf(2)).to.eql({ id: 2, parentId: 3, n: 2 });
         expect((await rowOf(20)).n).to.equal(3);

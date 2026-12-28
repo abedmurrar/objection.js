@@ -90,18 +90,19 @@ function readsTableOfWrite(query: QueryBuilder, builder: QueryBuilder): boolean 
   );
 }
 
-// Whether `query` is in the values of an insert into a table that it reads. MySQL
-// doesn't allow this either, except in a derived table:
+// Whether `query` is in the values of an insert of one row into a table that it
+// reads. MySQL doesn't allow this either, except in a derived table:
 //
 //   insert into foo (bar) values ((select max(bar) from foo))
 //
-// The query of an `insertSelect()` can read the table.
+// With several rows, a derived table would read the rows before its own too, which
+// the other databases don't: MySQL's error is better than another value.
 function readsTableOfInsert(query: QueryBuilder, builder: QueryBuilder): boolean {
   return (
     // A `JoinBuilder` has no `isInsert()`.
     isFunction(builder.isInsert) &&
     builder.isInsert() &&
-    !builder.has('insertSelect') &&
+    builder.has(insertsOneRow) &&
     rejectsSameTableSubqueries(builder.unsafeKnex()) &&
     valueReadsTable(query, builder.tableName())
   );
@@ -110,6 +111,10 @@ function readsTableOfInsert(query: QueryBuilder, builder: QueryBuilder): boolean
 function picksLimitedRows(query: QueryBuilder): boolean {
   const op = query.findOperation('as') as ObjectionToKnexConvertingOperation | null;
   return op !== null && op.args !== null && op.args[0] === LIMITED_IDS_ALIAS;
+}
+
+function insertsOneRow(op: QueryBuilderOperation): boolean {
+  return (op as { models?: unknown[] }).models?.length === 1;
 }
 
 // MariaDB 10.3.2+ allows these subqueries. Wrapping them would break
