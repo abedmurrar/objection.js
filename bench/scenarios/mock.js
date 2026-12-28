@@ -199,6 +199,14 @@ module.exports = {
         .whereNull('email');
   },
 
+  'sql cache: page() of 7 with 7 rows, counted': async (objection) => {
+    const { Person } = defineModels(objection);
+    Person.useSqlCache = true;
+    bind(objection, { Person }, { personCount: 7, compiles: true });
+
+    return () => Person.query().where('age', '>', 20).orderBy('id').page(0, 7);
+  },
+
   'sql cache: load a many-to-many relation of 1 row': async (objection) => {
     const { Person, Movie } = defineModels(objection);
     Movie.useSqlCache = true;

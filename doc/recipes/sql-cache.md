@@ -24,7 +24,7 @@ On MySQL 8.4, a `findById()` with the cache took 247 µs instead of 278 µs, 12%
 
 ## Keeping queries cacheable
 
-Only plain queries are cached: `findById()`, `where()`, `whereIn()`, `whereNull()`, `whereBetween()` and their variants of columns with values, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, `patch()` and `update()` of plain values, and `insert()` of one row. The queries that `withGraphFetched()` loads the relations with are such queries too, when the class of the related rows uses the cache. A query with anything else is built as usual, with no error and no difference in its result. So the frequent queries of a class are the ones to keep plain:
+Only plain queries are cached: `findById()`, `where()`, `whereIn()`, `whereNull()`, `whereBetween()` and their variants of columns with values, `select()` of columns, `orderBy()`, `limit()`, `offset()`, `first()`, `delete()`, `patch()` and `update()` of plain values, and `insert()` of one row. The queries that `withGraphFetched()` loads the relations with are such queries too, when the class of the related rows uses the cache. The count that `resultSize()` and `page()` run is cached along with them. A query with anything else is built as usual, with no error and no difference in its result. So the frequent queries of a class are the ones to keep plain:
 
 ```js
 // Cached: a where of a column with a value, an order and a limit.

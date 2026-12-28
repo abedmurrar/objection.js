@@ -117,7 +117,7 @@ Planned:
 
 - `[~]` **Optimization 21: the common where clauses in the SQL cache.** `where({ ... })`, `whereIn()`, `whereNull()`, `whereBetween()`, `whereNot()`, a `null` and the `or` variants were built each time. **Size:** medium.
 - `[~]` **Optimization 22: `page()` and `range()` without a count when the page has the answer.** They counted the rows with a second query each time. When a page has fewer rows than it asked for, and at least one or no offset, the total is the offset plus those rows. **Size:** small.
-- `[ ]` **Optimization 23: the count of `resultSize()` in the SQL cache.** It wraps the query in `select count(*) from (...)`, which is built each time. Measure first what building it takes on MySQL. **Size:** medium. **Checked:** `resultSize()` builds its query without `buildCachedKnexQuery()`.
+- `[~]` **Optimization 23: the count of `resultSize()` in the SQL cache.** It wraps the query in `select count(*) from (...)`, which was built each time, also for `page()`. **Size:** medium.
 
 Optimization 16, the comparison with the other ORMs in the benchmark workflow, shipped on 2026-12-27.
 
