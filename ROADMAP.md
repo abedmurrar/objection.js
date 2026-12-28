@@ -236,7 +236,7 @@ Tests 40, records with an even choice of missing keys (`testUtils/randomRecords.
 
 Tests 41, random inserts with and without ids, defaults, `ignore()`, `merge()` and `returning()`, are in `tests/integration/misc/insertFuzz.js`. They compare each model with its row. Their first run found fixes 94 and 95.
 
-Tests 42, random clones, is in `tests/unit/queryBuilder/cloneFuzz.js`. It clones random queries at a random place and lets the clone or the query it came from go on: the other one must not change, and the SQL must be the one of the same calls without a clone. Most calls of a case are from one group, like the joins, as two calls that change the same part of a query hardly met otherwise: of 5 deliberate mistakes that make a clone share or lose a part, it now sees each. It found no bug in `clone()`.
+Tests 42, random clones, is in `tests/unit/queryBuilder/cloneFuzz.js`. It clones random queries at a random place and lets the clone or the query it came from go on: the other one must not change, and the SQL must be the one of the same calls without a clone. Most calls of a case are from one group, like the joins, as two calls that change the same part of a query hardly met otherwise, and a clone that shared the joins with its query went unnoticed. It doesn't see a setting that every clone loses, since it compares clones; other tests do. It found no bug in `clone()`.
 
 Tests 43, queries that run twice, is in `tests/integration/misc/runTwice.js`: each kind of write, awaited again and through clones from before and after the first run, compared with two new queries. It found fix 96.
 
