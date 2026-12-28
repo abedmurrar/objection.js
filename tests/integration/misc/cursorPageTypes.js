@@ -399,11 +399,11 @@ module.exports = (session) => {
       // MySQL and MariaDB have no ranges of an enum or a set, so a page asks for
       // the rows with the value of the cursor first. `index` would be a scan of
       // the index from its start.
-      for (const [type, values, access] of [
-        [ENUM, ['new', 'active', 'done'], /^ref$/],
-        ["set('new', 'active')", ['new', 'active', 'new,active'], /^ref$/],
-        ['float', [0.1, 0.3, 1.2345678], /^range$/],
-        ['bigint', ['9007199254740993', '9007199254740994', '9007199254740995'], /^range$/],
+      for (const [type, values] of [
+        [ENUM, ['new', 'active', 'done']],
+        ["set('new', 'active')", ['new', 'active', 'new,active']],
+        ['float', [0.1, 0.3, 1.2345678]],
+        ['bigint', ['9007199254740993', '9007199254740994', '9007199254740995']],
       ]) {
         it(`find the rows of a page with an index on the column: ${type}`, async () => {
           const indexed = `cpt_indexed_${type.slice(0, 3)}`;
@@ -428,7 +428,7 @@ module.exports = (session) => {
             `explain format=traditional ${pages[0].sql}`,
             pages[0].bindings,
           );
-          expect(plan.type).to.match(access);
+          expect(plan.type).to.equal('range');
           expect(plan.key).to.equal('cpt_index');
           expect(plan.Extra ?? '').not.to.contain('filesort');
         });
