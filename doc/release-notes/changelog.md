@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.20.0 (2026-12-28)
+
 ### Features
 
 - **A recursive relation can load others on each of its levels**, like the movies of everyone in a tree of mentees, or the author of each comment in a thread: `Person.query().withGraphFetched('mentees.^.actedIn')`, or `{ mentees: { $recursive: true, actedIn: true } }`. Such relations were left out without an error. [allowGraph()](/api/query-builder/eager-methods.md#allowgraph) checks them on each level, and rejects a request with relations inside the recursive one that aren't allowed. See [Trees and hierarchies](/recipes/trees-and-hierarchies.md#the-tree-as-nested-objects)
