@@ -1508,7 +1508,10 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   onBuild(...args: unknown[]): this {
-    return this.addOperation(new OnBuildOperation('onBuild'), args);
+    const hook = new OnBuildOperation('onBuild');
+    this.addOperation(hook, args);
+    moveHookBeforeWrite(this, hook);
+    return this;
   }
 
   onBuildKnex(...args: unknown[]): this {
@@ -2580,10 +2583,6 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
     builder._contextOperations = new Set(builder._operations.filter((op) => !operations.has(op)));
   }
 
-  if (builder.operationsSummary().hasWriteOperation) {
-    moveHooksBeforeWrite(builder);
-  }
-
   builder.executeOnBuild();
 
   const summary = builder.operationsSummary();
@@ -2593,28 +2592,6 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
   }
 
   return builder;
-}
-
-// A many-to-many write filters the join rows by a copy of its conditions. An
-// `onBuild()` after it, like that of `unrelate().onBuild(addFilter)`, added its
-// own when the copy was made already, and the join rows were written without them.
-function moveHooksBeforeWrite(builder: QueryBuilder): void {
-  const operations = builder._operations;
-  const index = operations.findIndex((op) => op.buildsAfterHooks);
-
-  if (index === -1) {
-    return;
-  }
-
-  const isLaterHook = (op: Operation, i: number) => i > index && op.is(OnBuildOperation);
-  const hooks = operations.filter(isLaterHook);
-
-  if (hooks.length !== 0) {
-    const others = operations.filter((op, i) => !isLaterHook(op, i));
-    others.splice(index, 0, ...hooks);
-    builder._operations = others;
-    builder._operationsVersion++;
-  }
 }
 
 // Copies the conditions that the `onBuild` hooks add to `write`, which isn't
@@ -2661,6 +2638,22 @@ function copyHookConditions(write: QueryBuilder, findQuery: QueryBuilder): void 
 
   subquery.select(idProp.refs(subquery));
   withWhereScope(findQuery, () => findQuery.whereInComposite(idProp.refs(findQuery), subquery));
+}
+
+// A many-to-many write filters the join rows by a copy of its conditions. The
+// hook of an `onBuild()` after it, like that of `unrelate().onBuild(addFilter)`,
+// added its own when the copy was made already, and the join rows were written
+// without them.
+function moveHookBeforeWrite(builder: QueryBuilder, hook: Operation): void {
+  const operations = builder._operations;
+  const index = operations.findIndex((op) => op.buildsAfterHooks);
+
+  // Inside another hook, the new one is a child operation of that.
+  if (index !== -1 && operations[operations.length - 1] === hook) {
+    operations.pop();
+    operations.splice(index, 0, hook);
+    builder._operationsVersion++;
+  }
 }
 
 function hasOnBuildFuncs(func: unknown): boolean {
