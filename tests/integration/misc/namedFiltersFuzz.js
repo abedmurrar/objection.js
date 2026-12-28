@@ -224,14 +224,13 @@ const graphWriteArb = (method) =>
     }),
   );
 
-// Calls `visit(table, node, relation)` for each node of a graph.
-const visitNodes = (table, nodes, visit, relation = null) => {
+// Calls `visit(table, node)` for each node of a graph.
+const visitNodes = (table, nodes, visit) => {
   for (const node of nodes) {
-    visit(table, node, relation);
+    visit(table, node);
 
     for (const name of relationNames(table)) {
-      const related = [node[name] ?? []].flat();
-      visitNodes(RELATIONS[table][name].to, related, visit, name);
+      visitNodes(RELATIONS[table][name].to, [node[name] ?? []].flat(), visit);
     }
   }
 };
@@ -777,7 +776,12 @@ module.exports = (session) => {
     // that it has as related rows of a many-to-many relation.
     const theirCastsOf = ({ table, nodes }, data) => {
       const relations = new Set();
-      visitNodes(table, nodes, (_, __, relation) => relations.add(relation));
+      // Also a relation without nodes, whose related rows the graph unrelates.
+      visitNodes(table, nodes, (_, node) => {
+        for (const name of Object.keys(node)) {
+          relations.add(name);
+        }
+      });
       const theirs = (name) =>
         new Set(data[name].filter((row) => !isMine(row)).map((row) => row.id));
       const [people, movies] = [theirs('people'), theirs('movies')];
