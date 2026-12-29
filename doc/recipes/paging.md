@@ -145,6 +145,17 @@ The rows whose sort column is `null` are on a page too, first or last as the dat
 
 Rows that are inserted or deleted between two requests don't shift the pages, as they do with an offset: no row is shown twice or skipped because another row was added before it.
 
+With a join that finds several rows for a movie, like its reviews, a page can end between them, and the next page starts at the next movie. To page the movies with a high score, look for a review instead of joining them all:
+
+```js
+const { results, next } = await Movie.query()
+  .whereExists(Movie.relatedQuery('reviews').where('score', '>=', 8))
+  .orderBy('title')
+  .cursorPage(50);
+```
+
+To select something from the reviews too, like their number, join them and use `groupBy('movies.id')`.
+
 [`examples/jobs`](https://github.com/abedmurrar/objection.js/tree/main/examples/jobs) walks a table of 200,000 movies with `cursorPage()` in a batch job that saves its cursor after each page, so it carries on after a crash.
 
 `cursorPage()` has no total and can't jump to a page. Use `page()` when you need either, or count the rows once with [resultSize](/api/query-builder/other-methods.html#resultsize).
