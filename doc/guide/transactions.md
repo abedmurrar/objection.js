@@ -293,7 +293,7 @@ const theLongNight = await Person.transaction(
 ```
 
 - The callback runs at most `attempts` times, each time in a new transaction, with the model classes bound to it. The default is 1.
-- It runs again after these errors only: `ER_LOCK_DEADLOCK` on MySQL and MariaDB, where InnoDB also fails `serializable` transactions with it, `ER_CHECKREAD` on MariaDB (since 5.18.1, see below), `ER_TRANSACTION_ROLLBACK_DURING_COMMIT` on MySQL (since 5.18.1), which fails a commit when another member of a Group Replication group changed the same rows, and `40P01` (deadlock) and `40001` (serialization failure) on Postgres. It reads the code of objection's `DBError` (`err.nativeError.code`) or of the error itself, as for the errors of the commit. Any other error rejects at once, and so does the conflict of the last attempt.
+- It runs again after these errors only: `ER_LOCK_DEADLOCK` on MySQL and MariaDB, where InnoDB also fails `serializable` transactions with it, `ER_CHECKREAD` on MariaDB (since 5.18.1, see below), `ER_TRANSACTION_ROLLBACK_DURING_COMMIT` on MySQL (since 5.18.1), which fails a commit when another member of a Group Replication group changed the same rows, and `40P01` (deadlock) and `40001` (serialization failure) on Postgres. It reads the code of objection's `DBError` (`err.nativeError.code`) or of the error itself, as for the errors of the commit. On Postgres, every query after the conflict fails with `25P02`, and so does the commit when the callback caught the error. Those count as the conflict too (since 5.22.0). Any other error rejects at once, and so does the conflict of the last attempt.
 - Between attempts it waits a few milliseconds, a random time that grows with each attempt, so that the transactions in the conflict don't meet again at once.
 - `afterRollback()` callbacks run after each failed attempt, and `afterCommit()` callbacks once, after the commit.
 - MariaDB 11.6.2 and newer fail a transaction with `ER_CHECKREAD`, "Record has changed since last read", when it writes or locks a row that another transaction changed after its first read. That's its `innodb_snapshot_isolation` setting, which is on by default there. MySQL and older versions of MariaDB write the row, over a change that the transaction never saw. So code that reads and then writes can start to fail after an upgrade of MariaDB: give its transaction `attempts`, or read the rows with `forUpdate()` in its first query.
@@ -447,7 +447,7 @@ With a transaction from `knex.transaction(callback)`, the callbacks still run af
 
 ## Going on after a query that failed
 
-On MySQL, MariaDB and SQLite, a transaction can go on after most errors of a query, like a unique key that exists, and commit the rest. PostgreSQL can't: every query after the one that failed fails too, and a commit saves nothing. It doesn't call that an error, so objection does. A transaction whose callback caught the error of a query rejects with "The transaction was rolled back instead of committed", with the error of the query as its `cause`. A `trx.commit()` rejects the same way.
+On MySQL, MariaDB and SQLite, a transaction can go on after most errors of a query, like a unique key that exists, and commit the rest. PostgreSQL can't: every query after the one that failed fails too, and a commit saves nothing. It doesn't call that an error, so objection does. A transaction whose callback caught the error of a query rejects with "The transaction was rolled back instead of committed", with the error of the query as its `cause`. A `trx.commit()` rejects the same way. The queries after the one that failed get "current transaction is aborted, commands ignored until end of transaction block" (`25P02`) from PostgreSQL. Since 5.22.0, their `err.nativeError.cause` is the error of the query that failed.
 
 Run a query whose error you handle in a nested transaction, which is a savepoint. That works on every database:
 
@@ -465,6 +465,8 @@ await Person.transaction(async (trx) => {
   await Person.query(trx).insert({ name: 'Sam Ortiz' });
 });
 ```
+
+Await the nested transaction before the next query of the outer one, as here, and don't run the two in one `Promise.all()`. A savepoint that rolls back undoes everything that the transaction did since the savepoint started, on every database. That includes the queries of the outer transaction that ran meanwhile, although their promises resolved.
 
 A deadlock is different: MySQL and MariaDB roll back the whole transaction for it, also when it happens in a nested one, and so does MariaDB 11.6.2 and newer for `ER_CHECKREAD`. Since 5.21.0, the queries after it fail with "The query didn't run", and the commit rejects with "The transaction was rolled back instead of committed". Both have the deadlock as their `cause`. Before, the commit succeeded without the rows from before the deadlock. Let the error reach the transaction, and use [`attempts`](#running-again-after-a-deadlock) to run it again from the start.
 

@@ -18,6 +18,9 @@ import { isMySql, isPostgres, isSqlite } from './utils/knexUtils';
 // registered in it and in its own savepoints, and runs their `afterRollback()`
 // callbacks right away.
 
+// PostgreSQL's code for a query in a transaction in which another one has failed.
+const IN_FAILED_TRANSACTION = '25P02';
+
 type HookCallback = () => unknown;
 
 interface Hook {
@@ -112,9 +115,14 @@ async function rollBackUnlessOver(this: Knex.Transaction): Promise<void> {
   }
 }
 
+interface QueryError {
+  code?: unknown;
+  cause?: unknown;
+}
+
 interface TransactionClient {
   query: (connection: unknown, query: unknown) => Promise<unknown>;
-  on: (event: 'query-error', listener: (error?: { code?: unknown }) => void) => unknown;
+  on: (event: 'query-error', listener: (error?: QueryError) => void) => unknown;
 }
 
 // SQLite keeps the transaction open when its commit fails, because of a
@@ -139,13 +147,18 @@ function rollBackFailedCommit(trx: Knex.Transaction): void {
 // PostgreSQL can't save anything of a transaction after a query in it failed.
 // It answers `COMMIT` with `ROLLBACK` then, without an error, so a transaction
 // whose callback caught the error of the query resolved, and its rows were gone.
+//
+// It fails the queries after that one with an error that doesn't say why, and that can
+// reach the callback first, when they started at the same time. So they get the error
+// of the query that failed as their cause, as the commit does.
 function rejectRolledBackCommit(trx: Knex.Transaction): void {
-  let cause: unknown;
+  let cause: QueryError | undefined;
 
   (trx.client as TransactionClient).on('query-error', (error) => {
-    // Not the errors of the queries after the one that failed.
-    if (error?.code !== '25P02') {
+    if (error?.code !== IN_FAILED_TRANSACTION) {
       cause = error;
+    } else if (cause !== undefined) {
+      error.cause ??= cause;
     }
   });
 
@@ -153,10 +166,11 @@ function rejectRolledBackCommit(trx: Knex.Transaction): void {
     const result = (await commit) as { response?: { command?: unknown } } | undefined;
 
     if (result?.response?.command === 'ROLLBACK') {
-      throw new Error(
+      const error = new Error(
         "The transaction was rolled back instead of committed: a query in it failed, and PostgreSQL saves nothing of a transaction after that. To handle the error of a query and go on, run the query in a nested transaction, like trx.transaction((nested) => ...). The error of the query is this error's cause.",
         { cause },
       );
+      throw Object.assign(error, { code: IN_FAILED_TRANSACTION });
     }
 
     return result;
@@ -405,4 +419,4 @@ function afterRollback(
   return Promise.resolve();
 }
 
-export { installHooksOfStarted, startWithHooks, afterCommit, afterRollback };
+export { IN_FAILED_TRANSACTION, installHooksOfStarted, startWithHooks, afterCommit, afterRollback };
