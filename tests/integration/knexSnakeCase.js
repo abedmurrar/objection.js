@@ -257,6 +257,25 @@ module.exports = (session) => {
         });
       }
 
+      it('should count withGraphJoined() with the joins only when it needs them', async () => {
+        const joined = () => Person.query(knex).withGraphJoined('[parentPerson, movies]');
+        const sqls = [];
+        const onQuery = ({ sql }) => sqls.push(sql);
+        await joined();
+        knex.on('query', onQuery);
+
+        try {
+          expect(await joined().whereNotNull('person.parentId').resultSize()).to.equal(2);
+          expect(await joined().whereNotNull('parentId').resultSize()).to.equal(2);
+          expect(await joined().where('parentPerson.firstName', 'Matti').resultSize()).to.equal(1);
+          expect(await joined().whereNotNull('movies_join.movieId').resultSize()).to.equal(1);
+        } finally {
+          knex.off('query', onQuery);
+        }
+
+        expect(sqls.map((sql) => sql.includes('join'))).to.eql([false, false, true, true]);
+      });
+
       it('joinRelated', () => {
         return Person.query(knex)
           .joinRelated('parentPerson.parentPerson')

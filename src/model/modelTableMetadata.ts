@@ -196,5 +196,5 @@ function tableMetadata(
   }
 }
 
-export { fetchTableMetadata, tableMetadata, shareTableMetadata, checkTableMetadata };
+export { fetchTableMetadata, tableMetadata, shareTableMetadata, checkTableMetadata, databaseName };
 export type { TableMetadata, FetchTableMetadataOptions, TableMetadataOptions };
