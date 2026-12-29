@@ -128,6 +128,8 @@ Optimization 16, the comparison with the other ORMs in the benchmark workflow, s
 
 Optimizations 21 to 23 are done (#443, #444, #445): the common where clauses in the SQL cache, `page()` without a count when the page tells the total, and the count of `resultSize()` in the cache.
 
+Optimization 29, the count of `withGraphJoined()` without the joins that nothing else in the query uses, is done: 2.2 instead of 24 ms on MySQL for 20,000 movies with two reviews each.
+
 Optimization 28, the count of `page()` without the selected subqueries on MySQL, is done: 2.2 instead of 37.3 ms for 20,000 rows, and 14.4 instead of 49.5 ms for a page of them. MariaDB, PostgreSQL and SQLite don't run them for a count.
 
 Optimization 27, `ref()` columns in the where, order and group clauses of the SQL cache, is done. A query with one was built each time, so an app that writes its columns as `Person.ref('name')` got little from the cache.
