@@ -273,7 +273,10 @@ module.exports = (session) => {
           const join = isMany || isMariaDbDelete ? null : options.join;
           const range = isMany ? null : options.range;
           const table = alias ?? 'ofPeople';
-          const joined = join === 'parent' ? join : table;
+          // A many-to-many patch joins in the subquery that finds its rows, so its values
+          // can't read the joined table.
+          const readsParent = join === 'parent' && owner?.relation !== 'friends';
+          const joined = readsParent ? 'parent' : table;
 
           await writeTables(data);
 
@@ -329,7 +332,7 @@ module.exports = (session) => {
               const patch = isMany ? { n: patches.get(id).n } : write.patch;
               wanted.set(id, {
                 ...wanted.get(id),
-                ...(await readPatch(patch, id, join === 'parent')),
+                ...(await readPatch(patch, id, readsParent)),
               });
             }
           }
