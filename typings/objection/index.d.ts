@@ -3194,22 +3194,31 @@ declare namespace Objection {
   // any relation of the model.
   interface ModifyMethod<QB extends AnyQueryBuilder> {
     <Ret>(modifier: (qb: QB) => Ret): ModifiedQueryBuilder<QB, Ret>;
-    <F extends (qb: any, ...args: any[]) => unknown>(
-      modifier: F & CheckModifierModel<QB, F>,
-      ...args: ModifierArgs<F>
-    ): ModifiedQueryBuilder<QB, ReturnType<F>>;
     (modifier: object & Record<string, Expression<PrimitiveValue>>): OpaqueQueryBuilder<QB>;
-    // The arguments are passed to every modifier of the list.
-    <const L extends readonly (string | ((qb: any, ...args: any[]) => unknown))[]>(
-      modifiers: L & CheckModifierList<QB, L>,
-      ...args: unknown[]
-    ): OpaqueQueryBuilder<QB>;
-    // Named modifiers are checked when the model's static `modifiers` are known.
-    <const N extends string>(
-      modifier: N & CheckModifierName<QB, N>,
-      ...args: NamedModifierArgs<QB, N>
-    ): OpaqueQueryBuilder<QB>;
+    // A name, a function, or a list of them. They share an overload, the only one
+    // that takes arguments, so that a wrong argument is reported for the modifier
+    // that was given: of several overloads, TypeScript may only show the last.
+    <const F extends ModifierOrName | readonly ModifierOrName[]>(
+      modifier: F & CheckModifier<QB, F>,
+      ...args: ArgsOfModifier<QB, F>
+    ): ModifiedQueryBuilder<QB, F extends (...args: any[]) => infer Ret ? Ret : unknown>;
   }
+
+  type ModifierOrName = string | ((qb: any, ...args: any[]) => unknown);
+
+  // Named modifiers are checked when the model's static `modifiers` are known.
+  type CheckModifier<QB extends AnyQueryBuilder, F> = F extends readonly unknown[]
+    ? CheckModifierList<QB, F>
+    : F extends string
+      ? CheckModifierName<QB, F>
+      : CheckModifierModel<QB, F>;
+
+  // The arguments are passed to every modifier of a list.
+  type ArgsOfModifier<QB extends AnyQueryBuilder, F> = F extends readonly unknown[]
+    ? unknown[]
+    : F extends string
+      ? NamedModifierArgs<QB, F>
+      : ModifierArgs<F>;
 
   // Names are checked unless the query builder is opaque: something the types
   // can't see may have added modifiers with `modifiers()`.

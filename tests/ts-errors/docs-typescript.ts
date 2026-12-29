@@ -133,7 +133,7 @@ export async function typedFn() {
   fn.timestampDiff('day', Review.ref('createdAt'), fn.now()).gt('30');
 
   await Person.query().findById(1).modify(byName, 'Ada Brook');
-  // @error: No overload matches this call.
+  // @error: Argument of type 'number' is not assignable to parameter of type 'string'.
   await Person.query().modify(byName, 1);
 }
 
