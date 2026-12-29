@@ -336,6 +336,23 @@ module.exports = (session) => {
 
     // The rows that a join gives an item have the same place in the order, so a page
     // can't end between them.
+    for (const column of ['score', 'rating']) {
+      it(`should page through a union in from(), ordered by ${column}`, async () => {
+        const union = () =>
+          BoundItem.query()
+            .where('score', '<=', 2)
+            .union(BoundItem.query().where('score', '>=', 2));
+        const full = (await BoundItem.query().orderBy([column, 'k1', 'k2'])).map(key);
+        const { keys } = await walk(
+          () => BoundItem.query().from(union().as('cursor_page_items')).orderBy(column),
+          5,
+        );
+
+        expect(full).to.have.length(ROWS);
+        expect(keys).to.eql(full);
+      });
+    }
+
     describe('with a condition on several joined rows of each item', () => {
       before(async () => {
         const tags = await knex('cursor_page_tags').select('item_k1', 'item_k2');
@@ -472,6 +489,11 @@ module.exports = (session) => {
           /withGraphJoined\(\)/,
         ],
         ['a write', () => BoundItem.query().patch({ score: 1 }), /find rows/],
+        ...['union', 'unionAll', 'intersect', 'except'].map((name) => [
+          `${name}()`,
+          () => BoundItem.query()[name](BoundItem.query().where('score', 1)),
+          /union in its from\(\)/,
+        ]),
       ];
 
       for (const [name, build, message] of cases) {

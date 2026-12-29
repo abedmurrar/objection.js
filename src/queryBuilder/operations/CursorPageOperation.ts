@@ -277,6 +277,10 @@ function assertCursorPageable(builder: QueryBuilder): void {
   } else if (builder.has(/^(limit|offset|range|first)$/)) {
     reason =
       "it sets the limit itself, and can't be used with limit(), offset(), page(), range() or first()";
+  } else if (builder.has(/^(union|unionAll|intersect|except)$/)) {
+    // The condition of the cursor would only be on the first query.
+    reason =
+      "it can't be used with union(), unionAll(), intersect() or except(). Page a query that has the union in its from(), with the name of the table as its alias";
   } else if (
     builder.hasWithGraph() &&
     builder.operationsSummary().eagerOperation instanceof JoinEagerOperation
