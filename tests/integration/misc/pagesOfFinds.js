@@ -269,25 +269,113 @@ module.exports = (session) => {
       );
     });
 
+    // The statement of the count, whose number must be the one of the rows.
+    async function countOf(query) {
+      const statements = [];
+      const onQuery = ({ sql }) => statements.push(sql);
+      const rows = await query.clone();
+      knex.on('query', onQuery);
+
+      try {
+        expect(await query.resultSize()).to.equal(rows.length);
+      } finally {
+        knex.off('query', onQuery);
+      }
+
+      expect(statements).to.have.length(1);
+      return statements[0].replace(/["`]/g, '');
+    }
+
+    describe('the count of withGraphJoined()', () => {
+      const joined = (graph = '[director, actors]', opt) =>
+        BoundMovie.query().withGraphJoined(graph, opt);
+
+      it('should leave out the joins that nothing else needs', async () => {
+        const queries = [
+          joined(),
+          joined('actors').where('pof_movies.year', '>', 2000),
+          joined('actors(named)').modifiers({ named: (query) => query.whereNotNull('name') }),
+          joined('director', { joinOperation: 'leftOuterJoin' }).whereNull('pof_movies.title'),
+          // Only the movies have these columns.
+          joined().whereIn('title', ['t1', 't2']).orWhere('directorId', 2),
+          joined().where((query) => query.where('year', 2001).orWhereNot('year', '<', 2002)),
+          joined('director').whereExists(roles().where('actors.id', 2)),
+          joined('director').onBuild((query) => void query.where('pof_movies.id', '<', 9)),
+          joined('director').orderBy('director.name').select('pof_movies.id'),
+          joined('director').alias('m').where('m.id', '<', 5),
+        ];
+
+        for (const query of queries) {
+          const sql = await countOf(query);
+          expect(sql).to.not.contain('left ');
+          expect(sql).to.contain('select distinct');
+        }
+      });
+
+      it('should keep the joins that the query needs', async () => {
+        const queries = [
+          joined().where('director.name', 'p1'),
+          joined().where('actors.id', 2),
+          joined().where('actors_join.personId', 2),
+          joined().where('pof_movies.id', '<', BoundPerson.ref('id').from('director')),
+          joined().whereRaw('director.name = ?', ['p1']),
+          joined().whereRaw('coalesce(actors.name, ?) = ?', ['p1', 'p1']),
+          // Only the people have a name.
+          joined('director').where('name', 'p1'),
+          joined('director').onBuild((query) => void query.where('director.id', 2)),
+          joined('director').whereExists(
+            BoundMovie.query().alias('other').whereColumn('other.id', 'director.id'),
+          ),
+          joined('actors').whereExists(roles().where('actors.id', 2)),
+          joined('director', { aliases: { director: 'boss' } }).where('boss.id', 2),
+        ];
+
+        for (const query of queries) {
+          expect(await countOf(query)).to.contain('left ');
+        }
+      });
+
+      it('should keep the inner joins', async () => {
+        for (const graph of ['director', 'actors', '[director, actors]']) {
+          const query = joined(graph, { joinOperation: 'innerJoin' });
+          expect(await countOf(query)).to.contain('inner join');
+        }
+      });
+
+      it('should give the number of models of random queries', async () => {
+        const joinedFind = fc.record({
+          wheres: fc.array(where, { maxLength: 3 }),
+          graph: fc.constantFrom('director', 'actors', '[director, actors]'),
+          joinOperation: fc.constantFrom('leftJoin', 'innerJoin'),
+          related: fc.option(
+            fc.record({
+              method: fc.constantFrom('where', 'orWhere', 'whereNot'),
+              column: fc.constantFrom('id', 'name'),
+              value: fc.constantFrom(1, 2),
+            }),
+          ),
+        });
+
+        await fc.assert(
+          fc.asyncProperty(joinedFind, async ({ wheres, graph, joinOperation, related }) => {
+            const query = addWheres(joined(graph, { joinOperation }), wheres);
+
+            if (related !== null) {
+              const { method, column, value } = related;
+              const table = graph === 'actors' ? 'actors' : 'director';
+              query[method](`${table}.${column}`, column === 'name' ? `p${value}` : value);
+            }
+
+            const needsJoins = related !== null || joinOperation === 'innerJoin';
+            expect((await countOf(query)).includes(' join ')).to.equal(needsJoins);
+          }),
+          { seed: SEED, numRuns: RUNS },
+        );
+      });
+    });
+
     describe('the count of a query that selects subqueries', () => {
       const actorCount = () => subqueries.count();
-
-      // The statement of the count, whose number must be the one of the rows.
-      async function countOf(query) {
-        const statements = [];
-        const onQuery = ({ sql }) => statements.push(sql);
-        const rows = await query.clone();
-        knex.on('query', onQuery);
-
-        try {
-          expect(await query.resultSize()).to.equal(rows.length);
-        } finally {
-          knex.off('query', onQuery);
-        }
-
-        expect(statements).to.have.length(1);
-        return statements[0].replace(/["`]/g, '');
-      }
 
       it('should leave them out on MySQL, which would run them for every row', async () => {
         const isLeftOut = session.isMySql() && !session.isMariaDb();

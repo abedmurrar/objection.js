@@ -68,6 +68,7 @@ import { FindByIdsOperation } from './operations/FindByIdsOperation';
 import { OnBuildOperation } from './operations/OnBuildOperation';
 import { OnErrorOperation } from './operations/OnErrorOperation';
 import { SelectOperation } from './operations/select/SelectOperation';
+import { countedGraph } from './transformations/countedGraph';
 import { countedQuery } from './transformations/countedQuery';
 import { EagerOperation } from './operations/eager/EagerOperation';
 import { RangeOperation } from './operations/RangeOperation';
@@ -761,18 +762,20 @@ class QueryBuilder extends QueryBuilderBase {
         knexBuilder.as('temp');
       });
 
+    const toSql = (it: QueryBuilder): string => (buildKnexQuery(it) as any).toSQL().sql;
+    const counted = (it: QueryBuilder): QueryBuilder =>
+      joinEagerOp === null ? countedQuery(it) : countedGraph(it, toSql);
+
     const debug = this.internalOptions().debug;
     const countQuery =
       builder.modelClass().useSqlCache && !debug
         ? buildCachedKnexQuery(
             prebuiltCopy(builder),
-            (it) => buildCount((knexBuilder) => buildKnexQuery(countedQuery(it), knexBuilder)),
+            (it) => buildCount((knexBuilder) => buildKnexQuery(counted(it), knexBuilder)),
             knex as KnexLike,
             'resultSize()',
           )
-        : buildCount((knexBuilder) =>
-            buildKnexQuery(countedQuery(prebuiltCopy(builder)), knexBuilder),
-          );
+        : buildCount((knexBuilder) => buildKnexQuery(counted(prebuiltCopy(builder)), knexBuilder));
 
     if (debug) {
       countQuery.debug();
