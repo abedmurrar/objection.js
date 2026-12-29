@@ -46,6 +46,7 @@ const knex = require('knex')({
 - **Strict mode**, `STRICT_TRANS_TABLES` in `sql_mode`, is the default of both. Without it, a value too long for its column is cut, `'abcdef'` stored as `'abc'` with only warning 1265, and an invalid date becomes a zero date. Keep it on.
 - **`DECIMAL` is a string** with mysql2, so that `12.30` stays exact. mysql2's `decimalNumbers: true` reads numbers instead, which lose digits past 15 or so. For money, keep strings, or store whole cents in an integer column.
 - **Fractional seconds.** A `DATETIME` column without a precision has whole seconds. MySQL rounds the milliseconds of a `Date`, so 03:04:05.678 is stored as 03:04:06, and MariaDB cuts them, 03:04:05. Give the column a precision to keep them: `table.datetime('at', { precision: 3 })`.
+- **`FOUND_ROWS`.** MySQL and MariaDB count only the rows that an update changed, and mysql2 and the mariadb driver ask them for the rows it found. Keep it that way: with `flags: ['-FOUND_ROWS']` of mysql2 or `foundRows: false` of the mariadb driver, `patch()` returns 0 for a row that already has the values, and `patchAndFetchById()` returns `undefined`, as if the row didn't exist.
 - **`max_prepared_stmt_count`** limits the prepared statements of all connections of the server together, 16,382 by default. It matters with [usePreparedStatements](/recipes/sql-cache.md#prepared-statements).
 - **`whereLike()`** works with a utf8mb4 connection: see [whereLike() on MySQL and MariaDB](/fork/knex.md#wherelike-on-mysql-and-mariadb).
 

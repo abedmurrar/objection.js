@@ -864,11 +864,13 @@ const knex = Knex({
     user: 'app',
     database: 'app',
     // The mariadb driver returns BIGINT values and insert ids as BigInt by
-    // default, which JSON.stringify() can't handle.
+    // default, which JSON.stringify() can't handle, and which aren't an
+    // `integer` or a `number` to a jsonSchema.
     insertIdAsNumber: true,
     bigIntAsNumber: true,
     // Queries like `select t.*, t.a + 1 as a` return two columns with the same
-    // name, which the driver rejects by default.
+    // name, which the driver rejects by default. Some queries of objection do
+    // too, like a withGraphJoined() with a `select('movies.*')`.
     checkDuplicate: false,
   },
 });
