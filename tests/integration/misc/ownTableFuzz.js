@@ -17,7 +17,8 @@ const RUNS = Number(process.env.QUERY_FUZZ_RUNS || 40);
 
 const n = fc.integer({ min: 0, max: 4 });
 const id = fc.integer({ min: 1, max: 7 });
-const maybe = (arb) => fc.option(arb, { freq: 1 });
+// `freq: 2` gives `null` half of the time, and `freq: 1` would always give it.
+const maybe = (arb) => fc.option(arb, { freq: 2 });
 
 const dataArb = fc.record({
   people: fc.uniqueArray(fc.record({ id, parentId: fc.option(id, { freq: 4 }), n }), {

@@ -209,7 +209,7 @@ describe('random expressions of requests against allowGraph()', function () {
     fc.record({
       allowed: fc.constant(allowed),
       // Of a second `allowGraph()`, which adds to the first one.
-      alsoAllowed: fc.option(nodesArb, { freq: 1 }),
+      alsoAllowed: fc.option(nodesArb, { freq: 2 }),
       allowedFormat: formatArb,
       request: fc.oneof(
         {
