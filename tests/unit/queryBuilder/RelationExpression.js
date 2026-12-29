@@ -1210,6 +1210,12 @@ describe('RelationExpression', () => {
     testMerge('a.^6', 'a.^', 'a.^');
     // The same as `a.^`.
     testMerge('a.a', 'a.^', 'a.a.^');
+    // Different relations with the same name: the first one, without the other's children.
+    testMerge('a as x', 'b as x', 'a as x');
+    testMerge('a as x.c', 'b as x.d', 'a as x.c');
+    testMerge('a as x', 'b as x.*', 'a as x');
+    testMerge('a as x.^2', 'b as x.^3', 'a as x.^2');
+    testMerge('[a as x, c.d]', '[b as x.e, c.f]', '[a as x, c.[d, f]]');
     testMerge('a(f)', 'a(g)', 'a(f, g)');
     testMerge('a.b(f)', 'a.b(g)', 'a.b(f, g)');
     testMerge('a(f, f)', 'a(g)', 'a(f, g)');

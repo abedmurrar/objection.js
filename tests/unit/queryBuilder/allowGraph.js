@@ -151,6 +151,25 @@ describe('allowGraph() with expressions that have no children', () => {
     }
   });
 
+  it('should not allow the relations below another relation with the same name', async () => {
+    for (const [first, second, expr] of [
+      ['sequel as next', 'secret as next.secret', 'sequel as next.secret'],
+      ['sequel as next', 'secret as next.*', 'sequel as next.secret'],
+      ['sequel as next', 'secret as next.^', 'sequel as next.^2'],
+      ['sequel as next.sequel', 'secret as next.^3.secret', 'sequel as next.secret'],
+      ['sequel.sequel as next', 'sequel.secret as next.secret', 'sequel.sequel as next.secret'],
+    ]) {
+      for (const method of ['withGraphFetched', 'withGraphJoined']) {
+        const query = () => Movie.query().allowGraph(first).allowGraph(second)[method](expr);
+        expect((await expectRejected(query)).type).to.equal('UnallowedRelation');
+      }
+
+      // The first one is still allowed.
+      await Movie.query().allowGraph(first).allowGraph(second).withGraphFetched(first);
+      expect(queries.splice(0)).to.have.length(1);
+    }
+  });
+
   it('should reject the count of a query that joins them', async () => {
     for (const expr of NOT_ALLOWED) {
       const query = () => Movie.query().allowGraph('sequel').withGraphJoined(expr);

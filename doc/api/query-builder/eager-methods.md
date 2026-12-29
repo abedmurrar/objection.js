@@ -671,6 +671,8 @@ await Person.query()
 
 :::
 
+Give each relation an alias of its own. When two calls use the same alias for different relations, like `actors as people` and `director as people`, only the first one is allowed.
+
 Usage in `insertGraph` and `upsertGraph` works the same way. The following will not throw.
 
 ::: code-group
