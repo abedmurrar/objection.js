@@ -13,7 +13,23 @@ const { Model } = require('../../../');
 const RUNS = Number(process.env.TEXT_KEYS_FUZZ_RUNS || 40);
 const SEED = Number(process.env.TEXT_KEYS_FUZZ_SEED || 5151);
 
-const key = fc.constantFrom('a', 'A', 'á', 'a ', 'b', 'B', 'ss', 'ß', '1', '01', null);
+const key = fc.constantFrom(
+  'a',
+  'A',
+  'á',
+  'a ',
+  'b',
+  'B',
+  'ss',
+  'ß',
+  '1',
+  '01',
+  'null',
+  'NULL',
+  'a,b',
+  'A ,B',
+  null,
+);
 const rows = (props) =>
   fc
     .array(fc.record(props), { maxLength: 6 })
@@ -81,11 +97,21 @@ module.exports = (session) => {
 
     before(async () => {
       await dropTables();
-      const text = (table, name) =>
-        // The other databases compare text as it is, SQLite unless it is told to.
-        session.isSqlite()
-          ? table.specificType(name, 'varchar(10) collate nocase')
-          : table.string(name, 10);
+
+      // PostgreSQL and SQLite compare text as it is unless they are told not to.
+      if (session.isPostgres()) {
+        await knex.raw('create extension if not exists citext');
+      }
+
+      const text = (table, name) => {
+        if (session.isPostgres()) {
+          table.specificType(name, 'citext');
+        } else if (session.isSqlite()) {
+          table.specificType(name, 'varchar(10) collate nocase');
+        } else {
+          table.string(name, 10);
+        }
+      };
 
       await knex.schema.createTable(tables.people, (table) => {
         table.integer('id').primary();

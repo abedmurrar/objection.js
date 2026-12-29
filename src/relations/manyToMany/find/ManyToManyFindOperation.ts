@@ -1,10 +1,11 @@
-import { RelationFindOperation } from '../../RelationFindOperation';
+import { RelationFindOperation, columnsOf } from '../../RelationFindOperation';
 import { getTempColumn } from '../../../utils/tmpColumnUtils';
 import { propKey, valueKey } from '../../../model/modelValues';
 import { createModelsFromDatabaseRowsWithout } from '../../../model/modelDatabaseRows';
 import { HookBits } from '../../../queryBuilder/operations/QueryBuilderOperation';
 import type { QueryBuilderOperation } from '../../../queryBuilder/operations/QueryBuilderOperation';
 import type { RelationModel, RelationOperationOptions, RelationQueryBuilder } from '../../Relation';
+import type { KeyColumns } from '../../equalTexts';
 import type { ManyToManyRelation } from '../ManyToManyRelation';
 
 class ManyToManyFindOperation extends RelationFindOperation {
@@ -57,6 +58,14 @@ class ManyToManyFindOperation extends RelationFindOperation {
   getOwnerKey(related: RelationModel): string | number {
     return ownerKeyOf(related, this.ownerJoinColumnAlias);
   }
+
+  ownerKeyColumns(builder: RelationQueryBuilder): KeyColumns | null {
+    const { joinTable, joinTableOwnerProp } = this.relation;
+    return columnsOf(joinTableOwnerProp, builder.tableNameFor(joinTable));
+  }
+
+  // The owner keys aren't read from a property of the related models.
+  warnOnMissingRelatedProp(): void {}
 
   // Creates the found models from their rows here, without the join columns
   // that were selected only for their owner keys, which are read from the

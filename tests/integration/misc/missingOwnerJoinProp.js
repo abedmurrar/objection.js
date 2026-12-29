@@ -12,6 +12,20 @@ module.exports = (session) => {
 
     class Kind extends Model {
       static tableName = 'owner_join_kind';
+
+      static relationMappings = () => ({
+        meals: {
+          relation: Model.HasManyRelation,
+          modelClass: Meal,
+          join: { from: 'owner_join_kind.id', to: 'owner_join_meal.kindId' },
+        },
+        // The rows have `kindId`.
+        misspelledMeals: {
+          relation: Model.HasManyRelation,
+          modelClass: Meal,
+          join: { from: 'owner_join_kind.id', to: 'owner_join_meal.KindId' },
+        },
+      });
     }
 
     class Meal extends Model {
@@ -92,6 +106,31 @@ module.exports = (session) => {
       const meals = await Meal.query(knex).withGraphFetched('kind').orderBy('id');
 
       expect(meals.map((meal) => meal.kind && meal.kind.name)).to.eql(['lunch', null]);
+      expect(warnings).to.eql([]);
+    });
+
+    // The names of columns have no case in MySQL and SQLite.
+    if (!session.isPostgres()) {
+      it('should warn when the related rows have the join column in another case', async () => {
+        const kinds = await Kind.query(knex).withGraphFetched('[meals, misspelledMeals]');
+
+        expect(kinds[0].meals.map((meal) => meal.id)).to.eql([1]);
+        expect(kinds[0].misspelledMeals).to.eql([]);
+        expect(warnings).to.eql([
+          'Fetching relation "misspelledMeals" of Kind: the related rows have no ' +
+            '"owner_join_meal.KindId", so no owner gets them. Check that the relation mapping ' +
+            'names the column as the rows have it, also when knex converts the names, like ' +
+            'knexSnakeCaseMappers() does.',
+        ]);
+      });
+    }
+
+    it('should not warn when no rows are related', async () => {
+      const kinds = await Kind.query(knex)
+        .withGraphFetched('meals')
+        .modifyGraph('meals', (query) => query.where('name', 'cake'));
+
+      expect(kinds[0].meals).to.eql([]);
       expect(warnings).to.eql([]);
     });
   });

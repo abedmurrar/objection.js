@@ -16,7 +16,9 @@ Relationships are a very basic concept in relational databases and if you aren't
 
 While relations are usually created between the primary key of one table and a foreign key reference of another table, objection has no such limitations. You can create relationship using any two columns (or any sets of columns). You can even create relation using values nested deep inside json columns.
 
-Objection checks that the tables in `join` belong to the two models, but not that their columns exist. When the owner models of a fetch don't have the join property, because the mapping misspells the column or the models were fetched without it, nothing is fetched for them, and a warning is logged once.
+Objection checks that the tables in `join` belong to the two models, but not that their columns exist. When the owner models of a fetch don't have the join property, because the mapping misspells the column or the models were fetched without it, nothing is fetched for them, and a warning is logged once. The same goes for related rows that don't have theirs, like rows with `ownerId` when the mapping says `pets.owner_id`.
+
+Keys that are text can be written differently and still be equal to the database. The default collations of MySQL and MariaDB ignore the case and accents, so a movie with the `countryCode` `us` has the country `US`, also with a foreign key. Every way to load a relation follows the database here. `withGraphFetched()` asks it with one more query when it finds two such keys.
 
 If you've used other ORMs you may notice that objection's [relationMappings](/api/model/static-properties.html#static-relationmappings) are pretty verbose. There are couple of reasons for that:
 
