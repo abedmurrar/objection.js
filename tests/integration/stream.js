@@ -1,3 +1,4 @@
+const { setTimeout: sleep } = require('node:timers/promises');
 const expect = require('expect.js');
 const Knex = require('knex');
 const { Model, DBError, transaction } = require('../..');
@@ -239,6 +240,26 @@ module.exports = (session) => {
         await expectFree();
       });
     });
+
+    for (const end of ['commit', 'rollback']) {
+      it(`should reject in a transaction after its ${end}`, async () => {
+        const trx = await transaction.start(Model1.knex());
+        await trx[end]();
+
+        const rows = Model1.query(trx).stream();
+        const error = await Promise.race([
+          rows.next().then(
+            () => 'resolves',
+            (err) => err,
+          ),
+          sleep(2000, 'hangs'),
+        ]);
+
+        expect(error).to.be.an(Error);
+        expect(error.message).to.contain('Transaction query already complete');
+        expect(await rows.next()).to.eql({ value: undefined, done: true });
+      });
+    }
 
     it('should stream in a transaction', async () => {
       await transaction(Model1.knex(), async (trx) => {

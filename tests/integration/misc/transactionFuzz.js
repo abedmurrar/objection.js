@@ -445,7 +445,14 @@ module.exports = (session) => {
             };
 
             transactions += cases.length;
-            const logs = await within(60000, Promise.all(cases.map(runCase)));
+            const results = await within(60000, Promise.allSettled(cases.map(runCase)));
+            const failed = results.find((it) => it.status === 'rejected');
+
+            if (failed) {
+              throw failed.reason;
+            }
+
+            const logs = results.map((it) => it.value);
             await expectFreeConnections();
             await expectRows(logs);
           },

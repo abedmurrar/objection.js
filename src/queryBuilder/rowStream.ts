@@ -206,6 +206,19 @@ class RowStream {
       const holds = !client.transacting || holdConnection(connection, this);
       const result = client.stream(connection, sql, rows, options) as PromiseLike<unknown>;
 
+      // knex takes it that the driver has told the stream of every error. But it refuses
+      // the queries of a transaction that is over by itself, and the loop would wait for
+      // a row forever.
+      let hasError = false;
+      rows.once('error', () => {
+        hasError = true;
+      });
+      result.then(undefined, (err) => {
+        if (!hasError) {
+          rows.destroy(err);
+        }
+      });
+
       return holds ? result : warnIfStuck(connection, result);
     };
 
