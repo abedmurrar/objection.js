@@ -10,6 +10,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - An update on MySQL or SQLite whose value is a subquery like `Model.query().from(Job.query().as('jobs')).sum('jobs.months')`, on the `Model` class itself, threw "Model Model must have a static property tableName" since 5.21.0. Such a subquery in the conditions of a write on MySQL threw it too, also in objection 3
 - An update on MySQL or SQLite whose value reads the updated table in a subquery in `from()`, on another model, could read rows that the update had changed already. It reads the rows first, as it does when the subquery is of the updated model
 - Types: `withGraphFetched()`, `withGraphJoined()` and `modify()` on an `AnyQueryBuilder<M>` returned a union of query builders, so the next `modifyGraph()`, `runAfter()` or `orderBy()` couldn't be called (TS2349). They return one query builder. The same goes for `modify()` with a modifier that returns the query builder or `undefined`, or query builders that load different relations: these are optional in the result
+- `upsertGraph()` with existing rows that relate each other, like `[{ id: 1, parent: { id: 3 } }, { id: 3, parent: { id: 1 } }]` with `relate: true`, rejected with "the object graph contains cyclic references" since 4.16.2. It writes both foreign keys
 
 ## 5.22.0 (2026-12-29)
 

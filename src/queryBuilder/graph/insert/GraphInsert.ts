@@ -82,7 +82,8 @@ class GraphInsert extends GraphOperation {
           edge.type !== ModelGraphEdge.Type.Relation ||
           !edge.relation.isObjectionBelongsToOneRelation ||
           !edge.isOwnerNode(place) ||
-          this.currentGraph.nodeForNode(edge.relatedNode)
+          this.currentGraph.nodeForNode(edge.relatedNode) ||
+          relatesById(edge)
         ) {
           continue;
         }
@@ -522,6 +523,19 @@ function dependentNodeOf(edge: GraphEdge, node: GraphNode): GraphNode | null {
   } else {
     return edge.isOwnerNode(node) ? edge.relatedNode : null;
   }
+}
+
+// Whether `edge` writes the id of an existing row that the graph relates by it. Two
+// rows that relate each other would wait for each other's id otherwise.
+function relatesById({ relation, relatedNode }: GraphEdge): boolean {
+  const idProps = relatedNode.modelClass.getIdPropertyArray();
+
+  return (
+    relatedNode.action === 'relate' &&
+    !relatedNode.isReference &&
+    relatedNode.obj.$hasId() &&
+    relation.relatedProp.props.every((prop: string) => idProps.includes(prop))
+  );
 }
 
 export { GraphInsert, findLateInserts };

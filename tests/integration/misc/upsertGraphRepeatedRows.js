@@ -97,6 +97,42 @@ module.exports = (session) => {
       });
     }
 
+    // Each of them is a root, and the parent of another one.
+    for (const [name, parents] of [
+      ['two rows', { 1: 3, 3: 1 }],
+      ['three rows', { 1: 2, 2: 3, 3: 1 }],
+      ['a row and itself', { 1: 1, 3: 1 }],
+    ]) {
+      for (const noUpdate of [false, true]) {
+        it(`should relate ${name} to each other${noUpdate ? ' with noUpdate' : ''}`, async () => {
+          const people = Object.entries(parents).map(([id, parentId]) => ({
+            id: Number(id),
+            name: `new ${id}`,
+            parent: { id: parentId },
+          }));
+
+          await Person.query(knex).upsertGraph(people, { relate: true, unrelate: true, noUpdate });
+
+          expect(await knex('repeated_rows_person').orderBy('id')).to.eql(
+            [
+              { id: 1, name: 'p1', parentId: 99 },
+              { id: 2, name: 'p2', parentId: null },
+              { id: 3, name: 'p3', parentId: 99 },
+              { id: 99, name: 'root', parentId: null },
+            ].map((row) =>
+              row.id in parents
+                ? {
+                    id: row.id,
+                    name: noUpdate ? row.name : `new ${row.id}`,
+                    parentId: parents[row.id],
+                  }
+                : row,
+            ),
+          );
+        });
+      }
+    }
+
     it('should leave a relation alone that no place of the row gives', async () => {
       await Person.query(knex).upsertGraph([
         { id: 99, name: 'a' },
