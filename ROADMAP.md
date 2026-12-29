@@ -232,7 +232,7 @@ Tests 35 run tests 16, 17, 22 and 27 also on tables whose keys have two columns 
 
 Tests 36, in `namedFiltersFuzz.js`, write random graphs whose ids are of the rows of both tenants, with random options and markers. With a tenant filter, no graph changed a row of the other tenant. With a filter that only applies to writes, they found fix 85.
 
-Tests 37, random writes that read their own table, is in `tests/integration/misc/ownTableFuzz.js`. A find with the same conditions reads the rows and the values right before each `patch()`, `patchMany()` and `delete()`, which must change these rows to these values, also with joins, limits, aliases and through relations, and with values of a joined row. They found fixes 87 to 89.
+Tests 37, random writes that read their own table, is in `tests/integration/misc/ownTableFuzz.js`. A find with the same conditions reads the rows and the values right before each `patch()`, `patchMany()` and `delete()`, which must change these rows to these values, also with joins, limits, aliases and through relations, and with values of a joined row. They found fixes 87 to 89. Since 5.22.0, their conditions read another table too, and their owners can be a query.
 
 Tests 38, random updates that fetch the row, is `tests/integration/misc/updateAndFetchFuzz.js`: `patchAndFetch()`, `updateAndFetch()` and the `ById` methods of a class, an instance and a relation, compared with the row in the table. It covers fixes 91 and 92.
 
