@@ -1,6 +1,7 @@
 import type { Readable, Transform } from 'node:stream';
 import type { KnexLike } from './QueryBuilderOperationSupport';
 import { canCancel, type CancellingClient, type KnexQueryLike } from './abortSignal';
+import { freeConnection, holdConnection, warnIfStuck, type StreamLoop } from './heldConnections';
 
 // How many milliseconds the server gets to finish a query whose stream ended
 // early, before the query is cancelled. A short result has arrived by then, and
@@ -50,6 +51,7 @@ class RowStream {
   // back by whoever took it.
   declare readonly isConnectionGiven: boolean;
   declare connection: object | null;
+  declare loop: StreamLoop | null;
 
   // The stream of the driver, which knex pipes to `rows`. SQLite has none: knex
   // writes its rows to `rows`.
@@ -79,6 +81,7 @@ class RowStream {
     this.signal = signal;
     this.isConnectionGiven = query._connection !== undefined;
     this.connection = null;
+    this.loop = null;
     this.source = null;
     this.readsSource = false;
     this.queryContext = query.queryContext();
@@ -199,14 +202,19 @@ class RowStream {
         }
       });
 
-      return client.stream(connection, sql, rows, options);
+      // Before the stream is sent, whose answer comes with its end.
+      const holds = !client.transacting || holdConnection(connection, this);
+      const result = client.stream(connection, sql, rows, options) as PromiseLike<unknown>;
+
+      return holds ? result : warnIfStuck(connection, result);
     };
 
     streaming.releaseConnection = (connection) => {
       if (this.releasing === null) {
-        this.releasing = this.end().then(() =>
-          this.isConnectionGiven ? undefined : client.releaseConnection(connection),
-        );
+        this.releasing = this.end().then(() => {
+          freeConnection(connection, this);
+          return this.isConnectionGiven ? undefined : client.releaseConnection(connection);
+        });
       }
 
       return this.releasing;

@@ -125,3 +125,11 @@ await Movie.transaction(async (trx) => {
 ```
 
 Read the rows first and write them after the loop, or run the writes outside the transaction of the stream.
+
+With few rows, all of them have arrived before the first write, and the loop works. So the code can pass its tests, and hang with the rows of production. Since 5.22.0, objection warns when a query has waited for a stream for 5 seconds and the loop has taken no row meanwhile:
+
+```
+(node:4242) [OBJECTION_QUERY_BEHIND_STREAM] ObjectionWarning: A query waits for the end of the stream() of Movie in the same transaction, and the loop over the stream has taken no row for 5 seconds. ...
+```
+
+It comes once for each model class, on MySQL, MariaDB and PostgreSQL. `node --disable-warning=OBJECTION_QUERY_BEHIND_STREAM` turns it off.
