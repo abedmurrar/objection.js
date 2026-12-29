@@ -19,6 +19,15 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - Loading a relation logs a warning, once, when the related rows don't have the column of the relation mapping under that name, like `ownerId` instead of `owner_id` with [knexSnakeCaseMappers()](/api/objection/#knexsnakecasemappers). Every model got an empty relation, without a word
 - [knexSnakeCaseMappers({ upperCase: true })](/api/objection/#knexsnakecasemappers) with `onConflict().merge()` on MySQL, and with [fn.excluded()](/api/objection/#fn) on PostgreSQL, no longer looks for the inserted row under the name `EXCLUDED`, which gave an error
 - MySQL and MariaDB: a batch insert into a table with a composite id returns the generated part of the ids with [knexSnakeCaseMappers()](/api/objection/#knexsnakecasemappers) too, when the name of the table is converted, like `movieActors`. objection looked for the table by its unconverted name. `insertGraph()` and `upsertGraph()` put such rows in one insert again, instead of one insert per row
+- A foreign key error of MySQL or MariaDB in the `sql_mode` `ANSI` is a `ForeignKeyViolationError` with its `table` and `constraint`, so `static constraintFields` finds it too. It was a `ConstraintViolationError` without them
+
+### Docs
+
+- The recipe for [advisory locks on MySQL](/recipes/locking-and-concurrent-updates.md#mysql-and-mariadb) works with mysql2's `bigNumberStrings: true`, which returns `'1'` for the lock. It threw then, and kept the lock
+
+### Internal
+
+- The tests on MySQL and MariaDB run in the `sql_mode` of the server, like the strict mode, and not without it
 
 ## 5.22.0 (2026-12-29)
 
