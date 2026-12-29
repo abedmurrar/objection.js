@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.22.0 (2026-12-29)
+
 ### Security
 
 - Two [allowGraph()](/api/query-builder/eager-methods.md#allowgraph) calls that give two relations the same alias don't mix what they allow. `allowGraph('actors as people').allowGraph('director as people.agency')` also allowed `actors as people.agency`, the agencies of the actors. Now the first of the two relations is allowed with what its own call allows below it, and a request for the second one is still rejected: give each relation an alias of its own.
