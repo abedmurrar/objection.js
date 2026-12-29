@@ -19,6 +19,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - PostgreSQL: a transaction with `attempts` runs again after every deadlock and serialization failure. It didn't when its callback had caught the error, or when the error of another query came first: PostgreSQL fails the queries after the deadlock with "current transaction is aborted" (`25P02`), and one next to a nested transaction rejected before the nested transaction did
 - PostgreSQL: the "current transaction is aborted" errors in a transaction that objection starts have the error of the query that failed first as the `cause` of their `nativeError`. The error of a commit that saved nothing has the code `25P02`
 
+### Performance
+
+- The [SQL cache](/recipes/sql-cache.md) takes columns given with `ref()`, like `Person.ref('name')`, in `where()`, `whereIn()`, `whereNull()`, `whereBetween()`, their variants, `orderBy()` and `groupBy()`. It only took them in `select()`, and a query with one anywhere else was built each time. On MySQL 8.4, a `where()` and an `orderBy()` with refs take 14% less time with the cache on, and a `whereIn()` 13% less
+
 ### Docs
 
 - A query of the outer transaction that runs while a nested one does is undone too when the nested one rolls back, although its promise resolved: see [Going on after a query that failed](/guide/transactions.md#going-on-after-a-query-that-failed)

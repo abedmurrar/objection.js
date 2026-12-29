@@ -128,6 +128,8 @@ Optimization 16, the comparison with the other ORMs in the benchmark workflow, s
 
 Optimizations 21 to 23 are done (#443, #444, #445): the common where clauses in the SQL cache, `page()` without a count when the page tells the total, and the count of `resultSize()` in the cache.
 
+Optimization 27, `ref()` columns in the where, order and group clauses of the SQL cache, is done. A query with one was built each time, so an app that writes its columns as `Person.ref('name')` got little from the cache.
+
 Optimization 26, `cursorPage()` by an `ENUM` or `SET` column on MySQL and MariaDB, is done: 1.1 instead of 57 ms for the page after row 90,000 of 100,000 on MySQL 8.4. A page where the value changes still takes 27 to 32 ms at row 50,000: a list of the later values would be a range of the index, but the page doesn't know them.
 
 Optimization 25, `count()`, `max()` and the other aggregates of a column and `groupBy()` in the SQL cache, is done: 266 instead of 277 µs for a `count()` on MySQL 8.4, and 216 instead of 237 µs for a `max()` for each group.
