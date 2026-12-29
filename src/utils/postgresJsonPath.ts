@@ -69,18 +69,6 @@ function toPgJsonPathLiteral(access: readonly FieldExpressionAccess[]): string {
 }
 
 /**
- * Quotes a (possibly table qualified) column name like `Table.column` as
- * `"Table"."column"` for postgres.
- */
-function toPgQuotedColumn(columnName: string): string {
-  return columnName
-    .split('.')
-    .map((part) => `"${part.replace(/"/g, '""')}"`)
-    .join('.')
-    .replace(/\?/g, '\\?');
-}
-
-/**
  * Returns the flavor of JSON SQL to generate for field expressions: `'postgres'`
  * or `'mysql'`. Other databases throw, since postgres SQL is invalid at best and
  * dangerous at worst there (on MySQL `#` starts a comment). `knex` can be null,
@@ -102,4 +90,4 @@ function getJsonDialect(knex: unknown, expression: string): 'postgres' | 'mysql'
   }
 }
 
-export { toPgTextArray, toPgStringLiteral, toPgJsonPathLiteral, toPgQuotedColumn, getJsonDialect };
+export { toPgTextArray, toPgStringLiteral, toPgJsonPathLiteral, getJsonDialect };

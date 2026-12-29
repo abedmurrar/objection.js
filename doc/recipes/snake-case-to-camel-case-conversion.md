@@ -172,3 +172,5 @@ await Person.query().patch({ 'contactInfo:phoneNumber': '555-0101' }).where('per
 ```
 
 This is the default since 5.0. In 4.x it needed `preserveJsonKeys: true`, and without it the JSON keys were converted too, so the patch wrote the key `phone_number`. `snakeCaseMappers({ preserveJsonKeys: false })` keeps that behaviour.
+
+`knexSnakeCaseMappers` never converts JSON keys either. `ref('contactInfo:phoneNumber')`, `patch({ 'contactInfo:phoneNumber': '555-0101' })` and `whereJsonHasAny('contactInfo', 'phoneNumber')` all use the key `phoneNumber` of the `contact_info` column.
