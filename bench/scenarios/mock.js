@@ -199,6 +199,19 @@ module.exports = {
         .whereNull('email');
   },
 
+  'sql cache: find with ref() columns': async (objection) => {
+    const { Person } = defineModels(objection);
+    Person.useSqlCache = true;
+    bind(objection, { Person }, { personCount: 1, compiles: true });
+
+    return () =>
+      Person.query()
+        .select(Person.ref('id'), Person.ref('firstName'))
+        .where(Person.ref('lastName'), 'Aniston')
+        .whereIn(Person.ref('age'), [40, 41, 42])
+        .orderBy(Person.ref('id'), 'desc');
+  },
+
   'sql cache: max() and count() with groupBy()': async (objection) => {
     const { Person } = defineModels(objection);
     Person.useSqlCache = true;

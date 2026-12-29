@@ -44,6 +44,11 @@ const perYear = await CachedMovie.query()
   .count('id as movieCount')
   .groupBy('releaseYear');
 
+// Cached too: columns given with ref(), since 5.22.0.
+const newest = await CachedMovie.query()
+  .where(CachedMovie.ref('releaseYear'), '>=', 2020)
+  .orderBy(CachedMovie.ref('releaseYear'), 'desc');
+
 // Cached too: a joined relation, also with a where of its columns.
 const byDirector = await CachedMovie.query()
   .withGraphJoined('director')
