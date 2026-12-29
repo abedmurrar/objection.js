@@ -17,6 +17,7 @@ const lowerCase = (value) => JSON.parse(JSON.stringify(value).toLowerCase());
 
 const idArb = fc.integer({ min: 1, max: 3 }).map(uuid);
 // The row 4 doesn't exist.
+const NEW_ID = uuid(4);
 const graphIdArb = fc.integer({ min: 1, max: 4 }).map(uuid);
 const foreignKeyArb = fc.option(idArb, { nil: null });
 const nameArb = fc.constantFrom('new', 'newer');
@@ -317,7 +318,8 @@ module.exports = (session) => {
     before(createTables);
     after(dropTables);
 
-    // One spelling per id, or one per place.
+    // One spelling per id, or one per place. A new id has one spelling: the
+    // database rejects a graph that inserts it in two, with a unique violation.
     for (const perPlace of [false, true]) {
       it(`upsertGraph() does what it does with the stored ids, ${
         perPlace ? 'a spelling per place' : 'a spelling per id'
@@ -331,7 +333,7 @@ module.exports = (session) => {
             async (state, graph, options, spellings) => {
               let place = 0;
               const respelled = respell(graph, (id) => {
-                const index = perPlace ? place++ : Number(id[7]);
+                const index = perPlace && id !== NEW_ID ? place++ : Number(id[7]);
                 return spellings[index % spellings.length];
               });
 
