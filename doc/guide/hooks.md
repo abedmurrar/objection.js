@@ -159,7 +159,7 @@ class Person extends Model {
 }
 ```
 
-The beauty of `asFindQuery` and the static hooks is that they work in all cases, no matter how complex your query is. The conditions that you add to it only narrow its rows, also when the query has an `orWhere()`.
+The beauty of `asFindQuery` and the static hooks is that they work in all cases, no matter how complex your query is. The conditions that you add to it only narrow its rows, also when the query has an `orWhere()`. If the query has a `limit()`, the limit counts the rows that meet your conditions too: in a hook of `Person.query().delete().orderBy('id').limit(10)`, `asFindQuery().whereNull('deletedAt')` finds the first 10 people that aren't deleted yet.
 
 ::: warning
 Warning!
