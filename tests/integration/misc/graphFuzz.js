@@ -5,7 +5,8 @@ const { Model, ValidationError } = require('../../../');
 // Random graphs for insertGraph() and upsertGraph(), checked against the
 // database. The models have a composite primary key, a nullable self
 // reference, a has-many relation with a nullable composite foreign key and a
-// many-to-many relation with an extra column.
+// many-to-many relation with an extra column. Half of the upserts have
+// `noUpdate`, which still writes the foreign keys of the rows.
 //
 // The same graphs also run through two variants of the models, each on tables
 // of its own:
@@ -77,9 +78,14 @@ module.exports = (session) => {
         fc.assert(
           fc.asyncProperty(
             ownersArbitrary().chain((owners) =>
-              fc.tuple(fc.constant(owners), editsArbitrary(owners)),
+              fc.tuple(
+                fc.constant(owners),
+                editsArbitrary(owners),
+                mentorEditsArbitrary(owners),
+                fc.boolean(),
+              ),
             ),
-            async ([owners, edits]) => {
+            async ([owners, edits, mentors, noUpdate]) => {
               await reset(knex, t);
               await Owner.query(knex).insertGraph(toGraph(owners), {
                 allowRefs: true,
@@ -88,17 +94,26 @@ module.exports = (session) => {
               const before = await fetchState(knex, Owner);
 
               const pets = await knex(t.pet).select('id', 'name', 'ownerTenant', 'ownerId');
-              const graph = edits.map((edit) => toUpsert(edit, owners, pets));
+              const graph = edits.map((edit) => ({
+                ...toUpsert(edit, owners, pets),
+                ...toMentorUpsert(mentors[edit.index], owners),
+              }));
 
               await Owner.query(knex).upsertGraph(graph, {
-                relate: ['tags'],
-                unrelate: ['tags'],
+                relate: ['tags', 'mentor'],
+                unrelate: ['tags', 'mentor'],
+                noUpdate,
                 updateBatchSize,
               });
 
               const expected = before.map((owner) => {
                 const edit = edits.find((it) => it.index === indexOf(owners, owner));
-                return edit ? applyEdit(owner, edit) : owner;
+                return edit
+                  ? {
+                      ...applyEdit(owner, edit, { noUpdate }),
+                      mentor: editedMentor(owner, mentors[edit.index], owners),
+                    }
+                  : owner;
               });
 
               chai.expect(await fetchState(knex, Owner)).to.eql(expected);
@@ -1026,13 +1041,43 @@ function keptPets(edit, owners, pets) {
   }));
 }
 
-function applyEdit(owner, edit) {
+// With `noUpdate`, the rows that the owner already has keep their values.
+function applyEdit(owner, edit, { noUpdate = false } = {}) {
+  const keptPetNames = edit.keepPets.map((name) => (noUpdate ? name : petName(edit, name)));
+  const tags = edit.tags.map(
+    (tag) => (noUpdate && owner.tags.find((it) => it.id === tag.id)) || tag,
+  );
+
   return {
     ...owner,
-    name: edit.name,
-    pets: [...edit.keepPets.map((name) => petName(edit, name)), ...newPetNames(edit)].sort(),
-    tags: [...edit.tags].sort((a, b) => a.id - b.id),
+    name: noUpdate ? owner.name : edit.name,
+    pets: [...keptPetNames, ...newPetNames(edit)].sort(),
+    tags: tags.sort((a, b) => a.id - b.id),
   };
+}
+
+// What the upsert does to the mentor of each owner, if it edits the owner:
+// `undefined` leaves the mentor out of the graph, `null` unrelates it, and the
+// index of another owner relates that one.
+function mentorEditsArbitrary(owners) {
+  const indexes = [...owners.keys()];
+
+  return fc.tuple(
+    ...indexes.map((index) =>
+      fc.constantFrom(undefined, null, ...indexes.filter((it) => it !== index)),
+    ),
+  );
+}
+
+function toMentorUpsert(mentor, owners) {
+  if (mentor === undefined) return {};
+  if (mentor === null) return { mentor: null };
+  return { mentor: { tenant: owners[mentor].tenant, id: owners[mentor].id } };
+}
+
+function editedMentor(owner, mentor, owners) {
+  if (mentor === undefined) return owner.mentor;
+  return mentor === null ? null : [owners[mentor].tenant, owners[mentor].id];
 }
 
 // The markers variant.
