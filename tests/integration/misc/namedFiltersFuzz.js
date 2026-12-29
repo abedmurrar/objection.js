@@ -123,6 +123,11 @@ const graphArb = (table, depth) =>
       ),
     );
 
+// Two conditions joined with `or`, which most of the rows meet.
+const eitherArb = fc
+  .tuple(conditionArb(null, 0), conditionArb(null, 0))
+  .map((conditions) => conditions.map((condition, i) => ({ isOr: i === 1, condition })));
+
 // The owners of a `relatedQuery()`: ids, of rows of both tenants, or a query.
 const ownersArb = (table) =>
   fc.oneof(
@@ -877,25 +882,35 @@ module.exports = (session) => {
           const models = createModels(false, { beforeUpdate: find, beforeDelete: find });
 
           await fc.assert(
-            fc.asyncProperty(dataArb, queryArb([kind]), fc.boolean(), async (data, query, all) => {
-              const it = all ? { ...query, limit: null } : query;
-              const { error, tables } = await run(models, it, data, data, filters);
-              expect(error).to.equal(undefined);
+            fc.asyncProperty(
+              dataArb,
+              queryArb([kind]),
+              fc.option(eitherArb, { freq: 2 }),
+              fc.boolean(),
+              async (data, query, either, all) => {
+                const it = {
+                  ...query,
+                  ...(either && { where: either, relatedWhere: either }),
+                  ...(all && { limit: null }),
+                };
+                const { error, tables } = await run(models, it, data, data, filters);
+                expect(error).to.equal(undefined);
 
-              const table = WRITES_OF_ROOT.includes(kind)
-                ? it.table
-                : RELATIONS[it.table][it.relation].to;
-              const after = new Map(tables[table].map((row) => [row.id, row]));
-              const changed = data[table].filter((row) => after.get(row.id)?.n !== row.n);
-              const ids = (rows) => rows.map((row) => row.id).sort();
+                const table = WRITES_OF_ROOT.includes(kind)
+                  ? it.table
+                  : RELATIONS[it.table][it.relation].to;
+                const after = new Map(tables[table].map((row) => [row.id, row]));
+                const changed = data[table].filter((row) => after.get(row.id)?.n !== row.n);
+                const ids = (rows) => rows.map((row) => row.id).sort();
 
-              expect(found).to.eql(ids(changed));
+                expect(found).to.eql(ids(changed));
 
-              // With a limit, the condition makes room for other rows.
-              if (it.limit === null) {
-                expect(foundWithN).to.eql(ids(changed.filter((row) => row.n >= 2)));
-              }
-            }),
+                // With a limit, the condition makes room for other rows.
+                if (it.limit === null) {
+                  expect(foundWithN).to.eql(ids(changed.filter((row) => row.n >= 2)));
+                }
+              },
+            ),
             { numRuns: RUNS, seed: SEED, endOnFailure: false },
           );
         });
