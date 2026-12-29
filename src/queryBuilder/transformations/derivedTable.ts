@@ -5,6 +5,9 @@ import type { QueryBuilder } from '../QueryBuilder';
 // The alias of the derived table of `limitedInSubquery()`.
 const LIMITED_IDS_ALIAS = 'objection_limited_ids';
 
+// The alias of the derived table of `sameTableSubquery()`.
+const SAME_TABLE_ALIAS = 'mysql_subquery_fix';
+
 const RangeSelector = /^(limit|offset)$/;
 
 // `select * from (subquery) as alias`. The outer query is a knex one: a query of
@@ -32,4 +35,4 @@ function limitedInSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexB
     : null;
 }
 
-export { derivedTable, limitedInSubquery, LIMITED_IDS_ALIAS };
+export { derivedTable, limitedInSubquery, LIMITED_IDS_ALIAS, SAME_TABLE_ALIAS };

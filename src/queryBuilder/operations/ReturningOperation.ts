@@ -117,4 +117,4 @@ function supportsReturning(compiler: KnexCompiler): boolean {
   return _supportsReturning !== undefined && _supportsReturning.call(compiler, 'update');
 }
 
-export { ReturningOperation };
+export { ReturningOperation, readsTable };

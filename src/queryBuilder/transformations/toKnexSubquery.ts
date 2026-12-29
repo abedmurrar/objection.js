@@ -4,7 +4,7 @@ import type { ObjectionToKnexConvertingOperation } from '../operations/Objection
 import type { QueryBuilderOperation } from '../operations/QueryBuilderOperation';
 import { JoinRelatedOperation } from '../operations/JoinRelatedOperation';
 import { RelationExpression } from '../RelationExpression';
-import { derivedTable, LIMITED_IDS_ALIAS } from './derivedTable';
+import { derivedTable, LIMITED_IDS_ALIAS, SAME_TABLE_ALIAS } from './derivedTable';
 import { isFunction, isObject, isPlainObject, isString } from '../../utils/objectUtils';
 import { hasQueryBuilderMarker } from '../../utils/markers';
 import { isModelClass } from '../../utils/resolveModel';
@@ -28,7 +28,7 @@ function toKnexBinding(subquery: QueryBuilder, builder: QueryBuilder): KnexBuild
 }
 
 function sameTableSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexBuilder {
-  const table = derivedTable(subquery, 'mysql_subquery_fix', builder);
+  const table = derivedTable(subquery, SAME_TABLE_ALIAS, builder);
 
   // The name of a subquery that the write joins, which its conditions use.
   subquery.forEachOperation('as', (op) => {
@@ -54,8 +54,9 @@ function sameTableSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexB
 // loop below walks past.
 function readsTableOfWrite(query: QueryBuilder, builder: QueryBuilder): boolean {
   const knex = builder.unsafeKnex();
+  const isRejected = rejectsSameTableSubqueries(knex);
 
-  if (!rejectsSameTableSubqueries(knex)) {
+  if (!isRejected && !isMariaDbBefore(knex, 11, 1)) {
     return false;
   }
 
@@ -74,17 +75,22 @@ function readsTableOfWrite(query: QueryBuilder, builder: QueryBuilder): boolean 
 
   // MySQL doesn't allow them in the subquery that picks the rows of a write
   // with a limit either, though that one is a derived table.
-  if (parentQuery && picksLimitedRows(parentQuery)) {
+  if (isRejected && parentQuery && picksLimitedRows(parentQuery)) {
     while (parentQuery && !parentQuery.isUpdate() && !parentQuery.isDelete()) {
       parentQuery = parentQuery.parentQuery() as QueryBuilder | null;
     }
   }
 
   // Only updates and deletes have the restriction, for subqueries that read or
-  // join their table.
+  // join their table. MariaDB before 11.1 has it for a delete of several tables, see
+  // `writeAsJoin()`. There only the subquery of a many-to-many delete goes into a
+  // derived table: it's known to use no column of the deleted row.
   return (
     parentQuery !== null &&
-    (parentQuery.isUpdate() || parentQuery.isDelete()) &&
+    (isRejected
+      ? parentQuery.isUpdate() || parentQuery.isDelete()
+      : parentQuery.isDelete() &&
+        parentQuery.has((op: QueryBuilderOperation) => op.hasConditionsInSubquery)) &&
     (parentQuery.tableName() === query.tableName() ||
       hasJoinsToTable(query, parentQuery.tableName()))
   );
@@ -128,10 +134,13 @@ function rejectsSameTableSubqueries(knex: unknown): boolean {
     return true;
   }
 
-  const version = getMariaDbVersion(knex);
+  return isMariaDbBefore(knex, 10, 3);
+}
 
-  // A MariaDB without a known version is assumed to be a current one.
-  return version !== null && (version[0] < 10 || (version[0] === 10 && version[1] < 3));
+// A MariaDB without a known version is assumed to be a current one.
+function isMariaDbBefore(knex: unknown, major: number, minor: number): boolean {
+  const version = getMariaDbVersion(knex);
+  return version !== null && (version[0] < major || (version[0] === major && version[1] < minor));
 }
 
 type WhereCallback = (this: QueryBuilder, builder: QueryBuilder) => void;
@@ -283,6 +292,7 @@ function joinRelatedReadsTable(
 export {
   conditionsReadTable,
   hasJoinsToTable,
+  isMariaDbBefore,
   rejectsSameTableSubqueries,
   toKnexBinding,
   toKnexSubquery,
