@@ -1175,6 +1175,16 @@ The cursor is the values of the sort columns of the last row of the page and a s
 
 Only plain column names can be sort columns, with `'asc'` or `'desc'`, also as an array like `orderBy([{ column: 'releaseYear', order: 'desc' }, 'title'])`. The sort columns must be columns of the query's table, and selected: their values are read from the models, which don't have the columns of joined tables. A sort column can be `null`: those rows come where the database sorts them, or where the [nulls](/api/query-builder/find-methods.html#orderby) of `orderBy('rating', 'desc', 'last')` puts them. A timestamp is compared with the precision of the column, also with microseconds, which a JavaScript `Date` doesn't have: the query selects the sort columns once more as text for the cursor, and those columns aren't part of the models. On MySQL and MariaDB, the cursor has the number that an `ENUM`, `SET` or `FLOAT` column is sorted by, such as the position of the `ENUM` value: the first time that a query sorts a table by some columns, `cursorPage()` reads their types with one more query, `select ... limit 0`, and remembers them. `cursorPage()` sets the limit itself, so it can't be combined with `limit()`, `offset()`, `page()`, `range()` or `first()`. It can't be used with `withGraphJoined()`, whose rows aren't one per model; [withGraphFetched()](/api/query-builder/eager-methods.html#withgraphfetched) works, and loads the relations of the page only.
 
+A query with a `union()`, `unionAll()`, `intersect()` or `except()` can't be paged itself. Put the union in the `from()` of the query, with the name of the table as its alias:
+
+```js
+const recentOrLong = Movie.query()
+  .where('releaseYear', '>=', 2020)
+  .union(Movie.query().where('runtimeMinutes', '>=', 150));
+
+const page = await Movie.query().from(recentOrLong.as('movies')).orderBy('title').cursorPage(100);
+```
+
 See also [Paging](/recipes/paging.html#cursor-pagination).
 
 ##### Arguments
