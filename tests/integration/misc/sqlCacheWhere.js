@@ -476,7 +476,7 @@ module.exports = (session) => {
     }
 
     it('random queries find the same rows, with the SQL of their own shape', async () => {
-      const shared = defineModels(true);
+      let shared;
       let cached = 0;
       let runs = 0;
 
@@ -504,6 +504,11 @@ module.exports = (session) => {
 
       await fc.assert(
         fc.asyncProperty(queryArb, async (spec) => {
+          // The cache of a class keeps a limited number of shapes.
+          if (runs % 500 === 0) {
+            shared = defineModels(true);
+          }
+
           // The two have the same clauses, in the same order. So the second run
           // of each would find the SQL of the other one, if they had one shape.
           for (const lastInHook of [false, true, false, true]) {
