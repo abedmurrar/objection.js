@@ -28,6 +28,10 @@ interface ManyToManyModifyOperation {
   readonly fetchesRelatedIds?: boolean;
   readonly relatedIds?: unknown[][] | null;
   readonly queryBatch?: unknown[][] | null;
+  createRelatedIdsQuery?(
+    builder: RelationQueryBuilder,
+    filterQuery: RelationQueryBuilder,
+  ): RelationQueryBuilder;
   onAdd(builder: RelationQueryBuilder, args: unknown[]): boolean;
   onBuild(builder: RelationQueryBuilder): void;
   clone(): this;
@@ -37,9 +41,10 @@ interface ManyToManyModifyOperation {
 
 // An operation that the mixin was applied to.
 interface ManyToManyModifyMixinOperation extends ManyToManyModifyOperation {
+  createModifyFilterSubquery(builder: RelationQueryBuilder): RelationQueryBuilder;
   applyIdFilterForRelatedTable(
     builder: RelationQueryBuilder,
-    ids: unknown[][],
+    ids: unknown[][] | RelationQueryBuilder,
   ): RelationQueryBuilder;
 }
 
@@ -213,7 +218,7 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
 
     applyIdFilterForRelatedTable(
       builder: RelationQueryBuilder,
-      ids: unknown[][],
+      ids: unknown[][] | RelationQueryBuilder,
     ): RelationQueryBuilder {
       const idRefs = this.relation.relatedModelClass.getIdRelationProperty().refs(builder);
       return builder.whereInComposite(idRefs, ids);
@@ -329,7 +334,7 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
         .select(1);
     }
 
-    toFindOperation(): ManyToManyFindOperation {
+    toFindOperation(builder: RelationQueryBuilder): ManyToManyFindOperation {
       const opt = {
         relation: this.relation,
         owner: this.owner,
@@ -340,6 +345,11 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
         // subquery and removed them. Apply them to the find query too (#2266).
         // The options are kept by clones of the operation.
         return new ManyToManyModifyFindOperation('find', {
+          ...opt,
+          modifyOperation: this,
+        } as RelationOperationOptions<ManyToManyRelation>);
+      } else if (this.fetchesRelatedIds && builder.has(RangeSelector)) {
+        return new ManyToManyLimitedPatchFindOperation('find', {
           ...opt,
           modifyOperation: this,
         } as RelationOperationOptions<ManyToManyRelation>);
@@ -378,6 +388,27 @@ class ManyToManyModifyFindOperation extends ManyToManyFindOperation {
         modifyOperation.applyModifyFilterForRelatedTable(builder);
       }
     });
+  }
+}
+
+// The find query of `asFindQuery()` in a hook that runs before a patch with join table
+// extras and a limit. The limit of the patch counts the related rows, and a find with
+// it counts the joined rows, of which a related row can have several. So the related
+// rows are picked like the patch picks them, see `createRelatedIdsQuery()`.
+class ManyToManyLimitedPatchFindOperation extends ManyToManyFindOperation {
+  onBuild(builder: RelationQueryBuilder): void {
+    if (builder.isFind()) {
+      const { modifyOperation } = this.opt as { modifyOperation: ManyToManyModifyMixinOperation };
+      const filterQuery = modifyOperation.createModifyFilterSubquery(builder);
+      const relatedIdsQuery = modifyOperation.createRelatedIdsQuery!(builder, filterQuery);
+
+      builder.clear(RangeSelector);
+      withWhereScope(builder, () => {
+        modifyOperation.applyIdFilterForRelatedTable(builder, relatedIdsQuery);
+      });
+    }
+
+    super.onBuild(builder);
   }
 }
 

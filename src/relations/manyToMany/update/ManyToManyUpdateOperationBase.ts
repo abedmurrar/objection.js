@@ -134,7 +134,11 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
   // created the filter subquery then.
   onBuild(builder: RelationQueryBuilder): void {
     if (this.fetchesRelatedIds) {
-      this.relatedIdsQuery = this.createRelatedIdsQuery(builder);
+      this.relatedIdsQuery = this.createRelatedIdsQuery(
+        builder,
+        this.modifyFilterSubquery!.clone(),
+      );
+      builder.clear(LimitAndOrderSelector);
     }
 
     super.onBuild(builder);
@@ -143,10 +147,12 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
   // Selects the ids of the related rows to update from the filter subquery
   // itself: filtering the related table by them again lets Postgres pick plans
   // that run the subquery once per related row (dito 59db0841).
-  createRelatedIdsQuery(builder: RelationQueryBuilder): RelationQueryBuilder {
+  createRelatedIdsQuery(
+    builder: RelationQueryBuilder,
+    filterQuery: RelationQueryBuilder,
+  ): RelationQueryBuilder {
     const { relatedModelClass } = this.relation;
     const idProperty = relatedModelClass.getIdRelationProperty();
-    const filterQuery = this.modifyFilterSubquery!.clone();
     const idRefs = idProperty.refs(filterQuery);
 
     // The related rows are updated by their ids, so the order and the limit
@@ -173,15 +179,12 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
         knexBuilder.rowNumber(rowNumberColumn, (window: any) => window.orderBy(order)),
       );
 
-    const relatedIdsQuery = derivedTableQuery(builder)
+    return derivedTableQuery(builder)
       .from(numberedQuery.as(rowNumberColumn))
       .select(idProperty.cols)
       .groupBy(idProperty.cols)
       .orderByRaw('min(??)', [rowNumberColumn])
       .copyFrom(builder, LimitSelector);
-
-    builder.clear(LimitAndOrderSelector);
-    return relatedIdsQuery;
   }
 
   // Runs when the statement of the related rows is executed, right before it.

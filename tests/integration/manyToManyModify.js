@@ -987,6 +987,71 @@ module.exports = (session) => {
       });
     });
 
+    describe('asFindQuery() in a static beforeUpdate hook of a patch with a limit()', () => {
+      const related = () => Model1.relatedQuery('model1Relation3');
+      let foundIds = null;
+
+      beforeEach(() => {
+        foundIds = null;
+        Model2.beforeUpdate = async ({ asFindQuery }) => {
+          const models = await asFindQuery().select('model2.id_col');
+          foundIds = [...new Set(models.map((model) => model.idCol))].sort((a, b) => a - b);
+        };
+      });
+
+      afterEach(() => {
+        delete Model2.beforeUpdate;
+      });
+
+      // Model2 1 has two join rows of owner 1, and the owners share 2 and 3.
+      const patches = {
+        'a limit': [() => related().for(1).orderBy('model2.id_col').limit(2), [1, 2]],
+        'a limit and an offset': [
+          () => related().for(1).orderBy('model2.id_col').limit(1).offset(1),
+          [2],
+        ],
+        'the order of a join table column': [
+          () => related().for(1).orderBy('Model1Model2.extra1', 'desc').limit(2),
+          [2, 3],
+        ],
+        'several owners': [
+          () => related().for([1, 2]).orderBy('model2.id_col', 'desc').limit(2),
+          [2, 3],
+        ],
+        'a filter on both tables': [
+          () =>
+            related()
+              .for([1, 2])
+              .where('model2.model2_prop2', '<', 3)
+              .where('Model1Model2.extra1', '<>', 'none')
+              .orderBy('model2.id_col', 'desc')
+              .limit(1),
+          [2],
+        ],
+      };
+
+      for (const [name, [query, ids]] of Object.entries(patches)) {
+        it(`should find the rows that the patch changes with ${name}`, async () => {
+          const numUpdated = await query().patch({ model2Prop2: 10, extra2: 'z' });
+
+          expect(numUpdated).to.equal(ids.length);
+          expect(foundIds).to.eql(ids);
+
+          const patched = (await model2Rows()).filter(([, prop2]) => prop2 === 10);
+          expect(patched.map(([id]) => id)).to.eql(ids);
+        });
+
+        it(`should find the rows of a patch of only join table extras with ${name}`, async () => {
+          await query().patch({ extra2: 'z' });
+
+          expect(foundIds).to.eql(ids);
+
+          const patched = (await joinRows()).filter(([, , , extra2]) => extra2 === 'z');
+          expect([...new Set(patched.map(([, id]) => id))].sort()).to.eql(ids);
+        });
+      }
+    });
+
     describe('with a through.modify filter on the join table', () => {
       class FilteredModel1 extends Model1 {
         static get relationMappings() {
