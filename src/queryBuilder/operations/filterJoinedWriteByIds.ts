@@ -96,6 +96,12 @@ function moveRangeToRowsQuery(builder: QueryBuilder, withRange: boolean): QueryB
     builder.clear(OrderAndRangeSelector);
   }
 
+  // Two writes of the same rows would both get a shared lock of them here, and wait for
+  // each other to change them: a deadlock.
+  if (isMySql(builder.unsafeKnex())) {
+    rowsQuery.forUpdate(rowsQuery.tableRef());
+  }
+
   return rowsQuery;
 }
 

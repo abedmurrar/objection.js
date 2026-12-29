@@ -15,7 +15,6 @@ import { JoinLateralOperation } from './operations/JoinLateralOperation';
 import { JoinOperation } from './operations/JoinOperation';
 import { createWhereInOperation } from './operations/WhereInListOperation';
 import { OrderByOperation, hasNullsOrder } from './operations/OrderByOperation';
-import { ForShareOperation } from './operations/ForShareOperation';
 import { HintCommentOperation } from './operations/HintCommentOperation';
 import { checkSignal } from './abortSignal';
 import { checkSqlTags, mergeSqlTags } from './sqlTags';
@@ -24,6 +23,7 @@ import { MergeOperation } from './operations/MergeOperation';
 import { OnConflictOperation } from './operations/OnConflictOperation';
 import { SelectOperation } from './operations/select/SelectOperation';
 import { ReturningOperation } from './operations/ReturningOperation';
+import { RowLockOperation } from './operations/RowLockOperation';
 import { WhereCompositeOperation } from './operations/WhereCompositeOperation';
 import { WhereJsonOperation } from './operations/jsonApi/WhereJsonOperation';
 import { WhereJsonOverlapsOperation } from './operations/jsonApi/WhereJsonOverlapsOperation';
@@ -114,11 +114,11 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   // The locks take the tables to lock, like `forUpdate('movies', 'studios')`,
   // or `forUpdate(['movies', 'studios'])`.
   forUpdate(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('forUpdate'), lockTables(args));
+    return this.addOperation(new RowLockOperation('forUpdate'), lockTables(args));
   }
 
   forShare(...args: unknown[]): this {
-    return this.addOperation(new ForShareOperation('forShare'), lockTables(args));
+    return this.addOperation(new RowLockOperation('forShare'), lockTables(args));
   }
 
   forNoKeyUpdate(...args: unknown[]): this {

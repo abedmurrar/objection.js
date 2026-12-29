@@ -240,7 +240,15 @@ queryBuilder = queryBuilder.forUpdate(...tableNames);
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#forupdate)
 
-The tables to lock can be given as names, model classes or an array of them: `forUpdate('movies')` is `for update of "movies"` on PostgreSQL. The same goes for [forShare()](#forshare), [forNoKeyUpdate()](#fornokeyupdate) and [forKeyShare()](#forkeyshare). knex 3.3 leaves the tables out on MySQL.
+The tables to lock can be given as names, model classes or an array of them: `forUpdate('movies')` is `for update of "movies"` on PostgreSQL. The same goes for [forShare()](#forshare), [forNoKeyUpdate()](#fornokeyupdate) and [forKeyShare()](#forkeyshare).
+
+With a join, the query locks the rows of every table without them. knex 3.3 leaves the tables out on MySQL, and objection writes them there since 5.22.0. MariaDB can't lock only some of the tables, so they're left out there:
+
+```js
+await Movie.query(trx).joinRelated('director').where('director.name', 'Ada Reyes').forUpdate('movies');
+// MySQL: ... for update of `movies`
+// MariaDB: ... for update
+```
 
 Use it in a transaction, to read a row and then decide what to write. See [locking the row](/recipes/locking-and-concurrent-updates.md#locking-the-row).
 
@@ -254,7 +262,7 @@ Use it in a transaction, to read a row and then decide what to write. See [locki
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#forshare)
 
-On MySQL and MariaDB, knex writes `lock in share mode`. With [skipLocked()](#skiplocked) or [noWait()](#nowait), MySQL needs `for share` instead, and since 5.13.1 the query compiles to it there. MariaDB has no `for share` and keeps `lock in share mode`:
+On MySQL and MariaDB, knex writes `lock in share mode`. With [skipLocked()](#skiplocked), [noWait()](#nowait) or the tables to lock, MySQL needs `for share` instead, and since 5.13.1 the query compiles to it there (with tables since 5.22.0). MariaDB has no `for share` and keeps `lock in share mode`:
 
 ```js
 await Movie.query().forShare().skipLocked();

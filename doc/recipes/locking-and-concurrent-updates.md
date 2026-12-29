@@ -106,7 +106,7 @@ Without the lock, two requests could both count 2 reviews and both insert one. T
 - Lock first, and read after it. On MySQL and MariaDB, the first plain read of a transaction decides what its later plain reads see, so a count from before the lock stays old.
 - Everybody who adds reviews has to lock the movie. A plain read doesn't wait for a lock.
 - Keep the transaction short, and don't call another service inside it: the others are waiting.
-- `forUpdate()` locks the rows of the main query, not the relations that `withGraphFetched()` loads.
+- `forUpdate()` locks the rows of the main query, not the relations that `withGraphFetched()` loads. With a join it locks the joined rows too: `forUpdate('movies')` locks only the movies, on PostgreSQL and on MySQL.
 - SQLite has no row locks, as it allows one writer at a time. `forUpdate()` does nothing there.
 
 `noWait()` fails right away instead of waiting, for a user who'd rather hear "somebody is editing this":
