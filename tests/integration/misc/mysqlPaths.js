@@ -517,7 +517,7 @@ module.exports = (session) => {
         knex('mysql_paths_items').select('id', 'uniq').whereIn('uniq', uniqs).orderBy('uniq');
 
       if (returnsRows) {
-        // The test sessions set the sql_mode to NO_AUTO_VALUE_ON_ZERO, in which
+        // The test sessions add NO_AUTO_VALUE_ON_ZERO to the sql_mode, in which
         // the DEFAULT that knex writes for the missing id of a row, when other
         // rows of the insert have one, is 0 and not the next id. So the batches
         // that mix them use connections with the sql_mode of the server.

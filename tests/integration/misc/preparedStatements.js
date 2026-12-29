@@ -182,10 +182,17 @@ module.exports = (session) => {
           expect(await idsOf('0')).to.eql([]);
         }
 
-        for (let run = 0; run < 3; ++run) {
-          expect(await Item.query(trx).patch({ num: run }).where('name', 0)).to.equal(3);
-          expect(await Item.query(trx).patch({ num: 50 }).where('name', 'zzz')).to.equal(0);
-          expect(await Item.query(trx).delete().where('name', 'zzz')).to.equal(0);
+        // The strict mode rejects a write that compares 'a' with a number.
+        await trx.raw("set @sqlMode = @@sql_mode, session sql_mode = ''");
+
+        try {
+          for (let run = 0; run < 3; ++run) {
+            expect(await Item.query(trx).patch({ num: run }).where('name', 0)).to.equal(3);
+            expect(await Item.query(trx).patch({ num: 50 }).where('name', 'zzz')).to.equal(0);
+            expect(await Item.query(trx).delete().where('name', 'zzz')).to.equal(0);
+          }
+        } finally {
+          await trx.raw('set session sql_mode = @sqlMode');
         }
 
         expect(await trx('prepared_items').orderBy('id').pluck('num')).to.eql([2, 2, 2]);

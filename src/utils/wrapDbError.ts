@@ -79,6 +79,12 @@ const MYSQL_CHECK_REGEX = /^Check constraint '(.+)' is violated\.$/;
 // ``CONSTRAINT `name` failed for `database`.`table` ``.
 const MARIADB_CHECK_REGEX = /^CONSTRAINT `(.+)` failed for `.+`\.`(.+)`$/;
 
+// In the sql_mode ANSI_QUOTES, which db-errors doesn't know, MySQL and MariaDB
+// quote the names of a foreign key error with `"`: `a foreign key constraint
+// fails ("database"."table", CONSTRAINT "name" FOREIGN KEY ("column") ...`.
+const ANSI_FOREIGN_KEY_REGEX =
+  /a foreign key constraint fails \(".+"\."(.+)", CONSTRAINT "(.+)" FOREIGN KEY \("/;
+
 // db-errors knows the codes of MySQL up to 5.6 only (errno 1727), and leaves
 // the errors of newer codes unwrapped, like a CHECK violation, invalid JSON
 // text or a query timeout. Those are wrapped here by the same rules, by their
@@ -96,6 +102,21 @@ function wrapMySqlError(err: MySqlError): unknown {
   switch (err.errno) {
     case 1052:
       return new (DBError as unknown as DbErrorClass)(args);
+
+    case 1451:
+    case 1452: {
+      const match = ANSI_FOREIGN_KEY_REGEX.exec(err.sqlMessage);
+
+      if (match) {
+        return new (ForeignKeyViolationError as unknown as DbErrorClass)({
+          ...args,
+          table: match[1],
+          constraint: match[2],
+        });
+      }
+
+      break;
+    }
 
     case 3819: {
       const match = MYSQL_CHECK_REGEX.exec(err.sqlMessage);

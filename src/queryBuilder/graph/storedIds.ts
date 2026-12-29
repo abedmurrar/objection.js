@@ -15,19 +15,13 @@ async function takeStoredIds(
   nodes: GraphNode[],
   rows: GraphModel[],
 ): Promise<void> {
-  if (rows.length === 0) {
+  const nodesWithTextId = rows.length === 0 ? [] : nodes.filter(hasTextId);
+
+  if (nodesWithTextId.length === 0) {
     return;
   }
 
-  const nodesByTable = groupBy(
-    nodes.filter((node) => node.hasId && typeof idKeyOf(node.obj) === 'string'),
-    (node) => node.modelClass.getTableName(),
-  );
-
-  if (nodesByTable.size === 0) {
-    return;
-  }
-
+  const nodesByTable = groupBy(nodesWithTextId, (node) => node.modelClass.getTableName());
   const rowsByTable = groupBy(rows, (row) => row.constructor.getTableName());
 
   for (const [tableName, tableNodes] of nodesByTable) {
@@ -70,6 +64,11 @@ async function takeStoredIds(
       }
     }
   }
+}
+
+// A number is written in one way only.
+function hasTextId(node: GraphNode): boolean {
+  return node.hasId && typeof node.obj.$id() !== 'number' && typeof idKeyOf(node.obj) === 'string';
 }
 
 function idKeyOf(obj: GraphModel): Key {
