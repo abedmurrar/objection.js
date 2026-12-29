@@ -453,7 +453,7 @@ await Person.query().withGraphFetched({
 });
 ```
 
-A function defined outside the expression, to name it or reuse it, takes the type of its parameter from an annotation. It's checked against the relation where it's used:
+A function defined outside the expression, to name it or reuse it, takes the type of its parameter from an annotation. Its model is checked against the relation where it's used, so one for `QueryBuilder<Movie, Movie[] | Movie>` works too:
 
 ```ts
 const latestFirst = (query: QueryBuilder<Movie>) => query.orderBy('releaseYear', 'desc');

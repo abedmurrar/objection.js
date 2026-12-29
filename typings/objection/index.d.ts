@@ -1542,7 +1542,8 @@ declare namespace Objection {
       }[number];
 
   // The functions of `$modify` must take the query builder of the related
-  // model, like `$modify: (query: QueryBuilder<Movie>) => ...` for movies.
+  // model, like `$modify: (query: QueryBuilder<Movie>) => ...` for movies. As in
+  // `modify()`, the result type of that query builder doesn't matter.
   type ModifierFunctionErrors<RM, Mods extends readonly unknown[], Path extends string> =
     IsUncheckedModel<RM> extends true
       ? never
@@ -1550,11 +1551,20 @@ declare namespace Objection {
           [I in keyof Mods]: Mods[I] extends (query: infer Q, ...args: any[]) => any
             ? IsAnyType<Q> extends true
               ? never
-              : ExpressionQueryBuilder<RelationsModel<RM>> extends Q
-                ? never
-                : `The $modify function of "${Path}" takes the query builder of another model`
+              : [Q] extends [{ ModelType: infer PM }]
+                ? IsSameModel<RelationsModel<RM>, PM> extends true
+                  ? never
+                  : `The $modify function of "${Path}" takes the query builder of another model`
+                : ExpressionQueryBuilder<RelationsModel<RM>> extends Q
+                  ? never
+                  : `The $modify function of "${Path}" must take a query builder`
             : never;
         }[number];
+
+  // Whether a modifier for models of type `PM` can be used with a query for
+  // models of type `M`. One for a subtype of the model, like a row type with
+  // computed columns, can too.
+  type IsSameModel<M, PM> = [M] extends [PM] ? true : [PM] extends [M] ? true : false;
 
   // The names that are accepted as relations of `M`: its relation properties, and
   // the properties typed as objects, since relations are sometimes declared with
@@ -3081,6 +3091,16 @@ declare namespace Objection {
       expr: CheckGraphPath<QB['~state']['item'], GraphModel<QB>, E>,
       modifier: Modifier<GraphPathQueryBuilder<QB['~state']['item'], GraphModel<QB>, E>>,
     ): QB;
+    // A function whose parameter has a type: only its model is checked, as in
+    // `modify()`. It must come last, or arrow functions get `any`.
+    <
+      const E extends RelationExpressionOf<ModelType<QB>>,
+      F extends (qb: any, ...args: any[]) => unknown,
+    >(
+      expr: CheckGraphPath<QB['~state']['item'], GraphModel<QB>, E>,
+      modifier: F &
+        CheckModifierModel<GraphPathQueryBuilder<QB['~state']['item'], GraphModel<QB>, E>, F>,
+    ): QB;
   }
 
   type CheckGraphPath<I, M, E> =
@@ -3180,13 +3200,9 @@ declare namespace Objection {
     ? P extends { ModelType: infer PM }
       ? IsAnyType<P> extends true
         ? unknown
-        : QB['ModelType'] extends PM
+        : IsSameModel<QB['ModelType'], PM> extends true
           ? unknown
-          : // Modifiers for a subtype of the model, like a row type with
-            // computed columns, are allowed too.
-            PM extends QB['ModelType']
-            ? unknown
-            : { '~error': 'The modifier is for a different model than the query' }
+          : { '~error': 'The modifier is for a different model than the query' }
       : unknown
     : unknown;
 
@@ -3194,22 +3210,31 @@ declare namespace Objection {
   // any relation of the model.
   interface ModifyMethod<QB extends AnyQueryBuilder> {
     <Ret>(modifier: (qb: QB) => Ret): ModifiedQueryBuilder<QB, Ret>;
-    <F extends (qb: any, ...args: any[]) => unknown>(
-      modifier: F & CheckModifierModel<QB, F>,
-      ...args: ModifierArgs<F>
-    ): ModifiedQueryBuilder<QB, ReturnType<F>>;
     (modifier: object & Record<string, Expression<PrimitiveValue>>): OpaqueQueryBuilder<QB>;
-    // The arguments are passed to every modifier of the list.
-    <const L extends readonly (string | ((qb: any, ...args: any[]) => unknown))[]>(
-      modifiers: L & CheckModifierList<QB, L>,
-      ...args: unknown[]
-    ): OpaqueQueryBuilder<QB>;
-    // Named modifiers are checked when the model's static `modifiers` are known.
-    <const N extends string>(
-      modifier: N & CheckModifierName<QB, N>,
-      ...args: NamedModifierArgs<QB, N>
-    ): OpaqueQueryBuilder<QB>;
+    // A name, a function, or a list of them. They share an overload, the only one
+    // that takes arguments, so that a wrong argument is reported for the modifier
+    // that was given: of several overloads, TypeScript may only show the last.
+    <const F extends ModifierOrName | readonly ModifierOrName[]>(
+      modifier: F & CheckModifier<QB, F>,
+      ...args: ArgsOfModifier<QB, F>
+    ): ModifiedQueryBuilder<QB, F extends (...args: any[]) => infer Ret ? Ret : unknown>;
   }
+
+  type ModifierOrName = string | ((qb: any, ...args: any[]) => unknown);
+
+  // Named modifiers are checked when the model's static `modifiers` are known.
+  type CheckModifier<QB extends AnyQueryBuilder, F> = F extends readonly unknown[]
+    ? CheckModifierList<QB, F>
+    : F extends string
+      ? CheckModifierName<QB, F>
+      : CheckModifierModel<QB, F>;
+
+  // The arguments are passed to every modifier of a list.
+  type ArgsOfModifier<QB extends AnyQueryBuilder, F> = F extends readonly unknown[]
+    ? unknown[]
+    : F extends string
+      ? NamedModifierArgs<QB, F>
+      : ModifierArgs<F>;
 
   // Names are checked unless the query builder is opaque: something the types
   // can't see may have added modifiers with `modifiers()`.
