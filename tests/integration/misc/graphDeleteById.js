@@ -175,7 +175,9 @@ module.exports = (session) => {
 
       expect(count).to.equal(0);
       expect(await knex('gdItem').where('id', 13).first()).to.be.ok();
-      expect(sql.filter((it) => /^delete from .gdItem. /.test(it))[0]).to.contain('gdPersonItem');
+      // MariaDB before 11.1 gets `delete gdItem from gdItem`, see `writeAsJoin()`.
+      const itemDeletes = sql.filter((it) => /^delete (.gdItem. )?from .gdItem. /.test(it));
+      expect(itemDeletes[0]).to.contain('gdPersonItem');
     });
 
     it('should keep the relation filter of unrelates outside upsertGraph', async () => {

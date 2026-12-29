@@ -6,6 +6,8 @@ import {
   RangeSelector,
 } from '../../queryBuilder/operations/filterJoinedWriteByIds';
 import type { ReferenceBuilder } from '../../queryBuilder/ReferenceBuilder';
+import { isMariaDbBefore } from '../../queryBuilder/transformations/toKnexSubquery';
+import { isMariaDb } from '../../utils/knexUtils';
 import { isPlainObject } from '../../utils/objectUtils';
 import { ManyToManyFindOperation } from './find/ManyToManyFindOperation';
 import type { RelationOperationOptions, RelationQueryBuilder } from '../Relation';
@@ -201,6 +203,10 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
     applyModifyFilterForRelatedTable(builder: RelationQueryBuilder): RelationQueryBuilder {
       const idRefs = this.relation.relatedModelClass.getIdRelationProperty().refs(builder);
       const subquery = this.modifyFilterSubquery!.clone().select(idRefs);
+
+      if (builder.isDelete() && picksRowsFirst(builder, subquery)) {
+        subquery.forUpdate();
+      }
 
       return builder.whereInComposite(idRefs, subquery);
     }
@@ -449,6 +455,16 @@ function isSimpleFilterArg(arg: unknown): boolean {
       // Functions (where groups and subquery callbacks) and symbols.
       return false;
   }
+}
+
+// Whether MariaDB reads the subquery of a delete into a derived table, see
+// `readsTableOfWrite()` and `limitedInSubquery()`. It takes shared locks of the rows
+// for that, and exclusive ones when it deletes them. Two deletes of the same rows both
+// got the shared locks, and then waited for each other: a deadlock. So the subquery
+// takes the exclusive ones.
+function picksRowsFirst(builder: RelationQueryBuilder, subquery: RelationQueryBuilder): boolean {
+  const knex = builder.unsafeKnex();
+  return isMariaDb(knex) && (isMariaDbBefore(knex, 11, 1) || subquery.has(RangeSelector));
 }
 
 export { ManyToManyModifyMixin, isSimpleFilterArg };

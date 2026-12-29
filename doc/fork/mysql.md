@@ -829,6 +829,48 @@ await Review.query().select(
 
 MariaDB has system-versioned tables, which keep the old versions of their rows: [Row history on MariaDB](/recipes/row-history.md) reads a row, or a graph of rows, as it was at a time.
 
+### Updates and deletes with subqueries
+
+MariaDB before 11.1 runs the subquery of an update or a delete for each row of the table. This delete of 40 reviews read all 40,000 of them, and locked them too, so other transactions had to wait for reviews that it doesn't delete:
+
+```js
+await Review.query().delete().whereIn('movieId', Movie.query().select('id').where('year', 2003));
+```
+
+MariaDB plans the same delete like a select when it's written as a statement of several tables: it starts with the movies, and finds their reviews with the index on `movieId`. Since 5.23.0, objection writes it like that:
+
+```sql
+delete `reviews` from `reviews` where `movieId` in (select `id` from `movies` where `year` = 2003)
+```
+
+A many-to-many delete reads its rows in a derived table, as MariaDB before 11.1 doesn't let a statement of several tables read the table that it deletes from. It locks them there with `for update`, so that two such deletes of the same rows wait for each other instead of ending in a deadlock.
+
+An update joins a table of one row, as it needs a second table:
+
+```sql
+update `reviews` inner join (select 1 as `objectiontmp`) as `objectiontmpone` set `score` = 5
+where `movieId` in (select `id` from `movies` where `year` = 2003)
+```
+
+The time of each write in an open transaction, with 20,000 movies and people and 40,000 reviews and roles (medians, on a GitHub runner):
+
+| Write | Rows | MariaDB 10.6, before | MariaDB 10.6 | MariaDB 13.1, before | MariaDB 13.1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `movie.$relatedQuery('actors').delete()` | 2 | 59 ms | 0.8 ms | 0.7 ms | 0.8 ms |
+| `Movie.relatedQuery('actors').for(movies).delete()` | 40 | 108 ms | 1.4 ms | 1.3 ms | 1.2 ms |
+| `Movie.relatedQuery('reviews').for(movies).patch()` | 40 | 56 ms | 1.5 ms | 1.5 ms | 1.5 ms |
+| `delete().whereIn('movieId', movies)` | 40 | 45 ms | 0.9 ms | 0.8 ms | 0.8 ms |
+| `delete().whereExists(Movie.relatedQuery('director')...)` | 10 | 41 ms | 0.9 ms | 31 ms | 0.7 ms |
+
+MariaDB 11.1 and later plan most of these well by themselves, but not an `exists`. MySQL 8.4 does in both forms, and gets the same SQL as before.
+
+These writes stay as they were, and can still read the whole table:
+
+- Those with a `limit()`, an `orderBy()` or a `returning()`, which MariaDB doesn't have in a statement of several tables.
+- An update with a value that is SQL, like `raw('score + 1')`: MariaDB can set the columns in any order there. `fn.now()` is fine.
+- A write whose subquery reads the table that it changes, except the one that objection writes for a many-to-many relation.
+- A delete with a subquery that reads a view of the deleted table. MariaDB before 11.1 rejects it in the new form, before it deletes anything. objection then runs it in the old one, and keeps to that for the subquery deletes of this table until the process ends. knex emits a `query-error` event for the first one.
+
 ### What doesn't work
 
 These throw an error that says so, instead of sending SQL that MariaDB rejects:

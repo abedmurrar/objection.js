@@ -90,6 +90,7 @@ import type {
 import type { InstanceUpdateOperation } from './operations/InstanceUpdateOperation';
 import type { RelationOperationOptions } from '../relations/Relation';
 import { filterJoinedWrite } from './operations/filterJoinedWriteByIds';
+import { writeAsJoin } from './operations/writesWithSubqueries';
 import type * as LimitPerParentModule from './operations/LimitPerParentOperation';
 
 // A modifier: a function, the name of a modifier, an object of `where`
@@ -2786,9 +2787,14 @@ function buildKnexQuery(
     knexBuilder = inheritKnexSettings(builder, knexBuilder);
   }
 
-  const fromOperation = builder.operationsSummary().lastFromOperation;
+  const summary = builder.operationsSummary();
+  const fromOperation = summary.lastFromOperation;
 
   if (!builder.isPartial()) {
+    if (summary.mayHaveSubquery && summary.hasWriteOperation && !summary.hasInsertOperation) {
+      writeAsJoin(knexBuilder, builder.tableName());
+    }
+
     // Set the table only if it hasn't been explicitly set yet.
     if (!fromOperation) {
       knexBuilder = setDefaultTable(builder, knexBuilder);
