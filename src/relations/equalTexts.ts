@@ -71,7 +71,7 @@ async function readEqualTexts(
   { table, columns }: KeyColumns,
   pairs: [string, string][],
 ): Promise<(key: Key) => Key> {
-  const questions = new Map<string, { column: string; values: string[] }>();
+  const questions = new Map<string, { column: string; a: string; b: string }>();
   // Of each pair, the questions whose answers must all be yes.
   const questionsOfPairs = pairs.map((pair) => {
     const [a, b] = pair.map((key) => (columns.length === 1 ? [key] : valuesOf(key)));
@@ -81,7 +81,7 @@ async function readEqualTexts(
       if (a[i] !== b[i]) {
         const id = JSON.stringify([i, a[i], b[i]]);
         ids.push(id);
-        questions.set(id, { column, values: [a[i], b[i]] });
+        questions.set(id, { column, a: a[i], b: b[i] });
       }
     });
 
@@ -98,17 +98,24 @@ async function readEqualTexts(
     const row = asArray(
       await knex.queryBuilder().select(
         batch.map((id, i) => {
-          const { column, values } = questions.get(id)!;
-          // A row has one of the values, so there is one if they are equal.
-          const rows = knex.queryBuilder().select(knex.raw('1')).from(table);
-
-          values.forEach((value) => rows.where(column, value));
+          const { column, a, b } = questions.get(id)!;
+          // A row has one of the values, so one has `a` if they are equal. MySQL
+          // compares the values with each other in `column = a and column = b`,
+          // by another collation than the one of the column. The limit makes it
+          // read the stored value first.
+          const stored = knex.queryBuilder().select(column).from(table).where(column, a).limit(1);
 
           if (schema) {
-            rows.withSchema(schema);
+            stored.withSchema(schema);
           }
 
-          return knex.raw('case when exists ? then 1 else 0 end as ??', [rows, `equal${i}`]);
+          const matching = knex
+            .queryBuilder()
+            .select(knex.raw('1'))
+            .from(stored.as('stored'))
+            .where(column, b);
+
+          return knex.raw('case when exists ? then 1 else 0 end as ??', [matching, `equal${i}`]);
         }),
       ),
     )[0] as Record<string, unknown>;
