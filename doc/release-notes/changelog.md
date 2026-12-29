@@ -18,6 +18,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `stream()` in a transaction that is over rejects with knex's "Transaction query already complete", as other queries do. The loop waited for its first row forever, as knex refused the query without telling the stream. It happened to a `stream()` that nobody awaited, or that started after a `trx.commit()`
 - PostgreSQL: a transaction with `attempts` runs again after every deadlock and serialization failure. It didn't when its callback had caught the error, or when the error of another query came first: PostgreSQL fails the queries after the deadlock with "current transaction is aborted" (`25P02`), and one next to a nested transaction rejected before the nested transaction did
 - PostgreSQL: the "current transaction is aborted" errors in a transaction that objection starts have the error of the query that failed first as the `cause` of their `nativeError`. The error of a commit that saved nothing has the code `25P02`
+- **A query with a union and a `groupBy()` or a `having()` is grouped right in a subquery too**, and when `page()`, `range()` and `resultSize()` count it. knex writes the `group by` after the unions, where it belongs to the last query. objection corrected that only for the outer query, so a subquery could return other rows, and a count be wrong
+- MySQL and MariaDB: `forceIndex()`, `useIndex()` and `ignoreIndex()` work in a subquery, like `whereIn('movieId', Movie.query().select('id').forceIndex('idx_year'))`. They were left out without an error. On MySQL, `forShare().skipLocked()` and `forShare().noWait()` in a subquery failed with a syntax error
 
 ### Performance
 
