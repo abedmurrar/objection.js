@@ -90,6 +90,27 @@ module.exports = (session) => {
       expect(error && error.message).to.match(/idx_missing/);
     });
 
+    it('a hint in a subquery, also in a transaction', async () => {
+      const recent = () => Movie.query().select('id').forceIndex('idx_year');
+
+      await Model.transaction(knex, async (trx) => {
+        for (const db of [knex, trx, knex]) {
+          const query = Review.query(db).whereIn('movieId', recent().where('releaseYear', 1979));
+          expect(query.toKnexQuery().toSQL().sql).to.contain(
+            '(select `id` from `ih_movie` force index (`idx_year`) where',
+          );
+          expect((await query).map((review) => review.id)).to.eql([10]);
+        }
+      });
+
+      const reviews = Review.query(knex).from(Review.query().forceIndex('idx_none').as('r'));
+      let error = null;
+      await reviews.catch((err) => {
+        error = err;
+      });
+      expect(error && error.message).to.match(/idx_none/);
+    });
+
     it("a join keeps the model's own columns", async () => {
       const movies = await Movie.query(knex)
         .forceIndex('idx_year')

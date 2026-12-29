@@ -82,6 +82,15 @@ module.exports = (session) => {
       });
     }
 
+    it('forShare().skipLocked() in a subquery', async () => {
+      const jobs = await whileRowTwoIsLocked((trx) => {
+        const free = Job.query().select('id').forShare().skipLocked().as('free');
+        return Job.query(trx).select('free.id').from(free).orderBy('free.id');
+      });
+
+      expect(jobs.map((job) => job.id)).to.eql([1, 3]);
+    });
+
     it('forShare() without a wait mode is unchanged', async () => {
       const sql = Job.query(knex).forShare().toKnexQuery().toString();
 
