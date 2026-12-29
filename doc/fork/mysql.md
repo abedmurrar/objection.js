@@ -307,6 +307,46 @@ Six connections that wrote the same few people over and over, 360 writes in all,
 - MariaDB has no `for update of`, so there a `for update` locks the join rows too. It's only in the writes that need it: MariaDB takes most of these subqueries without a derived table, and locks the rows for the write by itself.
 - Deadlocks can still happen: when transactions write the same rows in a different order, or when MySQL finds them by one index for one write and by another for the next, which a plain `delete().where(...)` has too. Let a transaction [run again](/guide/transactions.md#running-again-after-a-deadlock) then.
 
+## Writes with a subquery and a limit
+
+MySQL runs the subquery of an update or a delete with a `limit()` for each row, and reads and locks the table until it has enough rows. That's the whole table when fewer rows match. A select with the same conditions starts with the subquery instead, and finds the rows by an index. So objection picks the rows of such a write with a select since 5.22.0:
+
+```js
+await Review.query()
+  .delete()
+  .whereIn('movieId', Movie.query().select('id').where('year', 2003))
+  .limit(1000);
+```
+
+```sql
+delete from `reviews` where `reviews`.`id` in (
+  select * from (
+    select `reviews`.`id` from `reviews`
+    where `movieId` in (select `id` from `movies` where `year` = 2003)
+    limit 1000 for update of `reviews`
+  ) as `objection_limited_ids`
+)
+```
+
+The time of each write in an open transaction, with 20,000 movies and 40,000 reviews (medians, on a GitHub runner):
+
+| Write | Rows | MySQL 8.4, before | MySQL 8.4 | MariaDB 10.6, before | MariaDB 10.6 | MariaDB 13.1, before | MariaDB 13.1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `delete().whereIn(...).limit(5)` | 5 of 40 | 4.9 ms | 0.9 ms | 4.4 ms | 0.9 ms | 0.6 ms | 0.6 ms |
+| `delete().whereIn(...).limit(100)` | 6 of 6 | 38 ms | 0.7 ms | 30 ms | 0.6 ms | 0.5 ms | 0.6 ms |
+| `delete().whereIn(...).limit(1000)` | 1,000 of 8,000 | 7.0 ms | 4.8 ms | 6.0 ms | 4.8 ms | 3.3 ms | 3.3 ms |
+| `delete().whereIn(...).limit(1000)` | 1,000 of 20,000 | 4.2 ms | 5.0 ms | 3.4 ms | 4.6 ms | 3.2 ms | 3.4 ms |
+| `delete().whereExists(...).limit(5)` | 5 of 10 | 9.4 ms | 0.8 ms | 9.5 ms | 0.7 ms | 7.7 ms | 0.8 ms |
+| `patch().whereIn(...).orderBy('id').limit(5)` | 5 of 40 | 4.9 ms | 0.7 ms | 3.5 ms | 0.6 ms | 4.0 ms | 0.7 ms |
+| `patch().whereExists(...).limit(5)` | 5 of 10 | 9.1 ms | 0.7 ms | 9.8 ms | 0.7 ms | 7.8 ms | 0.7 ms |
+| `relatedQuery('reviews').for(movies).patch().limit(5)` | 5 of 40 | 4.7 ms | 0.6 ms | 3.6 ms | 0.7 ms | 0.5 ms | 0.5 ms |
+
+- The model needs an [idColumn](/api/model/static-properties.md#static-idcolumn). Without one, the write is as before.
+- Without an `orderBy()`, the database chooses which of the matching rows the limit takes, and it can be other ones than before.
+- When a large part of the table matches, the database found enough rows soon before too, and picking them first takes a bit longer.
+- MariaDB before 11.1 does the same as MySQL, and gets the same change, except for an update that sets SQL like `raw('score + 1')`. Later versions plan a `whereIn()` with a limit well by themselves, so there only writes with a `whereExists()` and updates with an `orderBy()` change.
+- A write with a `returning()` stays as it was, and so does one without a subquery.
+
 ## Batch inserts
 
 `insert([...])`, `insertAndFetch([...])` and inserts through relations now accept arrays on MySQL and SQLite. Before, they threw `batch insert only works with Postgresql and SQL Server`.
@@ -898,7 +938,7 @@ MariaDB 11.1 and later plan most of these well by themselves, but not an `exists
 
 These writes stay as they were, and can still read the whole table:
 
-- Those with a `limit()`, an `orderBy()` or a `returning()`, which MariaDB doesn't have in a statement of several tables.
+- Those with an `orderBy()` or a `returning()`, which MariaDB doesn't have in a statement of several tables. Those with a `limit()` [pick their rows first](#writes-with-a-subquery-and-a-limit).
 - An update with a value that is SQL, like `raw('score + 1')`: MariaDB can set the columns in any order there. `fn.now()` is fine.
 - A write whose subquery reads the table that it changes, except the one that objection writes for a many-to-many relation.
 - A delete with a subquery that reads a view of the deleted table. MariaDB before 11.1 rejects it in the new form, before it deletes anything. objection then runs it in the old one, and keeps to that for the subquery deletes of this table until the process ends. knex emits a `query-error` event for the first one.

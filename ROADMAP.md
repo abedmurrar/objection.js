@@ -128,7 +128,7 @@ Optimization 16, the comparison with the other ORMs in the benchmark workflow, s
 
 Optimizations 21 to 23 are done (#443, #444, #445): the common where clauses in the SQL cache, `page()` without a count when the page tells the total, and the count of `resultSize()` in the cache.
 
-Optimization 29, the count of `withGraphJoined()` without the joins that nothing else in the query uses, is done: 2.2 instead of 24 ms on MySQL for 20,000 movies with two reviews each. Optimization 30, updates and deletes with subqueries on MariaDB as statements of several tables, is done: 0.8 instead of 59 ms for a many-to-many delete on 10.6.
+Optimization 29, the count of `withGraphJoined()` without the joins that nothing else in the query uses, is done: 2.2 instead of 24 ms on MySQL for 20,000 movies with two reviews each. Optimization 30, updates and deletes with subqueries on MariaDB as statements of several tables, is done: 0.8 instead of 59 ms for a many-to-many delete on 10.6. Optimization 31, picking the rows of updates and deletes with a subquery and a limit first, is done: 0.7 instead of 38 ms on MySQL for a delete that finds fewer rows than its limit.
 
 Optimization 28, the count of `page()` without the selected subqueries on MySQL, is done: 2.2 instead of 37.3 ms for 20,000 rows, and 14.4 instead of 49.5 ms for a page of them. MariaDB, PostgreSQL and SQLite don't run them for a count.
 

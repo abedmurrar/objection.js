@@ -145,8 +145,9 @@ function isMariaDbBefore(knex: unknown, major: number, minor: number): boolean {
 
 type WhereCallback = (this: QueryBuilder, builder: QueryBuilder) => void;
 
-// Whether a condition of `query` has a subquery that reads the table `tableName`.
-function conditionsReadTable(query: QueryBuilder, tableName: string): boolean {
+// Whether a condition of `query` has a subquery that reads the table `tableName`, or
+// any subquery if that's null.
+function conditionsReadTable(query: QueryBuilder, tableName: string | null): boolean {
   const { WhereSelector } = query.constructor as typeof QueryBuilder;
 
   return query.has((op: QueryBuilderOperation) => {
@@ -172,8 +173,8 @@ function whereGroupOf(callback: WhereCallback, query: QueryBuilder): QueryBuilde
 }
 
 // Whether `value`, an argument or a value of a write, is or has a subquery that
-// reads the table `tableName`.
-function valueReadsTable(value: unknown, tableName: string): boolean {
+// reads the table `tableName`, or any subquery if that's null.
+function valueReadsTable(value: unknown, tableName: string | null): boolean {
   if (!isObject(value)) {
     return false;
   } else if (Array.isArray(value)) {
@@ -182,6 +183,7 @@ function valueReadsTable(value: unknown, tableName: string): boolean {
     const query = value as QueryBuilder;
 
     return (
+      tableName === null ||
       query.tableName() === tableName ||
       hasJoinsToTable(query, tableName) ||
       conditionsReadTable(query, tableName)
