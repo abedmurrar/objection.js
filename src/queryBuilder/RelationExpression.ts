@@ -616,8 +616,7 @@ function findExpressionsAtPath(
 }
 
 // The merged node loads what either of the nodes loads, and nothing else: the
-// expressions of two `allowGraph()` calls are merged too. When they have different
-// relations, it keeps the first one.
+// expressions of two `allowGraph()` calls are merged too.
 function mergeNodes(node1: RelationNode, node2: RelationNode): RelationNode {
   const hasChildren = node1.$childNames.length > 0 || node2.$childNames.length > 0;
 
@@ -647,7 +646,9 @@ function mergeNodes(node1: RelationNode, node2: RelationNode): RelationNode {
       const child1 = node1[childName] as RelationNode | undefined;
       const child2 = node2[childName] as RelationNode | undefined;
 
-      if (child1 && child2) {
+      // Two relations with the same name, like `a as x` and `b as x.c`, are the first
+      // one: with the children of both, it would allow `c` below `a`.
+      if (child1 && child2 && child1.$relation === child2.$relation) {
         node[childName] = mergeNodes(child1, child2);
       } else {
         node[childName] = child1 || child2;
