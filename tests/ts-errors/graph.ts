@@ -83,4 +83,7 @@ async () => {
 
   // @error: Argument of type '"pet"' is not assignable to parameter of type '"Unknown relation \"pet\""'.
   Person.query().withGraphFetched('pets').modifyGraph('pet', 'orderByName');
+
+  // @error: '~error': "The modifier is for a different model than the query"
+  Person.query().withGraphFetched('pets').modifyGraph('pets', forPersons);
 };

@@ -3091,6 +3091,16 @@ declare namespace Objection {
       expr: CheckGraphPath<QB['~state']['item'], GraphModel<QB>, E>,
       modifier: Modifier<GraphPathQueryBuilder<QB['~state']['item'], GraphModel<QB>, E>>,
     ): QB;
+    // A function whose parameter has a type: only its model is checked, as in
+    // `modify()`. It must come last, or arrow functions get `any`.
+    <
+      const E extends RelationExpressionOf<ModelType<QB>>,
+      F extends (qb: any, ...args: any[]) => unknown,
+    >(
+      expr: CheckGraphPath<QB['~state']['item'], GraphModel<QB>, E>,
+      modifier: F &
+        CheckModifierModel<GraphPathQueryBuilder<QB['~state']['item'], GraphModel<QB>, E>, F>,
+    ): QB;
   }
 
   type CheckGraphPath<I, M, E> =
