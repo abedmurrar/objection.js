@@ -84,5 +84,14 @@ module.exports = (session) => {
         expect(found).to.eql([2]);
       });
     }
+
+    it('a limit() counts the rows that meet the conditions of the hook too', async () => {
+      narrow = (query) => query.where('isLocked', true);
+      await Item.query().delete().orderBy('id').limit(2);
+      expect(found).to.eql([2, 4]);
+
+      await Item.relatedQuery('children').for(1).delete().orderBy('id').limit(2);
+      expect(found).to.eql([2, 4]);
+    });
   });
 };

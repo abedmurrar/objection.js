@@ -336,6 +336,8 @@ await Person.query()
 
 On the databases without joins in updates, each such value is read from a query of the updated row with the joins: `set "mentorId" = (select "actedIn"."directorId" from "people" as "objection_joined_row" inner join ... where ... and "objection_joined_row"."id" = "people"."id" limit 1)`. When the joins match a row several times, it gets the value of one of them, as on MySQL.
 
+A patch through a many-to-many relation, like `movie.$relatedQuery('actors').patch()`, has its joins in the subquery that finds the rows on every database, so its values can't read the joined tables. Give it a subquery instead, like `Person.relatedQuery('agency').select('name')`.
+
 ## patchAndFetchById()
 
 ```js

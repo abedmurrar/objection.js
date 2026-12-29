@@ -2,19 +2,23 @@ const fc = require('fast-check');
 const expect = require('expect.js');
 const { Model, raw, ref } = require('../../../');
 
-// Random writes whose conditions and values have subqueries of the table that
-// they write. A find with the same clauses reads the rows and the values right
-// before each write: the write must change these rows to these values, and no
+// Random writes whose conditions and values have subqueries, of the table that they
+// write and of another one. A find with the same clauses reads the rows and the values
+// right before each write: the write must change these rows to these values, and no
 // others. Databases that read rows which the write had changed already fail.
 //
-// QUERY_FUZZ_RUNS sets the number of runs (40 by default), and QUERY_FUZZ_SEED
+// Writes that only read other tables have cases of their own, as MySQL and MariaDB get
+// another SQL for them.
+//
+// QUERY_FUZZ_RUNS sets the number of runs (200 by default), and QUERY_FUZZ_SEED
 // the seed. A failure prints the seed and the smallest case.
 const SEED = Number(process.env.QUERY_FUZZ_SEED || 4242);
-const RUNS = Number(process.env.QUERY_FUZZ_RUNS || 40);
+const RUNS = Number(process.env.QUERY_FUZZ_RUNS || 200);
 
 const n = fc.integer({ min: 0, max: 4 });
 const id = fc.integer({ min: 1, max: 7 });
-const maybe = (arb) => fc.option(arb, { freq: 1 });
+// `freq: 2` gives `null` half of the time, and `freq: 1` would always give it.
+const maybe = (arb) => fc.option(arb, { freq: 2 });
 
 const dataArb = fc.record({
   people: fc.uniqueArray(fc.record({ id, parentId: fc.option(id, { freq: 4 }), n }), {
@@ -39,13 +43,20 @@ const subqueryArb = fc.record({
   aggregate: fc.constantFrom('max', 'min', 'sum', 'count'),
 });
 
-const conditionArb = fc.record({
-  kind: fc.constantFrom('exists', 'notExists', 'aggregate', 'isParent', 'notParent', 'n'),
-  or: fc.boolean(),
-  subquery: subqueryArb,
-  op: fc.constantFrom('=', '<', '>='),
-  n,
-});
+const OWN_TABLE_KINDS = ['exists', 'notExists', 'aggregate', 'isParent', 'notParent'];
+const TAG_KINDS = ['hasTag', 'hasNoTag', 'isTagged', 'isNotTagged', 'maxTag'];
+
+const conditionsArb = (kinds) =>
+  fc.array(
+    fc.record({
+      kind: fc.constantFrom(...kinds, 'n'),
+      or: fc.boolean(),
+      subquery: subqueryArb,
+      op: fc.constantFrom('=', '<', '>='),
+      n,
+    }),
+    { maxLength: 3 },
+  );
 
 const valueArb = fc.oneof(
   fc.record({ kind: fc.constant('plain'), n }),
@@ -72,8 +83,9 @@ const writeArb = fc.oneof(
 const caseArb = fc.record({
   data: dataArb,
   write: writeArb,
-  conditions: fc.array(conditionArb, { maxLength: 3 }),
-  owner: maybe(fc.record({ id, relation: fc.constantFrom('children', 'friends') })),
+  conditions: fc.oneof(conditionsArb([...OWN_TABLE_KINDS, ...TAG_KINDS]), conditionsArb(TAG_KINDS)),
+  // One owner, or the ones that a query finds.
+  owner: maybe(fc.record({ id, relation: fc.constantFrom('children', 'friends'), maxN: maybe(n) })),
   alias: fc.constantFrom(null, null, 'p'),
   join: fc.constantFrom(null, null, 'tags', 'parent', 'parent'),
   range: maybe(
@@ -86,7 +98,7 @@ const caseArb = fc.record({
 });
 
 module.exports = (session) => {
-  describe('random writes that read their own table', () => {
+  describe('random writes with subqueries', () => {
     const { knex } = session;
 
     class BasePerson extends Model {
@@ -130,6 +142,7 @@ module.exports = (session) => {
     }
 
     const Person = BasePerson.bindKnex(knex);
+    const Tag = BaseTag.bindKnex(knex);
 
     before(async () => {
       await dropTables();
@@ -191,6 +204,8 @@ module.exports = (session) => {
       subqueryOf(subquery, table)[subquery.aggregate](`${subquery.of}.n`);
 
     const parentIds = () => Person.query().select('parentId').whereNotNull('parentId');
+    const tagsOf = (it) => Person.relatedQuery('tags').where('tags.m', it.op, it.n);
+    const taggedIds = (it) => Tag.query().select('personId').where('m', it.op, it.n);
 
     const CONDITIONS = {
       exists: (query, it, table) => query.whereExists(subqueryOf(it.subquery, table)),
@@ -198,6 +213,11 @@ module.exports = (session) => {
       aggregate: (query, it, table) => query.where(aggregateOf(it.subquery, table), it.op, it.n),
       isParent: (query, _, table) => query.whereIn(`${table}.id`, parentIds()),
       notParent: (query, _, table) => query.whereNotIn(`${table}.id`, parentIds()),
+      hasTag: (query, it) => query.whereExists(tagsOf(it)),
+      hasNoTag: (query, it) => query.whereNotExists(tagsOf(it)),
+      isTagged: (query, it, table) => query.whereIn(`${table}.id`, taggedIds(it)),
+      isNotTagged: (query, it, table) => query.whereNotIn(`${table}.id`, taggedIds(it)),
+      maxTag: (query, it) => query.where(Person.relatedQuery('tags').max('tags.m'), it.op, it.n),
       n: (query, it, table) => query.where(`${table}.n`, it.op, it.n),
     };
 
@@ -241,9 +261,11 @@ module.exports = (session) => {
 
     it('should change the rows that a find with the same clauses returns', async () => {
       await fc.assert(
-        fc.asyncProperty(caseArb, async ({ data, write, conditions, owner, ...options }) => {
+        fc.asyncProperty(caseArb, async ({ data, write, conditions, ...options }) => {
           const isMany = write.kind === 'patchMany';
           const isDelete = write.kind === 'delete';
+          // `patchMany()` throws in a query of a relation.
+          const owner = isMany ? null : options.owner;
           // MariaDB 10.6 has no alias in a delete, and rejects a joined one
           // whose conditions read its table.
           const isMariaDbDelete = session.isMariaDb() && isDelete;
@@ -251,15 +273,25 @@ module.exports = (session) => {
           const join = isMany || isMariaDbDelete ? null : options.join;
           const range = isMany ? null : options.range;
           const table = alias ?? 'ofPeople';
-          const joined = join === 'parent' ? join : table;
+          // A many-to-many patch joins in the subquery that finds its rows, so its values
+          // can't read the joined table.
+          const readsParent = join === 'parent' && owner?.relation !== 'friends';
+          const joined = readsParent ? 'parent' : table;
 
           await writeTables(data);
 
           const ownerRow = data.people.find((it) => it.id === owner?.id);
-          const start = () =>
-            ownerRow === undefined
+          const hasOwnersQuery = owner !== null && owner.maxN !== null;
+          const start = () => {
+            if (hasOwnersQuery) {
+              const owners = Person.query().select('id').where('n', '<=', owner.maxN);
+              return Person.relatedQuery(owner.relation).for(owners);
+            }
+
+            return ownerRow === undefined
               ? Person.query()
               : Person.fromJson(ownerRow).$relatedQuery(owner.relation);
+          };
 
           const withClauses = (query) => {
             if (alias !== null) {
@@ -284,7 +316,9 @@ module.exports = (session) => {
             return query;
           };
 
-          const found = await withClauses(start()).select(`${table}.id`);
+          // The find of a `relatedQuery()` has the name of the relation as its alias.
+          const find = hasOwnersQuery ? start().alias(table) : start();
+          const found = await withClauses(find).select(`${table}.id`);
           const patches = isMany ? new Map(write.patches.map((it) => [it.id, it])) : null;
           const ids = [...new Set(found.map((it) => it.id))].filter(
             (id) => !isMany || patches.has(id),
@@ -298,7 +332,7 @@ module.exports = (session) => {
               const patch = isMany ? { n: patches.get(id).n } : write.patch;
               wanted.set(id, {
                 ...wanted.get(id),
-                ...(await readPatch(patch, id, join === 'parent')),
+                ...(await readPatch(patch, id, readsParent)),
               });
             }
           }
