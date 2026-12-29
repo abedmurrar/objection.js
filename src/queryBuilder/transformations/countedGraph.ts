@@ -1,7 +1,10 @@
 import { databaseName, tableMetadata } from '../../model/modelTableMetadata';
 import { JoinEagerOperation } from '../operations/eager/JoinEagerOperation';
 import { SelectOperation } from '../operations/select/SelectOperation';
-import type { QueryBuilder } from '../operations/types';
+import { isString } from '../../utils/objectUtils';
+import type { QueryBuilder } from '../QueryBuilder';
+import type { ObjectionToKnexConvertingOperation } from '../operations/ObjectionToKnexConvertingOperation';
+import type { QueryBuilderOperation } from '../operations/QueryBuilderOperation';
 
 // A name in a compiled query with the names before it: `movies`.`id`, "movies".*
 const NAME = '(?:`[^`]+`|"[^"]+")(?:\\.(?:`[^`]+`|"[^"]+"|\\*))*';
@@ -25,12 +28,9 @@ const PLAIN_SQL = new RegExp(
 // `query` has been cloned and its `onBuild()` hooks have run. `toSql` compiles a query.
 function countedGraph(query: QueryBuilder, toSql: (query: QueryBuilder) => string): QueryBuilder {
   const graph = query.findOperation(JoinEagerOperation) as JoinEagerOperation;
-  const hasOtherJoins = graph.childOperations.some(
-    (op) =>
-      !(op instanceof SelectOperation) && op.name !== 'leftJoin' && op.name !== 'leftOuterJoin',
-  );
+  const joinedTables = joinedTablesOf(graph, query);
 
-  if (hasOtherJoins) {
+  if (hasOtherJoins(graph) || filtersByTable(query, graph, joinedTables)) {
     return query;
   }
 
@@ -38,28 +38,48 @@ function countedGraph(query: QueryBuilder, toSql: (query: QueryBuilder) => strin
   rootQuery.removeOperation(rootQuery.findOperation(JoinEagerOperation)!);
   rootQuery.clearSelect();
 
-  return needsGraph(toSql(rootQuery), query, graph) ? query : rootQuery;
+  return couldNameTable(toSql(rootQuery), query, joinedTables) ? query : rootQuery;
 }
 
-// Whether `sql`, the query without the joins of `graph`, could name one of its tables.
-// Also when that isn't clear.
-function needsGraph(sql: string, query: QueryBuilder, graph: JoinEagerOperation): boolean {
+// The names of the tables that `graph` joins, also the join tables.
+function joinedTablesOf(graph: JoinEagerOperation, query: QueryBuilder): string[] {
+  return graph
+    .joiner!.tableTree!.nodes.filter((node) => node.parentNode !== null)
+    .flatMap((node) => [node.alias, node.getJoinTableAlias(query) ?? node.alias]);
+}
+
+function hasOtherJoins({ childOperations }: JoinEagerOperation): boolean {
+  return childOperations.some(
+    (op) =>
+      !(op instanceof SelectOperation) && op.name !== 'leftJoin' && op.name !== 'leftOuterJoin',
+  );
+}
+
+// Whether a condition like `where('director.name', 'Ann')` names one of `tables`. It's
+// the usual reason for `withGraphJoined()`, and needs no SQL to be found.
+function filtersByTable(query: QueryBuilder, graph: JoinEagerOperation, tables: string[]): boolean {
+  const { WhereSelector } = query.constructor as typeof QueryBuilder;
+
+  return query.has((op: QueryBuilderOperation) => {
+    const column = (op as ObjectionToKnexConvertingOperation).args?.[0];
+
+    return (
+      isString(column) &&
+      op.parentOperation !== graph &&
+      WhereSelector.test(op.name as string) &&
+      tables.some((table) => column.startsWith(`${table}.`))
+    );
+  });
+}
+
+// Whether `sql`, the query without the joins, could name one of `tables`. Also when
+// that isn't clear.
+function couldNameTable(sql: string, query: QueryBuilder, tables: string[]): boolean {
   const knex = query.knex() as unknown as Parameters<typeof databaseName>[0];
   const modelClass = query.modelClass();
   const metadata = tableMetadata(modelClass, { table: query.tableNameFor(modelClass) });
   const rootColumns = new Set(metadata?.columns.map((column) => databaseName(knex, column)));
-  const joinedTables = new Set<string>();
-
-  for (const node of graph.joiner!.tableTree!.nodes) {
-    if (node.parentNode !== null) {
-      for (const alias of [node.alias, node.getJoinTableAlias(query)]) {
-        if (alias !== undefined) {
-          joinedTables.add(databaseName(knex, alias));
-        }
-      }
-    }
-  }
-
+  const joinedTables = new Set(tables.map((table) => databaseName(knex, table)));
   let isNamed = false;
 
   const rest = sql.replace(PLAIN_SQL, (part: string, wordBefore: string | undefined) => {
