@@ -1542,7 +1542,8 @@ declare namespace Objection {
       }[number];
 
   // The functions of `$modify` must take the query builder of the related
-  // model, like `$modify: (query: QueryBuilder<Movie>) => ...` for movies.
+  // model, like `$modify: (query: QueryBuilder<Movie>) => ...` for movies. As in
+  // `modify()`, the result type of that query builder doesn't matter.
   type ModifierFunctionErrors<RM, Mods extends readonly unknown[], Path extends string> =
     IsUncheckedModel<RM> extends true
       ? never
@@ -1550,11 +1551,20 @@ declare namespace Objection {
           [I in keyof Mods]: Mods[I] extends (query: infer Q, ...args: any[]) => any
             ? IsAnyType<Q> extends true
               ? never
-              : ExpressionQueryBuilder<RelationsModel<RM>> extends Q
-                ? never
-                : `The $modify function of "${Path}" takes the query builder of another model`
+              : [Q] extends [{ ModelType: infer PM }]
+                ? IsSameModel<RelationsModel<RM>, PM> extends true
+                  ? never
+                  : `The $modify function of "${Path}" takes the query builder of another model`
+                : ExpressionQueryBuilder<RelationsModel<RM>> extends Q
+                  ? never
+                  : `The $modify function of "${Path}" must take a query builder`
             : never;
         }[number];
+
+  // Whether a modifier for models of type `PM` can be used with a query for
+  // models of type `M`. One for a subtype of the model, like a row type with
+  // computed columns, can too.
+  type IsSameModel<M, PM> = [M] extends [PM] ? true : [PM] extends [M] ? true : false;
 
   // The names that are accepted as relations of `M`: its relation properties, and
   // the properties typed as objects, since relations are sometimes declared with
@@ -3180,13 +3190,9 @@ declare namespace Objection {
     ? P extends { ModelType: infer PM }
       ? IsAnyType<P> extends true
         ? unknown
-        : QB['ModelType'] extends PM
+        : IsSameModel<QB['ModelType'], PM> extends true
           ? unknown
-          : // Modifiers for a subtype of the model, like a row type with
-            // computed columns, are allowed too.
-            PM extends QB['ModelType']
-            ? unknown
-            : { '~error': 'The modifier is for a different model than the query' }
+          : { '~error': 'The modifier is for a different model than the query' }
       : unknown
     : unknown;
 

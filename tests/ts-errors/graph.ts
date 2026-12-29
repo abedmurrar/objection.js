@@ -54,6 +54,9 @@ Person.query().withGraphFetched({ mom: { $recursive: 'yes' } });
 // @error: '~error': "The $modify function of \"pets\" takes the query builder of another model"
 Person.query().withGraphFetched({ pets: { $modify: forPersons } });
 
+// @error: '~error': "The $modify function of \"pets\" must take a query builder"
+Person.query().withGraphFetched({ pets: { $modify: (id: number) => id } });
+
 // The functions of `$modify` get the query builder of the related model, also
 // under an alias.
 Person.query().withGraphFetched({

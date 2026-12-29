@@ -1,5 +1,11 @@
 // Repros reported by a consumer (chat-api) moving to the fork.
-import { Model, defineRelations, type AnyQueryBuilder, type ModelInstance } from '../../';
+import {
+  Model,
+  defineRelations,
+  type AnyQueryBuilder,
+  type ModelInstance,
+  type QueryBuilder,
+} from '../../';
 
 class Pet extends Model {
   static tableName = 'pets';
@@ -83,6 +89,25 @@ export async function returnedSometimes(name?: string) {
     .limit(1);
 
   return [petCount, loadedCount];
+}
+
+// One modifier for queries of one and of many models, also of a relation.
+const petsOrPet = (query: QueryBuilder<Pet, Pet[] | Pet>) => query.orderBy('id');
+const personsOrPerson = (query: QueryBuilder<PersonModel, PersonModel[] | PersonModel>) => {
+  query.orderBy('id');
+};
+const idAbove = (query: QueryBuilder<Pet, Pet[] | Pet>, id: number) => query.where('id', '>', id);
+
+export async function ofOneOrMany() {
+  const people = await Person.query()
+    .modify(personsOrPerson)
+    .withGraphFetched({ pets: { $modify: petsOrPet } });
+  await Person.query().withGraphJoined({
+    pets: { $modify: [petsOrPet, (query) => query.modify(idAbove, 1)] },
+  });
+  await Person.query().modifyGraph('pets', petsOrPet);
+  await Pet.query().modify(petsOrPet).modify(idAbove, 1).findById(1);
+  return people[0].pets.length;
 }
 
 // `$setRelated()` and `$appendRelated()` check the relation name and the

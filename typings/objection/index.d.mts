@@ -123,6 +123,7 @@ export import GraphErrors = objection.GraphErrors;
 export import NodeErrors = objection.NodeErrors;
 export import ModifierNameErrors = objection.ModifierNameErrors;
 export import ModifierFunctionErrors = objection.ModifierFunctionErrors;
+export import IsSameModel = objection.IsSameModel;
 export import RelationNameKeys = objection.RelationNameKeys;
 export import RelatedModel = objection.RelatedModel;
 export import ElementOrSelf = objection.ElementOrSelf;
