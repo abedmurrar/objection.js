@@ -162,5 +162,5 @@ function valuesOf(key: string): string[] {
   return values;
 }
 
-export { readEqualTexts, similarTexts };
+export { readEqualTexts, similarTexts, simplify };
 export type { Key, KeyColumns };
