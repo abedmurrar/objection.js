@@ -1,3 +1,4 @@
+import type { Knex } from 'knex';
 import { valuesKey } from '../../model/modelValues';
 import { asArray, chunk, groupBy } from '../../utils/objectUtils';
 import { simplify } from '../../relations/equalTexts';
@@ -110,7 +111,7 @@ async function readStoredKeys(
       columns.map((column, j) => {
         const query = knex.queryBuilder().select(column).from(table).limit(1);
 
-        columns.forEach((idColumn, k) => query.where(idColumn, id[k]));
+        columns.forEach((idColumn, k) => query.where(idColumn, id[k] as Knex.Value));
 
         if (schema) {
           query.withSchema(schema);
