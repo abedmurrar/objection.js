@@ -5,7 +5,6 @@ const {
   toPgTextArray,
   toPgStringLiteral,
   toPgJsonPathLiteral,
-  toPgQuotedColumn,
 } = require('../../../lib/utils/postgresJsonPath');
 
 const PAYLOADS = [
@@ -76,14 +75,6 @@ describe('postgresJsonPath', () => {
       expect(toPgStringLiteral('a\\b')).to.equal("E'a\\134b'");
       expect(toPgStringLiteral('a\nb')).to.equal("E'a\\012b'");
       expect(toPgStringLiteral('\\?')).to.equal("E'\\134\\?'");
-    });
-  });
-
-  describe('toPgQuotedColumn', () => {
-    it('should quote and escape column parts', () => {
-      expect(toPgQuotedColumn('Table.column')).to.equal('"Table"."column"');
-      expect(toPgQuotedColumn('we"ird')).to.equal('"we""ird"');
-      expect(toPgQuotedColumn('a?b')).to.equal('"a\\?b"');
     });
   });
 

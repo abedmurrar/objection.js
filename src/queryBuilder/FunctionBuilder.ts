@@ -254,8 +254,9 @@ class ExcludedBuilder extends FunctionBuilder {
       this._sql = 'VALUES(??)';
       this._args = [this._column];
     } else {
-      this._sql = '??';
-      this._args = [`excluded.${this._column}`];
+      // The database gives the row its name, so knex must not convert it.
+      this._sql = 'excluded.??';
+      this._args = [this._column];
     }
 
     return super.toKnexRaw(builder);

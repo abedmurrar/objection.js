@@ -117,6 +117,16 @@ module.exports = (session) => {
           ),
         [1, 13],
       ],
+      'a subquery in from()': [
+        (q) =>
+          q.whereNotExists(
+            Model.query()
+              .from(Person.query().select('parentId').as('children'))
+              .select(1)
+              .whereColumn('children.parentId', 'owPeople.id'),
+          ),
+        [1, 13],
+      ],
       'a hook': [
         (q) => q.onBuild((query) => query.whereNotExists(Person.relatedQuery('children'))),
         [1, 13],
@@ -343,6 +353,12 @@ module.exports = (session) => {
         expect(await rowOf(20)).to.eql({ id: 20, parentId: null, n: 3 });
       });
 
+      it('should insert a value of a subquery in from()', async () => {
+        const n = Model.query().from(Person.query().select('n').as('people')).max('people.n');
+        await Person.query().insert({ id: 20, n });
+        expect((await rowOf(20)).n).to.equal(3);
+      });
+
       it('should insert a value with the subquery in a raw()', async () => {
         await Person.query().insert({ id: 20, n: raw('? + 1', [maxN()]) });
         expect((await rowOf(20)).n).to.equal(4);
@@ -447,6 +463,51 @@ module.exports = (session) => {
       const max = (row, relation) =>
         related(row, relation).reduce((n, it) => Math.max(n, it.n), 0) || null;
       const allIds = ROWS.map(({ id }) => id);
+
+      // A class without a table, and a model of another one.
+      for (const [name, query] of [
+        ['Model', () => Model.query()],
+        ['another model', () => Tag.query()],
+      ]) {
+        it(`should set a value of a subquery in the from() of ${name}`, async () => {
+          const tags = Tag.query().select('personId', 'm').as('tags');
+          const n = query().from(tags).max('tags.m').whereColumn('tags.personId', 'owPeople.id');
+
+          await expectPatched(await Person.query().patch({ n }), allIds, ({ id }) => ({
+            n: id * 100,
+          }));
+        });
+
+        it(`should set a value of the table in the from() of ${name} before the write`, async () => {
+          const children = Person.query().select('parentId', 'n').as('children');
+          const n = query()
+            .from(children)
+            .max('children.n')
+            .whereColumn('children.parentId', 'owPeople.id');
+
+          await expectPatched(await Person.query().patch({ n }), allIds, (row) => ({
+            n: max(row, 'children'),
+          }));
+        });
+
+        it(`should set a value of the table deep in the from() of ${name} before the write`, async function () {
+          if (session.isMariaDb()) {
+            // MariaDB has no columns of an outer query in a derived table.
+            this.skip();
+          }
+
+          const children = Person.query()
+            .alias('c')
+            .select('c.n')
+            .whereColumn('c.parentId', 'owPeople.id')
+            .as('children');
+          const n = query().from(children).max('children.n');
+
+          await expectPatched(await Person.query().patch({ n }), allIds, (row) => ({
+            n: max(row, 'children'),
+          }));
+        });
+      }
 
       for (const relation of ['children', 'parent']) {
         it(`should set the max of the ${relation} before the write`, async () => {

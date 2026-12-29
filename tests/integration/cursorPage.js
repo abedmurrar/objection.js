@@ -334,6 +334,64 @@ module.exports = (session) => {
       expect(tagQuery.bindings.length).to.equal(8);
     });
 
+    // The rows that a join gives an item have the same place in the order, so a page
+    // can't end between them.
+    for (const column of ['score', 'rating']) {
+      it(`should page through a union in from(), ordered by ${column}`, async () => {
+        const union = () =>
+          BoundItem.query()
+            .where('score', '<=', 2)
+            .union(BoundItem.query().where('score', '>=', 2));
+        const full = (await BoundItem.query().orderBy([column, 'k1', 'k2'])).map(key);
+        const { keys } = await walk(
+          () => BoundItem.query().from(union().as('cursor_page_items')).orderBy(column),
+          5,
+        );
+
+        expect(full).to.have.length(ROWS);
+        expect(keys).to.eql(full);
+      });
+    }
+
+    describe('with a condition on several joined rows of each item', () => {
+      before(async () => {
+        const tags = await knex('cursor_page_tags').select('item_k1', 'item_k2');
+        const more = tags.flatMap((tag) => ['b', 'c'].map((label) => ({ ...tag, label })));
+        await knex.batchInsert('cursor_page_tags', more, 20);
+      });
+
+      after(async () => {
+        await knex('cursor_page_tags').whereIn('label', ['b', 'c']).delete();
+      });
+
+      const ways = {
+        'groupBy()': () =>
+          BoundItem.query()
+            .select('cursor_page_items.*')
+            .count('tags.id as tagCount')
+            .joinRelated('tags')
+            .groupBy('cursor_page_items.k1', 'cursor_page_items.k2'),
+        'whereExists()': () => BoundItem.query().whereExists(BoundItem.relatedQuery('tags')),
+      };
+
+      for (const [name, build] of Object.entries(ways)) {
+        for (const column of ['score', 'rating']) {
+          it(`should page through every item once with ${name}, ordered by ${column}`, async () => {
+            const full = (await BoundItem.query().orderBy([column, 'k1', 'k2'])).map(key);
+            const { keys } = await walk(() => build().orderBy(column), 5);
+
+            expect(full).to.have.length(ROWS);
+            expect(keys).to.eql(full);
+          });
+        }
+      }
+
+      it('should count the joined rows of each item with groupBy()', async () => {
+        const { results } = await ways['groupBy()']().cursorPage(5);
+        expect(results.map((item) => Number(item.tagCount))).to.eql([3, 3, 3, 3, 3]);
+      });
+    });
+
     describe('invalid cursors', () => {
       const cursors = [
         ['with characters outside base64url', 'abc$'],
@@ -431,6 +489,11 @@ module.exports = (session) => {
           /withGraphJoined\(\)/,
         ],
         ['a write', () => BoundItem.query().patch({ score: 1 }), /find rows/],
+        ...['union', 'unionAll', 'intersect', 'except'].map((name) => [
+          `${name}()`,
+          () => BoundItem.query()[name](BoundItem.query().where('score', 1)),
+          /union in its from\(\)/,
+        ]),
       ];
 
       for (const [name, build, message] of cases) {

@@ -1,10 +1,10 @@
 import * as parser from '../../../utils/parseFieldExpression';
 import { asArray, isObject, isString } from '../../../utils/objectUtils';
-import { toPgJsonPathLiteral, toPgQuotedColumn } from '../../../utils/postgresJsonPath';
+import { toPgJsonPathLiteral } from '../../../utils/postgresJsonPath';
 import type { KnexBuilder, KnexInstance } from '../types';
 
 // The arguments of a knex `whereRaw()` call.
-type RawQueryParams = [sql: string] | [sql: string, binding: string];
+type RawQueryParams = [sql: string, bindings: string[]];
 
 /**
  * @typedef {String} FieldExpression
@@ -45,10 +45,12 @@ type RawQueryParams = [sql: string] | [sql: string, binding: string];
  *     not currently supported
  */
 
-function parseFieldExpression(expression: string, extractAsText?: boolean): string {
-  const parsed = parser.parseFieldExpression(expression);
+// The column is a binding, so that knex converts its name like every other one,
+// as with `knexSnakeCaseMappers()`.
+function parseFieldExpression(expression: string, extractAsText?: boolean): RawQueryParams {
+  const { columnName, access } = parser.parseFieldExpression(expression);
   const extractor = extractAsText ? '#>>' : '#>';
-  return `${toPgQuotedColumn(parsed.columnName)}${extractor}${toPgJsonPathLiteral(parsed.access)}`;
+  return [`??${extractor}${toPgJsonPathLiteral(access)}`, [columnName]];
 }
 
 function whereJsonbRefOnLeftJsonbValOrRefOnRight(
@@ -73,10 +75,12 @@ function whereJsonbRefOnLeftJsonbValOrRefOnRightRawQueryParams(
   jsonObjectOrFieldExpression: unknown,
   queryPrefix?: string,
 ): RawQueryParams {
-  const fieldReference = parseFieldExpression(fieldExpression);
+  const [fieldReference, fieldBindings] = parseFieldExpression(fieldExpression);
 
   if (isString(jsonObjectOrFieldExpression)) {
-    const rightHandReference = parseFieldExpression(jsonObjectOrFieldExpression);
+    const [rightHandReference, rightHandBindings] = parseFieldExpression(
+      jsonObjectOrFieldExpression,
+    );
     const refRefQuery = [
       '(',
       fieldReference,
@@ -89,13 +93,13 @@ function whereJsonbRefOnLeftJsonbValOrRefOnRightRawQueryParams(
     if (queryPrefix) {
       refRefQuery.unshift(queryPrefix);
     }
-    return [refRefQuery.join(' ')];
+    return [refRefQuery.join(' '), [...fieldBindings, ...rightHandBindings]];
   } else if (isObject(jsonObjectOrFieldExpression)) {
     const refValQuery = ['(', fieldReference, ')::jsonb', operator, '?::jsonb'];
     if (queryPrefix) {
       refValQuery.unshift(queryPrefix);
     }
-    return [refValQuery.join(' '), JSON.stringify(jsonObjectOrFieldExpression)];
+    return [refValQuery.join(' '), [...fieldBindings, JSON.stringify(jsonObjectOrFieldExpression)]];
   }
 
   throw new Error('Invalid right hand expression.');
@@ -108,7 +112,7 @@ function whereJsonFieldRightStringArrayOnLeftQuery(
   // A key or an array of keys, made an array below.
   keys: string | string[],
 ): [sql: string, bindings: unknown[]] {
-  const fieldReference = parseFieldExpression(fieldExpression);
+  const [fieldReference, fieldBindings] = parseFieldExpression(fieldExpression);
   keys = asArray(keys);
 
   const questionMarksArray = keys.map((key) => {
@@ -122,7 +126,10 @@ function whereJsonFieldRightStringArrayOnLeftQuery(
   const rightHandExpression =
     keys.length === 0 ? 'array[]::text[]' : 'array[' + questionMarksArray.join(',') + ']';
 
-  return [`${fieldReference} ${operator.replace('?', '\\?')} ${rightHandExpression}`, keys];
+  return [
+    `${fieldReference} ${operator.replace('?', '\\?')} ${rightHandExpression}`,
+    [...fieldBindings, ...keys],
+  ];
 }
 
 function whereJsonFieldQuery(
@@ -131,7 +138,7 @@ function whereJsonFieldQuery(
   operator: string,
   value: unknown,
 ): [sql: string, bindings: unknown[]] {
-  const fieldReference = parseFieldExpression(fieldExpression, true);
+  const [fieldReference, fieldBindings] = parseFieldExpression(fieldExpression, true);
   const normalizedOperator = normalizeOperator(knex, operator);
 
   // json type comparison takes json type in string format
@@ -154,7 +161,10 @@ function whereJsonFieldQuery(
     throw new Error('Value must be string, number, boolean or null.');
   }
 
-  return [`(${fieldReference})${cast} ${normalizedOperator} ${valuePlaceholder}`, bindings];
+  return [
+    `(${fieldReference})${cast} ${normalizedOperator} ${valuePlaceholder}`,
+    [...fieldBindings, ...bindings],
+  ];
 }
 
 function normalizeOperator(knex: KnexInstance, operator: string): string {

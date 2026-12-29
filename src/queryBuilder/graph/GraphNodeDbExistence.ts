@@ -6,6 +6,7 @@ import type { GraphOptions } from './GraphOptions';
 import type { QueryBuilder } from '../QueryBuilder';
 import type { ModelClass } from '../QueryBuilderOperationSupport';
 import { INTERNAL_CHILD_QUERY } from './internalQuery';
+import { takeStoredIds } from './storedIds';
 
 // Model class -> id key -> id.
 type ExistenceMap = Map<ModelClass, Map<string, unknown>>;
@@ -158,6 +159,8 @@ async function createDontExistMap({
       concurrency: GraphAction.getConcurrency(builder, mayNotExistNodes),
     },
   );
+
+  await takeStoredIds(builder, mayNotExistNodes, results.flat());
 
   // Remove all items from the mayNotExist map that we have just proven to exist
   // by executing the existenceCheckQueries.

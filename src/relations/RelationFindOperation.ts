@@ -7,6 +7,8 @@ import { propKey, valueKey } from '../model/modelValues';
 import { createModelsFromDatabaseRowsWithout } from '../model/modelDatabaseRows';
 import { HookBits } from '../queryBuilder/operations/QueryBuilderOperation';
 import { EagerOperation } from '../queryBuilder/operations/eager/EagerOperation';
+import { readEqualTexts, similarTexts } from './equalTexts';
+import type { Key, KeyColumns } from './equalTexts';
 import type { QueryBuilderOperation } from '../queryBuilder/operations/QueryBuilderOperation';
 import type {
   Relation,
@@ -15,6 +17,7 @@ import type {
   RelationQueryBuilder,
 } from './Relation';
 import type { RelationOwner } from './RelationOwner';
+import type { RelationProperty } from './RelationProperty';
 
 class RelationFindOperation extends FindOperation {
   declare relation: Relation;
@@ -73,7 +76,10 @@ class RelationFindOperation extends FindOperation {
     }
   }
 
-  onAfter2(_: RelationQueryBuilder, related: RelationModel[]): RelationModel[] {
+  onAfter2(
+    builder: RelationQueryBuilder,
+    related: RelationModel[],
+  ): RelationModel[] | PromiseLike<RelationModel[]> {
     if (this.owner.isModels && !this.assignResultToOwner) {
       // Assigning to the owners checks the owners that get nothing.
       for (const owner of this.owner.modelArray) {
@@ -86,7 +92,10 @@ class RelationFindOperation extends FindOperation {
     if (this.assignResultToOwner && this.owner.isModels) {
       if (this.ownerKeysOfRows) {
         if (!this.assignAfterHooks) {
-          this.assignToOwners(related, (rel) => this.ownerKeyOfRelated(rel));
+          return after(
+            this.assignToOwners(builder, related, (rel) => this.ownerKeyOfRelated(rel)),
+            () => related,
+          );
         }
       } else if (this.assignAfterHooks) {
         // Read the owner keys now, before the join columns that were only
@@ -95,7 +104,10 @@ class RelationFindOperation extends FindOperation {
           this.ownerKeyByRelated.set(rel, this.getOwnerKey(rel));
         }
       } else {
-        this.assignToOwners(related, (rel) => this.getOwnerKey(rel));
+        return after(
+          this.assignToOwners(builder, related, (rel) => this.getOwnerKey(rel)),
+          () => related,
+        );
       }
     }
 
@@ -136,7 +148,7 @@ class RelationFindOperation extends FindOperation {
         : (result as RelationModel | RelationModel[] | null | undefined);
       const related = asArray(models).filter((rel) => rel !== null && rel !== undefined);
 
-      this.assignToOwners(related, (rel) => {
+      const assigned = this.assignToOwners(builder, related, (rel) => {
         const key = this.ownerKeyByRelated.get(rel);
 
         if (key === undefined) {
@@ -149,35 +161,65 @@ class RelationFindOperation extends FindOperation {
 
         return key;
       });
+
+      return after(assigned, () => result);
     }
 
     return result;
   }
 
+  // Returns a promise when the database has to say which of the keys are equal,
+  // see `similarTexts()`.
   assignToOwners(
+    builder: RelationQueryBuilder,
     related: RelationModel[],
-    ownerKeyOf: (rel: RelationModel) => string | number,
-  ): void {
-    const isOneToOne = this.relation.isOneToOne();
-    const relatedByOwnerKey = new Map<string | number, RelationModel[]>();
+    ownerKeyOf: (rel: RelationModel) => Key,
+  ): void | Promise<void> {
+    const relatedByOwnerKey = groupByKey(related, ownerKeyOf);
 
-    for (const rel of related) {
-      const key = ownerKeyOf(rel);
-      const arr = relatedByOwnerKey.get(key);
+    if (relatedByOwnerKey.hasTextKeys) {
+      const columns = this.ownerKeyColumns(builder);
+      const ownerKeys = this.owner.modelArray.map((owner) => this.keyOfOwner(owner));
+      const pairs =
+        columns === null ? [] : similarTexts([...relatedByOwnerKey.groups.keys(), ...ownerKeys]);
 
-      if (arr) {
-        arr.push(rel);
-      } else {
-        relatedByOwnerKey.set(key, [rel]);
+      if (pairs.length !== 0) {
+        return readEqualTexts(builder, columns!, pairs).then((keyOf) => {
+          const { groups } = groupByKey(related, (rel) => keyOf(ownerKeyOf(rel)));
+          this.assignGroups(related, groups, keyOf);
+        });
       }
     }
 
+    this.assignGroups(related, relatedByOwnerKey.groups, null);
+  }
+
+  // The key of an owner, or null if one of its values is null or missing: the
+  // text key of a related model can be 'null'.
+  keyOfOwner(owner: RelationModel): Key | null {
+    const { ownerProp } = this.relation;
+    const key = ownerProp.propKey(owner);
+
+    return typeof key === 'string' && !ownerProp.hasProps(owner) ? null : key;
+  }
+
+  assignGroups(
+    allRelated: RelationModel[],
+    relatedByOwnerKey: Map<Key, RelationModel[]>,
+    keyOf: ((key: Key) => Key) | null,
+  ): void {
+    const isOneToOne = this.relation.isOneToOne();
     let checkOwnerProps = true;
+    let foundOwner = false;
 
     for (const owner of this.owner.modelArray) {
-      const related = relatedByOwnerKey.get(this.relation.ownerProp.propKey(owner));
+      const key = this.keyOfOwner(owner);
+      const related =
+        key === null ? undefined : relatedByOwnerKey.get(keyOf === null ? key : keyOf(key));
 
-      if (related === undefined && checkOwnerProps && this.warnOnMissingOwnerProp(owner)) {
+      if (related !== undefined) {
+        foundOwner = true;
+      } else if (checkOwnerProps && this.warnOnMissingOwnerProp(owner)) {
         checkOwnerProps = false;
       }
 
@@ -187,6 +229,37 @@ class RelationFindOperation extends FindOperation {
         owner[this.relationProperty] = related || [];
       }
     }
+
+    if (!foundOwner && allRelated.length !== 0) {
+      this.warnOnMissingRelatedProp(allRelated[0]);
+    }
+  }
+
+  // The rows were found by the join property, but have it by another name: the
+  // relation mapping has it in another case, which MySQL and SQLite accept, or
+  // knex converts the names of the columns. No owner gets them.
+  warnOnMissingRelatedProp(related: RelationModel): void {
+    const { relatedProp } = this.relation;
+
+    for (let c = 0, lc = relatedProp.size; c < lc; ++c) {
+      if (relatedProp.getProp(related, c) === undefined) {
+        deprecate(
+          `Fetching relation "${this.relation.name}" of ${this.relation.ownerModelClass.name}: ` +
+            `the related rows have no "${relatedProp.propDescription(c)}", so no owner gets ` +
+            'them. Check that the relation mapping names the column as the rows have it, also ' +
+            'when knex converts the names, like knexSnakeCaseMappers() does.',
+        );
+
+        return;
+      }
+    }
+  }
+
+  // The columns that have the owner keys of the related rows, or null when one is
+  // in a JSON column.
+  ownerKeyColumns(builder: RelationQueryBuilder): KeyColumns | null {
+    const { relatedModelClass, relatedProp } = this.relation;
+    return columnsOf(relatedProp, builder.tableNameFor(relatedModelClass));
   }
 
   // The key that was read from the row of `related`, or else `getOwnerKey()`,
@@ -383,6 +456,35 @@ class RelationFindOperation extends FindOperation {
   }
 }
 
+interface GroupedModels {
+  groups: Map<Key, RelationModel[]>;
+  hasTextKeys: boolean;
+}
+
+// In the order of `related`.
+function groupByKey(related: RelationModel[], keyOf: (rel: RelationModel) => Key): GroupedModels {
+  const groups = new Map<Key, RelationModel[]>();
+  let hasTextKeys = false;
+
+  for (const rel of related) {
+    const key = keyOf(rel);
+    const group = groups.get(key);
+
+    if (group) {
+      group.push(rel);
+    } else {
+      groups.set(key, [rel]);
+      hasTextKeys ||= typeof key === 'string';
+    }
+  }
+
+  return { groups, hasTextKeys };
+}
+
+function columnsOf(prop: RelationProperty, table: string): KeyColumns | null {
+  return prop.cols.every((_, c) => prop.isColumn(c)) ? { table, columns: prop.cols } : null;
+}
+
 // The model of a one-to-one relation. A hook can have returned anything, and
 // several owners can have several models.
 function asOne(related: unknown): unknown {
@@ -419,4 +521,4 @@ function readsOwnerPropsOfRelations(op: QueryBuilderOperation, props: string[]):
   );
 }
 
-export { RelationFindOperation };
+export { RelationFindOperation, columnsOf };

@@ -91,7 +91,7 @@ function readsTableOfWrite(query: QueryBuilder, builder: QueryBuilder): boolean 
       ? parentQuery.isUpdate() || parentQuery.isDelete()
       : parentQuery.isDelete() &&
         parentQuery.has((op: QueryBuilderOperation) => op.hasConditionsInSubquery)) &&
-    (parentQuery.tableName() === query.tableName() ||
+    (parentQuery.tableName() === ownTableOf(query) ||
       hasJoinsToTable(query, parentQuery.tableName()))
   );
 }
@@ -184,7 +184,7 @@ function valueReadsTable(value: unknown, tableName: string | null): boolean {
 
     return (
       tableName === null ||
-      query.tableName() === tableName ||
+      fromReadsTable(query, tableName) ||
       hasJoinsToTable(query, tableName) ||
       conditionsReadTable(query, tableName)
     );
@@ -194,6 +194,23 @@ function valueReadsTable(value: unknown, tableName: string | null): boolean {
 
   // The bindings of `raw()`, `fn()` and expressions like `ref('id').in(query)`.
   return valueReadsTable((value as { _args?: unknown })._args, tableName);
+}
+
+// The table of `query`, or null for a query of a class without one, like
+// `Model.query().from(subquery)`.
+function ownTableOf(query: QueryBuilder): string | null {
+  return query.modelClass().tableName === null ? null : query.tableName();
+}
+
+// Whether `query` reads the table `tableName` itself, or in a subquery that it has in
+// its `from()`.
+function fromReadsTable(query: QueryBuilder, tableName: string): boolean {
+  const from = query.operationsSummary().lastFromOperation;
+
+  return (
+    ownTableOf(query) === tableName ||
+    (from !== null && valueReadsTable((from as { args?: unknown }).args, tableName))
+  );
 }
 
 // Whether `query` joins the table `tableName`, which MySQL rejects in a subquery
@@ -236,7 +253,7 @@ function joinTargetIsTable(target: unknown, tableName: string): boolean {
     return isTableName(target.trim().split(/\s+/)[0], tableName);
   } else if (isObject(target) && (target as QueryBuilder).isObjectionQueryBuilderBase) {
     const subquery = target as QueryBuilder;
-    return subquery.tableName() === tableName || hasJoinsToTable(subquery, tableName);
+    return fromReadsTable(subquery, tableName) || hasJoinsToTable(subquery, tableName);
   } else if (isFunction(target) && isFunction((target as ModelClass).getTableName)) {
     return (target as ModelClass).getTableName() === tableName;
   } else if (isPlainObject(target)) {
