@@ -1051,6 +1051,8 @@ function applyEdit(owner, edit) {
 // - the pets left out are deleted (the default), kept (`noDelete`) or
 //   unrelated (`unrelate`), and the tags left out are unrelated (`unrelate`)
 //   or kept (`noDelete`).
+// - a moved pet can get a new name too. With `noUpdate` for the pets, no pet
+//   gets a new name, but the moved ones still move.
 function markerEditsArbitrary(owners) {
   const petCount = owners.reduce((count, owner) => count + owner.pets.length, 0);
 
@@ -1068,6 +1070,7 @@ function markerEditsArbitrary(owners) {
             fate: fc.constantFrom('keep', 'rename', 'omit', 'delete', 'unrelate', 'move'),
             target: fc.nat(),
             markAtSource: fc.boolean(),
+            isRenamed: fc.boolean(),
           }),
           { minLength: petCount, maxLength: petCount },
         ),
@@ -1086,6 +1089,7 @@ function markerEditsArbitrary(owners) {
           { minLength: edited.length, maxLength: edited.length },
         ),
         petsLeftOut: fc.constantFrom('delete', 'noDelete', 'unrelate'),
+        updatesPets: fc.boolean(),
         tagsLeftOut: fc.constantFrom('unrelate', 'noDelete'),
       }),
     );
@@ -1106,6 +1110,7 @@ function markerOptions(plan) {
 
   if (unrelate.length > 0) options.unrelate = unrelate;
   if (noDelete.length > 0) options.noDelete = noDelete;
+  if (!plan.updatesPets) options.noUpdate = ['pets'];
   return options;
 }
 
@@ -1120,7 +1125,7 @@ function petPlans(plan, owners, pets) {
     const edited = plan.edited.includes(index);
 
     for (const name of owner.pets) {
-      const { fate, target, markAtSource } = plan.petFates[i++];
+      const { fate, target, markAtSource, isRenamed } = plan.petFates[i++];
       const pet = byName.get(name);
       const targets = plan.edited.filter((it) => it !== index);
       let planned = edited ? fate : fate === 'move' ? 'move' : 'stay';
@@ -1148,6 +1153,7 @@ function petPlans(plan, owners, pets) {
               : null,
         marker,
         markAtSource: planned === 'move' && edited && markAtSource,
+        isRenamed: planned === 'rename' || (planned === 'move' && isRenamed),
       });
     }
   });
@@ -1193,7 +1199,7 @@ function toMarkerUpsert(plan, owners, pets, joins) {
       }
 
       if (it.fate === 'move' && it.target === index) {
-        ownPets.push({ id: it.pet.id });
+        ownPets.push({ id: it.pet.id, ...(it.isRenamed ? { name: `${it.pet.name}+` } : {}) });
       }
 
       if (it.fate === 'foreign' && it.target === index) {
@@ -1232,6 +1238,7 @@ function expectedMarkerState(plan, owners, pets, joins) {
 
   for (const it of petPlans(plan, owners, pets)) {
     const owner = key(owners[it.owner]);
+    const name = it.isRenamed && plan.updatesPets ? `${it.pet.name}+` : it.pet.name;
 
     switch (it.fate) {
       case 'stay':
@@ -1240,7 +1247,7 @@ function expectedMarkerState(plan, owners, pets, joins) {
         expectedPets.push({ name: it.pet.name, owner });
         break;
       case 'rename':
-        expectedPets.push({ name: `${it.pet.name}+`, owner });
+        expectedPets.push({ name, owner });
         break;
       case 'omit':
         if (plan.petsLeftOut === 'noDelete') expectedPets.push({ name: it.pet.name, owner });
@@ -1250,7 +1257,7 @@ function expectedMarkerState(plan, owners, pets, joins) {
         expectedPets.push({ name: it.pet.name, owner: null });
         break;
       case 'move':
-        expectedPets.push({ name: it.pet.name, owner: key(owners[it.target]) });
+        expectedPets.push({ name, owner: key(owners[it.target]) });
         break;
     }
   }
