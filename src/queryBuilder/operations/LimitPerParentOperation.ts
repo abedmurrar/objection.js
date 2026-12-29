@@ -134,7 +134,8 @@ class LimitPerParentOperation extends QueryBuilderOperation {
   }
 
   // `selects` of all the rows of the query, with their number among the rows of
-  // their owner.
+  // their owner. The rows are the ones before a `groupBy()`, which groups the first
+  // ones, and without those of a `union()`, which have no owner.
   numberedQuery(builder: QueryBuilder, relation: Relation, selects: string[]): KnexBuilder {
     let numbered: KnexBuilder;
 
@@ -156,6 +157,9 @@ class LimitPerParentOperation extends QueryBuilderOperation {
     const partition = columnsOf(builder, ownerKeyOf(relation));
 
     return numbered
+      .clear('union')
+      .clearGroup()
+      .clearHaving()
       .clearSelect()
       .clearOrder()
       .clear('limit')

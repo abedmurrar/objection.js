@@ -154,6 +154,48 @@ module.exports = (session) => {
       expect(owners.map((owner) => owner.items)).to.eql([[], [], []]);
     });
 
+    it('should group the rows that it keeps', async () => {
+      const itemCounts = () =>
+        Owner.relatedQuery('items')
+          .for([1, 2])
+          .select('ownerId')
+          .count('* as n')
+          .groupBy('ownerId')
+          .orderBy('ownerId')
+          .limitPerParent(2);
+      const tagCounts = Owner.relatedQuery('tags')
+        .for([1, 2])
+        .select('lpp_owner_tag.ownerId')
+        .count('* as n')
+        .groupBy('lpp_owner_tag.ownerId')
+        .orderBy('lpp_owner_tag.ownerId')
+        .limitPerParent(2);
+      const counts = (rows) => rows.map(({ ownerId, n }) => [ownerId, Number(n)]);
+
+      expect(counts(await itemCounts())).to.eql([
+        [1, 2],
+        [2, 2],
+      ]);
+      expect(counts(await tagCounts)).to.eql([
+        [1, 2],
+        [2, 2],
+      ]);
+      expect(await itemCounts().havingRaw('count(*) > 2')).to.eql([]);
+      expect(await itemCounts().havingRaw('count(*) = 2')).to.have.length(2);
+    });
+
+    it('should keep the rows of a union', async () => {
+      const items = await Owner.relatedQuery('items')
+        .for([1, 2])
+        .select('name')
+        .where('size', '>', 2)
+        .limitPerParent(1)
+        .unionAll(Item.query().select('name').where('name', 'f'))
+        .orderBy('name');
+
+      expect(names(items)).to.eql(['a', 'd', 'f']);
+    });
+
     it('should throw outside of a query of a relation', async () => {
       const error = await Item.query()
         .limitPerParent(1)
