@@ -22,6 +22,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Performance
 
 - The [SQL cache](/recipes/sql-cache.md) takes columns given with `ref()`, like `Person.ref('name')`, in `where()`, `whereIn()`, `whereNull()`, `whereBetween()`, their variants, `orderBy()` and `groupBy()`. It only took them in `select()`, and a query with one anywhere else was built each time. On MySQL 8.4, a `where()` and an `orderBy()` with refs take 14% less time with the cache on, and a `whereIn()` 13% less
+- MySQL: the count of [page()](/api/query-builder/other-methods.md#page), [range()](/api/query-builder/other-methods.md#range) and [resultSize()](/api/query-builder/other-methods.md#resultsize) leaves out the subqueries that the query selects, like `Movie.relatedQuery('reviews').count().as('reviewCount')` or `fn.exists(...)`. MySQL ran them for every row that it counted, not only for the rows of the page. A count of 20,000 rows takes 2.2 instead of 37.3 ms with one selected subquery, and 2.1 instead of 71.3 ms with two. A page of 20 of them takes 14.4 instead of 49.5 ms, and 14.6 instead of 83.7 ms. A query with `distinct()`, `groupBy()`, `having()` or a union keeps them, since they can change the number of rows there, and so do subqueries in `raw()` and those with an aggregate of an expression, like `sum(price * amount)`. The other databases left them out themselves
 
 ### Docs
 

@@ -68,6 +68,7 @@ import { FindByIdsOperation } from './operations/FindByIdsOperation';
 import { OnBuildOperation } from './operations/OnBuildOperation';
 import { OnErrorOperation } from './operations/OnErrorOperation';
 import { SelectOperation } from './operations/select/SelectOperation';
+import { countedQuery } from './transformations/countedQuery';
 import { EagerOperation } from './operations/eager/EagerOperation';
 import { RangeOperation } from './operations/RangeOperation';
 import { CursorPageOperation } from './operations/CursorPageOperation';
@@ -765,11 +766,13 @@ class QueryBuilder extends QueryBuilderBase {
       builder.modelClass().useSqlCache && !debug
         ? buildCachedKnexQuery(
             prebuiltCopy(builder),
-            (it) => buildCount((knexBuilder) => buildKnexQuery(it, knexBuilder)),
+            (it) => buildCount((knexBuilder) => buildKnexQuery(countedQuery(it), knexBuilder)),
             knex as KnexLike,
             'resultSize()',
           )
-        : buildCount((knexBuilder) => builder.toKnexQuery(knexBuilder));
+        : buildCount((knexBuilder) =>
+            buildKnexQuery(countedQuery(prebuiltCopy(builder)), knexBuilder),
+          );
 
     if (debug) {
       countQuery.debug();

@@ -1,6 +1,6 @@
 const expect = require('expect.js');
 const fc = require('fast-check');
-const { Model } = require('../../../');
+const { Model, fn, raw } = require('../../../');
 
 // A find can be read in pages, in ranges, as a stream, or as its first row,
 // and `resultSize()` counts its rows. Random finds with an order that has no
@@ -43,6 +43,7 @@ module.exports = (session) => {
     }
 
     const BoundMovie = Movie.bindKnex(knex);
+    const BoundPerson = Person.bindKnex(knex);
 
     const drop = async () => {
       for (const table of ['pof_roles', 'pof_movies', 'pof_people']) {
@@ -121,7 +122,31 @@ module.exports = (session) => {
       column: fc.constantFrom('title', 'year', 'directorId'),
       direction: fc.constantFrom('asc', 'desc'),
       size: fc.integer({ min: 1, max: 6 }),
+      // Subqueries that the find selects too, which a count can leave out.
+      subqueries: fc.subarray(['count', 'exists', 'coalesce', 'newest']),
+      inHook: fc.boolean(),
     });
+
+    const roles = () => BoundMovie.relatedQuery('actors');
+    const subqueries = {
+      count: () => roles().count().as('actorCount'),
+      exists: () => fn.exists(roles().where('actors.id', 2)).as('hasSecond'),
+      coalesce: () => fn.coalesce(roles().max('actors.id'), 0).as('lastActor'),
+      // The same for every row, so that a query with groups can select it.
+      newest: () => BoundPerson.query().max('id').as('newestPerson'),
+    };
+
+    // A union needs the same number of columns on both sides.
+    const addSubqueries = (query, { shape, subqueries: names, inHook }) => {
+      const selected = shape.startsWith('groups') ? names.filter((it) => it === 'newest') : names;
+
+      if (selected.length === 0 || shape.startsWith('union')) {
+        return query;
+      }
+
+      const add = (it) => it.select(selected.map((name) => subqueries[name]()));
+      return inHook ? query.onBuild((it) => void add(it)) : add(query);
+    };
 
     const addWheres = (query, wheres) => {
       for (const { method, column, operator, value } of wheres) {
@@ -132,7 +157,9 @@ module.exports = (session) => {
       return query;
     };
 
-    const build = ({ wheres, shape, column, direction }) => {
+    const build = (it) => addSubqueries(buildShape(it), it);
+
+    const buildShape = ({ wheres, shape, column, direction }) => {
       const movies = () => addWheres(BoundMovie.query(), wheres);
       const name = `pof_movies.${column}`;
 
@@ -240,6 +267,110 @@ module.exports = (session) => {
         }),
         { seed: SEED, numRuns: RUNS },
       );
+    });
+
+    describe('the count of a query that selects subqueries', () => {
+      const actorCount = () => subqueries.count();
+
+      // The statement of the count, whose number must be the one of the rows.
+      async function countOf(query) {
+        const statements = [];
+        const onQuery = ({ sql }) => statements.push(sql);
+        const rows = await query.clone();
+        knex.on('query', onQuery);
+
+        try {
+          expect(await query.resultSize()).to.equal(rows.length);
+        } finally {
+          knex.off('query', onQuery);
+        }
+
+        expect(statements).to.have.length(1);
+        return statements[0].replace(/["`]/g, '');
+      }
+
+      it('should leave them out on MySQL, which would run them for every row', async () => {
+        const isLeftOut = session.isMySql() && !session.isMariaDb();
+        const queries = {
+          'select pof_movies.id from': BoundMovie.query().select('pof_movies.id', actorCount()),
+          'select id, title from': BoundMovie.query()
+            .select('id', actorCount())
+            .select(subqueries.exists(), 'title', subqueries.coalesce()),
+          'select 1 from pof_movies inner join': BoundMovie.query()
+            .joinRelated('director')
+            .select(actorCount()),
+          'select 1 from': BoundMovie.query().onBuild((it) => void it.select(actorCount())),
+          'select title from': BoundMovie.query().select(
+            'title',
+            knex('pof_people').max('id').as('newest'),
+          ),
+        };
+
+        for (const [start, query] of Object.entries(queries)) {
+          const sql = await countOf(query);
+          expect(/pof_roles|max\(id\)/.test(sql)).to.equal(!isLeftOut);
+          expect(sql.includes(`from (${start} `)).to.equal(isLeftOut);
+        }
+      });
+
+      it('should keep them where they can change the number of rows', async () => {
+        const queries = [
+          BoundMovie.query().distinct('year', actorCount()),
+          BoundMovie.query().distinct('year').select(actorCount()),
+          BoundMovie.query().select(actorCount()).union(BoundMovie.query().select(actorCount())),
+          BoundMovie.query()
+            .select('id', actorCount())
+            .onBuild((it) => void it.distinct()),
+          BoundMovie.query().select('id', actorCount()).groupBy('id'),
+        ];
+
+        // MySQL can name a selected column in a having() without a groupBy().
+        if (session.isMySql()) {
+          queries.push(BoundMovie.query().select('id', actorCount()).having('actorCount', '>', 1));
+        }
+
+        for (const query of queries) {
+          expect(await countOf(query)).to.contain('pof_roles');
+        }
+      });
+
+      it('should keep the ones that aggregate the rows of the query itself', async () => {
+        const ofPeople = () => BoundPerson.query().limit(1);
+        // The outer query has a single row with each of them.
+        const queries = [
+          BoundMovie.query().select(ofPeople().max('pof_movies.id').as('last')),
+          BoundMovie.query().select(ofPeople().countDistinct('pof_movies.year').as('years')),
+          BoundMovie.query().select(ofPeople().select(raw('max(pof_movies.id)')).as('last')),
+          BoundMovie.query().select(ofPeople().select(raw('sum(pof_movies.id + 1)')).as('sum')),
+          BoundMovie.query().select(fn.exists(ofPeople().max('pof_movies.id')).as('some')),
+          // The subquery reads the same table under another name.
+          BoundMovie.query().select(
+            BoundMovie.query().alias('other').max('pof_movies.id').limit(1).as('last'),
+          ),
+          BoundMovie.query().select(knex('pof_people').max('pof_movies.id').limit(1).as('last')),
+        ];
+
+        for (const query of queries) {
+          expect(await query.clone()).to.have.length(1);
+          expect(await countOf(query)).to.match(/(max|sum|count)\((distinct )?pof_movies/);
+        }
+      });
+
+      it('should keep an aggregate of one', async () => {
+        const query = BoundMovie.query().select(raw('max(id)'), subqueries.newest());
+        expect(await countOf(query)).to.contain('max(id)');
+        expect(await query.resultSize()).to.equal(1);
+      });
+
+      it('should not change the rows of the query', async () => {
+        const { results, total } = await BoundMovie.query()
+          .select('id', actorCount())
+          .orderBy('id')
+          .page(0, 3);
+
+        expect(total).to.equal(14);
+        expect(results.map((it) => Number(it.actorCount))).to.eql([2, 1, 0]);
+      });
     });
   });
 };
