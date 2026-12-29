@@ -334,6 +334,28 @@ module.exports = (session) => {
         }
       });
 
+      it('should keep the ones that aggregate the rows of the query itself', async () => {
+        const ofPeople = () => BoundPerson.query().limit(1);
+        // The outer query has a single row with each of them.
+        const queries = [
+          BoundMovie.query().select(ofPeople().max('pof_movies.id').as('last')),
+          BoundMovie.query().select(ofPeople().countDistinct('pof_movies.year').as('years')),
+          BoundMovie.query().select(ofPeople().select(raw('max(pof_movies.id)')).as('last')),
+          BoundMovie.query().select(ofPeople().select(raw('sum(pof_movies.id + 1)')).as('sum')),
+          BoundMovie.query().select(fn.exists(ofPeople().max('pof_movies.id')).as('some')),
+          // The subquery reads the same table under another name.
+          BoundMovie.query().select(
+            BoundMovie.query().alias('other').max('pof_movies.id').limit(1).as('last'),
+          ),
+          BoundMovie.query().select(knex('pof_people').max('pof_movies.id').limit(1).as('last')),
+        ];
+
+        for (const query of queries) {
+          expect(await query.clone()).to.have.length(1);
+          expect(await countOf(query)).to.match(/(max|sum|count)\((distinct )?pof_movies/);
+        }
+      });
+
       it('should keep an aggregate of one', async () => {
         const query = BoundMovie.query().select(raw('max(id)'), subqueries.newest());
         expect(await countOf(query)).to.contain('max(id)');

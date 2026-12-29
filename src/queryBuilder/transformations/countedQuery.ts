@@ -1,3 +1,4 @@
+import { buildArg } from '../../utils/buildUtils';
 import { hasQueryBuilderMarker } from '../../utils/markers';
 import { isObject } from '../../utils/objectUtils';
 import { isKnexQueryBuilder, isMariaDb, isMySql } from '../../utils/knexUtils';
@@ -9,6 +10,16 @@ import type { QueryBuilder } from '../operations/types';
 // The operations with which the selected values decide how many rows there are.
 // `having()` can also name a selected column on MySQL.
 const COUNTS_SELECTED_VALUES = /distinct|group|having|union|intersect|except/i;
+
+// The aggregate functions of MySQL, with the start of their first argument.
+const AGGREGATES =
+  /\b(?:avg|bit_(?:and|or|xor)|count|group_concat|json_(?:array|object)agg|max|min|st_collect|std\w*|sum|var\w*)\s*\(\s*(?:distinct\s+)?([\s\S]*?)\s*[,)]/gi;
+
+// The tables that a query reads, with their aliases.
+const TABLES = /\b(?:from|join)\s+(?:`[^`]+`\.)*(`[^`]+`)(?:\s+as\s+(`[^`]+`))?/gi;
+
+// `*`, or a column with or without its table.
+const COLUMN = /^(?:\*|\w+|(?:(?:`[^`]+`\.)*(`[^`]+`)\.)?`[^`]+`)$/;
 
 // The query that `resultSize()` counts, without the subqueries that it selects.
 //
@@ -31,7 +42,7 @@ function countedQuery(query: QueryBuilder): QueryBuilder {
   query.forEachOperation(SelectOperation, (it) => {
     const op = it as SelectOperation;
     const args = op.args as unknown[];
-    const kept = args.filter((arg) => !isSubqueryValue(arg));
+    const kept = args.filter((arg) => !isSubqueryValue(arg) || !hasOwnAggregates(arg, query));
 
     if (kept.length !== args.length) {
       op.args = kept;
@@ -71,6 +82,23 @@ function isSubqueryValue(value: unknown): boolean {
     args.some(isSubqueryValue) &&
     args.every((it) => !isObject(it) || isSubqueryValue(it))
   );
+}
+
+// Whether the aggregates of a subquery are those of its own rows. In
+//
+//   select (select max(`movies`.`id`) from `people` limit 1) from `movies`
+//
+// the maximum is the one of the outer query, which then has a single row. An aggregate
+// of anything but a column counts as one that could be. A column without its table is
+// taken for one of the subquery.
+function hasOwnAggregates(subquery: unknown, query: QueryBuilder): boolean {
+  const { sql } = (buildArg(subquery, query) as { toSQL(): { sql: string } }).toSQL();
+  const tables = new Set(Array.from(sql.matchAll(TABLES), ([, table, alias]) => alias ?? table));
+
+  return Array.from(sql.matchAll(AGGREGATES)).every(([, argument]) => {
+    const column = COLUMN.exec(argument);
+    return column !== null && (column[1] === undefined || tables.has(column[1]));
+  });
 }
 
 export { countedQuery };

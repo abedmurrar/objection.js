@@ -1088,7 +1088,7 @@ const promise = queryBuilder.resultSize();
 
 Returns the amount of rows the current query would produce without [limit](/api/query-builder/find-methods.html#limit) and [offset](/api/query-builder/find-methods.html#offset) applied. Note that this executes a copy of the query and returns a Promise.
 
-With [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) it counts the root models, not the joined rows, and so does the `total` of [page](/api/query-builder/other-methods.html#page). The count leaves out the orders of the query, also those of a relation's `modify`. On MySQL, it also leaves out the subqueries that the query selects, like the number of reviews of each movie, unless the query has a `distinct()`, `groupBy()`, `having()` or a union (since 5.22.0): MySQL would run them for every row that it counts.
+With [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) it counts the root models, not the joined rows, and so does the `total` of [page](/api/query-builder/other-methods.html#page). The count leaves out the orders of the query, also those of a relation's `modify`. On MySQL, it also leaves out the subqueries that the query selects, like the number of reviews of each movie, unless the query has a `distinct()`, `groupBy()`, `having()` or a union (since 5.22.0): MySQL would run them for every row that it counts. A subquery in `raw()`, or one with an aggregate of an expression like `sum(price * amount)`, stays in the count.
 
 This method is often more convenient than `count` which returns an array of objects instead a single number.
 
