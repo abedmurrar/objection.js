@@ -148,7 +148,7 @@ Run the query that can fail in a nested transaction, see [Going on after a query
 
 ## A MySQL transaction that a deadlock ended rejects
 
-Since 5.21.0, a transaction that objection starts on MySQL or MariaDB rejects when the callback caught a deadlock. The server rolls back the whole transaction for a deadlock, runs the queries after it outside of any transaction, and calls the commit a success:
+Since 5.21.0, a transaction that objection starts on MySQL or MariaDB rejects when the callback caught a deadlock. Since 5.22.0, one of `knex.transaction()` does too, from its first query of a model on. The server rolls back the whole transaction for a deadlock, runs the queries after it outside of any transaction, and calls the commit a success:
 
 ```js
 await Person.transaction(async (trx) => {

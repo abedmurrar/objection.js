@@ -135,6 +135,10 @@ module.exports = (session) => {
       'an upsertGraph()': [withObjection, upsert],
       'an upsertGraph() in a transaction of knex': [withKnex, upsert],
       'a Promise.all()': [withObjection, (trx) => Promise.all(IDS.map((id) => add(trx, id)))],
+      'a Promise.all() in a transaction of knex': [
+        withKnex,
+        (trx) => Promise.all(IDS.map((id) => add(trx, id))),
+      ],
       'a Promise.all() with raw queries': [
         withObjection,
         (trx) =>
@@ -419,6 +423,25 @@ module.exports = (session) => {
           },
         );
 
+        expectEnded(error, NOT_COMMITTED);
+        expect(await valuesOf(knex)).to.eql([0, 0, 0, 0, 0, 0]);
+      });
+
+      it('should fail the commit of a transaction of knex', async () => {
+        let next;
+
+        const error = await errorOf(
+          deadlock(
+            (work) => knex.transaction(work),
+            async (trx) => {
+              await add(trx, 2);
+              await errorOf(add(trx, 1));
+              next = await errorOf(addWithKnex(trx, 3));
+            },
+          ),
+        );
+
+        expectEnded(next, NOT_RUN);
         expectEnded(error, NOT_COMMITTED);
         expect(await valuesOf(knex)).to.eql([0, 0, 0, 0, 0, 0]);
       });

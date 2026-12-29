@@ -1,5 +1,3 @@
-import type { Knex } from 'knex';
-import { queueQueries } from '../../transactionQueue';
 import { isPostgres, isMySql, isSqlite } from '../../utils/knexUtils';
 import type { GraphData, GraphNode } from './GraphData';
 import type { QueryBuilder } from '../QueryBuilder';
@@ -58,15 +56,8 @@ class GraphAction {
   }
 
   // How many queries that write run at the same time. In a transaction on MySQL and
-  // MariaDB they are only sent one at a time, see `transactionQueue.ts`. objection
-  // sets that up for the transactions it starts, and here for those of knex.
+  // MariaDB they are only sent one at a time, see `transactionQueue.ts`.
   _getConcurrency(builder: QueryBuilder, nodes: GraphNode[]): number {
-    const knex = builder.unsafeKnex();
-
-    if (isMySql(knex) && (knex as Knex.Transaction).isTransaction) {
-      queueQueries(knex as Knex.Transaction);
-    }
-
     return GraphAction.getConcurrency(builder, nodes);
   }
 

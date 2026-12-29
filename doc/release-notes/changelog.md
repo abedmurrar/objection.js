@@ -4,6 +4,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Behaviour changes
+
+- **MySQL and MariaDB: a transaction of `knex.transaction()` rejects when its code caught a deadlock**, as the ones that objection starts do since 5.21.0. It does from the first query of a model in it on. Before, it did from the first `insertGraph()` or `upsertGraph()` on. See [A MySQL transaction that a deadlock ended rejects](/fork/breaking-changes.md#a-mysql-transaction-that-a-deadlock-ended-rejects)
+
+### Fixes
+
+- **The queries of a transaction of `knex.transaction()` take turns like those of `Person.transaction()`**, from the first query of a model on. On MySQL and MariaDB, the writes of a `Promise.all()` in one were sent behind each other. When one failed with a deadlock, the server ran the others outside of the transaction, and MySQL 8.4 and MariaDB 13 kept what they wrote. On PostgreSQL and CockroachDB, pg 8 warned about queries that started at the same time, and pg 9 will reject them
+
 ## 5.21.0 (2026-12-28)
 
 ### Behaviour changes
