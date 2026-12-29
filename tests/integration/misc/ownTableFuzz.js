@@ -261,9 +261,11 @@ module.exports = (session) => {
 
     it('should change the rows that a find with the same clauses returns', async () => {
       await fc.assert(
-        fc.asyncProperty(caseArb, async ({ data, write, conditions, owner, ...options }) => {
+        fc.asyncProperty(caseArb, async ({ data, write, conditions, ...options }) => {
           const isMany = write.kind === 'patchMany';
           const isDelete = write.kind === 'delete';
+          // `patchMany()` throws in a query of a relation.
+          const owner = isMany ? null : options.owner;
           // MariaDB 10.6 has no alias in a delete, and rejects a joined one
           // whose conditions read its table.
           const isMariaDbDelete = session.isMariaDb() && isDelete;
