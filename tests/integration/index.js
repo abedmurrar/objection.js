@@ -22,6 +22,14 @@ if (process.env.OBJECTION_TEST_PREPARED_STATEMENTS) {
 // of databases to test.
 const DATABASES = (process.env.DATABASES && process.env.DATABASES.split(',')) || [];
 
+// Lets the tests insert the id 0 on MySQL and MariaDB. The other modes stay
+// those of the server, which apps run with, like the strict mode.
+function setSqlMode(conn, cb) {
+  conn.query("SET SESSION sql_mode = concat(@@sql_mode, ',NO_AUTO_VALUE_ON_ZERO')", (err) =>
+    cb(err, conn),
+  );
+}
+
 // knex's `mariadb` client on the MariaDB server of docker-compose.yml at `port`.
 // `version` is the server version, which objection uses for MariaDB's differences.
 function mariaDbConfig(name, version, port) {
@@ -45,11 +53,7 @@ function mariaDbConfig(name, version, port) {
     pool: {
       min: 2,
       max: 10,
-      afterCreate: (conn, cb) => {
-        conn.query(`SET SESSION sql_mode='NO_AUTO_VALUE_ON_ZERO'`, (err) => {
-          cb(err, conn);
-        });
-      },
+      afterCreate: setSqlMode,
     },
   };
 }
@@ -118,11 +122,7 @@ describe('integration tests', () => {
       pool: {
         min: 2,
         max: 10,
-        afterCreate: (conn, cb) => {
-          conn.query(`SET SESSION sql_mode='NO_AUTO_VALUE_ON_ZERO'`, (err) => {
-            cb(err, conn);
-          });
-        },
+        afterCreate: setSqlMode,
       },
     },
     mariaDbConfig('mariadb10', '10.6.0-MariaDB', 3307),
@@ -142,11 +142,7 @@ describe('integration tests', () => {
       pool: {
         min: 2,
         max: 10,
-        afterCreate: (conn, cb) => {
-          conn.query(`SET SESSION sql_mode='NO_AUTO_VALUE_ON_ZERO'`, (err) => {
-            cb(err, conn);
-          });
-        },
+        afterCreate: setSqlMode,
       },
     },
     mariaDbConfig('mariadb11', '11.4.0-MariaDB', 3308),
