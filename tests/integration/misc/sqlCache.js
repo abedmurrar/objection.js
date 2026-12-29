@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model, UniqueViolationError, raw } = require('../../../');
+const { Model, UniqueViolationError, raw, ref } = require('../../../');
 
 // `Model.useSqlCache`: the compiled SQL of plain queries is cached by
 // their shape and run with the new values.
@@ -877,6 +877,14 @@ module.exports = (session) => {
         M.query(knex).where('num', 10).where('id', 1),
         M.query(knex).where('id', 1).andWhere('num', 10),
         M.query(knex).where('sql_cache_items.id', 1),
+        M.query(knex).where(ref('id'), 1),
+        M.query(knex).where(ref('num'), 1),
+        M.query(knex).where(M.ref('id'), 1),
+        M.query(knex).alias('i').where(M.ref('id'), 1),
+        M.query(knex).alias('j').where(M.ref('id'), 1),
+        M.query(knex).orderBy(ref('id')),
+        M.query(knex).orderBy(M.ref('id')),
+        M.query(knex).orderBy(M.ref('id'), 'desc'),
         M.query(knex).alias('i').where('i.id', 1),
         M.query(knex).alias('j').where('j.id', 1),
         M.query(knex).alias('i').where('id', 1),

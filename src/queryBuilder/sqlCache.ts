@@ -8,15 +8,16 @@
 // so it's what knex is given. Only operations whose SQL is known not to depend
 // on their values are cached: `where()`, `whereNot()`, `whereNull()`,
 // `whereBetween()`, `whereIn()` and their variants of columns with plain values
-// or `null`, `whereComposite()` (`findById()`), `select()` of columns,
-// `orderBy()` of a column, `limit()`, `offset()`, `first()`, `delete()`,
+// or `null`, `whereComposite()` (`findById()`), `select()`, `orderBy()` and
+// `groupBy()` of columns, `limit()`, `offset()`, `first()`, `delete()`,
 // `patch()`, `update()` and the `insert()` of one row with plain values or
 // `null`, also through `$query()`, and `whereInComposite()` of one column with a
 // list of plain values, which eager loading builds: the list is padded to one of
 // a few lengths (see `inListPadding.ts`), each a shape of its own. The join of
-// a many-to-many relation with its join table is cached too. A query with
-// any other operation that builds SQL, or with a value that changes the SQL
-// (`raw()`, a subquery, an object, a callback), is built as usual.
+// a many-to-many relation with its join table is cached too. A column is a name
+// or a `ref()` of one. A query with any other operation that builds SQL, or with
+// a value that changes the SQL (`raw()`, a subquery, an object, a callback), is
+// built as usual.
 //
 // The count of `resultSize()`, which `page()` runs too, is cached when the query
 // it counts would be.
@@ -551,11 +552,11 @@ function readOperation(builder: QueryBuilder, op: QueryBuilderOperation, shape: 
   const ctor = op.constructor;
 
   if (ctor === KnexOperation) {
-    return readKnexOperation(op as KnexOperation, shape);
+    return readKnexOperation(builder, op as KnexOperation, shape);
   } else if (ctor === JoinOperation) {
     return readJoin(op as JoinOperation, shape);
   } else if (ctor === WhereInListOperation) {
-    return readWhereIn(op as WhereInListOperation, shape);
+    return readWhereIn(builder, op as WhereInListOperation, shape);
   } else if (ctor === WhereCompositeOperation) {
     return readWhereComposite(op as WhereCompositeOperation, shape);
   } else if (ctor === WhereInCompositeOperation || ctor === WhereInCompositeSqliteOperation) {
@@ -611,7 +612,7 @@ function readJoin(op: JoinOperation, shape: Shape): boolean {
   return true;
 }
 
-function readKnexOperation(op: KnexOperation, shape: Shape): boolean {
+function readKnexOperation(builder: QueryBuilder, op: KnexOperation, shape: Shape): boolean {
   const args = op.args;
 
   if (args === null) {
@@ -625,18 +626,20 @@ function readKnexOperation(op: KnexOperation, shape: Shape): boolean {
     case 'whereNot':
     case 'andWhereNot':
     case 'orWhereNot':
-      return readWhere(op.name, args, shape);
+      return readWhere(builder, op.name, args, shape);
 
     case 'whereNull':
     case 'whereNotNull':
     case 'orWhereNull':
     case 'orWhereNotNull': {
-      if (args.length === 1 && isColumn(args[0])) {
-        pushWhere(shape, op.name, args[0] as string);
-        return true;
+      const column = args.length === 1 ? columnKey(builder, args[0]) : null;
+
+      if (column === null) {
+        return false;
       }
 
-      return false;
+      pushWhere(shape, op.name, column);
+      return true;
     }
 
     case 'whereBetween':
@@ -646,15 +649,16 @@ function readKnexOperation(op: KnexOperation, shape: Shape): boolean {
     case 'andWhereNotBetween':
     case 'orWhereNotBetween': {
       const range = args[1];
+      const column = columnKey(builder, args[0]);
 
       if (
         args.length === 2 &&
-        isColumn(args[0]) &&
+        column !== null &&
         Array.isArray(range) &&
         range.length === 2 &&
         range.every(isPlainValue)
       ) {
-        pushWhere(shape, op.name, `${args[0] as string}:${typeof range[0]}:${typeof range[1]}`);
+        pushWhere(shape, op.name, `${column}:${typeof range[0]}:${typeof range[1]}`);
         shape.whereValues.push(range[0], range[1]);
         return true;
       }
@@ -663,14 +667,14 @@ function readKnexOperation(op: KnexOperation, shape: Shape): boolean {
     }
 
     case 'orderBy': {
+      const column = columnKey(builder, args[0]);
+
       if (
-        (args.length === 1 && isColumn(args[0])) ||
-        (args.length === 2 &&
-          isColumn(args[0]) &&
-          typeof args[1] === 'string' &&
-          /^(asc|desc)$/i.test(args[1]))
+        column !== null &&
+        (args.length === 1 ||
+          (args.length === 2 && typeof args[1] === 'string' && /^(asc|desc)$/i.test(args[1])))
       ) {
-        shape.parts.push(`orderBy:${args[0] as string}:${(args[1] as string) || ''}`);
+        shape.parts.push(`orderBy:${column}:${(args[1] as string) || ''}`);
         shape.hasOrderOrRange = true;
         return true;
       }
@@ -682,12 +686,14 @@ function readKnexOperation(op: KnexOperation, shape: Shape): boolean {
       // knex reads only the array of `groupBy(['a'], 'b')`.
       const columns = args.length === 1 && Array.isArray(args[0]) ? args[0] : args;
 
-      if (columns.length > 0 && columns.every(isColumn)) {
-        shape.parts.push(`groupBy:${columns.join(',')}`);
-        return true;
+      const keys = columns.map((column) => columnKey(builder, column));
+
+      if (keys.length === 0 || keys.includes(null)) {
+        return false;
       }
 
-      return false;
+      shape.parts.push(`groupBy:${keys.join(',')}`);
+      return true;
     }
 
     case 'limit':
@@ -719,12 +725,12 @@ function readKnexOperation(op: KnexOperation, shape: Shape): boolean {
 // `where(column, value)`, `where(column, operator, value)` and `where({ column:
 // value })`, and their variants. A `null` is a part of the shape: knex writes
 // `is null` for it, without a binding.
-function readWhere(name: string, args: unknown[], shape: Shape): boolean {
-  const [column, operator] = args;
+function readWhere(builder: QueryBuilder, name: string, args: unknown[], shape: Shape): boolean {
+  const operator = args[1];
 
-  if (args.length === 1 && isPlainObject(column)) {
-    const columns = Object.keys(column as object);
-    const values: unknown[] = Object.values(column as object);
+  if (args.length === 1 && isPlainObject(args[0])) {
+    const columns = Object.keys(args[0] as object);
+    const values: unknown[] = Object.values(args[0] as object);
 
     if (columns.length === 0 || !columns.every(isColumn) || !values.every(isValueOrNull)) {
       return false;
@@ -736,12 +742,14 @@ function readWhere(name: string, args: unknown[], shape: Shape): boolean {
     return true;
   }
 
-  if (!isColumn(column)) {
+  const column = columnKey(builder, args[0]);
+
+  if (column === null) {
     return false;
   }
 
   if (args.length === 2 && isValueOrNull(operator)) {
-    pushWhere(shape, name, `${column as string}:=:${whereType(operator)}`);
+    pushWhere(shape, name, `${column}:=:${whereType(operator)}`);
 
     if (operator !== null) {
       shape.whereValues.push(operator);
@@ -756,7 +764,7 @@ function readWhere(name: string, args: unknown[], shape: Shape): boolean {
     WHERE_OPERATORS.has(operator.toLowerCase()) &&
     isPlainValue(args[2])
   ) {
-    pushWhere(shape, name, `${column as string}:${operator}:${typeof args[2]}`);
+    pushWhere(shape, name, `${column}:${operator}:${typeof args[2]}`);
     shape.whereValues.push(args[2]);
     return true;
   }
@@ -766,16 +774,16 @@ function readWhere(name: string, args: unknown[], shape: Shape): boolean {
 
 // `whereIn(column, values)` and its variants, whose list the query pads to the
 // same length.
-function readWhereIn(op: WhereInListOperation, shape: Shape): boolean {
+function readWhereIn(builder: QueryBuilder, op: WhereInListOperation, shape: Shape): boolean {
   const list = plainInList(op.args);
-  const column = op.args?.[0];
+  const column = columnKey(builder, op.args?.[0]);
 
-  if (list === null || !isColumn(column)) {
+  if (list === null || column === null) {
     return false;
   }
 
   const values = padInList(list);
-  const clause = `${column as string}:${typeof values[0]}:${values.length}`;
+  const clause = `${column}:${typeof values[0]}:${values.length}`;
   pushWhere(shape, op.name as string, clause);
 
   for (const value of values) {
@@ -909,6 +917,13 @@ function inColumn(builder: QueryBuilder, columns: unknown): string | null {
     column = column[0];
   }
 
+  return columnKey(builder, column);
+}
+
+// A column in the key: a name, or a `ref()` of a column, like `Person.ref('id')`.
+// `null` for anything else, like a `ref()` of a JSON field, with a cast or with
+// an alias.
+function columnKey(builder: QueryBuilder, column: unknown): string | null {
   if ((column as ReferenceBuilder | null)?.isObjectionReferenceBuilder === true) {
     const ref = column as ReferenceBuilder;
 

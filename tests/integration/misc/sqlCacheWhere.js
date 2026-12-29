@@ -172,6 +172,58 @@ module.exports = (session) => {
       await expectCached((query, ids) => query.where('num', 1).orWhereNotIn('id', ids), lists);
     });
 
+    it('caches a ref() of a column in every clause that takes a column', async () => {
+      const num = Uncached.ref('num');
+      const nums = [4, 2];
+      const ranges = [
+        [1, 2],
+        [3, 9],
+      ];
+      const lists = [
+        [1, 2, 3],
+        [2, 4, 6],
+      ];
+
+      await expectCached((query, value) => query.where(num, value), nums);
+      await expectCached((query, value) => query.where(ref('num'), value), nums);
+      await expectCached((query, value) => query.where(ref('scwItem.num'), '>', value), nums);
+      await expectCached((query, value) => query.where(num, null).where('id', '>', value), nums);
+      await expectCached((query, value) => query.whereNot(num, value), nums);
+      await expectCached((query, value) => query.where('id', 1).orWhere(num, value), nums);
+      await expectCached((query, value) => query.whereNull(num).where('id', '>', value), nums);
+      await expectCached((query, value) => query.where(num, value).orWhereNotNull(num), nums);
+      await expectCached((query, range) => query.whereBetween(num, range), ranges);
+      await expectCached((query, range) => query.whereNotBetween(num, range), ranges);
+      await expectCached((query, list) => query.whereIn(num, list), lists);
+      await expectCached((query, list) => query.whereNotIn(num, list), lists);
+      await expectCached(
+        (query, value) => query.where(num, '<', value).orderBy(num, 'desc').orderBy(ref('id')),
+        nums,
+      );
+      await expectCached(
+        (query, value) =>
+          query.where(num, '<', value).select(num).max('id as top').groupBy(num, 'num'),
+        nums,
+      );
+      await expectCached(
+        (query, value) => query.alias('i').where(Uncached.ref('num'), value),
+        nums,
+      );
+    });
+
+    it('orders by a ref() as without the cache', async () => {
+      const sorted = (Item, direction) =>
+        Item.query(knex)
+          .whereNotNull(Item.ref('num'))
+          .orderBy(Item.ref('num'), direction)
+          .orderBy(Item.ref('id'));
+
+      for (const direction of ['asc', 'desc', 'asc', 'desc']) {
+        const expected = (await sorted(Uncached, direction)).map((item) => item.id);
+        expect((await sorted(Cached, direction)).map((item) => item.id)).to.eql(expected);
+      }
+    });
+
     it('caches an aggregate of a column', async () => {
       const methods = ['count', 'countDistinct', 'min', 'max', 'sum', 'sumDistinct', 'avg'];
 
@@ -320,6 +372,9 @@ module.exports = (session) => {
         (query) => query.count({ total: 'id' }),
         (query) => query.count('id', { as: 'total' }),
         (query) => query.max(raw('num + ?', 1)),
+        (query) => query.where('num', ref('id')),
+        (query) => query.where(ref('num').castText(), '1'),
+        (query) => query.orderBy(ref('num').castText()).orderBy('id'),
         (query) => query.select('num').groupBy(raw('num')),
         // knex leaves the name out.
         (query) => query.select('ownerId').groupBy(['ownerId'], 'name'),
@@ -360,6 +415,9 @@ module.exports = (session) => {
       (query, next) => query.whereNotIn('id', list(next)),
       (query, next) => query.orWhereIn('id', list(next)),
       (query, next) => query.findByIds(list(next)),
+      (query, next) => query.where(ref('num'), ['<', '>', '='][next(3)], next(6)),
+      (query, next) => query.orWhere(Uncached.ref('num'), [null, 1, 4][next(3)]),
+      (query, next) => query.whereIn(Uncached.ref('id'), list(next)),
       (query) => query.modify('small'),
       (query, next) => query.onBuild((it) => it.where('num', '<', next.fixed)),
       (query, next) => query.onBuild((it) => it.orWhere('num', next.fixed)),
