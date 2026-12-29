@@ -155,6 +155,13 @@ module.exports = (session) => {
       });
     }
 
+    it('locks the rows of the written table only on MySQL', () => {
+      const lock = session.isMariaDb() ? 'for update)' : 'for update of `lpr_people`)';
+      const { sql } = actors(knex).delete().orderBy('lpr_people.id').limit(4).toKnexQuery().toSQL();
+
+      expect(sql).to.contain(`limit ? ${lock} as \`objection_limited_ids\``);
+    });
+
     it('a table name with a schema', async () => {
       class SchemaPerson extends Person {
         static tableName = `${schema}.lpr_people`;

@@ -279,7 +279,7 @@ An upsert of several rows writes them one after the other. On MySQL, MariaDB and
 
 Some writes pick their rows in a derived table first: those that [read their own table](#writes-that-read-their-own-table), patches and deletes through a many-to-many relation, and those with joins and a `limit()`. MySQL and MariaDB take shared locks of the picked rows for that, and exclusive ones when they write them. Two such writes of the same rows both got the shared locks, and then each waited for the other: one of them failed with `ER_LOCK_DEADLOCK`.
 
-Since 5.23.0, they lock the rows for the write when they pick them, so the second one waits for the first:
+Since 5.22.0, they lock the rows for the write when they pick them, so the second one waits for the first:
 
 ```js
 await movie.$relatedQuery('actors').delete();
@@ -869,7 +869,7 @@ MariaDB before 11.1 runs the subquery of an update or a delete for each row of t
 await Review.query().delete().whereIn('movieId', Movie.query().select('id').where('year', 2003));
 ```
 
-MariaDB plans the same delete like a select when it's written as a statement of several tables: it starts with the movies, and finds their reviews with the index on `movieId`. Since 5.23.0, objection writes it like that:
+MariaDB plans the same delete like a select when it's written as a statement of several tables: it starts with the movies, and finds their reviews with the index on `movieId`. Since 5.22.0, objection writes it like that:
 
 ```sql
 delete `reviews` from `reviews` where `movieId` in (select `id` from `movies` where `year` = 2003)
