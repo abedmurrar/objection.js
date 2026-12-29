@@ -223,7 +223,7 @@ delete from `people` where `people`.`id` in (
   select * from (
     select `people`.`id` from `people` where not exists (
       select `children`.* from `people` as `children` where `children`.`parentId` = `people`.`id`
-    )
+    ) for update of `people`
   ) as `mysql_subquery_fix`
 )
 ```
@@ -239,7 +239,7 @@ update `people` inner join (
   select `people`.`id` as `id0`, (
     select max(`score`) from `people` as `children` where `children`.`parentId` = `people`.`id`
   ) as `value0`
-  from `people` limit 9007199254740991
+  from `people` limit 9007199254740991 for update of `people`
 ) as `objection_picked_rows` on `objection_picked_rows`.`id0` = `people`.`id`
 set `people`.`score` = `objection_picked_rows`.`value0`
 ```
@@ -274,6 +274,38 @@ await Person.query()
 ```
 
 An upsert of several rows writes them one after the other. On MySQL, MariaDB and SQLite, a `merge()` value that reads the table sees the rows that the upsert has already written. Postgres reads the table as it was before the upsert.
+
+## Writes lock the rows that they pick
+
+Some writes pick their rows in a derived table first: those that [read their own table](#writes-that-read-their-own-table), patches and deletes through a many-to-many relation, and those with joins and a `limit()`. MySQL and MariaDB take shared locks of the picked rows for that, and exclusive ones when they write them. Two such writes of the same rows both got the shared locks, and then each waited for the other: one of them failed with `ER_LOCK_DEADLOCK`.
+
+Since 5.23.0, they lock the rows for the write when they pick them, so the second one waits for the first:
+
+```js
+await movie.$relatedQuery('actors').delete();
+```
+
+```sql
+delete from `people` where `people`.`id` in (
+  select * from (
+    select `people`.`id` from `people`
+    inner join `movie_actors` on `people`.`id` = `movie_actors`.`personId`
+    where `movie_actors`.`movieId` in (1) for update of `people`
+  ) as `mysql_subquery_fix`
+)
+```
+
+Six connections that wrote the same few people over and over, 360 writes in all, on MySQL 8.4:
+
+| Write | Deadlocks before | Deadlocks |
+| --- | ---: | ---: |
+| `Movie.relatedQuery('actors').for(ids).delete()` | 209 | 0 |
+| `Movie.relatedQuery('actors').for(ids).patch()` | 203 | 0 |
+| The same delete, while others add and remove actors | 47 | 0 |
+| The same delete, while others patch the actors by id | 84 | 0 |
+
+- MariaDB has no `for update of`, so there a `for update` locks the join rows too. It's only in the writes that need it: MariaDB takes most of these subqueries without a derived table, and locks the rows for the write by itself.
+- Deadlocks can still happen: when transactions write the same rows in a different order, or when MySQL finds them by one index for one write and by another for the next, which a plain `delete().where(...)` has too. Let a transaction [run again](/guide/transactions.md#running-again-after-a-deadlock) then.
 
 ## Batch inserts
 

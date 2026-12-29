@@ -3866,7 +3866,8 @@ declare namespace Objection {
      * to write. It needs a transaction.
      *
      * The tables to lock can be given, like `forUpdate('movies')`, for
-     * `for update of "movies"` on PostgreSQL.
+     * `for update of "movies"` on PostgreSQL and MySQL. MariaDB locks the rows of
+     * every joined table.
      *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/locking-and-concurrent-updates#locking-the-row | Locking the row}
      */
