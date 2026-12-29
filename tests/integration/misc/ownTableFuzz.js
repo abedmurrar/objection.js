@@ -10,10 +10,10 @@ const { Model, raw, ref } = require('../../../');
 // Writes that only read other tables have cases of their own, as MySQL and MariaDB get
 // another SQL for them.
 //
-// QUERY_FUZZ_RUNS sets the number of runs (40 by default), and QUERY_FUZZ_SEED
+// QUERY_FUZZ_RUNS sets the number of runs (200 by default), and QUERY_FUZZ_SEED
 // the seed. A failure prints the seed and the smallest case.
 const SEED = Number(process.env.QUERY_FUZZ_SEED || 4242);
-const RUNS = Number(process.env.QUERY_FUZZ_RUNS || 40);
+const RUNS = Number(process.env.QUERY_FUZZ_RUNS || 200);
 
 const n = fc.integer({ min: 0, max: 4 });
 const id = fc.integer({ min: 1, max: 7 });

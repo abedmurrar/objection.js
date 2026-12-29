@@ -114,6 +114,25 @@ const reviews = await Movie.relatedQuery('reviews')
 console.log(reviews.map((review) => `${review.movieId}: ${review.score}`));
 ```
 
+## For one movie
+
+The reviews of a single movie don't need numbers, so `limit()` finds them too:
+
+```js
+const movie = await Movie.query().findById(1);
+const latest = await movie
+  .$relatedQuery('reviews')
+  .orderBy('createdAt', 'desc')
+  .orderBy('id', 'desc')
+  .limit(3);
+
+console.log(latest.map((review) => review.score));
+```
+
+With an index on `movieId`, `createdAt` and `id` together, the database reads only these three rows of it: 0.5 instead of 0.7 to 1 ms with `limitPerParent(3)` on MySQL 8.4 for a movie with 1,000 reviews, and 0.4 instead of 1.9 ms on MariaDB 10.6.
+
+Without that index, `limitPerParent(3)` is the safe one. When `movieId` and `createdAt` have an index each, the database can choose to read the reviews of all movies from the latest one on, until it has three of this movie. For a movie with the 5,000 oldest of 200,000 reviews, that took 132 instead of 4 ms on MySQL 8.4, 156 instead of 9 ms on MariaDB 10.6 and 18 instead of 2.4 ms on Postgres.
+
 ## Many-to-many relations
 
 In a many-to-many relation, the query can order by the extra columns of the join table. The two top-billed actors of each movie:
