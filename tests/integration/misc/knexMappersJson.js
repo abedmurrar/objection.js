@@ -6,10 +6,6 @@ const { Model, knexSnakeCaseMappers, ref } = require('../../../');
 // The keys inside a JSON column aren't names, so they stay as they are written.
 // Each row has both spellings of its keys, with different values.
 module.exports = (session) => {
-  if (session.isSqlite()) {
-    return;
-  }
-
   describe('JSON fields with knexSnakeCaseMappers()', () => {
     const table = 'mapped_json_person';
     let knex;
@@ -100,6 +96,28 @@ module.exports = (session) => {
       expect(await idsOf(Person.query(knex).whereJsonHasAny('contactInfo', 'phoneNumber'))).to.eql([
         1, 2,
       ]);
+      expect(
+        await idsOf(
+          Person.query(knex).whereJsonHasAll('mappedJsonPerson.contactInfo:homeAddress', [
+            'streetName',
+            'street_name',
+          ]),
+        ),
+      ).to.eql([1, 2]);
+      expect(await idsOf(Person.query(knex).whereJsonNotObject('contactInfo:phoneNumber'))).to.eql([
+        1, 2, 3,
+      ]);
+
+      // SQLite takes no column on the right.
+      if (!session.isSqlite()) {
+        expect(
+          await idsOf(
+            Person.query(knex)
+              .whereJsonSubsetOf('contactInfo:homeAddress', 'contactInfo:homeAddress')
+              .orWhereJsonSupersetOf('contactInfo', { phone_number: 'b camel' }),
+          ),
+        ).to.eql([1, 2, 3]);
+      }
     });
   });
 };

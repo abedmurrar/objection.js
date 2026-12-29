@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- PostgreSQL: `whereJsonSupersetOf()`, `whereJsonSubsetOf()`, `whereJsonHasAny()`, `whereJsonHasAll()`, `whereJsonNotArray()`, `whereJsonNotObject()` and their variants work with [knexSnakeCaseMappers()](/api/objection/#knexsnakecasemappers) and other name conversions of knex. They wrote the column as it was given, so `whereJsonHasAny('contactInfo', 'phone')` failed with `column "contactInfo" does not exist`. objection.js 3.1.5 has this bug too
+
 ## 5.22.0 (2026-12-29)
 
 ### Security
