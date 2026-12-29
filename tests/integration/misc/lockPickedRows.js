@@ -123,6 +123,17 @@ module.exports = (session) => {
           .offset(1),
       'a delete() with joins and a limit': (trx) =>
         Movie.query(trx).delete().joinRelated('director').where('director.score', '<', 9).limit(9),
+      'a delete() with a subquery and a limit': (trx) =>
+        Movie.query(trx)
+          .delete()
+          .whereIn('directorId', Person.query().select('id').where('score', '<', 9))
+          .limit(9),
+      'a patch() with a whereExists() and a limit': (trx) =>
+        Movie.query(trx)
+          .patch({ score: 1 })
+          .whereExists(Movie.relatedQuery('director').where('score', '<', 9))
+          .orderBy('id')
+          .limit(9),
       'a delete() that reads its own table': (trx) =>
         Person.query(trx)
           .delete()

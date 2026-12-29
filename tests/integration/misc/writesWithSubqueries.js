@@ -45,6 +45,11 @@ module.exports = (session) => {
       };
     }
 
+    // Its rows can't be picked by their ids.
+    class ReviewWithoutId extends Review {
+      static idColumn = null;
+    }
+
     const rowsOf = (row) => Array.from({ length: N }, (_, i) => row(i));
     const moviesOf2003 = () => Movie.query().where('year', 2003);
 
@@ -233,6 +238,38 @@ module.exports = (session) => {
 
           await expectNoFullScan(write);
         });
+
+        const limit = Math.ceil(count / 2);
+        const idColumn = `${modelClass.tableName}.id`;
+
+        it('delete() with a limit', async () => {
+          const write = await sqlOfWrite(async (trx) => {
+            const all = await idsOf(modelClass.query(trx));
+            const found = await idsOf(find().transacting(trx));
+
+            expect(await find().transacting(trx).delete().limit(limit)).to.equal(limit);
+            const left = new Set(await idsOf(modelClass.query(trx)));
+            const deleted = all.filter((id) => !left.has(id));
+            expect(deleted).to.have.length(limit);
+            expect(deleted.every((id) => found.includes(id))).to.be(true);
+          });
+
+          await expectNoFullScan(write);
+        });
+
+        it('patch() with an order and a limit', async () => {
+          const write = await sqlOfWrite(async (trx) => {
+            const found = await idsOf(find().transacting(trx));
+            const query = find().transacting(trx).patch({ score: 9 });
+
+            expect(await query.orderBy(idColumn, 'desc').limit(limit)).to.equal(limit);
+            expect(await idsOf(modelClass.query(trx).where('score', 9))).to.eql(
+              found.slice(-limit),
+            );
+          });
+
+          await expectNoFullScan(write);
+        });
       });
     }
 
@@ -303,6 +340,31 @@ module.exports = (session) => {
       });
     });
 
+    it('picks the rows of a limit first on MySQL and MariaDB', async function () {
+      if (!session.isMySql()) {
+        this.skip();
+      }
+
+      const { sql } = await sqlOfWrite((trx) =>
+        Movie.query(trx)
+          .delete()
+          .whereExists(Movie.relatedQuery('director').where('name', 'p7'))
+          .limit(2),
+      );
+
+      const picked = (lock) =>
+        'where `wws_movies`.`id` in (select * from (select `wws_movies`.`id` from `wws_movies` ' +
+        'where exists (select `director`.* from `wws_people` as `director` ' +
+        'where `director`.`id` = `wws_movies`.`directorId` and `name` = ?) ' +
+        `limit ? ${lock}) as \`objection_limited_ids\`)`;
+
+      expect(sql).to.equal(
+        session.isMariaDb()
+          ? `delete \`wws_movies\` from \`wws_movies\` ${picked('for update')}`
+          : `delete from \`wws_movies\` ${picked('for update of `wws_movies`')}`,
+      );
+    });
+
     describe('on MariaDB', () => {
       before(function () {
         if (!session.isMariaDb()) {
@@ -361,13 +423,18 @@ module.exports = (session) => {
           (trx) => Review.query(trx).delete().where('movieId', 5),
           (trx) => Review.query(trx).delete().whereIn('movieId', [5, 6]),
           (trx) => Review.query(trx).delete().where({ movieId: 5 }),
-          (trx) => Review.query(trx).delete().whereIn('movieId', subquery()).limit(2),
+          (trx) => ReviewWithoutId.query(trx).delete().whereIn('movieId', subquery()).limit(2),
           (trx) => Review.query(trx).patch({ score: 9 }).where('movieId', 5),
-          (trx) => Review.query(trx).patch({ score: 9 }).whereIn('movieId', subquery()).limit(2),
+          (trx) => Review.query(trx).patch({ score: 9 }).where('movieId', 5).limit(1),
           (trx) =>
             Review.query(trx)
               .patch({ score: raw('?? + 1', ['score']) })
               .whereIn('movieId', subquery()),
+          (trx) =>
+            Review.query(trx)
+              .patch({ score: raw('?? + 1', ['score']) })
+              .whereIn('movieId', subquery())
+              .limit(2),
         ];
 
         for (const run of runs) {

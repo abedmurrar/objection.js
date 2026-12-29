@@ -1,5 +1,5 @@
 import { withWhereScope } from '../whereScopes';
-import { isMySql, isSqlite } from '../../utils/knexUtils';
+import { isMariaDb, isMySql, isSqlite } from '../../utils/knexUtils';
 import type { QueryBuilder } from './types';
 import type { QueryBuilderOperation as Operation } from './QueryBuilderOperation';
 import { DelegateOperation } from './DelegateOperation';
@@ -7,6 +7,7 @@ import { UpdateOperation } from './UpdateOperation';
 import {
   conditionsReadTable,
   hasJoinsToTable,
+  isMariaDbBefore,
   rejectsSameTableSubqueries,
   valueReadsTable,
 } from '../transformations/toKnexSubquery';
@@ -24,6 +25,7 @@ interface WriteSummary {
 const OrderSelector = /^orderBy/;
 const OrderAndRangeSelector = /^(orderBy\w*|limit|offset)$/;
 const RangeSelector = /^(limit|offset)$/;
+const ExistsSelector = /exists$/i;
 
 // knex leaves the joins out of updates on every database but MySQL, so an
 // update with joins changed every row that its where clauses matched without
@@ -59,11 +61,12 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   // limit in them: such a write keeps its joins and where clauses, and the
   // subquery only picks the rows of the limit. Its values read the joined
   // tables as they do without a limit.
-  const keepsJoins = isMySql(builder.unsafeKnex()) && !isAliasedDelete(builder);
+  const hasJoins = builder.has(builderClass.JoinSelector);
+  const keepsJoins = hasJoins && isMySql(builder.unsafeKnex()) && !isAliasedDelete(builder);
 
   // Elsewhere the values of an update read the joined row from a query of
   // their own, when there are joins: a write with only a limit has none.
-  if (!keepsJoins && builder.isUpdate() && builder.has(builderClass.JoinSelector)) {
+  if (!keepsJoins && hasJoins && builder.isUpdate()) {
     setJoinedValueQuery(builder, idProp);
   }
 
@@ -324,7 +327,42 @@ function rangeNeedsIds(builder: QueryBuilder, isUpdate: boolean, isMySqlKnex: bo
   }
 
   const builderClass = builder.constructor as unknown as BuilderClass;
-  return builder.has(builderClass.JoinSelector) || (!isUpdate && builder.has(OrderSelector));
+
+  return (
+    builder.has(builderClass.JoinSelector) ||
+    (!isUpdate && builder.has(OrderSelector)) ||
+    runsSubqueryPerRow(builder)
+  );
+}
+
+// Whether the database runs the subqueries of a write with a limit for each row, and
+// reads and locks the table until it has enough rows. A select with the same conditions
+// and the limit starts with the subquery, and finds the rows by an index.
+//
+// MariaDB from 11.1 on plans the write like that itself, but not one with an `exists` or
+// an update with an order. Older versions only read the picked rows by their ids in a
+// write of several tables, see `writeAsJoin()`, which isn't for updates with SQL values.
+//
+// An update with `returning()` on MariaDB reads the whole table when its limit is in a
+// subquery, see `ReturningOperation`.
+function runsSubqueryPerRow(builder: QueryBuilder): boolean {
+  if (
+    builder.modelClass().getIdColumn() === null ||
+    builder.has('returning') ||
+    !conditionsReadTable(builder, null)
+  ) {
+    return false;
+  }
+
+  const knex = builder.unsafeKnex();
+
+  if (!isMariaDb(knex)) {
+    return true;
+  }
+
+  return isMariaDbBefore(knex, 11, 1)
+    ? findUpdate(builder)?.hasSqlValues() !== true
+    : builder.has(OrderSelector) || builder.has(ExistsSelector);
 }
 
 function hasNonZeroOffset(builder: QueryBuilder): boolean {
