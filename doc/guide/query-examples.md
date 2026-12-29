@@ -1433,6 +1433,8 @@ By default [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) met
 
 An update only writes the columns that change, and a row without changes gets no update. A number counts as the same as its text, since the drivers read some numbers as strings, like a `DECIMAL`. In a JSON column, values of two types are never the same.
 
+An id can be written in another way than the stored one, when the database takes the two as equal, like a UUID in upper case, as iOS writes them, for a `uuid` column on PostgreSQL or a text id on MySQL. The model updates that row, and gets the id as it's stored. [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) asks the database with one more query when it finds two such ids.
+
 The [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) method works a little different than the other update and patch methods. When using [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) any `where` or `having` methods are ignored. The models are updated based on the id properties in the graph. This is also clarified in the examples.
 
 [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) uses [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) under the hood for inserts. That means that you can insert object graphs for relations and use all [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) features like `#ref` references.
