@@ -725,12 +725,7 @@ function isMySqlAutoIncrement(builder: QueryBuilder, idColumn: string): boolean 
   // The table in the schema of `withSchema()`, as `columnInfo()` reads it.
   const schema = (builder.internalOptions() as { schema?: string }).schema;
   const table = schema ? `${schema}.${builder.tableName()}` : builder.tableName();
-  // The name of the column in the database, after the identifier mapping of
-  // the knex config, like `knexSnakeCaseMappers()`, which `??` applies to the
-  // table name.
-  const wrapIdentifier = knex.client.config.wrapIdentifier;
-  const column =
-    typeof wrapIdentifier === 'function' ? wrapIdentifier(idColumn, (it: string) => it) : idColumn;
+  const column = nameInDatabase(builder, idColumn);
   const key = JSON.stringify([table, column]);
   let columns = autoIncrementColumns.get(knex.client.config);
 
@@ -758,6 +753,14 @@ function isMySqlAutoIncrement(builder: QueryBuilder, idColumn: string): boolean 
     });
 }
 
+// The name of a table or a column in the database, after the identifier mapping
+// of the knex config, like `knexSnakeCaseMappers()`. `??` applies it too, and a
+// name that is a value of the SQL needs this.
+function nameInDatabase(builder: QueryBuilder, name: string): string {
+  const { wrapIdentifier } = builder.knex().client.config;
+  return typeof wrapIdentifier === 'function' ? wrapIdentifier(name, (it: string) => it) : name;
+}
+
 // Whether the builder's table is InnoDB on MySQL. InnoDB numbers the rows of a
 // table in one sequence, so the ids of a multi-row insert are consecutive. MyISAM
 // and MariaDB's Aria can put `AUTO_INCREMENT` on the second column of a key,
@@ -783,9 +786,10 @@ function isMySqlInnoDb(builder: QueryBuilder): boolean | Promise<boolean> {
     return isInnoDb;
   }
 
+  const name = nameInDatabase(builder, tableName);
   const query = schema
-    ? knex.raw('show table status from ?? where `Name` = ?', [schema, tableName])
-    : knex.raw('show table status where `Name` = ?', [tableName]);
+    ? knex.raw('show table status from ?? where `Name` = ?', [schema, name])
+    : knex.raw('show table status where `Name` = ?', [name]);
 
   return query.then(([rows]: any) => {
     const isInnoDb = rows.length === 1 && String(rows[0].Engine).toLowerCase() === 'innodb';

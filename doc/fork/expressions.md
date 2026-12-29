@@ -418,7 +418,7 @@ await MovieProducer.query()
 -- postgres, with movieId = 1, personId = 4 and credit = 'producer'
 insert into "movie_producers" ("credit", "movieId", "personId") values ('producer', 1, 4)
 on conflict ("movieId", "personId") do update set
-  "credit" = (CASE WHEN ("movie_producers"."credit" = 'executive producer') THEN "movie_producers"."credit" ELSE "excluded"."credit" END)
+  "credit" = (CASE WHEN ("movie_producers"."credit" = 'executive producer') THEN "movie_producers"."credit" ELSE excluded."credit" END)
 returning "movieId", "personId"
 
 -- MySQL
@@ -440,7 +440,7 @@ await Movie.query()
 ```sql
 -- postgres
 insert into "movies" ("id", "runtimeMinutes", "title") values (1, 13, 'The Long Night')
-on conflict ("id") do update set "runtimeMinutes" = ("movies"."runtimeMinutes" + "excluded"."runtimeMinutes")
+on conflict ("id") do update set "runtimeMinutes" = ("movies"."runtimeMinutes" + excluded."runtimeMinutes")
 returning "id"
 ```
 

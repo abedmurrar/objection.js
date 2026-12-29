@@ -152,8 +152,9 @@ class MergeOperation extends QueryBuilderOperation {
 }
 
 // The name of the row that an upsert tried to insert, in the SQL of MySQL 8.0.19+,
-// the same as postgres and SQLite call it.
-const ROW_ALIAS = 'excluded';
+// the same as postgres and SQLite call it. Quoted here, as `??` would convert it
+// with an identifier mapping like `knexSnakeCaseMappers({ upperCase: true })`.
+const ROW_ALIAS = '`excluded`';
 
 interface MySqlCompiler extends KnexCompiler {
   _merge(updates: unknown, insert: unknown): string;
@@ -204,11 +205,11 @@ function mergeFromRowAlias(
     for (const column of columns) {
       json[column] =
         prepared !== null || rows.some((row) => Object.hasOwn(row as object, column))
-          ? client.raw('??', [`${ROW_ALIAS}.${column}`])
+          ? client.raw(`${ROW_ALIAS}.??`, [column])
           : client.raw('values(??)', [column]);
     }
 
-    return ` as \`${ROW_ALIAS}\`${merge.call(
+    return ` as ${ROW_ALIAS}${merge.call(
       this,
       id === null ? json : withLastInsertId(client, json, id.column, id.table),
       insert,
