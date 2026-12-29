@@ -289,10 +289,8 @@ module.exports = (session) => {
         return statements[0].replace(/["`]/g, '');
       }
 
-      // MySQL and MariaDB would run them for every row.
-      const LEFT_OUT = session.isMySql();
-
-      it('should leave them out on MySQL and MariaDB', async () => {
+      it('should leave them out on MySQL, which would run them for every row', async () => {
+        const isLeftOut = session.isMySql() && !session.isMariaDb();
         const queries = {
           'select pof_movies.id from': BoundMovie.query().select('pof_movies.id', actorCount()),
           'select id, title from': BoundMovie.query()
@@ -310,8 +308,8 @@ module.exports = (session) => {
 
         for (const [start, query] of Object.entries(queries)) {
           const sql = await countOf(query);
-          expect(/pof_roles|max\(id\)/.test(sql)).to.equal(!LEFT_OUT);
-          expect(sql.includes(`from (${start} `)).to.equal(LEFT_OUT);
+          expect(/pof_roles|max\(id\)/.test(sql)).to.equal(!isLeftOut);
+          expect(sql.includes(`from (${start} `)).to.equal(isLeftOut);
         }
       });
 

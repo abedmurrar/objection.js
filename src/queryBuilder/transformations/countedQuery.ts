@@ -1,6 +1,6 @@
 import { hasQueryBuilderMarker } from '../../utils/markers';
 import { isObject } from '../../utils/objectUtils';
-import { isKnexQueryBuilder, isMySql } from '../../utils/knexUtils';
+import { isKnexQueryBuilder, isMariaDb, isMySql } from '../../utils/knexUtils';
 import { SelectOperation } from '../operations/select/SelectOperation';
 import { RawBuilder } from '../RawBuilder';
 import type { FunctionBuilder } from '../FunctionBuilder';
@@ -12,15 +12,17 @@ const COUNTS_SELECTED_VALUES = /distinct|group|having|union|intersect|except/i;
 
 // The query that `resultSize()` counts, without the subqueries that it selects.
 //
-// The count is `select count(*) from (<the query>)`. MySQL and MariaDB merge the query
-// into the count when they can, and then never look at the selected columns. They can't
-// with a subquery among them, and run it for every row that they count. A subquery
-// gives one value for each row, so the number of rows is the same without it. The other
-// databases leave out what the count doesn't use themselves.
+// The count is `select count(*) from (<the query>)`. MySQL merges the query into the
+// count when it can, and then never looks at the selected columns. It can't with a
+// subquery among them, and runs that for every row that it counts. A subquery gives one
+// value for each row, so the number of rows is the same without it. The other
+// databases, also MariaDB, leave out what the count doesn't use themselves.
 //
 // Changes `query`, which has been cloned and whose `onBuild()` hooks have run.
 function countedQuery(query: QueryBuilder): QueryBuilder {
-  if (!isMySql(query.knex()) || query.has(COUNTS_SELECTED_VALUES)) {
+  const knex = query.knex();
+
+  if (!isMySql(knex) || isMariaDb(knex) || query.has(COUNTS_SELECTED_VALUES)) {
     return query;
   }
 
