@@ -837,7 +837,7 @@ MariaDB before 11.1 runs the subquery of an update or a delete for each row of t
 await Review.query().delete().whereIn('movieId', Movie.query().select('id').where('year', 2003));
 ```
 
-MariaDB plans the same delete like a select when it's written as a statement of several tables: it starts with the movies, and finds their reviews with the index on `movieId`. Since 5.23.0, objection writes it like that:
+MariaDB plans the same delete like a select when it's written as a statement of several tables: it starts with the movies, and finds their reviews with the index on `movieId`. Since 5.22.0, objection writes it like that:
 
 ```sql
 delete `reviews` from `reviews` where `movieId` in (select `id` from `movies` where `year` = 2003)
