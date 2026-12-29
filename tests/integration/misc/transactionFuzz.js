@@ -92,7 +92,11 @@ module.exports = (session) => {
         table.bigInteger('n');
       });
       const { knexConfig } = session.opt;
-      knex = Knex({ ...knexConfig, pool: { ...knexConfig.pool, min: 0, max: 5 } });
+      // PostgreSQL looks for a deadlock after a second otherwise.
+      const connection = endsForErrors
+        ? { ...knexConfig.connection, options: '-c deadlock_timeout=20ms' }
+        : knexConfig.connection;
+      knex = Knex({ ...knexConfig, connection, pool: { ...knexConfig.pool, min: 0, max: 5 } });
     });
 
     after(async () => {
@@ -393,7 +397,8 @@ module.exports = (session) => {
         { weight: 6, arbitrary: parts },
         { weight: 1, arbitrary: nestedOf(parts) },
       );
-      const runsAgain = new Set(['ER_LOCK_DEADLOCK', 'ER_CHECKREAD', '40P01', '40001']);
+      // PostgreSQL fails the queries after the deadlock with 25P02.
+      const runsAgain = new Set(['ER_LOCK_DEADLOCK', 'ER_CHECKREAD', '40P01', '40001', '25P02']);
       const codeOf = (err) => err.nativeError?.code ?? err.code;
       let attempts = 0;
       let transactions = 0;

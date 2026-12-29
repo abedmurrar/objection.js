@@ -3,6 +3,7 @@ import { isModelClass } from './utils/resolveModel';
 import { setTransactionSignal } from './queryBuilder/abortSignal';
 import { getDialect, isMsSql, isMySql, isPostgres, isSqlite } from './utils/knexUtils';
 import {
+  IN_FAILED_TRANSACTION,
   afterCommit,
   afterRollback,
   installHooksOfStarted,
@@ -346,6 +347,11 @@ async function runAgainOnConflict(run: () => Promise<unknown>, attempts: number)
   }
 }
 
+interface ErrorWithCode {
+  code?: unknown;
+  cause?: { code?: unknown };
+}
+
 function isConflict(err: unknown): boolean {
   if (err === null || typeof err !== 'object') {
     return false;
@@ -354,8 +360,11 @@ function isConflict(err: unknown): boolean {
   // objection wraps the errors of the driver in a DBError, with the driver's
   // error in `nativeError`. Errors of knex's own queries and of the commit
   // aren't wrapped.
-  const { nativeError, code } = err as { nativeError?: { code?: unknown }; code?: unknown };
-  return CONFLICT_CODES.has((nativeError?.code ?? code) as string);
+  const error = (err as { nativeError?: ErrorWithCode }).nativeError ?? (err as ErrorWithCode);
+  // After a conflict, PostgreSQL fails the other queries of the transaction, and its
+  // commit, with a code of their own. The conflict is their cause.
+  const code = error.code === IN_FAILED_TRANSACTION ? error.cause?.code : error.code;
+  return CONFLICT_CODES.has(code as string);
 }
 
 // The config of knex's `transaction()`, like `{ isolationLevel: 'serializable',

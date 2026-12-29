@@ -1,3 +1,4 @@
+const { setTimeout: sleep } = require('node:timers/promises');
 const expect = require('expect.js');
 const { transaction } = require('../../');
 
@@ -44,20 +45,22 @@ module.exports = (session) => {
     if (isMySql || isPostgres) {
       // Two transactions that lock rows 1 and 2 in opposite order, each waiting
       // until the other has its first row: a deadlock. The database fails one.
-      const deadlock = async (config) => {
+      const patch = (trx, id, name) => Model1.query(trx).findById(id).patch({ model1Prop1: name });
+
+      const deadlock = async (config, patchSecond = patch) => {
         const runs = { a: 0, b: 0 };
         const firstLocks = [signal(), signal()];
 
         const work = (name, first, second, mine, theirs) => async (trx) => {
           runs[name] += 1;
-          await Model1.query(trx).findById(first).patch({ model1Prop1: name });
+          await patch(trx, first, name);
 
           if (runs[name] === 1) {
             mine.resolve();
             await theirs.promise;
           }
 
-          await Model1.query(trx).findById(second).patch({ model1Prop1: name });
+          await patchSecond(trx, second, name);
           return name;
         };
 
@@ -91,6 +94,36 @@ module.exports = (session) => {
         const again = runs.a === 2 ? 'a' : 'b';
         const rows = await Model1.query().whereIn('id', [1, 2]).orderBy('id');
         expect(rows.map((row) => row.model1Prop1)).to.eql([again, again]);
+      });
+
+      const expectBothCommitted = async ({ runs, results }) => {
+        expect(results.map((result) => result.reason)).to.eql([undefined, undefined]);
+        expect(runs.a + runs.b).to.equal(3);
+
+        const again = runs.a === 2 ? 'a' : 'b';
+        const rows = await Model1.query().whereIn('id', [1, 2]).orderBy('id');
+        expect(rows.map((row) => row.model1Prop1)).to.eql([again, again]);
+      };
+
+      it('with attempts, it runs again when the error of another query comes first', async () => {
+        // The deadlock is in a nested transaction, which rejects once its savepoint has
+        // rolled back. PostgreSQL has failed the query of the outer one before that.
+        const result = await deadlock({ attempts: 3 }, (trx, id, name) =>
+          Promise.all([
+            trx.transaction((nested) => patch(nested, id, name)),
+            sleep(100).then(() => Model1.query(trx).findById(id)),
+          ]),
+        );
+
+        await expectBothCommitted(result);
+      });
+
+      it('with attempts, it runs again when the code caught the deadlock', async () => {
+        const result = await deadlock({ attempts: 3 }, (trx, id, name) =>
+          patch(trx, id, name).catch(() => {}),
+        );
+
+        await expectBothCommitted(result);
       });
 
       it('with isolationLevel and attempts, the level still reaches the database', async () => {

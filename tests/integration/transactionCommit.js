@@ -82,6 +82,7 @@ module.exports = (session) => {
     function expectOutcome({ value, error }, expected) {
       if (session.isPostgres()) {
         expect(error.message).to.match(/^The transaction was rolled back instead of committed/);
+        expect(error.code).to.equal('25P02');
         expect(error.cause.code).to.equal('23505');
       } else {
         expect(error).to.equal(undefined);
@@ -112,6 +113,44 @@ module.exports = (session) => {
       expectOutcome({ error });
       expect(await ids()).to.eql(session.isPostgres() ? [] : [1]);
     });
+
+    if (session.isPostgres()) {
+      it('gives the errors of the queries after it their cause', async () => {
+        const errors = [];
+        const { error } = await outcome(
+          Model1.transaction(async (trx) => {
+            await work(trx, (it) => insert(it, 1));
+
+            for (const query of [insert(trx, 2), trx.raw('select 1'), Model1.query(trx)]) {
+              errors.push((await outcome(query)).error);
+            }
+
+            // In a transaction in it too.
+            const nested = trx.transaction((it) => insert(it, 3));
+            errors.push((await outcome(nested)).error);
+            throw errors[0];
+          }),
+        );
+
+        expect(error).to.equal(errors[0]);
+        const native = errors.map((it) => it.nativeError ?? it);
+        expect(native.map((it) => it.code)).to.eql(Array(4).fill('25P02'));
+        expect(native.map((it) => it.cause?.code)).to.eql(Array(4).fill('23505'));
+      });
+
+      it('gives them the cause of the last failure', async () => {
+        const { error } = await outcome(
+          Model1.transaction(async (trx) => {
+            await work(trx, (it) => it.transaction((nested) => insert(nested, 1)));
+            await outcome(trx.raw('select * from no_such_table'));
+            await insert(trx, 2);
+          }),
+        );
+
+        expect(error.nativeError.code).to.equal('25P02');
+        expect(error.nativeError.cause.code).to.equal('42P01');
+      });
+    }
 
     it('commits when the query failed in a nested transaction', async () => {
       const result = await Model1.transaction(async (trx) => {
