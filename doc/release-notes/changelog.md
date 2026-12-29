@@ -15,6 +15,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Fixes
 
 - **The queries of a transaction of `knex.transaction()` take turns like those of `Person.transaction()`**, from the first query of a model on. On MySQL and MariaDB, the writes of a `Promise.all()` in one were sent behind each other. When one failed with a deadlock, the server ran the others outside of the transaction, and MySQL 8.4 and MariaDB 13 kept what they wrote. On PostgreSQL and CockroachDB, pg 8 warned about queries that started at the same time, and pg 9 will reject them
+- `stream()` in a transaction that is over rejects with knex's "Transaction query already complete", as other queries do. The loop waited for its first row forever, as knex refused the query without telling the stream. It happened to a `stream()` that nobody awaited, or that started after a `trx.commit()`
+
+### Docs
+
+- A query of the outer transaction that runs while a nested one does is undone too when the nested one rolls back, although its promise resolved: see [Going on after a query that failed](/guide/transactions.md#going-on-after-a-query-that-failed)
 
 ## 5.21.0 (2026-12-28)
 

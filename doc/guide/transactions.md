@@ -466,6 +466,8 @@ await Person.transaction(async (trx) => {
 });
 ```
 
+Await the nested transaction before the next query of the outer one, as here, and don't run the two in one `Promise.all()`. A savepoint that rolls back undoes everything that the transaction did since the savepoint started, on every database. That includes the queries of the outer transaction that ran meanwhile, although their promises resolved.
+
 A deadlock is different: MySQL and MariaDB roll back the whole transaction for it, also when it happens in a nested one, and so does MariaDB 11.6.2 and newer for `ER_CHECKREAD`. Since 5.21.0, the queries after it fail with "The query didn't run", and the commit rejects with "The transaction was rolled back instead of committed". Both have the deadlock as their `cause`. Before, the commit succeeded without the rows from before the deadlock. Let the error reach the transaction, and use [`attempts`](#running-again-after-a-deadlock) to run it again from the start.
 
 ## Transactions that are never finished

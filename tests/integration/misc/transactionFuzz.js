@@ -263,11 +263,13 @@ module.exports = (session) => {
       }
     }
 
-    // A savepoint also undoes what the transaction around it did after its start. So a
-    // nested transaction that rolls back runs alone.
+    // A savepoint also undoes what the transactions around it did after its start. So a
+    // nested transaction that rolls back, or that has one that does, runs alone.
+    const isAlone = (it) =>
+      it.type === 'nested' && (it.rollsBack || it.groups.flat().some(isAlone));
+
     async function runGroups(trx, log, groups) {
       for (const group of groups) {
-        const isAlone = (it) => it.type === 'nested' && it.rollsBack;
         const together = group.filter((it) => !isAlone(it));
 
         if (together.length > 0) {
