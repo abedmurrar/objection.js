@@ -1743,21 +1743,21 @@ declare namespace Objection {
 
   // The result item of `WithGraphQueryBuilder`. After `castTo(ModelClass)` the
   // relations aren't known, so the item stays as it is.
-  type WithGraphItem<QB extends AnyQueryBuilder, E> = QB['~state'] extends { cast: true }
+  // The tuples in this type and the next ones keep an `any` state whole, see
+  // `OpaqueQueryBuilder`.
+  type WithGraphItem<QB extends AnyQueryBuilder, E> = [QB['~state']] extends [{ cast: true }]
     ? QB['~state']['item']
     : WithGraph<QB['~state']['item'], GraphModel<QB>, E>;
 
-  type WithGraphState<QB extends AnyQueryBuilder, E> = QB['~state'] extends { cast: true }
+  type WithGraphState<QB extends AnyQueryBuilder, E> = [QB['~state']] extends [{ cast: true }]
     ? QB['~state']
-    : QB['~state'] extends { opaque: true }
+    : [QB['~state']] extends [{ opaque: true }]
       ? OpaqueItemState<WithGraphItem<QB, E>>
       : QueryBuilderItemState<WithGraphItem<QB, E>>;
 
   // What `withGraphFetched(E)` and `withGraphJoined(E)` return when the model
   // is known: an expression that can't be parsed makes the result opaque.
-  type GraphQueryBuilder<QB extends AnyQueryBuilder, E> = QB['~state'] extends {
-    cast: true;
-  }
+  type GraphQueryBuilder<QB extends AnyQueryBuilder, E> = [QB['~state']] extends [{ cast: true }]
     ? OpaqueQueryBuilder<QB>
     : ParseRelationExpression<E> extends GraphNode
       ? ItemQueryBuilder<QB, WithGraph<QB['~state']['item'], GraphModel<QB>, E>>
@@ -1814,20 +1814,24 @@ declare namespace Objection {
     QB,
     ModelType<QB>,
     ReplaceResultItem<ResultType<QB>, I>,
-    QB['~state'] extends { opaque: true } ? OpaqueItemState<I> : QueryBuilderItemState<I>
+    [QB['~state']] extends [{ opaque: true }] ? OpaqueItemState<I> : QueryBuilderItemState<I>
   >;
 
-  // The query builder `QB` after a modifier that returned `Ret`.
-  type ModifiedQueryBuilder<QB extends AnyQueryBuilder, Ret> = Ret extends {
-    '~state': infer S extends QueryBuilderState;
-  }
-    ? IsAnyType<S['item']> extends true
-      ? OpaqueQueryBuilder<QB>
-      : S extends { opaque: true }
-        ? OpaqueQueryBuilder<
-            ItemQueryBuilder<QB, MergeLoaded<QB['~state']['item'], GraphModel<QB>, S['item']>>
-          >
-        : ItemQueryBuilder<QB, MergeLoaded<QB['~state']['item'], GraphModel<QB>, S['item']>>
+  // The query builder `QB` after a modifier that returned `Ret`. A modifier that
+  // returns one of several types, like the query builder or `undefined`, may
+  // have loaded what only one of them has.
+  type ModifiedQueryBuilder<QB extends AnyQueryBuilder, Ret> = [
+    IsAnyType<Ret> | IsUnion<Ret>,
+  ] extends [false]
+    ? Ret extends { '~state': infer S extends QueryBuilderState }
+      ? IsAnyType<S['item']> extends true
+        ? OpaqueQueryBuilder<QB>
+        : S extends { opaque: true }
+          ? OpaqueQueryBuilder<
+              ItemQueryBuilder<QB, MergeLoaded<QB['~state']['item'], GraphModel<QB>, S['item']>>
+            >
+          : ItemQueryBuilder<QB, MergeLoaded<QB['~state']['item'], GraphModel<QB>, S['item']>>
+      : OpaqueQueryBuilder<QB>
     : OpaqueQueryBuilder<QB>;
 
   /**

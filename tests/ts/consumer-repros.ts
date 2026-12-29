@@ -7,6 +7,12 @@ class Pet extends Model {
   ownerId!: number;
 }
 
+class Toy extends Model {
+  static tableName = 'toys';
+  id!: number;
+  ownerId!: number;
+}
+
 class Person extends Model {
   static tableName = 'persons';
   id!: number;
@@ -17,6 +23,11 @@ class Person extends Model {
       relation: Model.HasManyRelation,
       modelClass: Pet,
       join: { from: 'persons.id', to: 'pets.ownerId' },
+    },
+    toys: {
+      relation: Model.HasManyRelation,
+      modelClass: Toy,
+      join: { from: 'persons.id', to: 'toys.ownerId' },
     },
   }));
 }
@@ -31,6 +42,47 @@ function byName(query: AnyQueryBuilder<PersonModel>) {
 export function chained(query: AnyQueryBuilder<PersonModel>) {
   query.modify(byName).select('id');
   query.modify(byName).where('id', 1).orderBy('name');
+}
+
+// The methods that load relations return one query builder for an
+// `AnyQueryBuilder<M>` too, not a union whose methods can't be called.
+export function chainedGraph(query: AnyQueryBuilder<PersonModel>) {
+  query
+    .withGraphFetched({ pets: true })
+    .modifyGraph('pets', (pets) => {
+      pets.orderBy('id');
+    })
+    .orderBy('name');
+  query
+    .withGraphFetched('pets')
+    .runAfter((result) => result)
+    .where('id', 1);
+  query.withGraphJoined('pets').orderBy('name').limit(1);
+  query.modify((qb) => qb.withGraphFetched('pets')).orderBy('name');
+  query.modify(() => Person.query().withGraphFetched('pets')).orderBy('name');
+}
+
+// Modifiers that return the query builder only sometimes, or `any`.
+function ifNamed(query: AnyQueryBuilder<PersonModel>, name?: string) {
+  return name ? query.where('name', name) : undefined;
+}
+
+export async function returnedSometimes(name?: string) {
+  const people = await Person.query().modify(ifNamed, name).modify(ifNamed).orderBy('name');
+  const petCount: number | undefined = people[0].pets?.length;
+
+  // One of two relations is loaded, so each may be missing.
+  const loaded = await Person.query()
+    .modify((query) => (name ? query.withGraphFetched('pets') : query.withGraphFetched('toys')))
+    .orderBy('name');
+  const loadedCount: number | undefined = loaded[0].pets?.length ?? loaded[0].toys?.length;
+
+  await Person.query()
+    .modify((query): any => query)
+    .orderBy('name')
+    .limit(1);
+
+  return [petCount, loadedCount];
 }
 
 // `$setRelated()` and `$appendRelated()` check the relation name and the
