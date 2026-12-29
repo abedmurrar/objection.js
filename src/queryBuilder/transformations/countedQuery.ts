@@ -28,9 +28,10 @@ function countedQuery(query: QueryBuilder): QueryBuilder {
 
   const emptied: SelectOperation[] = [];
 
-  query.forEachOperation(SelectOperation, (op: SelectOperation) => {
+  query.forEachOperation(SelectOperation, (it) => {
+    const op = it as SelectOperation;
     const args = op.args as unknown[];
-    const kept = args.filter((it) => !isSubqueryValue(it));
+    const kept = args.filter((arg) => !isSubqueryValue(arg));
 
     if (kept.length !== args.length) {
       op.args = kept;
@@ -47,7 +48,9 @@ function countedQuery(query: QueryBuilder): QueryBuilder {
 
   // Without a select, the query would select every column, and the names of those of
   // joined tables can be the same, which a derived table can't have.
-  return emptied.length !== 0 && !query.hasSelects() ? query.select(new RawBuilder('1')) : query;
+  return emptied.length !== 0 && !query.hasSelects()
+    ? query.select(new RawBuilder('1', []))
+    : query;
 }
 
 // A subquery, `fn.exists(subquery)`, or `fn.coalesce(subquery, 0)`.
