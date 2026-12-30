@@ -72,7 +72,7 @@ class GraphDeleteAction extends GraphAction {
         node.userData.deleted = true;
       }
 
-      const keyIndexes = clearedKeyIndexes(relatedProp, relatedModelClass);
+      const keyIndexes = clearedKeyIndexes(relation, relatedProp, relatedModelClass);
 
       if (keyIndexes.length === 0 || !(await isNullable(builder, relation, keyIndexes))) {
         continue;

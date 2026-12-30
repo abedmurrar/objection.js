@@ -107,7 +107,7 @@ class ManyToManyRelation extends Relation {
   }
 
   get forbiddenMappingProperties(): string[] {
-    return [];
+    return ['join.setNull'];
   }
 
   findQuery(builder: RelationQueryBuilder, owner: RelationOwner): RelationQueryBuilder {

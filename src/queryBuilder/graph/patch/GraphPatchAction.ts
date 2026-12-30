@@ -520,13 +520,15 @@ class GraphPatchAction extends GraphAction {
       ) {
         const { relation } = edge;
 
-        for (const i of clearedKeyIndexes(relation.ownerProp, relation.ownerModelClass)) {
-          const currentValue = relation.ownerProp.getProp(currentNode.obj, i);
+        const { ownerProp, ownerModelClass } = relation;
+
+        for (const i of clearedKeyIndexes(relation, ownerProp, ownerModelClass)) {
+          const currentValue = ownerProp.getProp(currentNode.obj, i);
 
           if (currentValue != null) {
-            relation.ownerProp.setProp(node.obj, i, null);
-            updatedProps.push(relation.ownerProp.props[i]);
-            keyCells.push({ prop: relation.ownerProp, index: i });
+            ownerProp.setProp(node.obj, i, null);
+            updatedProps.push(ownerProp.props[i]);
+            keyCells.push({ prop: ownerProp, index: i });
           }
         }
       }

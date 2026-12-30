@@ -4328,6 +4328,12 @@ declare namespace Objection {
   export interface RelationJoin {
     from: RelationMappingColumnRef;
     to: RelationMappingColumnRef;
+    /**
+     * The columns of the foreign key that removing the relation sets to null,
+     * when that's not all of them, like the columns of SQL's
+     * `ON DELETE SET NULL (columns)`. Not for relations through a join table.
+     */
+    setNull?: RelationMappingColumnRef;
     through?: RelationThrough<any>;
   }
 
