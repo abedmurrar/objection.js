@@ -2,9 +2,9 @@ const expect = require('expect.js');
 const { Model } = require('../../../');
 
 // The keys of the relations of a multi-tenant schema all share the `tenantId` column.
-// upsertGraph() took a key for filled when a relation of the model filled that column,
-// and for changed when it was written, which the ids aren't. The graphs must be written
-// the same as without tenants.
+// upsertGraph() took such a key for filled when a relation of the model filled only that
+// column, also when it's part of the id, which a graph doesn't write. The graphs must be
+// written the same as without tenants.
 const SCHEMAS = [
   { name: 'without tenants', hasTenants: false, idColumn: 'id' },
   { name: 'with the tenant in the ids', hasTenants: true, idColumn: ['tenantId', 'id'] },
@@ -117,18 +117,27 @@ module.exports = (session) => {
           ]);
         });
 
-        it('should relate two rows to each other', async () => {
-          await Movie.query(knex).upsertGraph(
-            row({ '#id': 'a', id: 11, prequel: row({ id: 12, prequel: { '#ref': 'a' } }) }),
-            { relate: true, allowRefs: true },
-          );
+        // When only the foreign keys have the tenant, movie 10 can get it from movie 12,
+        // and that one from the studio, which waits for movie 10.
+        if (!hasTenants || Array.isArray(idColumn)) {
+          it('should insert a row that copies the key of a row above its owner', async () => {
+            await Movie.query(knex).upsertGraph(
+              row({
+                '#id': 'a',
+                id: 10,
+                prequel: row({ id: 12, studio: row({ id: 3, name: '#ref{a.prequelId}' }) }),
+              }),
+              { relate: true, insertMissing: true, noDelete: true, allowRefs: true },
+            );
 
-          expect(await rows()).to.eql([
-            [10, 1, 12],
-            [11, 1, 12],
-            [12, null, 11],
-          ]);
-        });
+            expect((await knex('sharedKeyStudios').where({ id: 3 }).first()).name).to.equal('12');
+            expect(await rows()).to.eql([
+              [10, 1, 12],
+              [11, 1, null],
+              [12, 3, null],
+            ]);
+          });
+        }
       });
     });
   });
