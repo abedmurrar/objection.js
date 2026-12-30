@@ -146,6 +146,6 @@ In TypeScript, `castTo<T>()` types the rows as `T`. See [castTo()](/fork/typescr
 
 ## What MySQL and MariaDB do differently
 
-- MySQL has no `returning()`: knex warns and leaves it out. An insert gets the id of its row from the insert id, and the other columns aren't read back, so read the row again for its defaults. MariaDB 10.5 and newer has `INSERT ... RETURNING`, which objection uses for the ids that the insert id doesn't give.
+- MySQL has no `returning()`: knex warns and leaves it out. An insert gets the id of its row from the insert id, or reads the [UUID of a default](/fork/mysql.md#ids-that-aren-t-auto-increment) before it, and the other columns aren't read back, so read the row again for its defaults. MariaDB 10.5 and newer has `INSERT ... RETURNING`, which objection uses for the ids that the insert id doesn't give.
 - knex compiles some clauses of updates and deletes only on some databases, like a limit. See [knex methods](/fork/knex.md).
 - Field expressions of JSON columns, like `ref('metadata:budget')`, compile to `JSON_EXTRACT()`. See [MySQL](/fork/mysql.md) for what the fork does for MySQL and MariaDB.

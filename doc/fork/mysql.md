@@ -368,6 +368,20 @@ people.map((it) => it.id); // the ids of both rows, like [1, 2]
 - Composite ids get the generated part too (since 4.9.8). For `idColumn = ['tenant', 'id']` with an `AUTO_INCREMENT` `id`, inserting `{ tenant: 1 }` returns a model with both. MySQL's insert id is set on the one id column that the models don't have a value for, the same one on every row, after the `$beforeInsert()` hooks, and only when that column is `AUTO_INCREMENT`. objection reads the columns of each table once per knex config to check that. The ids of a multi-row insert are computed from the first one only on InnoDB tables: MyISAM and Aria can number the rows of each tenant from 1 when the `AUTO_INCREMENT` column comes second in the key, like `primary key (tenant, id)`, so a batch insert on them returns the models without the generated part. Since 4.9.9, `insertGraph()` and `upsertGraph()` put such rows in one insert too when their ids can be computed (InnoDB, and the same `AUTO_INCREMENT` column missing on every row): 50 owners with `idColumn = ['tenant', 'id']` take 1 insert instead of 50. Otherwise they insert the rows one at a time, so the children get the ids of their parents on every engine.
 - Since 4.1.2, `insertGraph()` and `upsertGraph()` use batch inserts too: they insert the new rows of a table together, up to 100 at a time. Rows with an id and rows without one go in separate inserts.
 
+### Ids that aren't `AUTO_INCREMENT`
+
+MySQL's insert id is 0 for a row whose id comes from a default, like `(uuid())`. objection doesn't take that 0 for the id. It gets the id in another way, also for one row:
+
+| The default of the id                                                        | MySQL, and MariaDB with `mysql2`                                 | MariaDB 10.5 and newer with the `mariadb` client |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------ |
+| `uuid()`, `uuid_to_bin(uuid())`, and MariaDB's `uuid_v4()` and `uuid_v7()`   | `select uuid()` before the insert, and the row gets that UUID    | read with `returning`                            |
+| Another default, or an id that a trigger sets                                | not known                                                        | read with `returning`                            |
+
+- **When the id isn't known**, the model has no id after an `insert()`. `insertGraph()`, `upsertGraph()`, and `insert()` through a belongs-to-one or many-to-many relation throw `can't relate the new row: the database didn't return its Movie.id` before they write a row that needs it. The new row itself is inserted by then, so use a [transaction](/guide/transactions.md), or give the id in [$beforeInsert()](/recipes/custom-id-column.md#uuids-as-ids).
+- **It's one query more for each insert**, or for each batch of up to 1000 rows. An id from `$beforeInsert()` needs none.
+- **With `onConflict()`, the UUID isn't read**, as `merge()` would give it to the row that is there already.
+- objection reads the id column of a table once per knex config, with `show columns`, before the first insert without an id. An `AUTO_INCREMENT` id needs no other query.
+
 ### The batch size of graph inserts
 
 Since 4.11.0, the `insertBatchSize` option of `insertGraph()` and `upsertGraph()` sets how many rows of a table one insert statement writes:
