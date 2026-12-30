@@ -1,7 +1,8 @@
 import { InsertOperation } from './InsertOperation';
 import { DelegateOperation } from './DelegateOperation';
 import { canFetchWithReturning } from './fetchWithReturning';
-import { keyByProps } from '../../model/modelUtils';
+import { valuesKey } from '../../model/modelValues';
+import { readStoredKeys } from '../../relations/equalTexts';
 import { asArray } from '../../utils/objectUtils';
 import type { Model, OperationOptions, QueryBuilder } from './types';
 
@@ -55,7 +56,6 @@ class InsertAndFetchOperation extends DelegateOperation {
     const insertedModelArray = asArray(insertedModels as Model | Model[]).filter(
       (model) => model && model.$hasId(),
     );
-    const idProps = modelClass.getIdPropertyArray();
     const ids = insertedModelArray.map((model) => model.$id());
 
     if (ids.length === 0) {
@@ -68,16 +68,30 @@ class InsertAndFetchOperation extends DelegateOperation {
       .findByIds(ids)
       .castTo(builder.resultModelClass());
 
-    const modelsById = keyByProps(fetchedModels, idProps);
+    const modelsByKey = new Map(fetchedModels.map((model) => [idKeyOf(model.$id()), model]));
+
+    // The row can have its id in another way than the model: a UUID in lower case,
+    // or a `Date` for `'2026-01-02'`.
+    const insertedIds = ids.map((id) => asArray(id));
+    const storedKeys = await readStoredKeys(
+      builder,
+      { table: builder.tableNameFor(modelClass), columns: modelClass.getIdColumnArray() },
+      insertedIds.filter((id) => !modelsByKey.has(idKeyOf(id))),
+    );
 
     // Instead of returning the freshly fetched models, update the input
     // models with the fresh values.
-    insertedModelArray.forEach((insertedModel) => {
-      insertedModel.$set(modelsById.get(insertedModel.$propKey(idProps)));
+    insertedModelArray.forEach((insertedModel, i) => {
+      const key = storedKeys.get(insertedIds[i]) ?? idKeyOf(insertedIds[i]);
+      insertedModel.$set(modelsByKey.get(key));
     });
 
     return insertedModels;
   }
+}
+
+function idKeyOf(id: unknown): string | number {
+  return valuesKey(asArray(id));
 }
 
 export { InsertAndFetchOperation };

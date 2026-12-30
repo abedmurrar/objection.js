@@ -731,8 +731,9 @@ function identityProps(node: GraphNode): string[] {
 
 // Whether a column that has the value `current` would keep it when `value` is
 // written. The drivers read a DECIMAL as a string and a BOOLEAN of MySQL as a
-// number, so a number is the same as its text, and `true` the same as 1. When
-// in doubt the answer is no: that only writes a value again, and a wrong yes
+// number, so a number is the same as its text, and `true` the same as 1. A
+// `Date` is the same as its JSON, in a graph that went to a client and came
+// back. When in doubt the answer is no: that only writes a value again, and a wrong yes
 // loses the update. So it isn't `==`, where `''` is 0 and `['a']` is `'a'`. In
 // a JSON column, values of two types are never the same.
 function isSameValue(current: unknown, value: unknown, isJson: boolean): boolean {
@@ -746,6 +747,10 @@ function isSameValue(current: unknown, value: unknown, isJson: boolean): boolean
 
   if (typeof current === typeof value) {
     return false;
+  }
+
+  if (current instanceof Date) {
+    return value === current.toJSON();
   }
 
   const number = numberOf(current);
