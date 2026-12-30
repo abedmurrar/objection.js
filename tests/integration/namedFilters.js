@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model } = require('../../');
+const { Model, NotFoundError } = require('../../');
 
 // Named filters: `static filters` and `filters()`.
 module.exports = (session) => {
@@ -337,13 +337,20 @@ module.exports = (session) => {
         expect((await petRow(13)).ownerId).to.equal(1);
 
         // Max of globex isn't related to Alice or changed.
-        await Person.query()
-          .filters(acme)
-          .upsertGraph(
-            { id: 1, pets: [{ id: 11 }, { id: 14, name: 'Mine' }] },
-            { relate: true, noDelete: true },
-          );
+        let error = null;
 
+        try {
+          await Person.query()
+            .filters(acme)
+            .upsertGraph(
+              { id: 1, pets: [{ id: 11 }, { id: 14, name: 'Mine' }] },
+              { relate: true, noDelete: true },
+            );
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.be.a(NotFoundError);
         expect(await petRow(14)).to.eql({
           id: 14,
           tenantId: 'globex',

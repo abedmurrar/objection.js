@@ -2,6 +2,7 @@ import { getModel } from '../../../model/getModel';
 import { restoreOmitFromDatabaseJson } from '../../../model/modelUtils';
 import { isQueryProp } from '../../../model/modelQueryProps';
 import { GraphAction } from '../GraphAction';
+import { describeId } from '../describeId';
 import { isInternalProp } from '../../../utils/internalPropUtils';
 import { difference, groupBy, isObject, jsonEquals } from '../../../utils/objectUtils';
 import { isMySql } from '../../../utils/knexUtils';
@@ -39,6 +40,29 @@ function isWritten(obj: GraphNode['obj'], props: string[]): boolean {
 function isSlotNode(node: GraphNode): boolean {
   const relation = node.parentEdge?.relation;
   return !!relation?.isObjectionHasManyRelation && relation.isOneToOne();
+}
+
+// Whether the update of the row of `node` relates it. A row that isn't there can't
+// be related: the foreign key is in it, so no constraint of the database finds it
+// missing, as for the relations whose key is in another row.
+function isRelatedByUpdate(node: GraphNode): boolean {
+  return node.action === 'relate' && !!node.parentEdge!.relation.isObjectionHasManyRelation;
+}
+
+// Whether an update found no row: its result is a count, or the rows with
+// `returning()`. It's null when it had nothing to write, and didn't run.
+function foundNoRow(result: unknown): boolean {
+  return result === 0 || result === undefined || (Array.isArray(result) && result.length === 0);
+}
+
+function createMissingRowError(builder: QueryBuilder, node: GraphNode): Error {
+  const id = describeId(node.obj.$id());
+  const parentId = describeId(node.parentNode!.obj.$id());
+
+  return node.modelClass.createNotFoundError(builder.context(), {
+    message: `model (id=${id}) can't be related to model (id=${parentId}): it does not exist. If you want to insert it with an id, use the insertMissing option`,
+    dataPath: node.dataPath,
+  });
 }
 
 // The update of a node's row, see `_prepareUpdate()`.
@@ -262,6 +286,10 @@ class GraphPatchAction extends GraphAction {
       ? query.patchMany(models, options)
       : query.updateMany(models, options));
 
+    if (typeof result === 'number' && result < updates.length) {
+      await this._assertRelatedRowsExist(builder, updates);
+    }
+
     for (const { node } of updates) {
       // The current models get the new values, as from the patch of `$query()`.
       // The patch of `$relatedQuery()` doesn't change them.
@@ -271,6 +299,21 @@ class GraphPatchAction extends GraphAction {
     }
 
     return result;
+  }
+
+  // A statement for many rows doesn't say which ones it didn't find.
+  async _assertRelatedRowsExist(builder: QueryBuilder, updates: NodeUpdate[]): Promise<void> {
+    for (const { node } of updates) {
+      if (isRelatedByUpdate(node)) {
+        const query = (node.modelClass.query() as QueryBuilder)
+          .childQueryOf(builder, INTERNAL_CHILD_QUERY)
+          .findById(node.obj.$id());
+
+        if ((await query.select(query.fullIdColumn())) === undefined) {
+          throw createMissingRowError(builder, node);
+        }
+      }
+    }
   }
 
   _runForNode(builder: QueryBuilder, node: GraphNode): Promise<unknown> | null {
@@ -416,6 +459,10 @@ class GraphPatchAction extends GraphAction {
     }
 
     return updateBuilder.execute().then((result) => {
+      if (isRelatedByUpdate(node) && foundNoRow(result)) {
+        throw createMissingRowError(builder, node);
+      }
+
       if (isObject(result) && result.$isObjectionModel) {
         // Handle returning('*').
         node.obj.$set(result);

@@ -80,7 +80,7 @@ Decided on 2026-12-26: `whereJsonObject()` on MySQL and MariaDB keeps finding ob
 
 Planned:
 
-- For the next minor version, as it's a new error: `upsertGraph()` with `relate` and an id without a row, in a has-many relation, writes nothing and returns the model as if it was related. The update says how many rows it found, so it can throw a `NotFoundError` without another query, like the one for an id that isn't a child without `relate`. Today only `insertMissing` and [the docs](doc/guide/query-examples.md#graph-upserts) help.
+Nothing now.
 
 ## Features
 
