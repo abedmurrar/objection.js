@@ -613,10 +613,11 @@ function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): vo
   }
 }
 
-// Ids are never written, so a row can't be related by a key that has another value
-// for a column of the row's own id, like the `tenantId` that both start with.
-// Without this error, the rest of the key was written alone, which related the row
-// to a row of its own tenant, or the row that has the other id was looked for.
+// A row can't be related by a key that has another value for a column of the row's
+// own id, like the `tenantId` that both start with. The id of an existing row is
+// never written: the rest of the key was written alone, which related the row to a
+// row of its own tenant, or the row that has the other id was looked for. A new row
+// got the value of the key, so it was inserted for the tenant of the related row.
 // The same goes for a join row whose two keys share such a column.
 function checkForKeyConflicts(graphData: GraphData, builder: QueryBuilder): void {
   for (const node of graphData.graph.nodes) {
@@ -627,49 +628,55 @@ function checkForKeyConflicts(graphData: GraphData, builder: QueryBuilder): void
     }
 
     const { relation } = parentEdge;
-    let keyNode: GraphNode;
+    let conflict: string | null = null;
 
-    // The row that has the key, unless it's inserted with it.
-    if (relation.isObjectionBelongsToOneRelation && parentNode.action !== 'insert') {
-      keyNode = parentNode;
-    } else if (relation.isObjectionHasManyRelation && node.action === 'relate') {
-      keyNode = node;
-    } else if (relation.isObjectionManyToManyRelation && node.action !== 'patch') {
-      const conflict = relation.sharedKeyConflict(
-        relation.ownerProp.getProps(parentNode.obj),
-        node.obj,
-      );
-
-      if (conflict !== null) {
-        throw builder.modelClass().createValidationError({
-          type: ValidationErrorType.InvalidGraph,
-          message: `model (id=${describeId(node.obj.$id())}) can't be related to model (id=${describeId(parentNode.obj.$id())}) by the relation "${relation.name}": ${conflict}`,
-        });
+    if (relation.isObjectionManyToManyRelation) {
+      if (node.action !== 'patch') {
+        conflict = relation.sharedKeyConflict(
+          relation.ownerProp.getProps(rowOf(parentNode)),
+          rowOf(node),
+        );
       }
-
-      continue;
-    } else {
-      continue;
+    } else if (relation.isObjectionBelongsToOneRelation) {
+      conflict = idConflict(parentNode, relation.ownerProp, node, relation.relatedProp);
+    } else if (relation.isObjectionHasManyRelation && node.action === 'relate') {
+      // A new row gets the key of its parent, like in `insert()`.
+      conflict = idConflict(node, relation.relatedProp, parentNode, relation.ownerProp);
     }
 
-    const otherNode = parentEdge.getOtherNode(keyNode);
-    const isParentKey = keyNode === parentNode;
-    const keyProp = isParentKey ? relation.ownerProp : relation.relatedProp;
-    const otherProp = isParentKey ? relation.relatedProp : relation.ownerProp;
-    const idProps = keyNode.modelClass.getIdPropertyArray();
-
-    for (let i = 0; i < keyProp.size; ++i) {
-      if (
-        idProps.includes(keyProp.props[i]) &&
-        areDifferentKeys(keyProp.getProp(keyNode.obj, i), otherProp.getProp(otherNode.obj, i))
-      ) {
-        throw builder.modelClass().createValidationError({
-          type: ValidationErrorType.InvalidGraph,
-          message: `model (id=${describeId(keyNode.obj.$id())}) can't be related to model (id=${describeId(otherNode.obj.$id())}) by the relation "${relation.name}": "${keyProp.props[i]}" is part of its id, which upsertGraph() doesn't change`,
-        });
-      }
+    if (conflict !== null) {
+      throw builder.modelClass().createValidationError({
+        type: ValidationErrorType.InvalidGraph,
+        message: `model (id=${describeId(rowOf(node).$id())}) can't be related to model (id=${describeId(rowOf(parentNode).$id())}) by the relation "${relation.name}": ${conflict}`,
+      });
     }
   }
+}
+
+// Why the row of `keyNode` can't have the key `keyProp` to the row of `otherNode`.
+function idConflict(
+  keyNode: GraphNode,
+  keyProp: RelationProperty,
+  otherNode: GraphNode,
+  otherProp: RelationProperty,
+): string | null {
+  const idProps = keyNode.modelClass.getIdPropertyArray();
+
+  for (let i = 0; i < keyProp.size; ++i) {
+    const value = keyProp.getProp(rowOf(keyNode), i);
+    const otherValue = otherProp.getProp(rowOf(otherNode), i);
+
+    if (idProps.includes(keyProp.props[i]) && areDifferentKeys(value, otherValue)) {
+      return `"${keyProp.props[i]}" is part of the id of a ${keyNode.modelClass.name}, and would change from ${value} to ${otherValue}`;
+    }
+  }
+
+  return null;
+}
+
+// A `#ref` gets the values of the row it refers to when it's written.
+function rowOf(node: GraphNode): GraphNode['obj'] {
+  return node.isReference ? node.referencedNode!.obj : node.obj;
 }
 
 function checkForUnallowedRelationErrors(graphData: GraphData, builder: QueryBuilder): void {

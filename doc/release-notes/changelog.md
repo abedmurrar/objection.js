@@ -7,6 +7,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Behaviour changes
 
 - **[upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) with `relate` rejects an id without a row in a has-many relation** with a [NotFoundError](/api/types/#class-notfounderror). It wrote nothing, and the returned graph had the model as if it was related. The same goes for a row that a [filter](/recipes/named-filters.md) hides. See [Relating a row that isn't there is an error](/fork/breaking-changes.md#relating-a-row-that-isn-t-there-is-an-error)
+- **`insertGraph()` and `upsertGraph()` reject a new row whose related row would change its id**, like a movie of tenant 7 with a studio of tenant 8 when the ids are `['tenantId', 'id']`. The movie was inserted for tenant 8. Since 5.22.2, `upsertGraph()` rejects it for an existing movie; now both do for a `#ref` too. See [A graph can't change the id columns of a new row](/fork/breaking-changes.md#a-graph-can-t-change-the-id-columns-of-a-new-row)
 
 ### Features
 

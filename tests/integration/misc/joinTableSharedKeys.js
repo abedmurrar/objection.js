@@ -140,6 +140,14 @@ module.exports = (session) => {
           { tenantId: 7, id: 2, actors: [{ tenantId: 8, id: 5 }] },
           { relate: true },
         ),
+      'insertGraph() with #ref': () =>
+        Movie.query(knex).insertGraph(
+          [
+            { tenantId: 8, id: 2, actors: [{ '#id': 'p', tenantId: 8, id: 9 }] },
+            { tenantId: 7, id: 2, actors: [{ '#ref': 'p' }] },
+          ],
+          { allowRefs: true },
+        ),
     };
 
     for (const [label, run] of Object.entries(CASES)) {
