@@ -1,5 +1,10 @@
 const expect = require('expect.js');
-const { Model, UniqueViolationError, ValidationError } = require('../../../');
+const {
+  Model,
+  NotNullViolationError,
+  UniqueViolationError,
+  ValidationError,
+} = require('../../../');
 
 // The key of a relation can share a column with the id of the row that has it, like
 // the `tenantId` of a multi-tenant schema. Removing the relation must not touch that
@@ -389,6 +394,85 @@ module.exports = (session) => {
 
         expect(numRelated).to.equal(1);
         expect(await posters()).to.eql(['7/1/1', '7/2/2', '7/5/3']);
+      });
+    });
+
+    // The key of the owner was written as a subquery, so the models had no tenant after
+    // the insert: insertAndFetch() returned them as they were given, and
+    // insertGraphAndFetch() threw after it had inserted the rows.
+    describe('a new row whose owner is found by a query', () => {
+      const moviesOf = (id) => Studio.relatedQuery('movies', knex).for(Studio.query().findById(id));
+
+      it('should have its id after an insert', async () => {
+        const movie = await moviesOf([7, 1]).insert({ id: 3, title: 'third' });
+        expect(movie.$id()).to.eql([7, 3]);
+
+        await movie.$query(knex).patch({ title: 'new' });
+        expect(await movies()).to.eql(['7/1/1/first', '7/2/1/second', '7/3/1/new', '8/1/1/other']);
+      });
+
+      it('should be fetched', async () => {
+        expect(await moviesOf([7, 1]).insertAndFetch({ id: 3 })).to.eql({
+          tenantId: 7,
+          id: 3,
+          studioId: 1,
+          title: null,
+        });
+        expect(await moviesOf([8, 1]).insertAndFetch([{ id: 3 }, { id: 4, title: 'b' }])).to.eql([
+          { tenantId: 8, id: 3, studioId: 1, title: null },
+          { tenantId: 8, id: 4, studioId: 1, title: 'b' },
+        ]);
+      });
+
+      it('should have related rows in a graph', async () => {
+        const graph = { id: 3, title: 'third', poster: { id: 3 } };
+
+        expect(await moviesOf([7, 1]).insertGraphAndFetch(graph)).to.eql({
+          tenantId: 7,
+          id: 3,
+          studioId: 1,
+          title: 'third',
+          poster: { tenantId: 7, id: 3, movieId: 3 },
+        });
+        expect(await posters()).to.eql(['7/1/1', '7/2/2', '7/3/3']);
+      });
+
+      it('should not get a related row of another tenant in a graph', async () => {
+        const before = await movies();
+
+        try {
+          await moviesOf([7, 1]).insertGraph({ id: 3, studio: { tenantId: 8, id: 9 } });
+          throw new Error('should not get here');
+        } catch (err) {
+          expect(err).to.be.a(ValidationError);
+          expect(err.message).to.contain('would change from 7 to 8');
+        }
+
+        expect(await movies()).to.eql(before);
+      });
+
+      it('should be inserted again by the same query', async () => {
+        const query = moviesOf([7, 1]).insertAndFetch({ id: 3 });
+        const first = await query;
+        await first.$query(knex).delete();
+
+        expect(await query).to.eql(first);
+      });
+
+      it('should not be inserted without an owner', async () => {
+        const before = await movies();
+
+        for (const method of ['insert', 'insertAndFetch', 'insertGraph']) {
+          let error = null;
+          await moviesOf([9, 9])
+            [method]({ id: 3 })
+            .catch((err) => {
+              error = err;
+            });
+          expect(error).to.be.a(NotNullViolationError);
+        }
+
+        expect(await movies()).to.eql(before);
       });
     });
 
