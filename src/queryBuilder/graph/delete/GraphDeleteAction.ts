@@ -6,7 +6,7 @@ import { hasStaticHook } from '../../StaticHookArguments';
 import { hasFiltersToApply } from '../../filters';
 import { withWhereScope } from '../../whereScopes';
 import { isSimpleFilterArg } from '../../../relations/manyToMany/ManyToManyModifyMixin';
-import { unrelateKeyIndexes } from '../../../relations/unrelateKeys';
+import { clearedKeyIndexes } from '../../../relations/unrelateKeys';
 import { isMovedByRelate } from '../GraphOptions';
 import type { GraphData, GraphNode, GraphRelation } from '../GraphData';
 import type { QueryBuilder } from '../../QueryBuilder';
@@ -72,13 +72,15 @@ class GraphDeleteAction extends GraphAction {
         node.userData.deleted = true;
       }
 
-      if (!(await isNullable(builder, relation))) {
+      const keyIndexes = clearedKeyIndexes(relatedProp, relatedModelClass);
+
+      if (keyIndexes.length === 0 || !(await isNullable(builder, relation, keyIndexes))) {
         continue;
       }
 
       const patch = {};
 
-      for (const i of unrelateKeyIndexes(relation, relatedProp, relatedModelClass)) {
+      for (const i of keyIndexes) {
         relatedProp.patch(patch, i, null);
       }
 
@@ -335,9 +337,13 @@ function executeInSeries(builders: QueryBuilder[]): PromiseLike<unknown> {
 
 // Whether the database allows null in the key columns of the rows of
 // `relation`.
-async function isNullable(builder: QueryBuilder, relation: GraphRelation): Promise<boolean> {
+async function isNullable(
+  builder: QueryBuilder,
+  relation: GraphRelation,
+  keyIndexes: number[],
+): Promise<boolean> {
   const columnInfo = await relation.relatedModelClass.query().childQueryOf(builder).columnInfo();
-  return relation.relatedProp.cols.every((column: string) => columnInfo[column]?.nullable);
+  return keyIndexes.every((i) => columnInfo[relation.relatedProp.cols[i]]?.nullable);
 }
 
 function getRelation(node: GraphNode): GraphRelation {
