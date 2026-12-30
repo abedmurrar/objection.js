@@ -3,7 +3,7 @@ const { Model, ValidationError } = require('../../../');
 
 // `patchMany()` with one id in two spellings, like `us` and `US` on MySQL: the
 // `case` of the statement took the values of the first row for both, and dropped
-// those of the second, without a word.
+// those of the second, without a word. A date and its text are such ids too.
 module.exports = (session) => {
   const { knex } = session;
 
@@ -25,11 +25,17 @@ module.exports = (session) => {
     static idColumn = ['groupId', 'id'];
   }
 
+  class Day extends Model {
+    static tableName = 'updateManyDays';
+    static idColumn = ['userId', 'day'];
+  }
+
   let hookCalls = 0;
 
   async function dropTables() {
     await knex.schema.dropTableIfExists(Code.tableName);
     await knex.schema.dropTableIfExists(ExactCode.tableName);
+    await knex.schema.dropTableIfExists(Day.tableName);
   }
 
   function addExactText(table, name) {
@@ -61,6 +67,12 @@ module.exports = (session) => {
           addExactText(table, 'id').notNullable();
           table.string('name');
           table.primary(['groupId', 'id']);
+        })
+        .createTable(Day.tableName, (table) => {
+          table.integer('userId');
+          table.date('day');
+          table.string('name');
+          table.primary(['userId', 'day']);
         });
     });
 
@@ -118,6 +130,41 @@ module.exports = (session) => {
           expect(row.name).to.equal('old');
           expect(row.score).to.equal(0);
         }
+      });
+    }
+
+    // SQLite has no dates: its driver writes a `Date` as a number, which is another id.
+    if (!session.isSqlite()) {
+      it('should reject a date and its text, and take different ones', async () => {
+        await knex(Day.tableName).delete();
+        await knex(Day.tableName).insert([
+          { userId: 1, day: '2026-01-02', name: 'old' },
+          { userId: 1, day: '2026-01-03', name: 'old' },
+        ]);
+
+        const second = { userId: 1, day: new Date(2026, 0, 3), name: 'second' };
+        let error;
+
+        try {
+          await Day.query(knex).patchMany([
+            second,
+            { userId: 1, day: '2026-01-02', name: 'first' },
+            { userId: 1, day: '2026-01-03', name: 'third' },
+          ]);
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.be.a(ValidationError);
+        expect(error.message).to.contain('the rows at index 0 and 2 have the same id');
+
+        const updated = await Day.query(knex).patchMany([
+          second,
+          { userId: 1, day: '2026-01-02', name: 'first' },
+        ]);
+
+        expect(updated).to.equal(2);
+        expect(await knex(Day.tableName).orderBy('day').pluck('name')).to.eql(['first', 'second']);
       });
     }
 

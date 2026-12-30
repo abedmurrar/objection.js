@@ -13,7 +13,12 @@ import { after, afterReturn, mapAfterAllReturn } from '../../utils/promiseUtils'
 import { isKnexRaw, isMySql, maxBoundValues } from '../../utils/knexUtils';
 import { removeOverriddenValues } from '../../model/modelQueryProps';
 import { valuesKey } from '../../model/modelValues';
-import { readEqualTexts, similarTexts } from '../../relations/equalTexts';
+import {
+  isDateText,
+  readEqualTexts,
+  readStoredKeys,
+  similarTexts,
+} from '../../relations/equalTexts';
 import type { Key } from '../../relations/equalTexts';
 import { FloatSql, NoNumberColumns, readNumberColumns } from './numberColumns';
 import { createWriteInput, renewModels } from './writeInput';
@@ -131,29 +136,57 @@ class UpdateManyOperation extends UpdateOperation {
     this.indexesById = seen;
   }
 
-  // Two different texts can be the same id to the database, like `us` and `US`
-  // on MySQL. Only returns a promise when there are such texts.
-  assertDifferentTexts(builder: QueryBuilder): void | Promise<void> {
-    const indexes = this.indexesById;
-    const pairs = similarTexts([...indexes.keys()]);
+  // Two different ids of the list can be the same one to the database, like `us`
+  // and `US` on MySQL, or `'2026-01-02'` and the `Date` of that day. Only returns
+  // a promise when there are ids that could be.
+  assertDifferentIds(builder: QueryBuilder): void | Promise<void> {
+    const pairs = similarTexts([...this.indexesById.keys()]);
+    const dateTexts = this.idsWithDateTexts(builder);
 
-    if (pairs.length === 0) {
-      return;
+    if (pairs.length !== 0 || dateTexts.length !== 0) {
+      return this.assertDifferentRows(builder, pairs, dateTexts);
     }
+  }
 
+  // The ids with a date as a text, when others have a `Date`.
+  idsWithDateTexts(builder: QueryBuilder): unknown[][] {
+    const idProps = builder.modelClass().getIdPropertyArray();
+    const ids = this.models.map((model) => idProps.map((prop) => model[prop]));
+
+    return ids.some((id) => id.some((value) => value instanceof Date))
+      ? ids.filter((id) => id.some(isDateText))
+      : [];
+  }
+
+  async assertDifferentRows(
+    builder: QueryBuilder,
+    pairs: [string, string][],
+    dateTexts: unknown[][],
+  ): Promise<void> {
+    const indexes = this.indexesById;
     const modelClass = builder.modelClass();
-    const idColumn = {
+    const idColumns = {
       table: builder.tableNameFor(modelClass),
       columns: modelClass.getIdColumnArray(),
     };
 
-    return readEqualTexts(builder, idColumn, pairs).then((keyOf) => {
+    if (pairs.length !== 0) {
+      const keyOf = await readEqualTexts(builder, idColumns, pairs);
       const equal = pairs.find(([a, b]) => keyOf(a) === keyOf(b));
 
       if (equal !== undefined) {
         throw this.sameIdError(builder, indexes.get(equal[0])!, indexes.get(equal[1])!);
       }
-    });
+    }
+
+    for (const [id, storedKey] of await readStoredKeys(builder, idColumns, dateTexts)) {
+      const index = indexes.get(valuesKey(id))!;
+      const other = indexes.get(storedKey);
+
+      if (other !== undefined && other !== index) {
+        throw this.sameIdError(builder, Math.min(index, other), Math.max(index, other));
+      }
+    }
   }
 
   sameIdError(builder: QueryBuilder, first: number, second: number): Error {
@@ -166,7 +199,7 @@ class UpdateManyOperation extends UpdateOperation {
 
   // Only returns a promise when a hook does, or when it asks the database.
   onBefore2(builder: QueryBuilder, result: unknown): unknown {
-    return after(this.assertDifferentTexts(builder), () => this.runBeforeHooks(builder, result));
+    return after(this.assertDifferentIds(builder), () => this.runBeforeHooks(builder, result));
   }
 
   runBeforeHooks(builder: QueryBuilder, result: unknown): unknown {
@@ -384,6 +417,7 @@ class UpdateManyOperation extends UpdateOperation {
   clone(): this {
     const clone = super.clone();
     clone.models = this.models;
+    clone.indexesById = this.indexesById;
     clone.batchSize = this.batchSize;
     return clone;
   }
