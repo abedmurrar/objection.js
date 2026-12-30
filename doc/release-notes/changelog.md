@@ -4,6 +4,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- `insertGraphAndFetch()` and `upsertGraphAndFetch()` of an array return the models in the order of the array, as `insertAndFetch()` does. It was the order in which the database found the rows, which is random for UUIDs
+- [upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) of a graph with one row in two places, when all foreign keys share a column like `tenantId`: the second place gets the key of the new row that the first one relates. The rows below it that are related by that key, like the movies of the same studio, stayed with the old one. A `#ref{}` in such a graph could fail with "the object graph contains cyclic references"
+
 ## 5.23.0 (2026-12-30)
 
 ### Behaviour changes

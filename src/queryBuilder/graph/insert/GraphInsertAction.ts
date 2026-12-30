@@ -176,8 +176,8 @@ class GraphInsertAction extends GraphAction {
       }
 
       if (this.placeEdges.size !== 0) {
-        for (const { place, edge } of this.placeEdges.get(node) ?? []) {
-          this._resolvePlaceDependency(node, edge.getOtherNode(place), edge);
+        for (const { place, edge, indexes } of this.placeEdges.get(node) ?? []) {
+          this._resolvePlaceDependency(node, edge.getOtherNode(place), edge, indexes);
         }
       }
     }
@@ -185,16 +185,21 @@ class GraphInsertAction extends GraphAction {
 
   // Copies the key that the BelongsToOneRelation `edge` of another place of
   // the row of `node` relates, from `dependencyNode`, the related row.
-  _resolvePlaceDependency(node: GraphNode, dependencyNode: GraphNode, edge: GraphEdge): void {
+  _resolvePlaceDependency(
+    node: GraphNode,
+    dependencyNode: GraphNode,
+    edge: GraphEdge,
+    indexes: number[],
+  ): void {
     const { ownerProp, relatedProp } = edge.relation;
 
     this._resolveReferences(dependencyNode);
 
-    ownerProp.forEach((i: number) => {
+    for (const i of indexes) {
       if (!hasPropertyReferenceAt(node, ownerProp.props[i])) {
         ownerProp.setProp(node.obj, i, relatedProp.getProp(dependencyNode.obj, i));
       }
-    });
+    }
   }
 
   _resolveDependency(dependencyNode: GraphNode, edge: GraphEdge): void {

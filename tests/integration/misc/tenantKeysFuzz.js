@@ -22,6 +22,7 @@ const TABLES = ['Studios', 'People', 'Movies', 'Casts'];
 
 const id = fc.integer({ min: 1, max: 4 });
 const name = fc.constantFrom('a', 'b');
+const role = fc.constantFrom('x', 'y');
 // Whether a row that a write names is of the other tenant.
 const other = fc.boolean();
 
@@ -31,16 +32,18 @@ const rowsOf = (record) =>
 const dataArb = fc.record({
   Studios: rowsOf({}),
   People: rowsOf({}),
-  Movies: rowsOf({ studioId: fc.option(id) }),
-  Casts: fc.uniqueArray(fc.record({ movieId: id, personId: id }), {
+  Movies: rowsOf({ studioId: fc.option(id), prequelId: fc.option(id) }),
+  Casts: fc.uniqueArray(fc.record({ movieId: id, personId: id, role: fc.option(role) }), {
     maxLength: 6,
     selector: (it) => `${it.movieId},${it.personId}`,
   }),
 });
 
 const RELATIONS = [
-  { owners: 'Studios', relation: 'movies', related: 'Movies', kind: 'hasMany' },
+  { owners: 'Studios', relation: 'movies', related: 'Movies', kind: 'hasMany', key: 'studioId' },
   { owners: 'Movies', relation: 'studio', related: 'Studios', kind: 'belongsToOne' },
+  { owners: 'Movies', relation: 'sequels', related: 'Movies', kind: 'hasMany', key: 'prequelId' },
+  { owners: 'Movies', relation: 'prequel', related: 'Movies', kind: 'belongsToOne' },
   { owners: 'Movies', relation: 'actors', related: 'People', kind: 'manyToMany' },
   { owners: 'People', relation: 'actedIn', related: 'Movies', kind: 'manyToMany' },
 ];
@@ -57,28 +60,31 @@ const relationWriteArb = fc.record({
   ownerForm: fc.constantFrom('ids', 'query', 'alias', 'model'),
   verb: fc.constantFrom('relate', ...INSERTS, 'unrelate', 'patch', 'delete'),
   rows: listOf(fc.record({ id: fc.integer({ min: 1, max: 6 }), name, other })),
+  // Of the row of the join table, in a many-to-many relation.
+  role: fc.option(role, { nil: undefined }),
 });
 
 const rowNode = { id, name: fc.option(name, { nil: undefined }), other };
 const maybe = (arb) => fc.option(arb, { nil: undefined, freq: 2 });
 
+const maybeMany = (arb) => maybe(fc.uniqueArray(arb, { maxLength: 2, selector: (it) => it.id }));
+
 const movieNode = fc.record({
   ...rowNode,
   studio: maybe(fc.option(fc.record(rowNode), { freq: 3 })),
-  actors: maybe(fc.uniqueArray(fc.record(rowNode), { maxLength: 2, selector: (it) => it.id })),
+  prequel: maybe(fc.option(fc.record(rowNode), { freq: 3 })),
+  sequels: maybeMany(fc.record(rowNode)),
+  actors: maybeMany(fc.record({ ...rowNode, role: fc.option(role, { nil: undefined }) })),
 });
 
-const studioNode = fc.record({
-  ...rowNode,
-  movies: maybe(fc.uniqueArray(movieNode, { maxLength: 2, selector: (it) => it.id })),
-});
+const studioNode = fc.record({ ...rowNode, movies: maybeMany(movieNode) });
 
 const graphWriteArb = fc.record({
   type: fc.constant('graph'),
   verb: fc.constantFrom('upsertGraph', 'insertGraph'),
   root: fc.oneof(
-    fc.record({ table: fc.constant('Movies'), graph: movieNode }),
-    fc.record({ table: fc.constant('Studios'), graph: studioNode }),
+    fc.record({ table: fc.constant('Movies'), graph: listOf(movieNode) }),
+    fc.record({ table: fc.constant('Studios'), graph: listOf(studioNode) }),
   ),
   options: fc.record({
     relate: fc.boolean(),
@@ -108,7 +114,7 @@ function createModels(prefix, hasTenants) {
     modelClass,
     join: {
       from: keyOf(from, 'id'),
-      through: { from: keyOf('Casts', fromKey), to: keyOf('Casts', toKey) },
+      through: { from: keyOf('Casts', fromKey), to: keyOf('Casts', toKey), extra: ['role'] },
       to: keyOf(to, 'id'),
     },
   });
@@ -138,6 +144,16 @@ function createModels(prefix, hasTenants) {
         relation: Model.BelongsToOneRelation,
         modelClass: Studios,
         join: { from: keyOf('Movies', 'studioId'), to: keyOf('Studios', 'id') },
+      },
+      prequel: {
+        relation: Model.BelongsToOneRelation,
+        modelClass: Movies,
+        join: { from: keyOf('Movies', 'prequelId'), to: keyOf('Movies', 'id') },
+      },
+      sequels: {
+        relation: Model.HasManyRelation,
+        modelClass: Movies,
+        join: { from: keyOf('Movies', 'id'), to: keyOf('Movies', 'prequelId') },
       },
       actors: throughCasts(People, 'Movies', 'movieId', 'People', 'personId'),
     });
@@ -191,10 +207,11 @@ module.exports = (session) => {
       (table) => {
         table.string('name');
         table.integer('studioId');
+        table.integer('prequelId');
       },
       ['id'],
     );
-    await create('Casts', () => {}, ['movieId', 'personId']);
+    await create('Casts', (table) => table.string('role'), ['movieId', 'personId']);
   }
 
   async function fill({ prefix }, dataByTenant) {
@@ -252,7 +269,7 @@ module.exports = (session) => {
 
   const takesOne = ({ kind }) => kind === 'belongsToOne';
 
-  async function writeRelation(env, trx, { relation, ownerId, ownerForm, verb, rows }) {
+  async function writeRelation(env, trx, { relation, ownerId, ownerForm, verb, rows, role }) {
     const Owner = env.models[relation.owners];
     const ownerKey = env.idOf({ id: ownerId });
     const findOwner = (alias) => {
@@ -274,12 +291,16 @@ module.exports = (session) => {
       );
     }
 
-    if (verb === 'relate') {
+    const extras = relation.kind === 'manyToMany' && role !== undefined ? { role } : {};
+
+    if (verb === 'relate' && extras.role) {
+      query.relate(rows.map(({ id, other }) => env.rowOf({ id, other, role })));
+    } else if (verb === 'relate') {
       query.relate(takesOne(relation) ? env.idOf(rows[0]) : env.idsOf(rows));
     } else if (INSERTS.includes(verb)) {
-      query[verb](env.rowOf(rows[0]));
+      query[verb](env.rowOf({ ...rows[0], ...extras }));
     } else if (verb === 'patch') {
-      query.patch({ name: 'patched' });
+      query.patch({ name: 'patched', ...extras });
     } else {
       query[verb]();
     }
@@ -326,7 +347,7 @@ module.exports = (session) => {
 
   const load = (env, method, tenantId) =>
     env.models.Movies.query(knex)
-      [method]('[studio.movies, actors.actedIn]')
+      [method]('[studio.movies, prequel, sequels, actors.actedIn]')
       .modify((query) => {
         if (tenantId !== undefined) {
           query.where(`${env.prefix}Movies.tenantId`, tenantId);
@@ -352,13 +373,22 @@ module.exports = (session) => {
   // for the id, or fetches the row.
   const withoutReadKey = (write, result) =>
     getsKeyFromQuery(write) && !write.verb.endsWith('AndFetch')
-      ? { ...result, studioId: undefined }
+      ? { ...result, [write.relation.key]: undefined }
       : result;
 
   // An owner that the query doesn't find gives no tenant, which the id needs. Without
   // tenants, only the foreign key is null.
   const hasNoTenant = (write, data) =>
-    getsKeyFromQuery(write) && !data.Studios.some((it) => it.id === write.ownerId);
+    getsKeyFromQuery(write) && !data[write.relation.owners].some((it) => it.id === write.ownerId);
+
+  // expect.js cuts nested models out of its message.
+  function expectSame(actual, expected) {
+    try {
+      expect(actual).to.eql(expected);
+    } catch {
+      throw new Error(`expected ${JSON.stringify(actual)} to equal ${JSON.stringify(expected)}`);
+    }
+  }
 
   const check = (property) => fc.assert(property, { seed: SEED, numRuns: RUNS });
 
@@ -392,7 +422,8 @@ module.exports = (session) => {
               expected.error === actual.error ? actual.message : expected.message,
             ]);
           } else {
-            expect(withoutReadKey(write, withoutTenant(actual.result))).to.eql(
+            expectSame(
+              withoutReadKey(write, withoutTenant(actual.result)),
               withoutReadKey(write, sorted(expected.result)),
             );
           }
@@ -415,7 +446,9 @@ module.exports = (session) => {
           // The roots and the owners are of the first tenant.
           const write = structuredClone(anyWrite);
           if (write.type === 'graph') {
-            write.root.graph.other = false;
+            for (const node of write.root.graph) {
+              node.other = false;
+            }
           }
           await fill(withTenants, [
             { data, tenantId: TENANT },
