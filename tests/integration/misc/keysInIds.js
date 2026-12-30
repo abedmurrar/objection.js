@@ -305,6 +305,19 @@ module.exports = (session) => {
           .relate(8);
         expect(await roles()).to.eql(['7/1/first', '8/2/second', '9/2/other']);
       });
+
+      // Documented in doc/recipes/composite-keys.md.
+      it('should move a related row that has the key to the tenant of the owner', async () => {
+        await knex('keysInIdsPosters').insert({ tenantId: 8, id: 5, movieId: 9 });
+        await knex('keysInIdsMovies').insert({ tenantId: 7, id: 3, title: 'third' });
+
+        const numRelated = await Movie.relatedQuery('poster', knex)
+          .for([[7, 3]])
+          .relate([8, 5]);
+
+        expect(numRelated).to.equal(1);
+        expect(await posters()).to.eql(['7/1/1', '7/2/2', '7/5/3']);
+      });
     });
 
     it('should swap the rows of a has-one relation with a unique key', async () => {
