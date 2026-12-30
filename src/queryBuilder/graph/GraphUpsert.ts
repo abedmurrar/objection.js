@@ -8,6 +8,7 @@ import { GraphPatch } from './patch/GraphPatch';
 import { GraphDelete } from './delete/GraphDelete';
 import { GraphKeyPatch } from './patch/GraphKeyPatch';
 import { relatedKeyOf } from './relatedKey';
+import { isDateText, simplify } from '../../relations/equalTexts';
 import { GraphRelate } from './patch/GraphRelate';
 import { GraphRecursiveUpsert } from './recursiveUpsert/GraphRecursiveUpsert';
 import { GraphOptions } from './GraphOptions';
@@ -67,6 +68,7 @@ class GraphUpsert {
     checkForErrors(graphData, builder);
     pruneGraphs(graphData);
     graphData.planActions();
+    checkForChangedIdErrors(graphData, builder);
     checkStrictGraph(graphData);
     shareRowKeys(graphData);
 
@@ -620,6 +622,74 @@ function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): vo
       }
     }
   }
+}
+
+// Ids are never written, so a row can't be related by a key that has another value
+// for a column of the row's own id, like the `tenantId` that both start with.
+// Without this error, the rest of the key was written alone, which related the row
+// to a row of its own tenant, or the row that has the other id was looked for.
+function checkForChangedIdErrors(graphData: GraphData, builder: QueryBuilder): void {
+  const { graph, graphOptions } = graphData;
+
+  if (graphOptions.isInsertOnly()) {
+    return;
+  }
+
+  for (const node of graph.nodes) {
+    const { parentEdge, parentNode } = node;
+
+    if (parentEdge === null || parentNode === null || node.action === 'ignore') {
+      continue;
+    }
+
+    const { relation } = parentEdge;
+    let keyNode: GraphNode;
+
+    // The row that has the key, unless it's inserted with it.
+    if (relation.isObjectionBelongsToOneRelation && parentNode.action !== 'insert') {
+      keyNode = parentNode;
+    } else if (relation.isObjectionHasManyRelation && node.action === 'relate') {
+      keyNode = node;
+    } else {
+      continue;
+    }
+
+    const otherNode = parentEdge.getOtherNode(keyNode);
+    const isParentKey = keyNode === parentNode;
+    const keyProp = isParentKey ? relation.ownerProp : relation.relatedProp;
+    const otherProp = isParentKey ? relation.relatedProp : relation.ownerProp;
+    const idProps = keyNode.modelClass.getIdPropertyArray();
+
+    for (let i = 0; i < keyProp.size; ++i) {
+      if (
+        idProps.includes(keyProp.props[i]) &&
+        areDifferentKeys(keyProp.getProp(keyNode.obj, i), otherProp.getProp(otherNode.obj, i))
+      ) {
+        throw builder.modelClass().createValidationError({
+          type: ValidationErrorType.InvalidGraph,
+          message: `model (id=${describeId(keyNode.obj.$id())}) can't be related to model (id=${describeId(otherNode.obj.$id())}) by the relation "${relation.name}": "${keyProp.props[i]}" is part of its id, which upsertGraph() doesn't change`,
+        });
+      }
+    }
+  }
+}
+
+// Whether two values of a key are different for every database. Texts that differ
+// in case, accents or the dashes of a UUID can be equal, and so can two forms of a
+// number or of a date.
+function areDifferentKeys(a: unknown, b: unknown): boolean {
+  if (a === null || a === undefined || b === null || b === undefined || a == b) {
+    return false;
+  }
+
+  if (isObject(a) || isObject(b) || isDateText(a) || isDateText(b)) {
+    return false;
+  }
+
+  return (
+    Number(a) !== Number(b) &&
+    simplify(String(a)).replace(/[-{}]/g, '') !== simplify(String(b)).replace(/[-{}]/g, '')
+  );
 }
 
 function checkForUnallowedRelationErrors(graphData: GraphData, builder: QueryBuilder): void {
