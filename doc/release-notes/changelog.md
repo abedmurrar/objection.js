@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Behaviour changes
+
+- **[upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) with `relate` rejects an id without a row in a has-many relation** with a [NotFoundError](/api/types/#class-notfounderror). It wrote nothing, and the returned graph had the model as if it was related. The same goes for a row that a [filter](/recipes/named-filters.md) hides. See [Relating a row that isn't there is an error](/fork/breaking-changes.md#relating-a-row-that-isn-t-there-is-an-error)
+
 ### Fixes
 
 - **[upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) with a graph that went to a client as JSON** and came back doesn't write its unchanged dates. It took a text like `2026-01-02T00:00:00.000Z` for a new value of a `Date`: MySQL and MariaDB rejected it, and PostgreSQL wrote it, which lost the microseconds of a timestamp, and moved a `date` column to the day before when the time zone of the app is ahead of UTC
