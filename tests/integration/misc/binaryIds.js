@@ -62,11 +62,19 @@ module.exports = (session) => {
           to: 'binaryIdTags.id',
         },
       },
-      // By a date.
-      itemsOfDay: {
+    });
+  }
+
+  // Its id is a date.
+  class Day extends Model {
+    static tableName = 'binaryIdDays';
+    static idColumn = 'day';
+
+    static relationMappings = () => ({
+      items: {
         relation: Model.HasManyRelation,
         modelClass: Item,
-        join: { from: 'binaryIdOwners.day', to: 'binaryIdItems.day' },
+        join: { from: 'binaryIdDays.day', to: 'binaryIdItems.day' },
       },
     });
   }
@@ -77,6 +85,7 @@ module.exports = (session) => {
     'binaryIdTags',
     'binaryIdOwners',
     'binaryIdGroups',
+    'binaryIdDays',
   ];
 
   async function dropTables() {
@@ -93,7 +102,9 @@ module.exports = (session) => {
       await knex.schema
         .createTable('binaryIdOwners', (table) => {
           table.binary('id', 16).primary();
-          table.date('day');
+        })
+        .createTable('binaryIdDays', (table) => {
+          table.date('day').primary();
         })
         .createTable('binaryIdGroups', (table) => {
           table.binary('id', 16);
@@ -124,7 +135,8 @@ module.exports = (session) => {
         await knex(table).delete();
       }
 
-      await knex('binaryIdOwners').insert([{ id: id(1), day }, { id: id(2) }]);
+      await knex('binaryIdOwners').insert([{ id: id(1) }, { id: id(2) }]);
+      await knex('binaryIdDays').insert({ day });
       await knex('binaryIdGroups').insert([
         { id: id(1), number: 1 },
         { id: id(1), number: 2 },
@@ -163,9 +175,12 @@ module.exports = (session) => {
       ).to.eql(['b']);
     });
 
-    it('for() should take a date', async () => {
-      expect(await namesOf(Owner.relatedQuery('itemsOfDay', knex).for(day))).to.eql(['a']);
-      expect(await namesOf(Owner.relatedQuery('itemsOfDay', knex).for([day]))).to.eql(['a']);
+    it('for() and relate() should take a date', async () => {
+      expect(await namesOf(Day.relatedQuery('items', knex).for(day))).to.eql(['a']);
+      expect(await namesOf(Day.relatedQuery('items', knex).for([day]))).to.eql(['a']);
+
+      await Day.relatedQuery('items', knex).for(day).relate(id(3));
+      expect(await namesOf(Day.relatedQuery('items', knex).for(day))).to.eql(['a', 'c']);
     });
 
     it('relate() of a has-many relation should take one, and a list of them', async () => {
