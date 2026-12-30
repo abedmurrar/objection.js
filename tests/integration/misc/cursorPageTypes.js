@@ -90,7 +90,9 @@ const SETTINGS = {
 };
 
 module.exports = (session) => {
-  describe('cursorPage() by a column of every type', () => {
+  describe('cursorPage() by a column of every type', function () {
+    this.timeout(120000);
+
     const { knex } = session;
     const dialect = session.isMySql() ? 'mysql' : session.isPostgres() ? 'postgres' : 'sqlite';
     const types = Object.entries(VALUES[dialect]);

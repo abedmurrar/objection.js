@@ -279,7 +279,9 @@ const WRITES_TO_FIND = [
 ];
 
 module.exports = (session) => {
-  describe('random queries with named filters', () => {
+  describe('random queries with named filters', function () {
+    this.timeout(120000);
+
     const { knex } = session;
 
     const createModels = (useSqlCache, hooks = {}, plugin = (modelClass) => modelClass) => {

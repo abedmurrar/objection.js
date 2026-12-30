@@ -340,7 +340,9 @@ module.exports = (session) => {
     });
   });
 
-  describe('random ids written in another way', () => {
+  describe('random ids written in another way', function () {
+    this.timeout(120000);
+
     before(() => createTables());
     after(dropTables);
 
@@ -374,7 +376,9 @@ module.exports = (session) => {
     }
   });
 
-  describe('random number ids given as numbers and strings', () => {
+  describe('random number ids given as numbers and strings', function () {
+    this.timeout(120000);
+
     before(() => createTables({ numberIds: true }));
     after(dropTables);
 

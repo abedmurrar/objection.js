@@ -1,5 +1,3 @@
-import type { Model } from './Model';
-
 const hiddenProps = ['$$queryProps'];
 
 const staticHiddenProps = [
@@ -29,20 +27,6 @@ function defineNonEnumerableProperty(obj: object, prop: PropertyKey, value: unkn
   });
 }
 
-function keyByProps<M extends Model>(
-  models: readonly M[],
-  props: readonly string[],
-): Map<string, M> {
-  const map = new Map<string, M>();
-
-  for (let i = 0, l = models.length; i < l; ++i) {
-    const model = models[i];
-    map.set(model.$propKey(props), model);
-  }
-
-  return map;
-}
-
 // Give `model` back the props that it left out of its database JSON, as
 // returned by `$omitFromDatabaseJson()` before more were left out.
 function restoreOmitFromDatabaseJson(model: object, props: string[] | undefined): void {
@@ -53,10 +37,4 @@ function restoreOmitFromDatabaseJson(model: object, props: string[] | undefined)
   }
 }
 
-export {
-  hiddenProps,
-  staticHiddenProps,
-  defineNonEnumerableProperty,
-  keyByProps,
-  restoreOmitFromDatabaseJson,
-};
+export { hiddenProps, staticHiddenProps, defineNonEnumerableProperty, restoreOmitFromDatabaseJson };

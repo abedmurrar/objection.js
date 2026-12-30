@@ -1,7 +1,8 @@
 import { InsertOperation } from './InsertOperation';
 import { DelegateOperation } from './DelegateOperation';
 import { canFetchWithReturning } from './fetchWithReturning';
-import { keyByProps } from '../../model/modelUtils';
+import { valuesKey } from '../../model/modelValues';
+import { readStoredKeys } from '../../relations/equalTexts';
 import { asArray } from '../../utils/objectUtils';
 import type { Model, OperationOptions, QueryBuilder } from './types';
 
@@ -55,25 +56,37 @@ class InsertAndFetchOperation extends DelegateOperation {
     const insertedModelArray = asArray(insertedModels as Model | Model[]).filter(
       (model) => model && model.$hasId(),
     );
-    const idProps = modelClass.getIdPropertyArray();
     const ids = insertedModelArray.map((model) => model.$id());
 
     if (ids.length === 0) {
       return insertedModels;
     }
 
-    const fetchedModels = await modelClass
+    const fetchedModels: Model[] = await modelClass
       .query()
       .childQueryOf(builder)
       .findByIds(ids)
       .castTo(builder.resultModelClass());
 
-    const modelsById = keyByProps(fetchedModels, idProps);
+    // `castTo()` can give the fetched models another `idColumn`.
+    const idProps = modelClass.getIdPropertyArray();
+    const idOf = (model: Model) => idProps.map((prop) => model[prop]);
+    const modelsByKey = new Map(fetchedModels.map((model) => [valuesKey(idOf(model)), model]));
+
+    // The row can have its id in another way than the model: a UUID in lower case,
+    // or a `Date` for `'2026-01-02'`.
+    const insertedIds = insertedModelArray.map(idOf);
+    const storedKeys = await readStoredKeys(
+      builder,
+      { table: builder.tableNameFor(modelClass), columns: modelClass.getIdColumnArray() },
+      insertedIds.filter((id) => !modelsByKey.has(valuesKey(id))),
+    );
 
     // Instead of returning the freshly fetched models, update the input
     // models with the fresh values.
-    insertedModelArray.forEach((insertedModel) => {
-      insertedModel.$set(modelsById.get(insertedModel.$propKey(idProps)));
+    insertedModelArray.forEach((insertedModel, i) => {
+      const key = storedKeys.get(insertedIds[i]) ?? valuesKey(insertedIds[i]);
+      insertedModel.$set(modelsByKey.get(key));
     });
 
     return insertedModels;

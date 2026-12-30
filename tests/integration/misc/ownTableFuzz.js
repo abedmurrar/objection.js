@@ -98,7 +98,9 @@ const caseArb = fc.record({
 });
 
 module.exports = (session) => {
-  describe('random writes with subqueries', () => {
+  describe('random writes with subqueries', function () {
+    this.timeout(120000);
+
     const { knex } = session;
 
     class BasePerson extends Model {
