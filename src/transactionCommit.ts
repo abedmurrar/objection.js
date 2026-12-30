@@ -65,5 +65,5 @@ function handleCommit(
   };
 }
 
-export { handleCommit, rejectRolledBackCommit };
+export { IN_FAILED_TRANSACTION, handleCommit, rejectRolledBackCommit };
 export type { TransactionClient };

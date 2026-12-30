@@ -353,10 +353,4 @@ function afterRollback(
   return Promise.resolve();
 }
 
-export {
-  type IN_FAILED_TRANSACTION,
-  installHooksOfStarted,
-  startWithHooks,
-  afterCommit,
-  afterRollback,
-};
+export { installHooksOfStarted, startWithHooks, afterCommit, afterRollback };
