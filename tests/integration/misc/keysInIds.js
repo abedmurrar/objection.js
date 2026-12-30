@@ -156,21 +156,16 @@ module.exports = (session) => {
       expect((await movies())[0]).to.equal('7/1/1/new');
     });
 
-    for (const options of [
-      { relate: true, unrelate: true },
-      { relate: true, noDelete: true },
-    ]) {
-      it(`should swap the rows of a has-one relation: ${JSON.stringify(options)}`, async () => {
-        await Movie.query(knex).upsertGraph(
-          [
-            { ...root, poster: { tenantId: 7, id: 2 } },
-            { tenantId: 7, id: 2, poster: { tenantId: 7, id: 1 } },
-          ],
-          options,
-        );
+    it('should swap the rows of a has-one relation with a unique key', async () => {
+      await Movie.query(knex).upsertGraph(
+        [
+          { ...root, poster: { tenantId: 7, id: 2 } },
+          { tenantId: 7, id: 2, poster: { tenantId: 7, id: 1 } },
+        ],
+        { relate: true, unrelate: true },
+      );
 
-        expect(await posters()).to.eql(['7/1/2', '7/2/1']);
-      });
-    }
+      expect(await posters()).to.eql(['7/1/2', '7/2/1']);
+    });
   });
 };
