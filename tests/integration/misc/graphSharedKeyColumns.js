@@ -130,7 +130,9 @@ module.exports = (session) => {
               { relate: true, insertMissing: true, noDelete: true, allowRefs: true },
             );
 
-            expect((await knex('sharedKeyStudios').where({ id: 3 }).first()).name).to.equal('12');
+            // The number of a text column: better-sqlite3 writes '12.0'.
+            const { name } = await knex('sharedKeyStudios').where({ id: 3 }).first();
+            expect(Number(name)).to.equal(12);
             expect(await rows()).to.eql([
               [10, 1, 12],
               [11, 1, null],
