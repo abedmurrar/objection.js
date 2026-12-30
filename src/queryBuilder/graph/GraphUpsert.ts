@@ -7,6 +7,7 @@ import type { GraphOperation } from './GraphOperation';
 import { GraphPatch } from './patch/GraphPatch';
 import { GraphDelete } from './delete/GraphDelete';
 import { GraphKeyPatch } from './patch/GraphKeyPatch';
+import { describeId } from './describeId';
 import { relatedKeyOf } from './relatedKey';
 import { areDifferentKeys } from '../../relations/equalTexts';
 import { GraphRelate } from './patch/GraphRelate';
@@ -559,18 +560,6 @@ function checkStrictRelationPaths(graphOptions: GraphOptions, modelClass: ModelC
 
 function dataPathOf(node: GraphNode): string {
   return node.dataPath.join('.') || 'the root';
-}
-
-// An id for an error message. The text of a `Buffer` is its bytes, and that of a
-// `Buffer` that went through JSON is "[object Object]".
-function describeId(id: unknown): string {
-  if (Array.isArray(id)) {
-    return id.map(describeId).join(',');
-  } else if (id instanceof Uint8Array) {
-    return `0x${Buffer.from(id).toString('hex')}`;
-  } else {
-    return isObject(id) ? JSON.stringify(id) : String(id);
-  }
 }
 
 function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): void {

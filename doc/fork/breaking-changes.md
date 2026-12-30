@@ -168,6 +168,21 @@ await Person.transaction(async (trx) => {
 
 Let the error reach the transaction, and run it again with [`attempts`](/guide/transactions.md#running-again-after-a-deadlock). The errors that end only their query, like a unique key that exists or a lock wait timeout, change nothing: the transaction can go on, as before.
 
+## Relating a row that isn't there is an error
+
+Since 5.23.0, `upsertGraph()` with `relate` throws a [NotFoundError](/api/types/#class-notfounderror) for an id without a row in a has-many or has-one relation. The foreign key of these relations is in the related row, so there was nothing to write, and no foreign key constraint that could fail:
+
+```js
+const graph = await Person.query().upsertGraph(
+  { id: 1, directedMovies: [{ id: 999 }] },
+  { relate: true },
+);
+// Before: the graph had movie 999, and nothing was saved.
+// Now: NotFoundError: model (id=999) can't be related to model (id=1): it does not exist
+```
+
+Run it in a transaction, as the rows before it may be written already. To insert the rows that aren't there, add `insertMissing: true`.
+
 ## `orWhere` no longer escapes the conditions objection adds
 
 Objection adds where clauses of its own: relation owner conditions, relation `filter`/`modify`, id conditions. Before, these were flattened into the same list as your own clauses. Since `and` binds tighter than `or`, an `orWhere` could match the rows of other owners ([#2191](https://github.com/Vincit/objection.js/issues/2191), [#1909](https://github.com/Vincit/objection.js/issues/1909)):
