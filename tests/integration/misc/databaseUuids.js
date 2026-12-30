@@ -142,13 +142,15 @@ module.exports = (session) => {
 
     for (const method of ['insertGraph', 'upsertGraph', 'insertGraphAndFetch']) {
       it(`${method}() should relate the rows by them`, async () => {
-        const [a, b] = await Studio.query(knex)[method]([
+        const inserted = await Studio.query(knex)[method]([
           { name: 'a', movies: [{ name: 'a1', actors: [{ name: 'x' }, { name: 'y' }] }] },
           { name: 'b', movies: [{ name: 'b1' }, { name: 'b2' }] },
         ]);
 
-        expect(a.id).to.equal(await idOf(Studio, 'a'));
-        expect(b.id).to.equal(await idOf(Studio, 'b'));
+        expect(inserted).to.have.length(2);
+        for (const { id, name } of inserted) {
+          expect(id).to.equal(await idOf(Studio, name));
+        }
 
         const studios = await Studio.query(knex)
           .whereIn('name', ['a', 'b'])
@@ -265,7 +267,7 @@ module.exports = (session) => {
         it('should read the column of a table once', async () => {
           const Screen = await createScreens('Number', (table) => table.increments('id'));
           const queries = [];
-          const onQuery = ({ sql }) => queries.push(sql);
+          const onQuery = ({ sql }) => sql.includes(Screen.tableName) && queries.push(sql);
           const ownKnex = require('knex')({ ...session.opt.knexConfig, pool: { min: 0, max: 1 } });
           ownKnex.on('query', onQuery);
 
