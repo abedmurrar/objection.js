@@ -1,6 +1,7 @@
 import { isPostgres } from '../../../utils/knexUtils';
 import { normalizeIds } from '../../../utils/normalizeIds';
 import { RelateOperation } from '../../../queryBuilder/operations/RelateOperation';
+import { raw } from '../../../queryBuilder/RawBuilder';
 import type { RelationModel, RelationOperationOptions, RelationQueryBuilder } from '../../Relation';
 import { assertOwnerModelsHaveProps, assertSingleOwner } from '../../RelationOwner';
 import type { RelationOwner } from '../../RelationOwner';
@@ -24,13 +25,14 @@ class ManyToManyRelateOperation extends RelateOperation {
 
   queryExecutor(builder: RelationQueryBuilder): RelationQueryBuilder {
     const joinModelClass = this.relation.getJoinModelClass(builder.knex())!;
-    const ownerValues = this.owner.getSplitProps(builder, this.relation);
+    const ownerValues = this.owner.getSplitProps(this.relation);
     const joinModels: RelationModel[] = [];
 
     for (const ownerValue of ownerValues) {
       for (const relatedValue of this.ids) {
+        const ownerKey = this._ownerKeyFor(ownerValue, relatedValue);
         joinModels.push(
-          joinModelClass.fromJson(this.relation.createJoinModel(ownerValue, relatedValue)),
+          joinModelClass.fromJson(this.relation.createJoinModel(ownerKey, relatedValue)),
         );
       }
     }
@@ -54,6 +56,40 @@ class ManyToManyRelateOperation extends RelateOperation {
       .runAfter((models: unknown) => {
         return Array.isArray(models) ? models.length : 1;
       });
+  }
+
+  // The key of the owner in the join row of `related`. Only the database knows the
+  // key of an owner that a query finds, so it compares the columns that both keys
+  // of the join table have, like a `tenantId`: the join row gets the value of
+  // `related` in them. The other columns are null when the owner has another value,
+  // as the owner of the join row would be another one, with the same id.
+  _ownerKeyFor(ownerValues: unknown[], related: Record<string, any>): unknown[] {
+    const { ownerProp, relatedProp, joinTableSharedKeys } = this.relation;
+
+    if (!this.owner.isQueryBuilder || joinTableSharedKeys.length === 0) {
+      return ownerValues;
+    }
+
+    return (ownerValues as RelationQueryBuilder[]).map((query, i) => {
+      const conditions = joinTableSharedKeys
+        .map(([ownerIndex, relatedIndex]) => [
+          ownerProp.ref(query, ownerIndex),
+          relatedProp.getProp(related, relatedIndex),
+        ])
+        .filter(([, value]) => value !== undefined);
+
+      return conditions.length === 0
+        ? query
+        : query
+            .clone()
+            .clearSelect()
+            .select(
+              raw(`case when ${conditions.map(() => '? = ?').join(' and ')} then ? end`, [
+                ...conditions.flat(),
+                ownerProp.ref(query, i),
+              ]),
+            );
+    });
   }
 }
 

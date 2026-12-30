@@ -67,6 +67,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | use another id column than `id` | [Custom id column](/recipes/custom-id-column.md) |
 | use UUIDs as ids, also as `BINARY(16)` on MySQL | [UUIDs as ids](/recipes/custom-id-column.md#uuids-as-ids) |
 | use an id of several columns | [Composite keys](/recipes/composite-keys.md) |
+| relate rows whose id has the tenant | [A tenant in the ids](/recipes/composite-keys.md#a-tenant-in-the-ids) |
 | set `createdAt` and `updatedAt` | [Timestamps](/recipes/timestamps.md#timestamps) |
 | give a property a default | [Default values](/recipes/timestamps.md#a-fixed-default) |
 | validate with my own rules | [Custom validation](/recipes/custom-validation.md) |

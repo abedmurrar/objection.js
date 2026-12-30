@@ -12,6 +12,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - **[setNull](/recipes/composite-keys.md#a-tenant-in-the-foreign-keys) in the `join` of a relation names the columns of a composite foreign key that removing the relation clears**, like `setNull: 'movies.studioId'` for the key `['movies.studioId', 'movies.tenantId']`. `unrelate()` and `upsertGraph()` cleared both, so the movie lost its tenant too, or failed when `tenantId` is `NOT NULL`. Without `setNull`, they still do
 
+## 5.22.2 (2026-12-30)
+
 ### Fixes
 
 - **[upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) with a graph that went to a client as JSON** and came back doesn't write its unchanged dates. It took a text like `2026-01-02T00:00:00.000Z` for a new value of a `Date`: MySQL and MariaDB rejected it, and PostgreSQL wrote it, which lost the microseconds of a timestamp, and moved a `date` column to the day before when the time zone of the app is ahead of UTC
@@ -24,13 +26,15 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - **[relate()](/api/query-builder/mutate-methods.md#relate) of a has-many relation relates nothing when the owner isn't there**, like `Person.relatedQuery('directedMovies').for(Person.query().where('name', 'Nobody')).relate(1)`. It wrote `null` as the owner of movie 1, which took the movie from the person who had it, and returned 1. It returns 0 now, as `unrelate()` and `patch()` do. The same goes for an owner without the key of the relation
 - **`relate()` and `insert()` of a belongs-to-one relation write the row of the model when they change its id**, like `role.$relatedQuery('movie').relate(2)` for a role with the id `['movieId', 'personId']`, or a relation by `['tenantId', 'studioId']` to a studio of another tenant. The row was looked for by the new id: no row was written, or the one that already had that id
 - **`upsertGraph()` rejects relating a row by a key that would change its id**, like `{ tenantId: 7, id: 2, studio: { tenantId: 8, id: 1 } }` for a movie with the id `['tenantId', 'id']` and the key `['tenantId', 'studioId']`. It doesn't write ids, so it wrote only `studioId`, and the movie got studio 1 of tenant 7. It writes nothing now
-- **A many-to-many relation doesn't relate rows of two tenants** when both keys of its join table have the same `tenantId` column. `Movie.relatedQuery('actors').for([[7, 1]]).relate([8, 5])` wrote the join row of person 5 and movie 1 of tenant 8, a movie that the query didn't name. `relate()`, `insert()`, `insertGraph()` and `upsertGraph()` reject it now, before any write. An owner that is found by a query isn't checked
+- **A many-to-many relation doesn't relate rows of two tenants** when both keys of its join table have the same `tenantId` column. `Movie.relatedQuery('actors').for([[7, 1]]).relate([8, 5])` wrote the join row of person 5 and movie 1 of tenant 8, a movie that the query didn't name. `relate()`, `insert()`, `insertGraph()` and `upsertGraph()` reject it now, before any write. For an owner that a query finds, like `.for(Movie.query().findById([7, 1]))`, the database compares the tenants, and the insert of the join row fails with a `NotNullViolationError`
+- `insert()` and `relate()` take an owner query with an [alias](/api/query-builder/find-methods.md#alias) when the relation has a composite key. `Movie.relatedQuery('reviews').for(Movie.query().alias('m').findById([7, 1])).insert(review)` failed with an unknown column
 - **A model keeps its id when its belongs-to-one relation is removed and the key shares a column with the id**, like a `tenantId` that both start with. `upsertGraph({ tenantId: 7, id: 1, studio: null })` and `movie.$relatedQuery('studio').delete()` gave a model with `tenantId: null`, and the next query of that model failed. The row in the database was right
 - `upsertGraph()` with `relate` and `unrelate` swaps the rows of a has-one relation also when its unique key shares a column with the id of the rows, like `['tenantId', 'movieId']` and `['tenantId', 'id']`. It failed with a unique violation
 - The errors of `upsertGraph()` about a model that it didn't find name an id that is a `Buffer` by its hex text, like `id=0x0188…`, not by its bytes
 
 ### Docs
 
+- [Composite keys](/recipes/composite-keys.md#a-tenant-in-the-ids) says what `relate()` and `upsertGraph()` do with rows of two tenants when the tenant is part of the id
 - New: [UUIDs as ids](/recipes/custom-id-column.md#uuids-as-ids), made by the app, and stored as `BINARY(16)` on MySQL and MariaDB
 - MySQL and MariaDB: which settings to use for keys with dates in time zones whose [days can start at 01:00](/recipes/database-settings.md#mysql-and-mariadb)
 

@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model } = require('../../../');
+const { Model, NotNullViolationError } = require('../../../');
 
 // Both keys of a join table can have the same column, like a `tenantId`. A row of
 // tenant 7 related to one of tenant 8 would need both values in it. The value of the
@@ -12,11 +12,24 @@ module.exports = (session) => {
     static idColumn = ['tenantId', 'id'];
   }
 
+  class CastRow extends Model {
+    static tableName = 'sharedKeysCast';
+    static idColumn = ['tenantId', 'movieId', 'personId'];
+  }
+
   class Movie extends Model {
     static tableName = 'sharedKeysMovies';
     static idColumn = ['tenantId', 'id'];
 
     static relationMappings = () => ({
+      castRows: {
+        relation: Model.HasManyRelation,
+        modelClass: CastRow,
+        join: {
+          from: ['sharedKeysMovies.tenantId', 'sharedKeysMovies.id'],
+          to: ['sharedKeysCast.tenantId', 'sharedKeysCast.movieId'],
+        },
+      },
       actors: {
         relation: Model.ManyToManyRelation,
         modelClass: Person,
@@ -88,6 +101,11 @@ module.exports = (session) => {
       ]);
     });
 
+    const errorOf = (query) =>
+      query.then(
+        () => null,
+        (err) => err,
+      );
     const castRows = async () =>
       (await knex('sharedKeysCast').orderBy(['tenantId', 'movieId', 'personId'])).map(
         (row) => `${row.tenantId}/${row.movieId}/${row.personId}`,
@@ -159,11 +177,33 @@ module.exports = (session) => {
       expect(await castRows()).to.not.contain('8/1/5');
     });
 
-    it('should relate the owner that a query finds', async () => {
-      await Movie.relatedQuery('actors', knex)
-        .for(Movie.query(knex).findById([7, 1]))
-        .relate([7, 5]);
-      expect(await castRows()).to.eql(['7/1/5']);
-    });
+    const OWNER_QUERIES = {
+      'findById()': () => Movie.query(knex).findById([7, 1]),
+      'an alias': () => Movie.query(knex).alias('m').findById([7, 1]),
+      'a limit': () => Movie.query(knex).orderBy('tenantId').limit(1),
+    };
+
+    for (const [label, ownerQuery] of Object.entries(OWNER_QUERIES)) {
+      it(`should relate and insert for the owner that a query finds: ${label}`, async () => {
+        await Movie.relatedQuery('actors', knex).for(ownerQuery()).relate([7, 5]);
+        await Movie.relatedQuery('star', knex).for(ownerQuery()).relate([7, 6]);
+        await Movie.relatedQuery('actors', knex).for(ownerQuery()).insert({ tenantId: 7, id: 9 });
+        await Movie.relatedQuery('castRows', knex).for(ownerQuery()).insert({ personId: 10 });
+        expect(await castRows()).to.eql(['7/1/5', '7/1/6', '7/1/9', '7/1/10']);
+      });
+
+      // The database compares the tenants, and finds no movie of tenant 8.
+      it(`should not relate a row of another tenant to the owner that a query finds: ${label}`, async () => {
+        const relate = Movie.relatedQuery('actors', knex).for(ownerQuery()).relate([8, 5]);
+        expect(await errorOf(relate)).to.be.a(NotNullViolationError);
+
+        const insert = Movie.relatedQuery('actors', knex)
+          .for(ownerQuery())
+          .insert({ tenantId: 8, id: 9 });
+        expect(await errorOf(insert)).to.be.a(NotNullViolationError);
+
+        expect(await castRows()).to.eql([]);
+      });
+    }
   });
 };
