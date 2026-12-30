@@ -633,9 +633,9 @@ function checkForKeyConflicts(graphData: GraphData, builder: QueryBuilder): void
     let conflict: string | null = null;
 
     if (relation.isObjectionManyToManyRelation) {
-      if (node.action !== 'patch') {
+      if (node.action !== 'patch' && relation.joinTableSharedKeys.length > 0) {
         conflict = relation.sharedKeyConflict(
-          relation.ownerProp.getProps(rowOf(parentNode)),
+          relation.ownerProp.props.map((_, i) => keyValueOf(parentNode, relation.ownerProp, i)),
           rowOf(node),
         );
       }
@@ -681,10 +681,14 @@ function idConflict(
   const idProps = keyNode.modelClass.getIdPropertyArray();
 
   for (let i = 0; i < keyProp.size; ++i) {
-    const value = keyProp.getProp(rowOf(keyNode), i);
-    const otherValue = otherProp.getProp(rowOf(otherNode), i);
+    if (!idProps.includes(keyProp.props[i])) {
+      continue;
+    }
 
-    if (idProps.includes(keyProp.props[i]) && areDifferentKeys(value, otherValue)) {
+    const value = keyValueOf(keyNode, keyProp, i);
+    const otherValue = keyValueOf(otherNode, otherProp, i);
+
+    if (areDifferentKeys(value, otherValue)) {
       return `"${keyProp.props[i]}" is part of the id of a ${keyNode.modelClass.name}, and would change from ${value} to ${otherValue}`;
     }
   }
@@ -695,6 +699,53 @@ function idConflict(
 // A `#ref` gets the values of the row it refers to when it's written.
 function rowOf(node: GraphNode): GraphNode['obj'] {
   return node.isReference ? node.referencedNode!.obj : node.obj;
+}
+
+// The value that the row of `node` has for a column of `prop` once it's written. A
+// new row gets the key to its owner, whatever the graph gives for it: a new movie
+// below a studio has the tenant of the studio. Without a value, a new row gets the one
+// of its related row in a belongs-to-one relation.
+function keyValueOf(node: GraphNode, prop: RelationProperty, index: number): unknown {
+  const row = node.isReference ? node.referencedNode! : node;
+  const { parentEdge, parentNode } = row;
+  const indexIn = (key: RelationProperty) =>
+    key.props.findIndex((name, i) => name === prop.props[index] && key.isColumn(i));
+
+  if (row.action !== 'insert' || !prop.isColumn(index)) {
+    return prop.getProp(row.obj, index);
+  }
+
+  if (parentEdge?.relation.isObjectionHasManyRelation) {
+    const i = indexIn(parentEdge.relation.relatedProp);
+
+    if (i !== -1) {
+      return keyValueOf(parentNode!, parentEdge.relation.ownerProp, i);
+    }
+  }
+
+  const value = prop.getProp(row.obj, index);
+
+  if (value === undefined) {
+    for (const edge of row.edges) {
+      if (
+        edge.type === ModelGraphEdge.Type.Relation &&
+        edge.isOwnerNode(row) &&
+        edge.relation.isObjectionBelongsToOneRelation
+      ) {
+        const { relation, relatedNode } = edge;
+        const i = indexIn(relation.ownerProp);
+
+        if (i !== -1) {
+          // The row of a `#ref` can depend on this one, which is an error later.
+          return relatedNode.isReference
+            ? relation.relatedProp.getProp(rowOf(relatedNode), i)
+            : keyValueOf(relatedNode, relation.relatedProp, i);
+        }
+      }
+    }
+  }
+
+  return value;
 }
 
 function checkForUnallowedRelationErrors(graphData: GraphData, builder: QueryBuilder): void {

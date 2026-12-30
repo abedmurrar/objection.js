@@ -179,7 +179,7 @@ module.exports = (session) => {
           builder.integer(column).notNullable();
         }
         columns(builder);
-        builder.primary(allKeys, { constraintName: `${prefix}${table}Pk` });
+        builder.primary(allKeys);
       });
 
     await create('Studios', (table) => table.string('name'), ['id']);

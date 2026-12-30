@@ -10,6 +10,17 @@ module.exports = (session) => {
   class Studio extends Model {
     static tableName = 'keysInIdsStudios';
     static idColumn = ['tenantId', 'id'];
+
+    static relationMappings = () => ({
+      movies: {
+        relation: Model.HasManyRelation,
+        modelClass: Movie,
+        join: {
+          from: ['keysInIdsStudios.tenantId', 'keysInIdsStudios.id'],
+          to: ['keysInIdsMovies.tenantId', 'keysInIdsMovies.studioId'],
+        },
+      },
+    });
   }
 
   class Poster extends Model {
@@ -317,6 +328,13 @@ module.exports = (session) => {
             { tenantId: 7, id: 3, studio: { tenantId: 8, id: 1 } },
             { relate: true, insertMissing: true },
           ),
+        // The movie gets the tenant of the studio above it, whatever its own says.
+        'a new row below a row of another tenant': () =>
+          Studio.query(knex).insertGraph({
+            tenantId: 7,
+            id: 9,
+            movies: [{ tenantId: 8, id: 3, studio: { tenantId: 8, id: 9 } }],
+          }),
       };
 
       for (const [label, run] of Object.entries(GRAPHS)) {
