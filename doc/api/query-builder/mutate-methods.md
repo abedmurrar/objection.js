@@ -443,7 +443,7 @@ Postgres and SQLite get the same statement, with their quotes. A column that a r
 
 What it does with the rows:
 
-- Each row needs its id, all the columns of a composite id, and no two rows may have the same id. Otherwise the query rejects with a [ValidationError](/api/types/#class-validationerror) before any hook runs.
+- Each row needs its id, all the columns of a composite id, and no two rows may have the same id. Otherwise the query rejects with a [ValidationError](/api/types/#class-validationerror) before any hook runs. Two ids that the database takes as equal are the same id, like `us` and `US` with the default collations of MySQL and MariaDB, a UUID in upper and lower case on PostgreSQL, or `'2026-01-02'` and the `Date` of that day in a composite id. When a list has ids that could be equal, one more query asks the database.
 - Each row is validated like the object of `patch()`: against the [jsonSchema](/api/model/static-properties.html#static-jsonschema), without its `required` properties. [updateMany()](#updatemany) validates them with the `required` properties, like `update()`. If a row fails, nothing is written.
 - `$beforeUpdate()` and `$afterUpdate()` run for every row, with `opt.patch` set, as for `patch()`. What `$beforeUpdate()` sets, like an `updatedAt`, is written too. The static `beforeUpdate()` and `afterUpdate()` hooks run once, with the rows in `inputItems`, and `asFindQuery()` finds the rows of the list.
 - The values can be [raw](/api/objection/#raw), [ref](/api/objection/#ref) and other query properties, and the keys [FieldExpressions](/api/types/#type-fieldexpression) on postgres, MySQL and MariaDB, all per row. JSON columns take objects and arrays.
