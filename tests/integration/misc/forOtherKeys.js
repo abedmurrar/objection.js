@@ -10,6 +10,14 @@ module.exports = (session) => {
 
   class Item extends Model {
     static tableName = 'forKeysItems';
+
+    static relationMappings = () => ({
+      owner: {
+        relation: Model.BelongsToOneRelation,
+        modelClass: Single,
+        join: { from: 'forKeysItems.ownerId', to: 'forKeysSingles.id' },
+      },
+    });
   }
 
   const items = (from, to) => ({
@@ -138,6 +146,18 @@ module.exports = (session) => {
         expect(await find(await Pair.query(knex).findById([1, 2]))).to.eql([100]);
       });
     }
+
+    it('should find the owners of a belongs-to-one relation by an id', async () => {
+      // Its `ownerId` is the id of another item.
+      await knex('forKeysItems').insert({ id: 1, ownerId: 2 });
+
+      const find = async (owner) =>
+        (await Item.relatedQuery('owner', knex).for(owner)).map(({ id }) => id);
+
+      expect(await find(100)).to.eql([1]);
+      expect(await find({ id: 100 })).to.eql([1]);
+      expect(await find({ id: 100, ownerId: 1 })).to.eql([1]);
+    });
 
     it('should only write the rows of the owner', async () => {
       const deleted = await Single.relatedQuery('byCode', knex).for({ id: 1, code: 2 }).delete();
