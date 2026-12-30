@@ -205,6 +205,11 @@ function createMockKnex(
 
   function respond(builder) {
     if (builder.isRawInstance) {
+      if (/^show columns/.test(builder.sql)) {
+        const id = { Field: 'id', Type: 'int', Null: 'NO', Key: 'PRI', Default: null };
+        return [[{ ...id, Extra: 'auto_increment' }], []];
+      }
+
       // The `auto_increment_increment` of MySQL batch inserts. Versions before
       // 5.18 read it as `increment`.
       return [[{ Variable_name: 'auto_increment_increment', Value: '1', increment: 1 }], []];
