@@ -25,7 +25,7 @@ class HasManyRelateOperation extends RelateOperation {
   queryExecutor(builder: RelationQueryBuilder): RelationQueryBuilder {
     const patch = {};
     const relatedProp = this.relation.relatedProp;
-    const ownerValues = this.owner.getSplitProps(builder, this.relation);
+    const ownerValues = this.owner.getSplitProps(this.relation);
 
     relatedProp.forEach((i) => {
       relatedProp.patch(patch, i, ownerValues[0][i]);
