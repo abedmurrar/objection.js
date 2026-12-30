@@ -13,7 +13,8 @@ const softDelete = require('../../../packages/objection-soft-delete');
 // change the same rows as with that condition in an `onBuild()` of the query.
 //
 // And `asFindQuery()` in a static `before` hook of a write must find the rows
-// that the write changes, without a filter and with each of the two.
+// that the write changes, without a filter and with each of the two, and fewer of
+// them with a condition of the hook.
 //
 // A static `afterFind()` that filters the rows of tenant 2 out must give the same
 // graphs as the tables with only the rows of tenant 1.
@@ -121,6 +122,11 @@ const graphArb = (table, depth) =>
         ),
       ),
     );
+
+// Two conditions joined with `or`, which most of the rows meet.
+const eitherArb = fc
+  .tuple(conditionArb(null, 0), conditionArb(null, 0))
+  .map((conditions) => conditions.map((condition, i) => ({ isOr: i === 1, condition })));
 
 // The owners of a `relatedQuery()`: ids, of rows of both tenants, or a query.
 const ownersArb = (table) =>
@@ -861,30 +867,50 @@ module.exports = (session) => {
       for (const [name, filters] of Object.entries(filtersToFind)) {
         it(`asFindQuery() in a hook of ${kind}, ${name}`, async () => {
           let found;
-          const find = async ({ asFindQuery }) => {
-            const query = asFindQuery();
+          let foundWithN;
+          const idsOf = async (query) => {
             const rows = await query.select(`${query.tableRef()}.id`);
             // A row for each joined row.
-            found = [...new Set(rows.map((row) => row.id))].sort();
+            return [...new Set(rows.map((row) => row.id))].sort();
+          };
+          const find = async ({ asFindQuery }) => {
+            found = await idsOf(asFindQuery());
+            // A condition of the hook only narrows the rows.
+            const query = asFindQuery();
+            foundWithN = await idsOf(query.where(`${query.tableRef()}.n`, '>=', 2));
           };
           const models = createModels(false, { beforeUpdate: find, beforeDelete: find });
 
           await fc.assert(
-            fc.asyncProperty(dataArb, queryArb([kind]), async (data, it) => {
-              const { error, tables } = await run(models, it, data, data, filters);
-              expect(error).to.equal(undefined);
+            fc.asyncProperty(
+              dataArb,
+              queryArb([kind]),
+              fc.option(eitherArb, { freq: 2 }),
+              fc.boolean(),
+              async (data, query, either, all) => {
+                const it = {
+                  ...query,
+                  ...(either && { where: either, relatedWhere: either }),
+                  ...(all && { limit: null }),
+                };
+                const { error, tables } = await run(models, it, data, data, filters);
+                expect(error).to.equal(undefined);
 
-              const table = WRITES_OF_ROOT.includes(kind)
-                ? it.table
-                : RELATIONS[it.table][it.relation].to;
-              const after = new Map(tables[table].map((row) => [row.id, row]));
-              const changed = data[table]
-                .filter((row) => after.get(row.id)?.n !== row.n)
-                .map((row) => row.id)
-                .sort();
+                const table = WRITES_OF_ROOT.includes(kind)
+                  ? it.table
+                  : RELATIONS[it.table][it.relation].to;
+                const after = new Map(tables[table].map((row) => [row.id, row]));
+                const changed = data[table].filter((row) => after.get(row.id)?.n !== row.n);
+                const ids = (rows) => rows.map((row) => row.id).sort();
 
-              expect(found).to.eql(changed);
-            }),
+                expect(found).to.eql(ids(changed));
+
+                // With a limit, the condition makes room for other rows.
+                if (it.limit === null) {
+                  expect(foundWithN).to.eql(ids(changed.filter((row) => row.n >= 2)));
+                }
+              },
+            ),
             { numRuns: RUNS, seed: SEED, endOnFailure: false },
           );
         });

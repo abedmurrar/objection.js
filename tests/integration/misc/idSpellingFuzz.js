@@ -5,7 +5,8 @@ const { Model } = require('../../../');
 // `upsertGraph()` with ids that the database takes as equal to the stored ones
 // although they are written in another way, like the UUIDs in upper case that iOS
 // apps send. Each random graph is written twice, with its ids as they are stored
-// and in a random mix of upper and lower case. Both must do the same.
+// and in a random mix of upper and lower case, or of numbers and strings for
+// number ids. Both must do the same.
 //
 // ID_SPELLING_FUZZ_RUNS sets the number of runs (60 by default), and
 // ID_SPELLING_FUZZ_SEED the seed.
@@ -13,7 +14,12 @@ const RUNS = Number(process.env.ID_SPELLING_FUZZ_RUNS || 60);
 const SEED = Number(process.env.ID_SPELLING_FUZZ_SEED || 7373);
 
 const uuid = (n) => `0000000${n}-abcd-4abc-8abc-abcdefabcdef`;
-const lowerCase = (value) => JSON.parse(JSON.stringify(value).toLowerCase());
+const UUID = /^0000000\d-/;
+// Everything in lower case, and the numbers as strings.
+const normalized = (value) =>
+  JSON.parse(JSON.stringify(value).toLowerCase(), (_, item) =>
+    typeof item === 'number' ? String(item) : item,
+  );
 
 const idArb = fc.integer({ min: 1, max: 3 }).map(uuid);
 // The row 4 doesn't exist.
@@ -96,11 +102,22 @@ function respell(value, nextSpelling) {
 }
 
 function spell(id, spelling) {
+  if (typeof id === 'number') {
+    return spelling === 'lower' ? id : String(id);
+  }
+
   if (spelling === 'upper') {
     return id.toUpperCase();
   }
 
   return spelling === 'mixed' ? id.replace('abcd', 'aBCd') : id;
+}
+
+// The number id of each UUID in `value`.
+function withNumberIds(value) {
+  return JSON.parse(JSON.stringify(value), (_, item) =>
+    typeof item === 'string' && UUID.test(item) ? Number(item[7]) : item,
+  );
 }
 
 module.exports = (session) => {
@@ -166,10 +183,14 @@ module.exports = (session) => {
     }
   }
 
-  async function createTables() {
+  async function createTables({ numberIds = false } = {}) {
     await dropTables();
 
     const idColumn = (table, name) => {
+      if (numberIds) {
+        return table.integer(name);
+      }
+
       if (session.isPostgres()) {
         return table.uuid(name);
       }
@@ -226,15 +247,15 @@ module.exports = (session) => {
     }
 
     for (const [name, table] of Object.entries(tables)) {
-      const rows = lowerCase(await knex(table));
+      const rows = normalized(await knex(table));
       outcome[name] = rows.map((row) => JSON.stringify(row)).sort();
     }
 
-    return lowerCase(outcome);
+    return normalized(outcome);
   }
 
   describe('ids written in another way', () => {
-    before(createTables);
+    before(() => createTables());
     after(dropTables);
 
     const state = {
@@ -315,7 +336,7 @@ module.exports = (session) => {
   });
 
   describe('random ids written in another way', () => {
-    before(createTables);
+    before(() => createTables());
     after(dropTables);
 
     // One spelling per id, or one per place. A new id has one spelling: the
@@ -346,5 +367,30 @@ module.exports = (session) => {
         );
       });
     }
+  });
+
+  describe('random number ids given as numbers and strings', () => {
+    before(() => createTables({ numberIds: true }));
+    after(dropTables);
+
+    it('upsertGraph() does what it does with numbers', async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          stateArb.map(withNumberIds),
+          graphArb.map(withNumberIds),
+          optionsArb,
+          spellingsArb,
+          async (state, graph, options, spellings) => {
+            let place = 0;
+            const respelled = respell(graph, () => spellings[place++ % spellings.length]);
+
+            expect(await upsert(state, respelled, options)).to.eql(
+              await upsert(state, graph, options),
+            );
+          },
+        ),
+        { numRuns: RUNS, seed: SEED },
+      );
+    });
   });
 };

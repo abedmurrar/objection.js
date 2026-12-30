@@ -87,6 +87,10 @@ const FINDS = {
   'other sqlTags': (q) => q.sqlTags({ job: 'b' }),
   timeout: (q) => q.timeout(100),
   throwIfNotFound: (q) => q.throwIfNotFound(),
+  castTo: (q, { Pet }) => q.castTo(Pet),
+  resolve: (q) => q.resolve([{ id: 1 }]),
+  reject: (q) => q.reject(new Error('rejected')),
+  findOptions: (q) => q.findOptions({ callAfterFind: false }),
 };
 
 const WRITES = {
@@ -127,6 +131,7 @@ const GROUPS = Object.fromEntries(
     wheres: /where|find|having/i,
     pages: /order|limit|offset|page|range|first|union|with$/,
     hooks: /context|onBuild|comment|sqlTags|timeout|modif/i,
+    results: /castTo|resolve|reject|findOptions|throwIfNotFound|first/,
     upserts: /insert|onConflict|merge|ignore|returning/,
     writes: /patch|update|delete|relate$|returning|where/,
   }).map(([group, names]) => [group, Object.keys(METHODS).filter((name) => names.test(name))]),
@@ -180,7 +185,7 @@ function defineModels(knex) {
     });
   }
 
-  return { Person: Person.bindKnex(knex) };
+  return { Person: Person.bindKnex(knex), Pet: Pet.bindKnex(knex) };
 }
 
 const messageOf = (get) => {
@@ -198,6 +203,10 @@ const PARTS = {
   sql: (query) => query.clone().toKnexQuery().toSQL().toNative(),
   sqlAgain: (query) => query.clone().toKnexQuery().toSQL().toNative(),
   graph: (query) => query.graphExpressionObject(),
+  allowedGraph: (query) => query.allowedGraphExpression()?.toString(),
+  resultModel: (query) => query.resultModelClass().name,
+  isResolvedOrRejected: (query) => query.isExplicitlyResolvedOrRejected(),
+  findOptions: (query) => ({ ...query.findOptions() }),
   context: (query) => ({ ...query.context() }),
   isFind: (query) => query.isFind(),
   hasWheres: (query) => query.hasWheres(),

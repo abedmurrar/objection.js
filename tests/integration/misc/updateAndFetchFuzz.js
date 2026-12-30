@@ -215,22 +215,44 @@ function defineTests(session, layoutName, layout) {
               fc.constantFrom('patch', 'update'),
               rarely,
               rarely,
-              async (data, ownerIndex, rowIndex, patch, filter, method, selects, hasHook) => {
+              rarely,
+              async (
+                data,
+                ownerIndex,
+                rowIndex,
+                patch,
+                filter,
+                method,
+                selects,
+                hasHook,
+                isAnyRow,
+              ) => {
                 await writeTables(data);
 
-                const row = data[table][rowIndex % data[table].length];
+                let row = data[table][rowIndex % data[table].length];
                 let query;
                 let instance;
                 let found = [row];
 
                 if (form === 'a relation') {
                   const relation = RELATIONS[target];
-                  const owner = data[relation.owners][ownerIndex % data[relation.owners].length];
+                  const all = data[relation.owners];
+                  const having = all.filter((it) => relation.find(data, it).length > 0);
+                  // Mostly an owner that has rows, and one of them: another row
+                  // isn't updated.
+                  const owners = isAnyRow || having.length === 0 ? all : having;
+                  const owner = owners[ownerIndex % owners.length];
+                  const related = relation.find(data, owner);
+
+                  if (!isAnyRow && related.length > 0) {
+                    const { id } = related[rowIndex % related.length];
+                    row = data[table].find((it) => it.id === id);
+                  }
 
                   query = models[relation.owners]
                     .relatedQuery(target)
                     .for([layout.valueOf(owner.id)]);
-                  found = relation.find(data, owner).filter((it) => it.id === row.id);
+                  found = related.filter((it) => it.id === row.id);
                 } else if (form === 'an instance') {
                   instance = await models[table].query().findById(layout.valueOf(row.id));
                   query = instance.$query();
