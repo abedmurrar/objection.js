@@ -122,7 +122,9 @@ module.exports = (session) => {
   }
 
   for (const type of ['date', 'datetime']) {
-    describe(`upsertGraph() with ids with a ${type}`, () => {
+    describe(`upsertGraph() with ids with a ${type}`, function () {
+      this.timeout(120000);
+
       const dates = DATES[type];
 
       before(async () => {

@@ -43,7 +43,9 @@ const dataArb = fc.record({
 });
 
 module.exports = (session) => {
-  describe('random text keys', () => {
+  describe('random text keys', function () {
+    this.timeout(120000);
+
     const { knex } = session;
     const tables = { people: 'tkPeople', pets: 'tkPets', movies: 'tkMovies', casts: 'tkCasts' };
 

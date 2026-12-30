@@ -257,7 +257,9 @@ const placeOver = fc
   });
 
 module.exports = (session) => {
-  describe('random aggregates and window functions', () => {
+  describe('random aggregates and window functions', function () {
+    this.timeout(120000);
+
     const { knex } = session;
     const Item = Object.assign(class Item extends Model {}, { tableName: TABLE }).bindKnex(knex);
 

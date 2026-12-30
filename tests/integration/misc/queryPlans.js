@@ -91,6 +91,9 @@ module.exports = (session) => {
         this.skip();
       }
 
+      // It inserts 550,000 rows.
+      this.timeout(120000);
+
       for (const table of TABLES) {
         await knex.schema.dropTableIfExists(table);
       }
