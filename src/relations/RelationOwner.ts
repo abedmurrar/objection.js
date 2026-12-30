@@ -339,4 +339,4 @@ function resolveWithoutOwner(builder: RelationQueryBuilder): void {
   builder.where(false).resolve(isCount ? 0 : []);
 }
 
-export { RelationOwner, assertSingleOwner, assertOwnerModelsHaveProps };
+export { RelationOwner, assertSingleOwner, assertOwnerModelsHaveProps, isQueryBuilder };

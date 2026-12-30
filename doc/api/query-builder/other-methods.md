@@ -96,6 +96,8 @@ This method takes one argument (the owner(s) of the relation) and it can have an
 
 The identifiers are the ids of the owners, also when the relation starts from another column: `Movie.relatedQuery('studio').for(1)` finds the studio of movie 1 by its `studioId`. An identifier can be an object with the id in it, `{ id: 1 }`, and its other properties are ignored. A relation can start from the id and more columns, like `['id', 'tenantId']`. An array is the values of all these columns then, `for([1, 7])`, not two ids.
 
+A query, like `for(Person.query().where('name', 'Ada Brook'))`, may find nobody. The rows of nobody are none, so a find, `patch()`, `delete()`, `relate()` and `unrelate()` do nothing then, and return no rows or 0. `insert()` still inserts the row, with `null` for the owner, and a many-to-many `relate()` inserts such a join row, unless the column is `not null`: find the owner first when it may be missing.
+
 The query is rejected (and `toKnexQuery()` throws) without running any hooks or SQL if:
 
 - `for()` is used on a query that wasn't created using `relatedQuery`. Before this was checked, `Person.query().for(1).delete()` deleted every row.

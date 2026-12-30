@@ -13,6 +13,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `for()` and `relate()` take an id that is a `Buffer`, like a UUID in a `BINARY(16)` column, or a `Date`. They took it for an object with the id in it, and threw an error
 - **Relations by a key with a date are found when the driver returns dates as texts**, as with `dateStrings: true` of MySQL and MariaDB, or a type parser of PostgreSQL. An owner with a `Date`, like `Day.fetchGraph({ day: new Date(2026, 0, 2) }, 'entries')`, got no related rows, without an error. The same goes for an owner whose text is written in another way, like `2026-1-2`
 - `patchMany()` and `updateMany()` also find one id in two forms of dates with such a driver, and in two texts, like `2026-1-2` and `2026-01-02`
+- **[relate()](/api/query-builder/mutate-methods.md#relate) of a has-many relation relates nothing when the owner isn't there**, like `Person.relatedQuery('directedMovies').for(Person.query().where('name', 'Nobody')).relate(1)`. It wrote `null` as the owner of movie 1, which took the movie from the person who had it, and returned 1. It returns 0 now, as `unrelate()` and `patch()` do. The same goes for an owner without the key of the relation
 - The errors of `upsertGraph()` about a model that it didn't find name an id that is a `Buffer` by its hex text, like `id=0x0188…`, not by its bytes
 
 ### Docs
