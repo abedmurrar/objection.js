@@ -110,7 +110,7 @@ class RelationOwner {
     }
   }
 
-  getSplitProps(builder: RelationQueryBuilder, relation: Relation) {
+  getSplitProps(relation: Relation) {
     const { ownerProp } = relation;
     const values = this.getProps(relation, relation.ownerProp);
 
@@ -122,7 +122,7 @@ class RelationOwner {
         // key. Each query builder only select that key.
         return [
           Array.from({ length: ownerProp.size }).map((_, i) => {
-            return values.clone().clearSelect().select(ownerProp.ref(builder, i));
+            return values.clone().clearSelect().select(ownerProp.ref(values, i));
           }),
         ];
       }

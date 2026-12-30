@@ -12,7 +12,7 @@ class HasManyInsertOperation extends RelationInsertOperation {
     assertSingleOwner(this.owner, this.relation, 'insert', 'HasManyRelation', 'insert');
     assertOwnerModelsHaveProps(this.owner, this.relation, 'insert');
 
-    const ownerValues = this.owner.getSplitProps(builder, this.relation);
+    const ownerValues = this.owner.getSplitProps(this.relation);
     const relatedProp = this.relation.relatedProp;
 
     for (const model of this.models) {

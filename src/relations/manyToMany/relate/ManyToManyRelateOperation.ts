@@ -25,7 +25,7 @@ class ManyToManyRelateOperation extends RelateOperation {
 
   queryExecutor(builder: RelationQueryBuilder): RelationQueryBuilder {
     const joinModelClass = this.relation.getJoinModelClass(builder.knex())!;
-    const ownerValues = this.owner.getSplitProps(builder, this.relation);
+    const ownerValues = this.owner.getSplitProps(this.relation);
     const joinModels: RelationModel[] = [];
 
     for (const ownerValue of ownerValues) {
