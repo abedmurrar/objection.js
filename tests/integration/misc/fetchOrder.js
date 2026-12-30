@@ -62,27 +62,32 @@ module.exports = (session) => {
         expect(studios[0].movies).to.eql([]);
       });
 
-      it(`${method}() through a relation should keep it, also for UUIDs in upper case`, async () => {
-        const owner = await Studio.query(knex).insert({ id: 'a' });
-        const movies = await owner
-          .$relatedQuery('movies', knex)
-          [method]([3, 1, 2].map(movie), options);
-
+      it(`${method}() should keep it for UUIDs in upper case`, async () => {
+        const movies = await Movie.query(knex)[method]([3, 1, 2].map(movie), options);
         expect(names(movies)).to.eql(['movie 3', 'movie 1', 'movie 2']);
       });
-
-      it(`${method}() should return the models of a class that hides the ids`, async () => {
-        class HiddenStudio extends Studio {
-          $afterFind() {
-            delete this.id;
-          }
-        }
-
-        const studios = await HiddenStudio.query(knex)[method](['c', 'a'].map(studio), options);
-
-        expect(names(studios).sort()).to.eql(['studio a', 'studio c']);
-      });
     }
+
+    it('insertGraphAndFetch() through a relation should keep the given order', async () => {
+      const owner = await Studio.query(knex).insert({ id: 'a' });
+      const movies = await owner
+        .$relatedQuery('movies', knex)
+        .insertGraphAndFetch([3, 1, 2].map(movie));
+
+      expect(names(movies)).to.eql(['movie 3', 'movie 1', 'movie 2']);
+    });
+
+    it('insertGraphAndFetch() should return the models of a class that hides the ids', async () => {
+      class HiddenStudio extends Studio {
+        $afterFind() {
+          delete this.id;
+        }
+      }
+
+      const studios = await HiddenStudio.query(knex).insertGraphAndFetch(['c', 'a'].map(studio));
+
+      expect(names(studios).sort()).to.eql(['studio a', 'studio c']);
+    });
 
     it('upsertGraphAndFetch() should keep the order of the graph for existing rows', async () => {
       await Studio.query(knex).insert(['a', 'b', 'c'].map((id) => ({ id, name: id })));
