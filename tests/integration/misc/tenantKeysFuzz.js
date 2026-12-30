@@ -381,6 +381,15 @@ module.exports = (session) => {
   const hasNoTenant = (write, data) =>
     getsKeyFromQuery(write) && !data[write.relation.owners].some((it) => it.id === write.ownerId);
 
+  // expect.js cuts nested models out of its message.
+  function expectSame(actual, expected) {
+    try {
+      expect(actual).to.eql(expected);
+    } catch {
+      throw new Error(`expected ${JSON.stringify(actual)} to equal ${JSON.stringify(expected)}`);
+    }
+  }
+
   const check = (property) => fc.assert(property, { seed: SEED, numRuns: RUNS });
 
   describe('random writes of rows whose ids have the tenant', () => {
@@ -413,7 +422,8 @@ module.exports = (session) => {
               expected.error === actual.error ? actual.message : expected.message,
             ]);
           } else {
-            expect(withoutReadKey(write, withoutTenant(actual.result))).to.eql(
+            expectSame(
+              withoutReadKey(write, withoutTenant(actual.result)),
               withoutReadKey(write, sorted(expected.result)),
             );
           }
