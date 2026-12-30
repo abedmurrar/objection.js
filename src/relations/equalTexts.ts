@@ -1,6 +1,6 @@
 import type { Knex } from 'knex';
 import { PROP_KEY_PREFIX, valuesKey } from '../model/modelValues';
-import { asArray, chunk } from '../utils/objectUtils';
+import { asArray, chunk, isObject } from '../utils/objectUtils';
 import type { RelationQueryBuilder } from './Relation';
 
 // A database can take two texts as equal that aren't the same: the default
@@ -55,6 +55,24 @@ function similarTexts(keys: (Key | null)[]): [string, string][] {
   }
 
   return pairs;
+}
+
+// Whether two values of a key are different for every database. Texts that differ
+// in case, accents or the dashes of a UUID can be equal, and so can two forms of a
+// number or of a date.
+function areDifferentKeys(a: unknown, b: unknown): boolean {
+  if (a === null || a === undefined || b === null || b === undefined || a == b) {
+    return false;
+  }
+
+  if (isObject(a) || isObject(b) || isDateText(a) || isDateText(b)) {
+    return false;
+  }
+
+  return (
+    Number(a) !== Number(b) &&
+    simplify(String(a)).replace(/[-{}]/g, '') !== simplify(String(b)).replace(/[-{}]/g, '')
+  );
 }
 
 // Texts that a collation can take as equal are the same text here. Others can be
@@ -224,5 +242,14 @@ function valuesOf(key: string): string[] {
   return values;
 }
 
-export { dateFormOf, isDateText, isMoment, readEqualTexts, readStoredKeys, similarTexts, simplify };
+export {
+  areDifferentKeys,
+  dateFormOf,
+  isDateText,
+  isMoment,
+  readEqualTexts,
+  readStoredKeys,
+  similarTexts,
+  simplify,
+};
 export type { Key, KeyColumns };

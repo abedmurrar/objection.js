@@ -1,17 +1,13 @@
 import type { Relation, RelationModelClass } from './Relation';
 import type { RelationProperty } from './RelationProperty';
 
-// The indexes of the key columns of `prop` that `unrelate()` sets to null:
-// the ones that aren't part of the id of `modelClass`, the model whose rows it
-// updates. A column can be in both, like a `tenantId` of a multi-tenant schema
-// that both keys start with. Setting it to null would change the id of the
-// row, not only remove the relation, and fail on a primary key column (or, in
-// MySQL's non-strict mode, change it to 0).
-function unrelateKeyIndexes(
-  relation: Relation,
-  prop: RelationProperty,
-  modelClass: RelationModelClass,
-): number[] {
+// The indexes of the key columns of `prop` that are set to null when a relation is
+// removed: the ones that aren't part of the id of `modelClass`, the model that has
+// the key. A column can be in both, like a `tenantId` of a multi-tenant schema
+// that both keys start with. Setting it to null would change the id of the row,
+// not only remove the relation, and fail on a primary key column (or, in MySQL's
+// non-strict mode, change it to 0).
+function clearedKeyIndexes(prop: RelationProperty, modelClass: RelationModelClass): number[] {
   const idProps = new Set(modelClass.getIdPropertyArray());
   const indexes: number[] = [];
 
@@ -20,6 +16,17 @@ function unrelateKeyIndexes(
       indexes.push(i);
     }
   });
+
+  return indexes;
+}
+
+// The same for `unrelate()`, which can't remove a relation without such a column.
+function unrelateKeyIndexes(
+  relation: Relation,
+  prop: RelationProperty,
+  modelClass: RelationModelClass,
+): number[] {
+  const indexes = clearedKeyIndexes(prop, modelClass);
 
   if (indexes.length === 0) {
     const props = prop.props.map((it) => `${modelClass.name}.${it}`).join(', ');
@@ -32,4 +39,4 @@ function unrelateKeyIndexes(
   return indexes;
 }
 
-export { unrelateKeyIndexes };
+export { clearedKeyIndexes, unrelateKeyIndexes };

@@ -11,6 +11,7 @@ import * as promiseUtils from '../../../utils/promiseUtils';
 import { isMarkedModel } from '../GraphData';
 import type { GraphData, GraphNode } from '../GraphData';
 import type { RelationProperty } from '../../../relations/RelationProperty';
+import { clearedKeyIndexes } from '../../../relations/unrelateKeys';
 import type { QueryBuilder } from '../../QueryBuilder';
 import { INTERNAL_CHILD_QUERY } from '../internalQuery';
 
@@ -566,7 +567,7 @@ class GraphPatchAction extends GraphAction {
       ) {
         const { relation } = edge;
 
-        relation.ownerProp.forEach((i: number) => {
+        for (const i of clearedKeyIndexes(relation.ownerProp, relation.ownerModelClass)) {
           const currentValue = relation.ownerProp.getProp(currentNode.obj, i);
 
           if (currentValue != null) {
@@ -574,7 +575,7 @@ class GraphPatchAction extends GraphAction {
             updatedProps.push(relation.ownerProp.props[i]);
             keyCells.push({ prop: relation.ownerProp, index: i });
           }
-        });
+        }
       }
     }
 
