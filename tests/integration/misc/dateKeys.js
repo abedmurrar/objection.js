@@ -196,7 +196,9 @@ module.exports = (session) => {
         }
       });
 
-      if (session.isPostgres()) {
+      // MySQL and MariaDB reject the JSON of a `Date` in the query of the rows, and
+      // PostgreSQL ignores its time zone for a `date` column.
+      if (session.isPostgres() && type === 'datetime') {
         it('should take the JSON of a date as the same date', async () => {
           const stored = await Day.query(knex).orderBy('userId').orderBy('day');
 
