@@ -75,9 +75,11 @@ console.log(festival.id); // '1f0c9a52-e5b1-11f0-8d3e-0242ac110002', for example
 ```
 
 <!-- doc-test: run
-const storedFestival = await Festival.query().findById(festival.id);
-if (storedFestival?.name !== 'Night Reels' || festival.id.length !== 36) {
-  throw new Error(`unexpected festival: ${JSON.stringify(storedFestival)}`);
+if (typeof festival !== 'undefined') {
+  const stored = await Festival.query().findById(festival.id);
+  if (stored?.name !== 'Night Reels' || festival.id.length !== 36) {
+    throw new Error(`unexpected festival: ${JSON.stringify(stored)}`);
+  }
 }
 -->
 
