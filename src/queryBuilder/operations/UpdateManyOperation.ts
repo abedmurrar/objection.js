@@ -14,6 +14,7 @@ import { isKnexRaw, isMySql, maxBoundValues } from '../../utils/knexUtils';
 import { removeOverriddenValues } from '../../model/modelQueryProps';
 import { valuesKey } from '../../model/modelValues';
 import {
+  dateFormOf,
   isDateText,
   readEqualTexts,
   readStoredKeys,
@@ -141,31 +142,29 @@ class UpdateManyOperation extends UpdateOperation {
   // a promise when there are ids that could be.
   assertDifferentIds(builder: QueryBuilder): void | Promise<void> {
     const pairs = similarTexts([...this.indexesById.keys()]);
-    const dateTexts = this.idsWithDateTexts(builder);
+    const ids = this.idsWithDates(builder);
 
-    if (pairs.length !== 0 || dateTexts.length !== 0) {
-      return this.assertDifferentRows(builder, pairs, dateTexts);
+    if (pairs.length !== 0 || ids.length !== 0) {
+      return this.assertDifferentRows(builder, pairs, ids);
     }
   }
 
-  // The ids with a date as a text, when others have a `Date`.
-  idsWithDateTexts(builder: QueryBuilder): unknown[][] {
+  // The ids with a date, when the list writes them in more than one way: as a `Date`
+  // and a text, or as two forms of texts.
+  idsWithDates(builder: QueryBuilder): unknown[][] {
     const idProps = builder.modelClass().getIdPropertyArray();
-    const hasDate = this.models.some((model) =>
-      idProps.some((prop) => model[prop] instanceof Date),
-    );
+    const ids = this.models
+      .filter((model) => idProps.some((prop) => isDate(model[prop])))
+      .map((model) => idProps.map((prop) => model[prop]));
+    const forms = new Set(ids.map((id) => id.map(formOfDate).join()));
 
-    return hasDate
-      ? this.models
-          .map((model) => idProps.map((prop) => model[prop]))
-          .filter((id) => id.some(isDateText))
-      : [];
+    return forms.size > 1 ? ids : [];
   }
 
   async assertDifferentRows(
     builder: QueryBuilder,
     pairs: [string, string][],
-    dateTexts: unknown[][],
+    idsWithDates: unknown[][],
   ): Promise<void> {
     const indexes = this.indexesById;
     const modelClass = builder.modelClass();
@@ -183,13 +182,17 @@ class UpdateManyOperation extends UpdateOperation {
       }
     }
 
-    for (const [id, storedKey] of await readStoredKeys(builder, idColumns, dateTexts)) {
+    const indexesOfRows = new Map<string | number, number>();
+
+    for (const [id, storedKey] of await readStoredKeys(builder, idColumns, idsWithDates)) {
       const index = indexes.get(valuesKey(id))!;
-      const other = indexes.get(storedKey);
+      const other = indexesOfRows.get(storedKey);
 
       if (other !== undefined && other !== index) {
         throw this.sameIdError(builder, Math.min(index, other), Math.max(index, other));
       }
+
+      indexesOfRows.set(storedKey, index);
     }
   }
 
@@ -549,6 +552,14 @@ function boundValuesOf(row: UpdateRow): number {
   }
 
   return count;
+}
+
+function isDate(value: unknown): boolean {
+  return value instanceof Date || isDateText(value);
+}
+
+function formOfDate(value: unknown): string {
+  return value instanceof Date ? 'Date' : typeof value === 'string' ? dateFormOf(value) : '';
 }
 
 function idError(builder: QueryBuilder, property: string, message: string): Error {

@@ -7,7 +7,14 @@ import { propKey, valueKey, valuesKey } from '../model/modelValues';
 import { createModelsFromDatabaseRowsWithout } from '../model/modelDatabaseRows';
 import { HookBits } from '../queryBuilder/operations/QueryBuilderOperation';
 import { EagerOperation } from '../queryBuilder/operations/eager/EagerOperation';
-import { isDateText, isMoment, readEqualTexts, readStoredKeys, similarTexts } from './equalTexts';
+import {
+  dateFormOf,
+  isDateText,
+  isMoment,
+  readEqualTexts,
+  readStoredKeys,
+  similarTexts,
+} from './equalTexts';
 import type { Key, KeyColumns } from './equalTexts';
 import type { QueryBuilderOperation } from '../queryBuilder/operations/QueryBuilderOperation';
 import type {
@@ -18,8 +25,6 @@ import type {
 } from './Relation';
 import type { RelationOwner } from './RelationOwner';
 import type { RelationProperty } from './RelationProperty';
-
-const DateInKey = /\d{4}-\d\d?-\d\d?/;
 
 class RelationFindOperation extends FindOperation {
   declare relation: Relation;
@@ -211,7 +216,8 @@ class RelationFindOperation extends FindOperation {
     relatedByOwnerKey: Map<Key, RelationModel[]>,
     keyOf: ((key: Key) => Key) | null,
   ): void | Promise<void> {
-    const ownersWithDateText: RelationModel[] = [];
+    const ownersWithOtherDates: RelationModel[] = [];
+    let formOfRows: string | null = null;
     let checkOwnerProps = true;
     let foundOwner = false;
 
@@ -222,8 +228,10 @@ class RelationFindOperation extends FindOperation {
 
       if (related !== undefined) {
         foundOwner = true;
-      } else if (typeof key === 'string' && DateInKey.test(key)) {
-        ownersWithDateText.push(owner);
+      } else if (
+        this.hasOtherDates(owner, key, (formOfRows ??= dateFormOfRows(relatedByOwnerKey)))
+      ) {
+        ownersWithOtherDates.push(owner);
       } else if (checkOwnerProps && this.warnOnMissingOwnerProp(owner)) {
         checkOwnerProps = false;
       }
@@ -235,8 +243,8 @@ class RelationFindOperation extends FindOperation {
       return;
     }
 
-    if (ownersWithDateText.length !== 0 && !hasDateText(relatedByOwnerKey)) {
-      return this.assignByDates(builder, ownersWithDateText, relatedByOwnerKey, keyOf);
+    if (ownersWithOtherDates.length !== 0) {
+      return this.assignByDates(builder, ownersWithOtherDates, relatedByOwnerKey, keyOf);
     }
 
     if (!foundOwner) {
@@ -244,9 +252,29 @@ class RelationFindOperation extends FindOperation {
     }
   }
 
+  // Whether the owner has a date in its key that the rows have in another form.
+  hasOtherDates(owner: RelationModel, key: Key | null, formOfRows: string): boolean {
+    if (key === null) {
+      return false;
+    }
+
+    const form = typeof key === 'string' ? dateFormOf(key) : '';
+
+    if (form !== '') {
+      return form !== formOfRows;
+    }
+
+    return (
+      formOfRows !== '' &&
+      this.relation.ownerProp.getProps(owner).some((value) => value instanceof Date)
+    );
+  }
+
   // The rows have a date of their key as a `Date`, and `owners` have it as a text,
-  // like a model that was inserted with `day: '2026-01-02'`. The database says
-  // which date a text is, unless it's a moment.
+  // like a model that was inserted with `day: '2026-01-02'`. Or the driver returns
+  // dates as texts, as with `dateStrings` of MySQL, and the owners have `Date`s, or
+  // write the text in another way. The database says which dates are the same. It
+  // isn't needed for a moment and a `Date`.
   async assignByDates(
     builder: RelationQueryBuilder,
     owners: RelationModel[],
@@ -254,6 +282,7 @@ class RelationFindOperation extends FindOperation {
     keyOf: ((key: Key) => Key) | null,
   ): Promise<void> {
     const columns = this.ownerKeyColumns(builder);
+    const rowsHaveTexts = dateFormOfRows(relatedByOwnerKey) !== '';
     const ids = owners.map((owner) =>
       this.relation.ownerProp
         .getProps(owner)
@@ -265,7 +294,9 @@ class RelationFindOperation extends FindOperation {
         : await readStoredKeys(
             builder,
             columns,
-            ids.filter((id) => id.some(isDateText)),
+            ids.filter((id) =>
+              id.some((value) => isDateText(value) || (rowsHaveTexts && value instanceof Date)),
+            ),
           );
 
     owners.forEach((owner, i) => {
@@ -528,10 +559,11 @@ function groupByKey(related: RelationModel[], keyOf: (rel: RelationModel) => Key
   return { groups, hasTextKeys };
 }
 
-// Whether the rows have the dates of their keys as texts too, not as `Date`s.
-function hasDateText(groups: Map<Key, RelationModel[]>): boolean {
+// How the rows write the dates of their keys, see `dateFormOf()`. It's empty when
+// they have `Date`s.
+function dateFormOfRows(groups: Map<Key, RelationModel[]>): string {
   const [key] = groups.keys();
-  return DateInKey.test(String(key));
+  return typeof key === 'string' ? dateFormOf(key) : '';
 }
 
 function columnsOf(prop: RelationProperty, table: string): KeyColumns | null {

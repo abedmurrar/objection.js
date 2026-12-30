@@ -1,11 +1,13 @@
 const expect = require('expect.js');
 const { Model } = require('../../../');
+const { createDateTextsKnex } = require('../../../testUtils/dateTextsKnex');
 
 // Relations by keys with a date. The drivers return the dates of the related rows
 // as `Date`s, and the owners can have them as texts, like a model that was just
-// inserted with `day: '2026-01-02'`. They got no related models then.
+// inserted with `day: '2026-01-02'`. They got no related models then. And when the
+// driver returns dates as texts, owners with a `Date` got none.
 module.exports = (session) => {
-  const { knex } = session;
+  let { knex } = session;
 
   class Entry extends Model {
     static tableName = 'dateKeyEntries';
@@ -80,11 +82,21 @@ module.exports = (session) => {
     }
   }
 
-  for (const type of ['date', 'datetime']) {
-    describe(`relations by keys with a ${type}`, () => {
+  // SQLite has no dates: its driver writes a `Date` as a number.
+  const forms = session.isSqlite() ? ['the settings'] : ['the settings', 'dates as texts'];
+  const cases = ['date', 'datetime'].flatMap((type) => forms.map((form) => [type, form]));
+
+  for (const [type, form] of cases) {
+    describe(`relations by keys with a ${type}, ${form}`, () => {
       const [first, second, third] = dates[type];
+      const dateOf = (text) =>
+        new Date(`${text.replace(' ', 'T')}${type === 'date' ? 'T00:00' : ''}`);
 
       before(async () => {
+        if (form === 'dates as texts') {
+          knex = createDateTextsKnex(session);
+        }
+
         await dropTables();
         await knex.schema
           .createTable('dateKeyDays', (table) => {
@@ -126,7 +138,14 @@ module.exports = (session) => {
         ]);
       });
 
-      after(dropTables);
+      after(async () => {
+        await dropTables();
+
+        if (knex !== session.knex) {
+          await knex.destroy();
+          knex = session.knex;
+        }
+      });
 
       const relations = '[entries(byId), firstEntry(byId), entriesOfAll(byId), tags(byId)]';
       const modifiers = { byId: (query) => query.orderBy('id') };
@@ -174,6 +193,25 @@ module.exports = (session) => {
           ]),
         ).to.eql([expected[0], expected[3], expected[0]]);
       });
+
+      if (!session.isSqlite()) {
+        it('should give them to owners with a Date', async () => {
+          const days = [
+            { userId: 1, day: dateOf(first) },
+            { userId: 1, day: dateOf(second) },
+            { userId: 1, day: dateOf(third) },
+            { userId: 2, day: first },
+          ];
+
+          expect(await fetchRelations(days)).to.eql(expected);
+
+          const entry = await Entry.fromJson({ id: 9, userId: 1, day: first }).$set({
+            day: dateOf(first),
+          });
+          await entry.$fetchGraph('ofDay', { transaction: knex });
+          expect(entry.ofDay.userId).to.equal(1);
+        });
+      }
 
       it('should give an owner to a model with the date as a text', async () => {
         const entry = await Entry.fromJson({ id: 9, userId: 1, day: first }).$fetchGraph('ofDay', {

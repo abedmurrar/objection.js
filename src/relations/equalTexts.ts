@@ -28,6 +28,7 @@ const SpacesAtEnd = / +(?=,|$)/g;
 const Letters: Record<string, string> = { Æ: 'AE', Œ: 'OE', Ø: 'O', Đ: 'D', Ł: 'L' };
 const QUESTIONS_PER_QUERY = 200;
 const DateText = /^\d{4}-\d\d?-\d\d?/;
+const DatesInKey = /\d{4}-\d\d?-\d\d?[^,]*/g;
 const TimeZoneAtEnd = /\d\d:\d\d.*(?:Z|[+-]\d\d(?::?\d\d)?)$/i;
 
 // The pairs of different text keys in `keys` that the database may take as equal.
@@ -200,6 +201,14 @@ function isMoment(value: unknown): value is string {
   return isDateText(value) && TimeZoneAtEnd.test(value);
 }
 
+// How the dates in the text or key are written: '0000-00-00 00:00:00' for
+// `'2026-01-02 03:04:05'`, and an empty text without a date. Equal dates of one
+// form are the same text.
+function dateFormOf(text: string): string {
+  const dates = text.match(DatesInKey);
+  return dates === null ? '' : dates.join().replace(/\d/g, '0');
+}
+
 // The values of a composite key, as texts. `compositePropToStr()` wrote them.
 function valuesOf(key: string): string[] {
   const values = [''];
@@ -215,5 +224,5 @@ function valuesOf(key: string): string[] {
   return values;
 }
 
-export { isDateText, isMoment, readEqualTexts, readStoredKeys, similarTexts, simplify };
+export { dateFormOf, isDateText, isMoment, readEqualTexts, readStoredKeys, similarTexts, simplify };
 export type { Key, KeyColumns };
