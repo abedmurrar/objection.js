@@ -6,6 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- **[upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) finds a row whose id is written in another way than the stored one**, like a UUID in upper case, as iOS writes them, when the database takes the ids as equal. That's a `uuid` column on PostgreSQL, and text by the default collations of MySQL and MariaDB. With `relate: true` the row was deleted, without an error, and with `insertMissing: true` it was deleted and inserted again, without the columns that the graph leaves out. A `#unrelate` marker deleted it too. The models get their ids as they are stored
 - PostgreSQL: `whereJsonSupersetOf()`, `whereJsonSubsetOf()`, `whereJsonHasAny()`, `whereJsonHasAll()`, `whereJsonNotArray()`, `whereJsonNotObject()` and their variants work with [knexSnakeCaseMappers()](/api/objection/#knexsnakecasemappers) and other name conversions of knex. They wrote the column as it was given, so `whereJsonHasAny('contactInfo', 'phone')` failed with `column "contactInfo" does not exist`. objection.js 3.1.5 has this bug too
 - An update on MySQL or SQLite whose value is a subquery like `Model.query().from(Job.query().as('jobs')).sum('jobs.months')`, on the `Model` class itself, threw "Model Model must have a static property tableName" since 5.21.0. Such a subquery in the conditions of a write on MySQL threw it too, also in objection 3
 - An update on MySQL or SQLite whose value reads the updated table in a subquery in `from()`, on another model, could read rows that the update had changed already. It reads the rows first, as it does when the subquery is of the updated model
@@ -14,6 +15,19 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - [cursorPage()](/api/query-builder/other-methods.md#cursorpage) on a query with `union()`, `unionAll()`, `intersect()` or `except()` throws an error that says what to do instead. The database rejected such a query, with an error about the number of columns
 - Types: a function of `$modify` in object notation, or of `modifyGraph()`, can take the query builder of one or of many models, like `(query: QueryBuilder<Movie, Movie[] | Movie>) => ...`. It was refused, although `modify()` takes it
 - Types: a wrong argument of `modify()` is reported for the modifier that was given. `modify(byName, 1)`, where `byName` takes a string, says that a `number` isn't a `string`. Before, TypeScript said that the function isn't the name of a modifier
+- **MySQL and MariaDB: [withGraphFetched()](/api/query-builder/eager-methods.md#withgraphfetched) and `fetchGraph()` give a model the related rows whose key is written in another case**, with other accents or with spaces at the end, when the database takes the keys as equal. The default collations do, also in a foreign key, so `us` can refer to `US`. The query found such rows, but no model got them, without an error. `withGraphJoined()` did load them. The same goes for `collate nocase` on SQLite and `citext` on PostgreSQL
+- Loading a relation logs a warning, once, when the related rows don't have the column of the relation mapping under that name, like `ownerId` instead of `owner_id` with [knexSnakeCaseMappers()](/api/objection/#knexsnakecasemappers). Every model got an empty relation, without a word
+- [knexSnakeCaseMappers({ upperCase: true })](/api/objection/#knexsnakecasemappers) with `onConflict().merge()` on MySQL, and with [fn.excluded()](/api/objection/#fn) on PostgreSQL, no longer looks for the inserted row under the name `EXCLUDED`, which gave an error
+- MySQL and MariaDB: a batch insert into a table with a composite id returns the generated part of the ids with [knexSnakeCaseMappers()](/api/objection/#knexsnakecasemappers) too, when the name of the table is converted, like `movieActors`. objection looked for the table by its unconverted name. `insertGraph()` and `upsertGraph()` put such rows in one insert again, instead of one insert per row
+- A foreign key error of MySQL or MariaDB in the `sql_mode` `ANSI` is a `ForeignKeyViolationError` with its `table` and `constraint`, so `static constraintFields` finds it too. It was a `ConstraintViolationError` without them
+
+### Docs
+
+- The recipe for [advisory locks on MySQL](/recipes/locking-and-concurrent-updates.md#mysql-and-mariadb) works with mysql2's `bigNumberStrings: true`, which returns `'1'` for the lock. It threw then, and kept the lock
+
+### Internal
+
+- The tests on MySQL and MariaDB run in the `sql_mode` of the server, like the strict mode, and not without it
 
 ## 5.22.0 (2026-12-29)
 

@@ -1,8 +1,10 @@
+const Knex = require('knex');
 const expect = require('expect.js');
 const {
   Model,
   DBError,
   ConstraintViolationError,
+  ForeignKeyViolationError,
   UniqueViolationError,
   CheckViolationError,
   DataError,
@@ -134,5 +136,59 @@ module.exports = (session) => {
         expect(err).to.be.a(DataError);
       }
     });
+
+    if (session.isMySql()) {
+      describe('in the sql_mode ANSI, which quotes names with "', () => {
+        let ansiKnex;
+
+        before(async () => {
+          const setMode = (conn, done) =>
+            conn.query("set session sql_mode = 'ANSI'", (err) => done(err, conn));
+
+          ansiKnex = Knex({
+            ...session.opt.knexConfig,
+            pool: { min: 0, max: 1, afterCreate: setMode },
+          });
+
+          await knex.schema.dropTableIfExists('dbeToy');
+          await knex.schema.createTable('dbeToy', (table) => {
+            table.integer('id').primary();
+            table.integer('petId');
+            table.foreign('petId', 'dbe_toy_pet_foreign').references('dbePet.id');
+          });
+        });
+
+        after(async () => {
+          await knex.schema.dropTableIfExists('dbeToy');
+          await ansiKnex.destroy();
+        });
+
+        const expectForeignKeyError = (err) => {
+          expect(err).to.be.a(ForeignKeyViolationError);
+          expect(err.table).to.equal('dbeToy');
+          expect(err.constraint).to.equal('dbe_toy_pet_foreign');
+        };
+
+        class Toy extends Model {
+          static tableName = 'dbeToy';
+        }
+
+        it('an insert without its parent should be a ForeignKeyViolationError', async () => {
+          expectForeignKeyError(await errorOf(Toy.query(ansiKnex).insert({ id: 1, petId: 99 })));
+        });
+
+        it('a delete of a parent should be a ForeignKeyViolationError', async () => {
+          await Toy.query(ansiKnex).insert({ id: 1, petId: 1 });
+          expectForeignKeyError(await errorOf(Pet.query(ansiKnex).deleteById(1)));
+        });
+
+        it('a CHECK violation should be a CheckViolationError', async () => {
+          const err = await errorOf(Owner.query(ansiKnex).insert({ id: 2, name: 'b', age: -1 }));
+
+          expect(err).to.be.a(CheckViolationError);
+          expect(err.constraint).to.equal('dbe_owner_age_check');
+        });
+      });
+    }
   });
 };

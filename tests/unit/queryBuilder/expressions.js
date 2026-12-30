@@ -406,7 +406,7 @@ describe('expressions', () => {
           .merge({ type: fn.excluded(Person.ref('type')) }),
       ),
     ).to.equal(
-      `insert into "persons" ("id", "type") values (1, 'x') on conflict ("id") do update set "type" = "excluded"."type" returning "id"`,
+      `insert into "persons" ("id", "type") values (1, 'x') on conflict ("id") do update set "type" = excluded."type" returning "id"`,
     );
 
     expect(() => fn.excluded(1)).to.throwException(/fn.excluded\(\) takes a column name/);

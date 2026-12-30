@@ -187,7 +187,8 @@ async function withLock(name, work) {
   return Movie.transaction(async (trx) => {
     const [[{ locked }]] = await trx.raw('select get_lock(?, 0) as locked', [name]);
 
-    if (locked !== 1) {
+    // mysql2 returns '1' with `bigNumberStrings: true`.
+    if (Number(locked) !== 1) {
       throw new Error(`${name} is running somewhere else`);
     }
 
