@@ -128,7 +128,7 @@ try {
 
 ## A PostgreSQL transaction that saved nothing rejects
 
-Since 5.18, a transaction that objection starts rejects when PostgreSQL rolls it back instead of committing it. That happens when a query in it failed and the callback caught the error. PostgreSQL saves nothing of the transaction then, and doesn't call that an error:
+Since 5.18, a transaction that objection starts rejects when PostgreSQL rolls it back instead of committing it. Since 5.23.0, one of `knex.transaction()` does too, from its first query of a model on. That happens when a query in it failed and the callback caught the error. PostgreSQL saves nothing of the transaction then, and doesn't call that an error:
 
 ```js
 await Person.transaction(async (trx) => {

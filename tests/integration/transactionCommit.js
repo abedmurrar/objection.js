@@ -114,6 +114,66 @@ module.exports = (session) => {
       expect(await ids()).to.eql(session.isPostgres() ? [] : [1]);
     });
 
+    // One that objection didn't start is watched from its first query of a model on.
+    describe('in a transaction of knex', () => {
+      it('only resolves when its rows are saved', async () => {
+        const result = await outcome(
+          session.knex.transaction((trx) => work(trx, (it) => insert(it, 1))),
+        );
+
+        expectOutcome(result, 'done');
+        expect(await ids()).to.eql(session.isPostgres() ? [] : [1]);
+      });
+
+      // As when the database fails the commit: only this promise of knex rejects.
+      it('rejects executionPromise after commit()', async () => {
+        const trx = await session.knex.transaction();
+        const execution = outcome(trx.executionPromise);
+        await work(trx, (it) => insert(it, 1));
+        await trx.commit();
+
+        const { error } = await execution;
+        expectOutcome({ error });
+        expect(await ids()).to.eql(session.isPostgres() ? [] : [1]);
+      });
+
+      it('commits when the query failed in a nested transaction', async () => {
+        await session.knex.transaction(async (trx) => {
+          await work(trx, (it) => it.transaction((nested) => insert(nested, 1)));
+          await insert(trx, 2);
+        });
+
+        expect(await ids()).to.eql([1, 2]);
+      });
+
+      it('rejects when the first query of a model is in a nested transaction', async () => {
+        const result = await outcome(
+          session.knex.transaction(async (trx) => {
+            await trx.transaction((nested) => insert(nested, 1));
+            const { error } = await outcome(trx('Model1').insert({ id: 1 }));
+            expect(error).to.be.an(Error);
+            return 'done';
+          }),
+        );
+
+        expectOutcome(result, 'done');
+        expect(await ids()).to.eql(session.isPostgres() ? [] : [1]);
+      });
+
+      it('commits and rolls back without an error', async () => {
+        await session.knex.transaction((trx) => insert(trx, 1));
+        const { error } = await outcome(
+          session.knex.transaction(async (trx) => {
+            await insert(trx, 2);
+            throw new Error('own error');
+          }),
+        );
+
+        expect(error.message).to.equal('own error');
+        expect(await ids()).to.eql([1]);
+      });
+    });
+
     if (session.isPostgres()) {
       it('gives the errors of the queries after it their cause', async () => {
         const errors = [];
