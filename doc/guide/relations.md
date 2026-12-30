@@ -18,7 +18,7 @@ While relations are usually created between the primary key of one table and a f
 
 Objection checks that the tables in `join` belong to the two models, but not that their columns exist. When the owner models of a fetch don't have the join property, because the mapping misspells the column or the models were fetched without it, nothing is fetched for them, and a warning is logged once. The same goes for related rows that don't have theirs, like rows with `ownerId` when the mapping says `pets.owner_id`.
 
-Keys that are text can be written differently and still be equal to the database. The default collations of MySQL and MariaDB ignore the case and accents, so a movie with the `countryCode` `us` has the country `US`, also with a foreign key. Every way to load a relation follows the database here. `withGraphFetched()` asks it with one more query when it finds two such keys.
+Keys that are text can be written differently and still be equal to the database. The default collations of MySQL and MariaDB ignore the case and accents, so a movie with the `countryCode` `us` has the country `US`, also with a foreign key. Every way to load a relation follows the database here. `withGraphFetched()` asks it with one more query when it finds two such keys. The same goes for a key with a date that a model has as a text, like one that was just inserted with `day: '2026-01-02'`: the drivers return the dates of the related rows as `Date`s.
 
 If you've used other ORMs you may notice that objection's [relationMappings](/api/model/static-properties.html#static-relationmappings) are pretty verbose. There are couple of reasons for that:
 

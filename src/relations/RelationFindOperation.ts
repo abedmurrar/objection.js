@@ -3,11 +3,11 @@ import { RangeOperation } from '../queryBuilder/operations/RangeOperation';
 import { asArray } from '../utils/objectUtils';
 import { deprecate } from '../utils/deprecate';
 import { after } from '../utils/promiseUtils';
-import { propKey, valueKey } from '../model/modelValues';
+import { propKey, valueKey, valuesKey } from '../model/modelValues';
 import { createModelsFromDatabaseRowsWithout } from '../model/modelDatabaseRows';
 import { HookBits } from '../queryBuilder/operations/QueryBuilderOperation';
 import { EagerOperation } from '../queryBuilder/operations/eager/EagerOperation';
-import { readEqualTexts, similarTexts } from './equalTexts';
+import { isDateText, isMoment, readEqualTexts, readStoredKeys, similarTexts } from './equalTexts';
 import type { Key, KeyColumns } from './equalTexts';
 import type { QueryBuilderOperation } from '../queryBuilder/operations/QueryBuilderOperation';
 import type {
@@ -18,6 +18,8 @@ import type {
 } from './Relation';
 import type { RelationOwner } from './RelationOwner';
 import type { RelationProperty } from './RelationProperty';
+
+const DateInKey = /\d{4}-\d\d?-\d\d?/;
 
 class RelationFindOperation extends FindOperation {
   declare relation: Relation;
@@ -169,7 +171,7 @@ class RelationFindOperation extends FindOperation {
   }
 
   // Returns a promise when the database has to say which of the keys are equal,
-  // see `similarTexts()`.
+  // see `similarTexts()` and `assignByDates()`.
   assignToOwners(
     builder: RelationQueryBuilder,
     related: RelationModel[],
@@ -186,12 +188,12 @@ class RelationFindOperation extends FindOperation {
       if (pairs.length !== 0) {
         return readEqualTexts(builder, columns!, pairs).then((keyOf) => {
           const { groups } = groupByKey(related, (rel) => keyOf(ownerKeyOf(rel)));
-          this.assignGroups(related, groups, keyOf);
+          return this.assignGroups(builder, related, groups, keyOf);
         });
       }
     }
 
-    this.assignGroups(related, relatedByOwnerKey.groups, null);
+    return this.assignGroups(builder, related, relatedByOwnerKey.groups, null);
   }
 
   // The key of an owner, or null if one of its values is null or missing: the
@@ -204,11 +206,12 @@ class RelationFindOperation extends FindOperation {
   }
 
   assignGroups(
+    builder: RelationQueryBuilder,
     allRelated: RelationModel[],
     relatedByOwnerKey: Map<Key, RelationModel[]>,
     keyOf: ((key: Key) => Key) | null,
-  ): void {
-    const isOneToOne = this.relation.isOneToOne();
+  ): void | Promise<void> {
+    const ownersWithDateText: RelationModel[] = [];
     let checkOwnerProps = true;
     let foundOwner = false;
 
@@ -219,19 +222,63 @@ class RelationFindOperation extends FindOperation {
 
       if (related !== undefined) {
         foundOwner = true;
+      } else if (typeof key === 'string' && DateInKey.test(key)) {
+        ownersWithDateText.push(owner);
       } else if (checkOwnerProps && this.warnOnMissingOwnerProp(owner)) {
         checkOwnerProps = false;
       }
 
-      if (isOneToOne) {
-        owner[this.relationProperty] = (related && related[0]) || null;
-      } else {
-        owner[this.relationProperty] = related || [];
-      }
+      this.assignRelated(owner, related);
     }
 
-    if (!foundOwner && allRelated.length !== 0) {
+    if (allRelated.length === 0) {
+      return;
+    }
+
+    if (ownersWithDateText.length !== 0 && !hasDateText(relatedByOwnerKey)) {
+      return this.assignByDates(builder, ownersWithDateText, relatedByOwnerKey, keyOf);
+    }
+
+    if (!foundOwner) {
       this.warnOnMissingRelatedProp(allRelated[0]);
+    }
+  }
+
+  // The rows have a date of their key as a `Date`, and `owners` have it as a text,
+  // like a model that was inserted with `day: '2026-01-02'`. The database says
+  // which date a text is, unless it's a moment.
+  async assignByDates(
+    builder: RelationQueryBuilder,
+    owners: RelationModel[],
+    relatedByOwnerKey: Map<Key, RelationModel[]>,
+    keyOf: ((key: Key) => Key) | null,
+  ): Promise<void> {
+    const columns = this.ownerKeyColumns(builder);
+    const ids = owners.map((owner) =>
+      this.relation.ownerProp
+        .getProps(owner)
+        .map((value) => (isMoment(value) ? new Date(value) : value)),
+    );
+    const readKeys =
+      columns === null
+        ? null
+        : await readStoredKeys(
+            builder,
+            columns,
+            ids.filter((id) => id.some(isDateText)),
+          );
+
+    owners.forEach((owner, i) => {
+      const key = readKeys?.get(ids[i]) ?? valuesKey(ids[i]);
+      this.assignRelated(owner, relatedByOwnerKey.get(keyOf === null ? key : keyOf(key)));
+    });
+  }
+
+  assignRelated(owner: RelationModel, related: RelationModel[] | undefined): void {
+    if (this.relation.isOneToOne()) {
+      owner[this.relationProperty] = (related && related[0]) || null;
+    } else {
+      owner[this.relationProperty] = related || [];
     }
   }
 
@@ -479,6 +526,12 @@ function groupByKey(related: RelationModel[], keyOf: (rel: RelationModel) => Key
   }
 
   return { groups, hasTextKeys };
+}
+
+// Whether the rows have the dates of their keys as texts too, not as `Date`s.
+function hasDateText(groups: Map<Key, RelationModel[]>): boolean {
+  const [key] = groups.keys();
+  return DateInKey.test(String(key));
 }
 
 function columnsOf(prop: RelationProperty, table: string): KeyColumns | null {
