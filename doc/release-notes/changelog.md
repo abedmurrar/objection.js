@@ -24,6 +24,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Docs
 
+- [Composite keys](/recipes/composite-keys.md#a-tenant-in-the-ids) says what `relate()` and `upsertGraph()` do with rows of two tenants when the tenant is part of the id
 - New: [UUIDs as ids](/recipes/custom-id-column.md#uuids-as-ids), made by the app, and stored as `BINARY(16)` on MySQL and MariaDB
 - MySQL and MariaDB: which settings to use for keys with dates in time zones whose [days can start at 01:00](/recipes/database-settings.md#mysql-and-mariadb)
 
