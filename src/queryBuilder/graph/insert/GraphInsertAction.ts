@@ -9,6 +9,7 @@ import type { QueryBuilder } from '../../QueryBuilder';
 import type { ManyToManyRelation } from '../../../relations/manyToMany/ManyToManyRelation';
 import type { ModelClass } from '../../QueryBuilderOperationSupport';
 import { InsertOperation, findMySqlInsertIdProperty } from '../../operations/InsertOperation';
+import { assertReturnedId } from '../../../relations/RelationOwner';
 
 // The edges each node depends on.
 type Dependencies = Map<GraphNode, GraphEdge[]>;
@@ -227,7 +228,13 @@ class GraphInsertAction extends GraphAction {
       // relation, and its own reference edge resolves it. Overwriting it made
       // that resolve crash, as in 3.x (Vincit#1378, dito 90869e85).
       if (!hasPropertyReferenceAt(dependentNode, targetProp.props[i])) {
-        targetProp.setProp(dependentNode.obj, i, sourceProp.getProp(dependencyNode.obj, i));
+        const value = sourceProp.getProp(dependencyNode.obj, i);
+
+        if (value === undefined && dependencyNode.action === 'insert') {
+          assertReturnedId(dependencyNode.obj, sourceProp, edge.relation);
+        }
+
+        targetProp.setProp(dependentNode.obj, i, value);
       }
     });
   }

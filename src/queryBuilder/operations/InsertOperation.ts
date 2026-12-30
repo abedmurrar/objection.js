@@ -12,9 +12,9 @@ import {
   isMySql,
   mariaDbReturnsInsertedRows,
 } from '../../utils/knexUtils';
-import { asArray, isEmpty, isObject } from '../../utils/objectUtils';
+import { asArray, chunk, isEmpty, isObject } from '../../utils/objectUtils';
 import type { KnexBuilder, Model, ModelOptions, OperationOptions, QueryBuilder } from './types';
-import { removeOverriddenValues } from '../../model/modelQueryProps';
+import { getQueryProps, removeOverriddenValues } from '../../model/modelQueryProps';
 import { createWriteInput, renewModels } from './writeInput';
 import type { WriteInput } from './writeInput';
 import {
@@ -43,9 +43,26 @@ const PER_CONNECTION = -1;
 // `@@auto_increment_increment` of the connections to a member of a MySQL group.
 const connectionIncrements = new WeakMap<object, number>();
 
-// Whether a column of a table is `AUTO_INCREMENT`, for each MySQL knex instance
-// like `autoIncrementIncrements`, keyed by the table and the column.
-const autoIncrementColumns = new WeakMap<object, Map<string, boolean>>();
+// What a MySQL table gives a column that an insert leaves out.
+interface MySqlColumn {
+  // `null` when the table has no such column, as far as MySQL tells.
+  isAutoIncrement: boolean | null;
+  // The SQL of the default, when that's a new UUID.
+  uuidDefault: string | null;
+}
+
+const UNKNOWN_COLUMN: MySqlColumn = { isAutoIncrement: null, uuidDefault: null };
+
+// `uuid()`, MariaDB's `uuid_v4()` and `uuid_v7()`, and `uuid_to_bin(uuid(), 1)` for a
+// `BINARY(16)`. Other defaults aren't run, as they can depend on the row.
+const UUID_DEFAULT = /^(uuid(_v[47])?\(\)|uuid_to_bin\(uuid\(\)(, ?(0|1|true|false))?\))$/i;
+
+// The most UUIDs that one query reads. A MySQL query can have 4096 columns.
+const UUIDS_PER_QUERY = 1000;
+
+// The id columns, for each MySQL knex instance like `autoIncrementIncrements`, keyed
+// by the table and the column.
+const mySqlColumns = new WeakMap<object, Map<string, MySqlColumn>>();
 
 // Whether a table is InnoDB, for each MySQL knex instance like
 // `autoIncrementIncrements`, keyed by the table.
@@ -100,6 +117,9 @@ class InsertOperation extends QueryBuilderOperation {
   // `AUTO_INCREMENT` column is the only one the models don't have a value for.
   // See `prepareMySqlCompositeInsertId()`.
   declare insertIdProperty: string | null;
+  // Whether MySQL's insert id is the id of the row. It isn't when the id column isn't
+  // `AUTO_INCREMENT`: it's 0 then, or the value of another column that is.
+  declare takesInsertId: boolean;
   // Whether a MariaDB insert reads its rows back with a `returning` clause, for
   // the ids that the insert id can't give. See `prepareMySqlInsertIds()`.
   declare returnsRows: boolean;
@@ -123,6 +143,7 @@ class InsertOperation extends QueryBuilderOperation {
     this.callInstanceBeforeInsert = true;
     this.mergeIdColumn = null;
     this.insertIdProperty = null;
+    this.takesInsertId = true;
     this.returnsRows = false;
     this.columnGroups = null;
     this.columnGroup = null;
@@ -176,10 +197,7 @@ class InsertOperation extends QueryBuilderOperation {
         })
       : hooks;
 
-    if (
-      (this.models.length > 1 || Array.isArray(builder.modelClass().getIdColumn())) &&
-      isMySql(builder.knex())
-    ) {
+    if (this.needsMySqlIds(builder) && isMySql(builder.knex())) {
       return after(
         after(maybePromise, () => this.prepareMySqlInsertIds(builder)),
         () => result,
@@ -187,6 +205,19 @@ class InsertOperation extends QueryBuilderOperation {
     }
 
     return after(maybePromise, () => result);
+  }
+
+  // Whether MySQL's insert id may not be enough: for more rows, a composite id, or an
+  // id that isn't given and may not be `AUTO_INCREMENT`.
+  needsMySqlIds(builder: QueryBuilder): boolean {
+    const { models } = this;
+    const idColumn = builder.modelClass().getIdColumn();
+
+    return (
+      models.length > 1 ||
+      Array.isArray(idColumn) ||
+      (models.length === 1 && idColumn !== null && !models[0].$hasId())
+    );
   }
 
   hasBeforeInsertHooks(builder: QueryBuilder): boolean {
@@ -210,9 +241,14 @@ class InsertOperation extends QueryBuilderOperation {
   // column of a row (a BigInt by default).
   prepareMySqlInsertIds(builder: QueryBuilder): void | PromiseLike<void> {
     this.returnsRows = false;
+    this.takesInsertId = true;
 
     if (!Array.isArray(builder.modelClass().getIdColumn())) {
-      return this.prepareMySqlBatchInsert(builder);
+      return after(this.prepareMySqlDefaultId(builder), () =>
+        this.models.length > 1 && !this.returnsRows
+          ? this.prepareMySqlBatchInsert(builder)
+          : undefined,
+      );
     }
 
     return after(this.prepareMySqlCompositeInsertId(builder), () => {
@@ -228,8 +264,84 @@ class InsertOperation extends QueryBuilderOperation {
         return;
       }
 
-      return this.models.length > 1 ? this.prepareMySqlBatchInsert(builder) : undefined;
+      return after(
+        this.insertIdProperty === null ? this.setDefaultUuids(builder) : undefined,
+        () => (this.models.length > 1 ? this.prepareMySqlBatchInsert(builder) : undefined),
+      );
     });
+  }
+
+  // An id that isn't `AUTO_INCREMENT` can have a default, like `(uuid())`. MySQL doesn't
+  // tell which one a row got: its insert id is 0. As the id, that would relate the
+  // rows of a graph to no row, and MySQL finds any text that starts with a letter
+  // with `id = 0`. MariaDB can return the id, and otherwise the row gets its UUID before
+  // the insert, see `setDefaultUuids()`. Another id isn't known after the insert.
+  // Not with `onConflict()`: `merge()` would give the existing row the new id.
+  // Reads the column of each table once per knex instance, and returns synchronously
+  // after that for an `AUTO_INCREMENT` id.
+  prepareMySqlDefaultId(builder: QueryBuilder): void | PromiseLike<void> {
+    const idColumn = builder.modelClass().getIdColumn() as string | null;
+
+    if (
+      idColumn === null ||
+      this.models.every((model) => model.$hasId()) ||
+      builder.has(/onConflict/)
+    ) {
+      return;
+    }
+
+    return after(readMySqlColumn(builder, idColumn), ({ isAutoIncrement }) => {
+      if (isAutoIncrement !== false) {
+        return;
+      }
+
+      this.takesInsertId = false;
+
+      if (mariaDbReturnsInsertedRows(builder.knex())) {
+        this.returnsRows = true;
+        return;
+      }
+
+      return this.setDefaultUuids(builder);
+    });
+  }
+
+  // Gives the models the UUIDs that the defaults of their id columns would give their
+  // rows, for the ones that they have no value for.
+  setDefaultUuids(builder: QueryBuilder): void | Promise<void> {
+    if (this.models.every((model) => model.$hasId()) || builder.has(/onConflict/)) {
+      return;
+    }
+
+    return this.readDefaultUuids(builder);
+  }
+
+  async readDefaultUuids(builder: QueryBuilder): Promise<void> {
+    const modelClass = builder.modelClass();
+    const props = modelClass.getIdPropertyArray();
+
+    for (const [i, column] of modelClass.getIdColumnArray().entries()) {
+      const { uuidDefault } = await readMySqlColumn(builder, column);
+
+      if (uuidDefault === null) {
+        continue;
+      }
+
+      const models = this.models.filter(
+        (model) =>
+          (model[props[i]] === undefined || model[props[i]] === null) &&
+          getQueryProps(model)?.[props[i]] === undefined,
+      );
+
+      for (const batch of chunk(models, UUIDS_PER_QUERY)) {
+        const selects = batch.map((_, j) => `${uuidDefault} as id${j}`);
+        const [[row]] = await builder.knex().raw(`select ${selects.join(', ')}`);
+
+        Object.values(row).forEach((uuid, j) => {
+          batch[j].$setDatabaseJson({ [column]: uuid });
+        });
+      }
+    }
   }
 
   // MySQL returns the value of the `AUTO_INCREMENT` column as the insert id. For
@@ -377,8 +489,9 @@ class InsertOperation extends QueryBuilderOperation {
       return;
     }
 
-    return after(isMySqlAutoIncrement(builder, idColumn), (isAutoIncrement) => {
+    return after(readMySqlColumn(builder, idColumn), ({ isAutoIncrement }) => {
       this.mergeIdColumn = isAutoIncrement ? idColumn : null;
+      this.takesInsertId = isAutoIncrement !== false;
     });
   }
 
@@ -513,7 +626,7 @@ class InsertOperation extends QueryBuilderOperation {
         }
       }
     } else {
-      this.setInsertIds(builder, ret as InsertedId[], isOnConflict);
+      this.setInsertIds(builder, ret as InsertedId[]);
     }
 
     return this.models;
@@ -548,7 +661,7 @@ class InsertOperation extends QueryBuilderOperation {
   // MySQL and SQLite return the ids of the inserted rows instead of the rows.
   // This is kept out of `onAfter1()`: a larger `onAfter1()` made the inserts
   // that return rows, like postgres batch inserts, run 1% more instructions.
-  setInsertIds(builder: QueryBuilder, ret: InsertedId[], isOnConflict: boolean): void {
+  setInsertIds(builder: QueryBuilder, ret: InsertedId[]): void {
     if (builder.modelClass().getIdColumn() === null) {
       // The insert ids that MySQL and SQLite return belong to no column of a
       // model without an `idColumn`, which `$id()` would set as a property
@@ -576,10 +689,12 @@ class InsertOperation extends QueryBuilderOperation {
       const model = this.models[i];
 
       // Don't set the id if the model already has one. MySQL and Sqlite don't return the correct
-      // primary key value if the id is not generated in db, but given explicitly. With
-      // `onConflict()`, MySQL returns `0` for ignored rows, which is not a valid id.
-      if (!model.$id() && !(isOnConflict && !ret[i])) {
-        model.$id(ret[i]);
+      // primary key value if the id is not generated in db, but given explicitly. MySQL
+      // returns `0` when it generated none, also for rows that `onConflict()` ignored.
+      if (!model.$id()) {
+        if (ret[i] && this.takesInsertId) {
+          model.$id(ret[i]);
+        }
       } else if (this.mergeIdColumn !== null && isOtherId(ret[i], model.$id())) {
         // The row that the model conflicted with, see `prepareMySqlMerge()`.
         model.$id(ret[i]);
@@ -591,7 +706,7 @@ class InsertOperation extends QueryBuilderOperation {
     const increment = this.autoIncrementIncrement;
 
     // `onConflict()` may skip or update rows, which breaks the id sequence.
-    if (increment === null || builder.has(/onConflict/) || !firstId) {
+    if (increment === null || builder.has(/onConflict/) || !firstId || !this.takesInsertId) {
       return;
     }
 
@@ -627,6 +742,7 @@ class InsertOperation extends QueryBuilderOperation {
     clone.callInstanceBeforeInsert = this.callInstanceBeforeInsert;
     clone.mergeIdColumn = this.mergeIdColumn;
     clone.insertIdProperty = this.insertIdProperty;
+    clone.takesInsertId = this.takesInsertId;
     clone.returnsRows = this.returnsRows;
     clone.columnGroups = null;
     clone.columnGroup = null;
@@ -704,7 +820,7 @@ function findMySqlInsertIdProperty(
   const prop = props[missing];
   const column = (modelClass.getIdColumn() as string[])[missing];
 
-  return after(isMySqlAutoIncrement(builder, column), (isAutoIncrement) => {
+  return after(readMySqlColumn(builder, column), ({ isAutoIncrement }) => {
     if (!isAutoIncrement) {
       return null;
     }
@@ -717,40 +833,45 @@ function findMySqlInsertIdProperty(
   });
 }
 
-// Whether the column of the builder's table is `AUTO_INCREMENT` on MySQL.
-// Reads the columns of each table once per knex instance, and returns
-// synchronously after that.
-function isMySqlAutoIncrement(builder: QueryBuilder, idColumn: string): boolean | Promise<boolean> {
+// What the builder's table gives the column `name` on MySQL. Reads the columns of each
+// table once per knex instance, and returns synchronously after that.
+function readMySqlColumn(builder: QueryBuilder, name: string): MySqlColumn | Promise<MySqlColumn> {
   const knex = builder.knex();
   // The table in the schema of `withSchema()`, as `columnInfo()` reads it.
   const schema = (builder.internalOptions() as { schema?: string }).schema;
   const table = schema ? `${schema}.${builder.tableName()}` : builder.tableName();
-  const column = nameInDatabase(builder, idColumn);
-  const key = JSON.stringify([table, column]);
-  let columns = autoIncrementColumns.get(knex.client.config);
+  const key = `${table}\n${name}`;
+  let columns = mySqlColumns.get(knex.client.config);
 
   if (columns === undefined) {
     columns = new Map();
-    autoIncrementColumns.set(knex.client.config, columns);
+    mySqlColumns.set(knex.client.config, columns);
   }
 
-  const isAutoIncrement = columns.get(key);
+  const column = columns.get(key);
 
-  if (isAutoIncrement !== undefined) {
-    return isAutoIncrement;
+  if (column !== undefined) {
+    return column;
   }
 
   return knex
-    .raw('show columns from ?? where `Field` = ? and `Extra` like ?', [
-      table,
-      column,
-      '%auto_increment%',
-    ])
+    .raw('show columns from ?? where `Field` = ?', [table, nameInDatabase(builder, name)])
     .then(([rows]: any) => {
-      const isAutoIncrement = rows.length === 1;
-      columns.set(key, isAutoIncrement);
-      return isAutoIncrement;
+      const column = rows.length === 1 ? toMySqlColumn(rows[0]) : UNKNOWN_COLUMN;
+      columns.set(key, column);
+      return column;
     });
+}
+
+// A row of `show columns`: Field, Type, Null, Key, Default and Extra. Not by the names,
+// which the `postProcessResponse` of the knex config can change.
+function toMySqlColumn(row: object): MySqlColumn {
+  const [, , , , value, extra] = Object.values(row);
+
+  return {
+    isAutoIncrement: /auto_increment/i.test(String(extra)),
+    uuidDefault: UUID_DEFAULT.test(String(value)) ? String(value) : null,
+  };
 }
 
 // The name of a table or a column in the database, after the identifier mapping

@@ -1,6 +1,7 @@
 import { GraphAction } from '../GraphAction';
 import { groupBy, chunk } from '../../../utils/objectUtils';
 import * as promiseUtils from '../../../utils/promiseUtils';
+import { assertReturnedId } from '../../../relations/RelationOwner';
 import type { GraphData, GraphEdge, GraphNode } from '../GraphData';
 import type { QueryBuilder } from '../../QueryBuilder';
 import type { ManyToManyRelation } from '../../../relations/manyToMany/ManyToManyRelation';
@@ -63,6 +64,14 @@ class JoinRowGraphInsertAction extends GraphAction {
     const { relation } = parentEdge as GraphEdge & { relation: ManyToManyRelation };
 
     this._resolveReferences(node);
+
+    if (parentNode!.action === 'insert') {
+      assertReturnedId(parentNode!.obj, relation.ownerProp, relation);
+    }
+
+    if (node.action === 'insert') {
+      assertReturnedId(node.obj, relation.relatedProp, relation);
+    }
 
     return joinTableModelClass.fromJson(
       relation.createJoinModel(relation.ownerProp.getProps(parentNode!.obj), node.obj),

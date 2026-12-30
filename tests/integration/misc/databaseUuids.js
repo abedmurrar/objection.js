@@ -1,0 +1,366 @@
+const expect = require('expect.js');
+const { Model } = require('../../../');
+
+// Rows whose id is a UUID that the database gives them, like `DEFAULT (uuid())`. MySQL
+// doesn't return it: its insert id is 0. That was taken as the id, so the rows of a graph
+// were related to no row, and `insertAndFetch()` read any row with `id = 0`, which is
+// every text that starts with a letter for MySQL.
+module.exports = (session) => {
+  const { knex } = session;
+
+  class Studio extends Model {
+    static tableName = 'dbUuidStudios';
+    static relationMappings = () => ({
+      movies: {
+        relation: Model.HasManyRelation,
+        modelClass: Movie,
+        join: { from: 'dbUuidStudios.id', to: 'dbUuidMovies.studioId' },
+      },
+    });
+  }
+
+  class Actor extends Model {
+    static tableName = 'dbUuidActors';
+  }
+
+  class Movie extends Model {
+    static tableName = 'dbUuidMovies';
+    static relationMappings = () => ({
+      studio: {
+        relation: Model.BelongsToOneRelation,
+        modelClass: Studio,
+        join: { from: 'dbUuidMovies.studioId', to: 'dbUuidStudios.id' },
+      },
+      actors: {
+        relation: Model.ManyToManyRelation,
+        modelClass: Actor,
+        join: {
+          from: 'dbUuidMovies.id',
+          through: { from: 'dbUuidCasts.movieId', to: 'dbUuidCasts.actorId' },
+          to: 'dbUuidActors.id',
+        },
+      },
+    });
+  }
+
+  const TABLES = ['dbUuidCasts', 'dbUuidMovies', 'dbUuidActors', 'dbUuidStudios'];
+  const UUID = session.isPostgres()
+    ? '(gen_random_uuid()::text)'
+    : session.isMySql()
+      ? '(uuid())'
+      : '(lower(hex(randomblob(16))))';
+
+  async function dropTables(tables) {
+    for (const table of tables) {
+      await knex.schema.dropTableIfExists(table);
+    }
+  }
+
+  const isUuid = (value) => /^[0-9a-f-]{32,36}$/.test(value);
+
+  async function errorOf(query) {
+    try {
+      await query;
+    } catch (err) {
+      return err;
+    }
+    throw new Error('should not get here');
+  }
+
+  describe('ids that the database gives, and that are no numbers', () => {
+    before(async () => {
+      await dropTables(TABLES);
+
+      for (const name of ['dbUuidStudios', 'dbUuidActors', 'dbUuidMovies']) {
+        await knex.schema.createTable(name, (table) => {
+          table.string('id', 36).primary().defaultTo(knex.raw(UUID));
+          table.string('name').unique();
+
+          if (name === 'dbUuidMovies') {
+            table.string('studioId', 36);
+          }
+        });
+      }
+
+      await knex.schema.createTable('dbUuidCasts', (table) => {
+        table.string('movieId', 36).notNullable();
+        table.string('actorId', 36).notNullable();
+      });
+    });
+
+    after(() => dropTables(TABLES));
+
+    beforeEach(async () => {
+      for (const table of TABLES) {
+        await knex(table).delete();
+      }
+
+      // Rows that MySQL finds with `id = 0`.
+      await knex('dbUuidStudios').insert({ id: 'another', name: 'another' });
+      await knex('dbUuidMovies').insert({ id: 'another', name: 'another' });
+    });
+
+    const idOf = async (Class, name) => (await knex(Class.tableName).where({ name }).first()).id;
+
+    it('insert() should return them', async () => {
+      const one = await Studio.query(knex).insert({ name: 'a' });
+      const more = await Studio.query(knex).insert([{ name: 'b' }, { name: 'c' }]);
+
+      expect(isUuid(one.id)).to.equal(true);
+      expect(new Set([one, ...more].map((it) => it.id)).size).to.equal(3);
+
+      for (const { id, name } of [one, ...more]) {
+        expect(id).to.equal(await idOf(Studio, name));
+      }
+    });
+
+    it('insertAndFetch() should fetch the new rows', async () => {
+      const one = await Movie.query(knex).insertAndFetch({ name: 'a' });
+      const more = await Movie.query(knex).insertAndFetch([{ name: 'b' }, { name: 'c' }]);
+
+      expect([one, ...more].map((it) => ({ ...it, id: isUuid(it.id) }))).to.eql(
+        ['a', 'b', 'c'].map((name) => ({ id: true, name, studioId: null })),
+      );
+    });
+
+    it('a given id and the one of a hook should win', async () => {
+      class HookStudio extends Studio {
+        $beforeInsert() {
+          this.id ??= `hook-${this.name}`;
+        }
+      }
+
+      const studios = await HookStudio.query(knex).insert([
+        { id: 'given', name: 'a' },
+        { name: 'b' },
+      ]);
+
+      expect(studios.map((it) => it.id)).to.eql(['given', 'hook-b']);
+      expect(await idOf(Studio, 'a')).to.equal('given');
+      expect(await idOf(Studio, 'b')).to.equal('hook-b');
+    });
+
+    for (const method of ['insertGraph', 'upsertGraph', 'insertGraphAndFetch']) {
+      it(`${method}() should relate the rows by them`, async () => {
+        const [a, b] = await Studio.query(knex)[method]([
+          { name: 'a', movies: [{ name: 'a1', actors: [{ name: 'x' }, { name: 'y' }] }] },
+          { name: 'b', movies: [{ name: 'b1' }, { name: 'b2' }] },
+        ]);
+
+        expect(a.id).to.equal(await idOf(Studio, 'a'));
+        expect(b.id).to.equal(await idOf(Studio, 'b'));
+
+        const studios = await Studio.query(knex)
+          .whereIn('name', ['a', 'b'])
+          .orderBy('name')
+          .withGraphFetched('movies(byName).actors(byName)')
+          .modifiers({ byName: (query) => query.orderBy('name') });
+
+        expect(
+          studios.map(({ movies }) =>
+            movies.map(({ name, actors }) => [name, actors.map((it) => it.name)]),
+          ),
+        ).to.eql([
+          [['a1', ['x', 'y']]],
+          [
+            ['b1', []],
+            ['b2', []],
+          ],
+        ]);
+      });
+    }
+
+    it('insertGraph() should relate a new row to a new belongs-to-one row', async () => {
+      const movie = await Movie.query(knex).insertGraph({ name: 'a', studio: { name: 's' } });
+
+      expect(movie.studioId).to.equal(await idOf(Studio, 's'));
+      expect((await Movie.query(knex).findById(movie.id)).studioId).to.equal(movie.studioId);
+    });
+
+    it('insert() through a relation should relate the new row', async () => {
+      const movie = await Movie.query(knex).insert({ name: 'a' });
+      const studio = await movie.$relatedQuery('studio', knex).insert({ name: 's' });
+      const actor = await movie.$relatedQuery('actors', knex).insert({ name: 'x' });
+
+      expect((await Movie.query(knex).findById(movie.id)).studioId).to.equal(studio.id);
+      expect(await knex('dbUuidCasts')).to.eql([{ movieId: movie.id, actorId: actor.id }]);
+    });
+
+    it('merge() should leave the id of the existing row', async () => {
+      await Studio.query(knex).insert({ name: 'another' }).onConflict('name').merge();
+      expect(await idOf(Studio, 'another')).to.equal('another');
+    });
+
+    it('should work in a transaction and with a schema', async () => {
+      const { database } = knex.client.config.connection;
+      const query = (trx) =>
+        session.isMySql() ? Studio.query(trx).withSchema(database) : Studio.query(trx);
+      const studio = await knex.transaction((trx) => query(trx).insert({ name: 'a' }));
+
+      expect(studio.id).to.equal(await idOf(Studio, 'a'));
+    });
+
+    if (session.isMySql()) {
+      describe('on MySQL', () => {
+        const created = [];
+
+        afterEach(() => dropTables(created.splice(0)));
+
+        // Tables of their own for each test, as objection reads the id column of a
+        // table once.
+        async function createScreens(name, addId) {
+          const screens = `dbUuid${name}Screens`;
+          const posters = `dbUuid${name}Posters`;
+
+          class Poster extends Model {
+            static tableName = posters;
+          }
+
+          class Screen extends Model {
+            static tableName = screens;
+            static relationMappings = () => ({
+              posters: {
+                relation: Model.HasManyRelation,
+                modelClass: Poster,
+                join: { from: `${screens}.id`, to: `${posters}.screenId` },
+              },
+              parent: {
+                relation: Model.BelongsToOneRelation,
+                modelClass: Screen,
+                join: { from: `${screens}.parentId`, to: `${screens}.id` },
+              },
+            });
+          }
+
+          created.push(posters, screens);
+          await dropTables(created);
+          await knex.schema.createTable(screens, (table) => {
+            addId(table);
+            table.integer('seats');
+          });
+          await knex.schema.createTable(posters, (table) => {
+            table.increments('id');
+            table.string('screenId', 36);
+          });
+
+          return Screen;
+        }
+
+        it('should not take the number of another column as the id', async () => {
+          const Screen = await createScreens('Position', (table) => {
+            table.string('id', 36).primary().defaultTo(knex.raw('(uuid())'));
+            table.specificType('position', 'int not null auto_increment unique');
+          });
+
+          const screens = [
+            await Screen.query(knex).insert({ seats: 1 }),
+            ...(await Screen.query(knex).insert([{ seats: 2 }, { seats: 3 }])),
+          ];
+
+          for (const { id, seats } of screens) {
+            expect(id).to.equal((await knex(Screen.tableName).where({ seats }).first()).id);
+          }
+        });
+
+        it('should read the column of a table once', async () => {
+          const Screen = await createScreens('Number', (table) => table.increments('id'));
+          const queries = [];
+          const onQuery = ({ sql }) => queries.push(sql);
+          const ownKnex = require('knex')({ ...session.opt.knexConfig, pool: { min: 0, max: 1 } });
+          ownKnex.on('query', onQuery);
+
+          try {
+            const first = await Screen.query(ownKnex).insert({ seats: 1 });
+            const second = await Screen.query(ownKnex).insert({ seats: 2 });
+            expect([first.id, second.id]).to.eql([1, 2]);
+          } finally {
+            await ownKnex.destroy();
+          }
+
+          expect(queries.map((sql) => sql.split(' ', 2).join(' '))).to.eql([
+            'show columns',
+            'insert into',
+            'insert into',
+          ]);
+        });
+
+        it('should give a composite id its UUID', async () => {
+          const Screen = await createScreens('Room', (table) => {
+            table.integer('room').notNullable();
+            table.string('id', 36).notNullable().defaultTo(knex.raw('(uuid())'));
+            table.primary(['room', 'id']);
+          });
+
+          class RoomScreen extends Screen {
+            static idColumn = ['room', 'id'];
+          }
+
+          const screen = await RoomScreen.query(knex).insertAndFetch({ room: 5, seats: 1 });
+          expect({ ...screen, id: isUuid(screen.id) }).to.eql({
+            room: 5,
+            id: true,
+            seats: 1,
+          });
+        });
+
+        it('should not relate a row to an id that the database does not return', async () => {
+          const Screen = await createScreens('Trigger', (table) => {
+            table.string('id', 36).primary().defaultTo('none');
+            table.string('parentId', 36);
+          });
+          const Poster = Screen.getRelation('posters').relatedModelClass;
+          await knex.raw(
+            "create trigger ?? before insert on ?? for each row set new.id = concat('screen-', new.seats)",
+            ['dbUuidScreenId', Screen.tableName],
+          );
+
+          const screen = await Screen.query(knex).insert({ seats: 1 });
+
+          if (screen.id !== undefined) {
+            // MariaDB with the mariadb driver returns it.
+            expect(screen.id).to.equal('screen-1');
+            await Screen.query(knex).insertGraph({ seats: 2, posters: [{}] });
+            expect((await Poster.query(knex)).map((it) => it.screenId)).to.eql(['screen-2']);
+            return;
+          }
+
+          const parent = await Screen.query(knex).findById('screen-1');
+
+          for (const query of [
+            Screen.query(knex).insertGraph({ seats: 2, posters: [{}] }),
+            parent.$relatedQuery('parent', knex).insert({ seats: 3 }),
+          ]) {
+            expect((await errorOf(query)).message).to.contain(
+              "can't relate the new row: the database didn't return its Screen.id",
+            );
+          }
+
+          expect(await Poster.query(knex)).to.eql([]);
+          expect((await Screen.query(knex).findById('screen-1')).parentId).to.equal(null);
+        });
+
+        const isMariaDb = async () =>
+          /mariadb/i.test((await knex.raw('select version() as v'))[0][0].v);
+
+        it('should give a BINARY(16) id its UUID', async function () {
+          if (await isMariaDb()) {
+            // It has no `uuid_to_bin()`.
+            this.skip();
+          }
+
+          const Screen = await createScreens('Binary', (table) => {
+            table.specificType('id', 'binary(16) primary key default (uuid_to_bin(uuid(), 1))');
+            table.specificType('parentId', 'binary(16)');
+          });
+
+          const screen = await Screen.query(knex).insertGraph({ seats: 1, parent: { seats: 2 } });
+          const rows = await knex(Screen.tableName).orderBy('seats');
+
+          expect(Buffer.isBuffer(screen.id)).to.equal(true);
+          expect(screen.id.equals(rows[0].id)).to.equal(true);
+          expect(rows[0].parentId.equals(rows[1].id)).to.equal(true);
+        });
+      });
+    }
+  });
+};
