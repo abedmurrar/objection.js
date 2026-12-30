@@ -18,6 +18,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Docs
 
 - New: [UUIDs as ids](/recipes/custom-id-column.md#uuids-as-ids), made by the app, and stored as `BINARY(16)` on MySQL and MariaDB
+- MySQL and MariaDB: which settings to use for keys with dates in time zones whose [days can start at 01:00](/recipes/database-settings.md#mysql-and-mariadb)
 
 ### Internal
 
