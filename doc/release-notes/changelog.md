@@ -4,6 +4,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- **[upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) with a graph that went to a client as JSON** and came back doesn't write its unchanged dates. It took a text like `2026-01-02T00:00:00.000Z` for a new value of a `Date`: MySQL and MariaDB rejected it, and PostgreSQL wrote it, which lost the microseconds of a timestamp, and moved a `date` column to the day before when the time zone of the app is ahead of UTC
+- MySQL and MariaDB: [insertAndFetch()](/api/query-builder/mutate-methods.md#insertandfetch) returns the values that the database gave the row, like the default of a column, also when the row has its id in another way than the model, like the date of `{ userId: 1, day: '2026-01-02' }`
+- `patchMany()` and `updateMany()` reject a list that has one id in two spellings, like `us` and `US` on MySQL, a UUID in upper and lower case on PostgreSQL, or a date and its text. They used the values of the first row for both and dropped those of the second, without a word
+
 ## 5.22.1 (2026-12-30)
 
 ### Fixes
