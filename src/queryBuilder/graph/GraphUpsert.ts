@@ -10,6 +10,7 @@ import { GraphKeyPatch } from './patch/GraphKeyPatch';
 import { describeId } from './describeId';
 import { relatedKeyOf } from './relatedKey';
 import { areDifferentKeys } from '../../relations/equalTexts';
+import { unrelateKeyIndexes } from '../../relations/unrelateKeys';
 import { GraphRelate } from './patch/GraphRelate';
 import { GraphRecursiveUpsert } from './recursiveUpsert/GraphRecursiveUpsert';
 import { GraphOptions } from './GraphOptions';
@@ -70,6 +71,7 @@ class GraphUpsert {
     pruneGraphs(graphData);
     graphData.planActions();
     checkForKeyConflicts(graphData, builder);
+    checkForUnrelates(graphData);
     checkStrictGraph(graphData);
     shareRowKeys(graphData);
 
@@ -649,6 +651,22 @@ function checkForKeyConflicts(graphData: GraphData, builder: QueryBuilder): void
         type: ValidationErrorType.InvalidGraph,
         message: `model (id=${describeId(rowOf(node).$id())}) can't be related to model (id=${describeId(rowOf(parentNode).$id())}) by the relation "${relation.name}": ${conflict}`,
       });
+    }
+  }
+}
+
+// `unrelate()` throws when all of the key is part of the id of the row that has it,
+// as there is nothing to set to null. So does a graph, before its first write.
+function checkForUnrelates(graphData: GraphData): void {
+  for (const { action, parentEdge } of graphData.currentGraph.nodes) {
+    if (action === 'unrelate') {
+      const { relation } = parentEdge!;
+
+      if (relation.isObjectionBelongsToOneRelation) {
+        unrelateKeyIndexes(relation, relation.ownerProp, relation.ownerModelClass);
+      } else if (relation.isObjectionHasManyRelation) {
+        unrelateKeyIndexes(relation, relation.relatedProp, relation.relatedModelClass);
+      }
     }
   }
 }
