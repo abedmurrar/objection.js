@@ -2851,8 +2851,9 @@ module.exports = (session) => {
                 })
                 .then(() => {
                   // There should only be the selects, one update and a m2m insert.
-                  // 5 selects, 1 update, 2 inserts (row and pivot row).
-                  expect(sql.length).to.equal(8);
+                  // 5 selects, 1 update, 2 inserts (row and pivot row). On MySQL, the
+                  // first insert without an id reads the id column of the table.
+                  expect(sql.filter((it) => !it.startsWith('show columns')).length).to.equal(8);
 
                   return Model1.query(trx)
                     .findById(2)
