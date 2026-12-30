@@ -1,3 +1,4 @@
+import { types } from 'node:util';
 import { isObject } from '../utils/objectUtils';
 
 // The parts of a RelationProperty that are used here.
@@ -50,7 +51,7 @@ function normalizeIds(
         for (let i = 0, l = ids.length; i < l; ++i) {
           ret[i] = convertIdArrayToObject(ids[i], prop);
         }
-      } else if (isObject(ids[0])) {
+      } else if (isKeyObject(ids[0])) {
         ret = new Array(ids.length);
 
         // 4.
@@ -61,7 +62,7 @@ function normalizeIds(
         // 1.
         ret = [convertIdArrayToObject(ids, prop)];
       }
-    } else if (isObject(ids)) {
+    } else if (isKeyObject(ids)) {
       // 2.
       ret = [ids];
     } else {
@@ -76,7 +77,7 @@ function normalizeIds(
     // 4. [{id: 1}, {id: 'foo'}, {id: 4}]
     //
     if (Array.isArray(ids)) {
-      if (isObject(ids[0])) {
+      if (isKeyObject(ids[0])) {
         ret = new Array(ids.length);
 
         // 4.
@@ -92,7 +93,7 @@ function normalizeIds(
           prop.setProp(ret[i], 0, ids[i]);
         }
       }
-    } else if (isObject(ids)) {
+    } else if (isKeyObject(ids)) {
       // 2.
       ret = [ids];
     } else {
@@ -110,6 +111,12 @@ function normalizeIds(
   } else {
     return ret;
   }
+}
+
+// Whether `value` has the values of an id in its properties, like `{ id: 1 }`. The
+// value of an id can be an object too: a `Buffer` of a binary column, or a `Date`.
+function isKeyObject(value: unknown): value is object {
+  return isObject(value) && !(value instanceof Uint8Array) && !types.isDate(value);
 }
 
 function convertIdArrayToObject(ids: unknown, prop: IdProperty): object {
@@ -131,7 +138,7 @@ function convertIdArrayToObject(ids: unknown, prop: IdProperty): object {
 }
 
 function ensureObject(ids: unknown): object {
-  if (isObject(ids)) {
+  if (isKeyObject(ids)) {
     return ids;
   } else {
     throw new Error(`invalid composite key ${JSON.stringify(ids)}`);
@@ -164,4 +171,4 @@ function normalizedToArray(ret: object[], prop: IdProperty): unknown[][] {
   return arr;
 }
 
-export { normalizeIds };
+export { isKeyObject, normalizeIds };

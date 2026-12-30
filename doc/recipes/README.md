@@ -65,6 +65,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | I want to | Recipe |
 | --- | --- |
 | use another id column than `id` | [Custom id column](/recipes/custom-id-column.md) |
+| use UUIDs as ids, also as `BINARY(16)` on MySQL | [UUIDs as ids](/recipes/custom-id-column.md#uuids-as-ids) |
 | use an id of several columns | [Composite keys](/recipes/composite-keys.md) |
 | set `createdAt` and `updatedAt` | [Timestamps](/recipes/timestamps.md#timestamps) |
 | give a property a default | [Default values](/recipes/timestamps.md#a-fixed-default) |

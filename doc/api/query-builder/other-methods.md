@@ -94,6 +94,8 @@ This method takes one argument (the owner(s) of the relation) and it can have an
 - A model instance.
 - An array of model instances.
 
+The identifiers are the ids of the owners, also when the relation starts from another column: `Movie.relatedQuery('studio').for(1)` finds the studio of movie 1 by its `studioId`. An identifier can be an object with the id in it, `{ id: 1 }`, and its other properties are ignored. A relation can start from the id and more columns, like `['id', 'tenantId']`. An array is the values of all these columns then, `for([1, 7])`, not two ids.
+
 The query is rejected (and `toKnexQuery()` throws) without running any hooks or SQL if:
 
 - `for()` is used on a query that wasn't created using `relatedQuery`. Before this was checked, `Person.query().for(1).delete()` deleted every row.
