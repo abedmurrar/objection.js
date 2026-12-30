@@ -205,6 +205,8 @@ See the [section about graph inserts](/guide/query-examples.html#graph-inserts).
 
 Exactly like [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) but also fetches the graph from the db after insert. Note that on postgres, you can simply chain [returning('\*')](/api/query-builder/find-methods.html#returning) to the normal `insertGraph` query to get the same result without additional queries.
 
+For an array, the models come back in the order of the array.
+
 ## patch()
 
 ```js
@@ -659,6 +661,8 @@ It's also really easy to create a server that doesn't work well with multiple us
 ## upsertGraphAndFetch()
 
 Exactly like [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) but also fetches the graph from the db after the upsert operation.
+
+For an array, the models come back in the order of the array.
 
 ## delete()
 
