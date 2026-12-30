@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.22.1 (2026-12-30)
+
 ### Fixes
 
 - **[upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) finds a row whose id is written in another way than the stored one**, like a UUID in upper case, as iOS writes them, when the database takes the ids as equal. That's a `uuid` column on PostgreSQL, and text by the default collations of MySQL and MariaDB. With `relate: true` the row was deleted, without an error, and with `insertMissing: true` it was deleted and inserted again, without the columns that the graph leaves out. A `#unrelate` marker deleted it too. The models get their ids as they are stored
