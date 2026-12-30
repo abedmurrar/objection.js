@@ -266,11 +266,12 @@ module.exports = (session) => {
 
         // MySQL shows the `AUTO_INCREMENT` id of a table as an ordinary column of the view.
         describe('through a view', () => {
-          const view = 'dbUuidScreensView';
+          let view;
 
           afterEach(() => knex.raw('drop view if exists ??', [view]));
 
           async function createView(Screen) {
+            view = `${Screen.tableName}View`;
             await knex.raw('drop view if exists ??', [view]);
             await knex.raw('create view ?? as select * from ??', [view, Screen.tableName]);
             const { posters } = Screen.relationMappings();
