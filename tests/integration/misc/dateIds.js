@@ -202,30 +202,42 @@ module.exports = (session) => {
         const allDates = await Promise.all(dates.map(asDate));
         let place = 0;
 
-        const formOf = (day, isStored) => {
+        const formOf = (day, { isStored, isInPlace }) => {
           const form = forms[place++ % forms.length];
 
-          // MySQL and MariaDB reject the JSON of a `Date` in a query, so only the
-          // rows that the graph already has can be found by it.
-          if (form === 'text' || day === NEW_DAY || (form === 'json' && !isStored)) {
+          // A new row has one form: the database rejects a graph that inserts it
+          // in two, with a unique violation. MySQL and MariaDB reject the JSON of
+          // a `Date` in a query, so it can only find a row at its place.
+          if (form === 'text' || !isStored || (form === 'json' && !isInPlace)) {
             return dates[day];
           }
 
           return form === 'Date' ? allDates[day] : allDates[day].toJSON();
         };
 
-        const dayWithForms = ({ day, entries, ...rest }, isStored) => ({
-          ...rest,
-          userId: 1,
-          day: formOf(day, isStored),
-          ...(entries && {
-            entries: entries.map((entry) => ({
-              ...entry,
-              userId: 1,
-              day: formOf(day, isStored && state.entries && entry.no === 1),
-            })),
-          }),
-        });
+        const dayWithForms = ({ day, entries, ...rest }, isInPlace) => {
+          const isStored = state.days.includes(day);
+
+          return {
+            ...rest,
+            userId: 1,
+            day: formOf(day, { isStored, isInPlace }),
+            ...(entries && {
+              entries: entries.map((entry) => {
+                const isEntryStored = isStored && state.entries && entry.no === 1;
+
+                return {
+                  ...entry,
+                  userId: 1,
+                  day: formOf(day, {
+                    isStored: isEntryStored,
+                    isInPlace: isInPlace && isEntryStored,
+                  }),
+                };
+              }),
+            }),
+          };
+        };
 
         return {
           id: 1,
