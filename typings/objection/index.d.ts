@@ -3283,10 +3283,21 @@ declare namespace Objection {
     ): Promise<R | FR>;
   }
 
+  // `out` lets TypeScript compare two query builder types by their type arguments: the
+  // builder of a `Dog` query is one of an `Animal` query when `Dog` is an `Animal`.
+  // Without it, TypeScript compares the 300 members one by one, for each pair of types,
+  // which took a third of the time to check an app with 200 models.
+  //
+  // It can't confirm `M` and `R` itself. `M` is also in the arguments of methods, like
+  // the object of `where()`. TypeScript allows that for `Dog[]` and `Animal[]` too, whose
+  // `push()` has the same problem. `R` is in conditional types, which it only compares
+  // when they are identical.
   export class QueryBuilder<
-    M extends Model,
-    R = M[],
-    S extends QueryBuilderState = DefaultQueryBuilderState<M, R>,
+    // @ts-ignore
+    out M extends Model,
+    // @ts-ignore
+    out R = M[],
+    out S extends QueryBuilderState = DefaultQueryBuilderState<M, R>,
   > implements CatchablePromiseLike<R>
   {
     static forClass: ForClassMethod;
