@@ -151,10 +151,14 @@ class UpdateManyOperation extends UpdateOperation {
   // The ids with a date as a text, when others have a `Date`.
   idsWithDateTexts(builder: QueryBuilder): unknown[][] {
     const idProps = builder.modelClass().getIdPropertyArray();
-    const ids = this.models.map((model) => idProps.map((prop) => model[prop]));
+    const hasDate = this.models.some((model) =>
+      idProps.some((prop) => model[prop] instanceof Date),
+    );
 
-    return ids.some((id) => id.some((value) => value instanceof Date))
-      ? ids.filter((id) => id.some(isDateText))
+    return hasDate
+      ? this.models
+          .map((model) => idProps.map((prop) => model[prop]))
+          .filter((id) => id.some(isDateText))
       : [];
   }
 
