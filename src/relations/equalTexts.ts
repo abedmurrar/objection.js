@@ -1,5 +1,6 @@
-import { PROP_KEY_PREFIX } from '../model/modelValues';
-import { asArray } from '../utils/objectUtils';
+import type { Knex } from 'knex';
+import { PROP_KEY_PREFIX, valuesKey } from '../model/modelValues';
+import { asArray, chunk } from '../utils/objectUtils';
 import type { RelationQueryBuilder } from './Relation';
 
 // A database can take two texts as equal that aren't the same: the default
@@ -26,6 +27,8 @@ const SpacesAtEnd = / +(?=,|$)/g;
 // Letters that some collations take as others, and that `normalize()` keeps.
 const Letters: Record<string, string> = { Æ: 'AE', Œ: 'OE', Ø: 'O', Đ: 'D', Ł: 'L' };
 const QUESTIONS_PER_QUERY = 200;
+const DateText = /^\d{4}-\d\d?-\d\d?/;
+const TimeZoneAtEnd = /\d\d:\d\d.*(?:Z|[+-]\d\d(?::?\d\d)?)$/i;
 
 // The pairs of different text keys in `keys` that the database may take as equal.
 function similarTexts(keys: (Key | null)[]): [string, string][] {
@@ -147,6 +150,56 @@ async function readEqualTexts(
   return keyOf;
 }
 
+// The keys that the columns have where the database finds `ids` in them, as the
+// driver returns them: that of a `Date` for `'2026-01-02'`. An id without a row
+// has none.
+async function readStoredKeys(
+  builder: RelationQueryBuilder,
+  { table, columns }: KeyColumns,
+  ids: unknown[][],
+): Promise<Map<unknown[], Key>> {
+  const keys = new Map<unknown[], Key>();
+  const knex = builder.knex();
+  const { schema } = builder.internalOptions();
+
+  for (const batch of chunk(ids, QUESTIONS_PER_QUERY)) {
+    const selects = batch.flatMap((id, i) =>
+      columns.map((column, j) => {
+        const query = knex.queryBuilder().select(column).from(table).limit(1);
+
+        columns.forEach((idColumn, k) => query.where(idColumn, id[k] as Knex.Value));
+
+        if (schema) {
+          query.withSchema(schema);
+        }
+
+        return query.as(`id${i}x${j}`);
+      }),
+    );
+    const [row] = asArray(await knex.queryBuilder().select(selects)) as Record<string, unknown>[];
+
+    chunk(Object.values(row), columns.length).forEach((id, i) => {
+      if (!id.includes(null)) {
+        keys.set(batch[i], valuesKey(id));
+      }
+    });
+  }
+
+  return keys;
+}
+
+function isDateText(value: unknown): value is string {
+  return typeof value === 'string' && DateText.test(value) && !Number.isNaN(Date.parse(value));
+}
+
+// Whether `value` is a text of a date with a time zone, like the JSON of a `Date`.
+// It's the same moment everywhere, and a database can take it as another one:
+// PostgreSQL ignores the time zone for a `date` column, and the text of midnight
+// at +02:00 is on the day before.
+function isMoment(value: unknown): value is string {
+  return isDateText(value) && TimeZoneAtEnd.test(value);
+}
+
 // The values of a composite key, as texts. `compositePropToStr()` wrote them.
 function valuesOf(key: string): string[] {
   const values = [''];
@@ -162,5 +215,5 @@ function valuesOf(key: string): string[] {
   return values;
 }
 
-export { readEqualTexts, similarTexts, simplify };
+export { isDateText, isMoment, readEqualTexts, readStoredKeys, similarTexts, simplify };
 export type { Key, KeyColumns };
