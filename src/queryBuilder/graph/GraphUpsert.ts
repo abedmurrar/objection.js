@@ -8,7 +8,7 @@ import { GraphPatch } from './patch/GraphPatch';
 import { GraphDelete } from './delete/GraphDelete';
 import { GraphKeyPatch } from './patch/GraphKeyPatch';
 import { relatedKeyOf } from './relatedKey';
-import { isDateText, simplify } from '../../relations/equalTexts';
+import { areDifferentKeys } from '../../relations/equalTexts';
 import { GraphRelate } from './patch/GraphRelate';
 import { GraphRecursiveUpsert } from './recursiveUpsert/GraphRecursiveUpsert';
 import { GraphOptions } from './GraphOptions';
@@ -68,7 +68,7 @@ class GraphUpsert {
     checkForErrors(graphData, builder);
     pruneGraphs(graphData);
     graphData.planActions();
-    checkForChangedIdErrors(graphData, builder);
+    checkForKeyConflicts(graphData, builder);
     checkStrictGraph(graphData);
     shareRowKeys(graphData);
 
@@ -628,14 +628,9 @@ function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): vo
 // for a column of the row's own id, like the `tenantId` that both start with.
 // Without this error, the rest of the key was written alone, which related the row
 // to a row of its own tenant, or the row that has the other id was looked for.
-function checkForChangedIdErrors(graphData: GraphData, builder: QueryBuilder): void {
-  const { graph, graphOptions } = graphData;
-
-  if (graphOptions.isInsertOnly()) {
-    return;
-  }
-
-  for (const node of graph.nodes) {
+// The same goes for a join row whose two keys share such a column.
+function checkForKeyConflicts(graphData: GraphData, builder: QueryBuilder): void {
+  for (const node of graphData.graph.nodes) {
     const { parentEdge, parentNode } = node;
 
     if (parentEdge === null || parentNode === null || node.action === 'ignore') {
@@ -650,6 +645,20 @@ function checkForChangedIdErrors(graphData: GraphData, builder: QueryBuilder): v
       keyNode = parentNode;
     } else if (relation.isObjectionHasManyRelation && node.action === 'relate') {
       keyNode = node;
+    } else if (relation.isObjectionManyToManyRelation && node.action !== 'patch') {
+      const conflict = relation.sharedKeyConflict(
+        relation.ownerProp.getProps(parentNode.obj),
+        node.obj,
+      );
+
+      if (conflict !== null) {
+        throw builder.modelClass().createValidationError({
+          type: ValidationErrorType.InvalidGraph,
+          message: `model (id=${describeId(node.obj.$id())}) can't be related to model (id=${describeId(parentNode.obj.$id())}) by the relation "${relation.name}": ${conflict}`,
+        });
+      }
+
+      continue;
     } else {
       continue;
     }
@@ -672,24 +681,6 @@ function checkForChangedIdErrors(graphData: GraphData, builder: QueryBuilder): v
       }
     }
   }
-}
-
-// Whether two values of a key are different for every database. Texts that differ
-// in case, accents or the dashes of a UUID can be equal, and so can two forms of a
-// number or of a date.
-function areDifferentKeys(a: unknown, b: unknown): boolean {
-  if (a === null || a === undefined || b === null || b === undefined || a == b) {
-    return false;
-  }
-
-  if (isObject(a) || isObject(b) || isDateText(a) || isDateText(b)) {
-    return false;
-  }
-
-  return (
-    Number(a) !== Number(b) &&
-    simplify(String(a)).replace(/[-{}]/g, '') !== simplify(String(b)).replace(/[-{}]/g, '')
-  );
 }
 
 function checkForUnallowedRelationErrors(graphData: GraphData, builder: QueryBuilder): void {

@@ -41,6 +41,24 @@ import type { JoinOperation } from '../../queryBuilder/operations/JoinOperation'
 import type { LimitPerParentOperation } from '../../queryBuilder/operations/LimitPerParentOperation';
 import type { QueryBuilderOperation } from '../../queryBuilder/operations/QueryBuilderOperation';
 
+// See `Relation.joinTableSharedKeys`.
+function sharedKeysOf(
+  ownerProp: RelationProperty,
+  relatedProp: RelationProperty,
+): [number, number][] {
+  const shared: [number, number][] = [];
+
+  ownerProp.forEach((i) => {
+    relatedProp.forEach((j) => {
+      if (ownerProp.propDescription(i) === relatedProp.propDescription(j)) {
+        shared.push([i, j]);
+      }
+    });
+  });
+
+  return shared;
+}
+
 interface MappingContext {
   // The user's relation mapping, which is validated here.
   mapping: any;
@@ -102,6 +120,7 @@ class ManyToManyRelation extends Relation {
     this.joinTableOwnerProp = ctx.joinTableOwnerProp!;
     this.joinTableRelatedProp = ctx.joinTableRelatedProp!;
     this.joinTableBeforeInsert = ctx.joinTableBeforeInsert!;
+    this.joinTableSharedKeys = sharedKeysOf(this.joinTableOwnerProp, this.joinTableRelatedProp);
 
     return retVal;
   }
@@ -278,6 +297,8 @@ class ManyToManyRelation extends Relation {
   createJoinModel(ownerId: unknown[], rel: Record<string, any>): Record<string, unknown> {
     const joinModel: Record<string, unknown> = {};
 
+    this.assertNoSharedKeyConflict(ownerId, rel);
+
     for (let j = 0, lp = this.joinTableOwnerProp.size; j < lp; ++j) {
       this.joinTableOwnerProp.setProp(joinModel, j, ownerId[j]);
     }
@@ -303,6 +324,14 @@ class ManyToManyRelation extends Relation {
     }
 
     return joinModel;
+  }
+
+  assertNoSharedKeyConflict(ownerValues: unknown[], rel: Record<string, any>): void {
+    const conflict = this.sharedKeyConflict(ownerValues, rel);
+
+    if (conflict !== null) {
+      throw this.createError(`can't relate the rows: ${conflict}`);
+    }
   }
 
   omitExtraProps(models: RelationModel[]): void {
