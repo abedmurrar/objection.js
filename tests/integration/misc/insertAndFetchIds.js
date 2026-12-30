@@ -63,6 +63,19 @@ module.exports = (session) => {
       });
     }
 
+    it('should fetch the row as a model with another id column', async () => {
+      class Note extends Model {
+        static tableName = Day.tableName;
+        static idColumn = 'note';
+      }
+
+      const day = await Day.query(knex)
+        .insertAndFetch({ userId: 3, day: '2026-01-02' })
+        .castTo(Note);
+
+      expect(day.note).to.equal('default');
+    });
+
     it('should fetch several rows', async () => {
       const days = await Day.query(knex).insertAndFetch([
         { userId: 2, day: '2026-02-01' },

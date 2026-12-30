@@ -68,30 +68,29 @@ class InsertAndFetchOperation extends DelegateOperation {
       .findByIds(ids)
       .castTo(builder.resultModelClass());
 
-    const modelsByKey = new Map(fetchedModels.map((model) => [idKeyOf(model.$id()), model]));
+    // `castTo()` can give the fetched models another `idColumn`.
+    const idProps = modelClass.getIdPropertyArray();
+    const idOf = (model: Model) => idProps.map((prop) => model[prop]);
+    const modelsByKey = new Map(fetchedModels.map((model) => [valuesKey(idOf(model)), model]));
 
     // The row can have its id in another way than the model: a UUID in lower case,
     // or a `Date` for `'2026-01-02'`.
-    const insertedIds = ids.map((id) => asArray(id));
+    const insertedIds = insertedModelArray.map(idOf);
     const storedKeys = await readStoredKeys(
       builder,
       { table: builder.tableNameFor(modelClass), columns: modelClass.getIdColumnArray() },
-      insertedIds.filter((id) => !modelsByKey.has(idKeyOf(id))),
+      insertedIds.filter((id) => !modelsByKey.has(valuesKey(id))),
     );
 
     // Instead of returning the freshly fetched models, update the input
     // models with the fresh values.
     insertedModelArray.forEach((insertedModel, i) => {
-      const key = storedKeys.get(insertedIds[i]) ?? idKeyOf(insertedIds[i]);
+      const key = storedKeys.get(insertedIds[i]) ?? valuesKey(insertedIds[i]);
       insertedModel.$set(modelsByKey.get(key));
     });
 
     return insertedModels;
   }
-}
-
-function idKeyOf(id: unknown): string | number {
-  return valuesKey(asArray(id));
 }
 
 export { InsertAndFetchOperation };
