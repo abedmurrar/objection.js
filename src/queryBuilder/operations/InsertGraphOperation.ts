@@ -5,8 +5,11 @@ import { renewModels } from './writeInput';
 import type { KnexBuilder, Model, OperationOptions, QueryBuilder, Relation } from './types';
 
 // The insert operation this delegates to. `RelationInsertOperation`s have a
-// `relation`.
-type InsertDelegate = InsertOperation & { relation?: Relation };
+// `relation`, and `HasManyInsertOperation`s `readOwnerKey()`.
+type InsertDelegate = InsertOperation & {
+  relation?: Relation;
+  readOwnerKey?(builder: QueryBuilder): Promise<void> | undefined;
+};
 
 class InsertGraphOperation extends DelegateOperation {
   declare delegate: InsertDelegate;
@@ -70,7 +73,8 @@ class InsertGraphOperation extends DelegateOperation {
       this.createUpsert(builder);
     }
 
-    return result;
+    const reading = this.delegate.readOwnerKey?.(builder);
+    return reading ? reading.then(() => result) : result;
   }
 
   onBefore2(builder: QueryBuilder, result: unknown): unknown {

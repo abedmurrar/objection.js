@@ -15,6 +15,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - **[setNull](/recipes/composite-keys.md#a-tenant-in-the-foreign-keys) in the `join` of a relation names the columns of a composite foreign key that removing the relation clears**, like `setNull: 'movies.studioId'` for the key `['movies.studioId', 'movies.tenantId']`. `unrelate()` and `upsertGraph()` cleared both, so the movie lost its tenant too, or failed when `tenantId` is `NOT NULL`. Without `setNull`, they still do
 
+### Fixes
+
+- `insertAndFetch()` and `insertGraphAndFetch()` of a new has-many row, whose owner is found by a query and whose id has the foreign key, like `Studio.relatedQuery('movies').for(query)` with `idColumn = ['tenantId', 'id']`, on MySQL, MariaDB and SQLite. The first one returned the row as it was given, without the tenant or the defaults of the database, and the second one threw after it had inserted the row. The models of `insert()` and `insertGraph()` have their whole id now too, as on PostgreSQL. A small query reads the key of the owner before the insert, only for such ids
+
 ## 5.22.2 (2026-12-30)
 
 ### Fixes

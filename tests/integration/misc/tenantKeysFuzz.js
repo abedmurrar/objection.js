@@ -45,6 +45,8 @@ const RELATIONS = [
   { owners: 'People', relation: 'actedIn', related: 'Movies', kind: 'manyToMany' },
 ];
 
+const INSERTS = ['insert', 'insertAndFetch', 'insertGraph', 'insertGraphAndFetch'];
+
 const listOf = (arb, maxLength = 2) =>
   fc.uniqueArray(arb, { minLength: 1, maxLength, selector: (it) => it.id });
 
@@ -53,7 +55,7 @@ const relationWriteArb = fc.record({
   relation: fc.constantFrom(...RELATIONS),
   ownerId: id,
   ownerForm: fc.constantFrom('ids', 'query', 'alias', 'model'),
-  verb: fc.constantFrom('relate', 'insert', 'unrelate', 'patch', 'delete'),
+  verb: fc.constantFrom('relate', ...INSERTS, 'unrelate', 'patch', 'delete'),
   rows: listOf(fc.record({ id: fc.integer({ min: 1, max: 6 }), name, other })),
 });
 
@@ -223,20 +225,17 @@ module.exports = (session) => {
 
   const sortRows = (rows) => [...rows].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
 
-  // A result without its tenants. Each model of it must have the tenant, or can lack
-  // it with `canLackTenant`.
-  function withoutTenant(value, canLackTenant = false) {
+  // A result without its tenants. Each model of it must have the tenant.
+  function withoutTenant(value) {
     if (Array.isArray(value)) {
-      return sortRows(value.map((it) => withoutTenant(it, canLackTenant)));
+      return sortRows(value.map(withoutTenant));
     }
     if (!isObject(value)) {
       return value;
     }
     const { tenantId, ...rest } = value;
-    if (!canLackTenant || tenantId !== undefined) {
-      expect(tenantId).to.equal(TENANT);
-    }
-    return mapValues(rest, (it) => withoutTenant(it, canLackTenant));
+    expect(tenantId).to.equal(TENANT);
+    return mapValues(rest, withoutTenant);
   }
 
   const sorted = (value) =>
@@ -277,8 +276,8 @@ module.exports = (session) => {
 
     if (verb === 'relate') {
       query.relate(takesOne(relation) ? env.idOf(rows[0]) : env.idsOf(rows));
-    } else if (verb === 'insert') {
-      query.insert(env.rowOf(rows[0]));
+    } else if (INSERTS.includes(verb)) {
+      query[verb](env.rowOf(rows[0]));
     } else if (verb === 'patch') {
       query.patch({ name: 'patched' });
     } else {
@@ -343,12 +342,18 @@ module.exports = (session) => {
         ? { ...mapValues(node, ofOneTenant), ...('other' in node ? { other: false } : {}) }
         : node;
 
-  // MySQL doesn't return the key that such an insert reads from the row of the owner.
   const getsKeyFromQuery = (write) =>
     write.type === 'relation' &&
     write.relation.kind === 'hasMany' &&
-    write.verb === 'insert' &&
+    INSERTS.includes(write.verb) &&
     ['query', 'alias'].includes(write.ownerForm);
+
+  // The model of such an insert only has the foreign key when objection has to read it
+  // for the id, or fetches the row.
+  const withoutReadKey = (write, result) =>
+    getsKeyFromQuery(write) && !write.verb.endsWith('AndFetch')
+      ? { ...result, studioId: undefined }
+      : result;
 
   // An owner that the query doesn't find gives no tenant, which the id needs. Without
   // tenants, only the foreign key is null.
@@ -387,8 +392,8 @@ module.exports = (session) => {
               expected.error === actual.error ? actual.message : expected.message,
             ]);
           } else {
-            expect(withoutTenant(actual.result, getsKeyFromQuery(write))).to.eql(
-              sorted(expected.result),
+            expect(withoutReadKey(write, withoutTenant(actual.result))).to.eql(
+              withoutReadKey(write, sorted(expected.result)),
             );
           }
 
@@ -429,8 +434,8 @@ module.exports = (session) => {
           const { relation, ownerId, verb, rows } = write;
           const names = new Set();
 
-          if (verb === 'relate' || verb === 'insert') {
-            const named = verb === 'insert' || takesOne(relation) ? rows.slice(0, 1) : rows;
+          if (verb === 'relate' || INSERTS.includes(verb)) {
+            const named = verb !== 'relate' || takesOne(relation) ? rows.slice(0, 1) : rows;
             for (const row of named.filter((it) => it.other)) {
               names.add(`${relation.related}:${row.id}`);
               if (takesOne(relation)) {
