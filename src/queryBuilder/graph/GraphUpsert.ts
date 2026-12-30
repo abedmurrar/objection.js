@@ -559,6 +559,18 @@ function dataPathOf(node: GraphNode): string {
   return node.dataPath.join('.') || 'the root';
 }
 
+// An id for an error message. The text of a `Buffer` is its bytes, and that of a
+// `Buffer` that went through JSON is "[object Object]".
+function describeId(id: unknown): string {
+  if (Array.isArray(id)) {
+    return id.map(describeId).join(',');
+  } else if (id instanceof Uint8Array) {
+    return `0x${Buffer.from(id).toString('hex')}`;
+  } else {
+    return isObject(id) ? JSON.stringify(id) : String(id);
+  }
+}
+
 function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): void {
   const { graphOptions, currentGraph, graph } = graphData;
   // The branches below related nodes are upserted and checked by nested
@@ -585,7 +597,7 @@ function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): vo
 
       if (!node.parentNode) {
         throw node.modelClass.createNotFoundError(builder.context(), {
-          message: `root model (id=${node.obj.$id()}) does not exist. If you want to insert it with an id, use the insertMissing option`,
+          message: `root model (id=${describeId(node.obj.$id())}) does not exist. If you want to insert it with an id, use the insertMissing option`,
           dataPath: node.dataPath,
         });
       } else if (
@@ -597,12 +609,12 @@ function checkForNotFoundErrors(graphData: GraphData, builder: QueryBuilder): vo
         const { relation } = node.parentEdge!;
 
         throw node.modelClass.createNotFoundError(builder.context(), {
-          message: `model (id=${node.obj.$id()}) can't be related to model (id=${node.parentNode.obj.$id()}) by its id: relation "${relation.name}" relates ${node.modelClass.name} by ${relation.relatedProp.props.map((prop) => `"${prop}"`).join(', ')}, which the model doesn't have. Give it to relate the model.`,
+          message: `model (id=${describeId(node.obj.$id())}) can't be related to model (id=${describeId(node.parentNode.obj.$id())}) by its id: relation "${relation.name}" relates ${node.modelClass.name} by ${relation.relatedProp.props.map((prop) => `"${prop}"`).join(', ')}, which the model doesn't have. Give it to relate the model.`,
           dataPath: node.dataPath,
         });
       } else {
         throw node.modelClass.createNotFoundError(builder.context(), {
-          message: `model (id=${node.obj.$id()}) is not a child of model (id=${node.parentNode.obj.$id()}). If you want to relate it, use the relate option. If you want to insert it with an id, use the insertMissing option`,
+          message: `model (id=${describeId(node.obj.$id())}) is not a child of model (id=${describeId(node.parentNode.obj.$id())}). If you want to relate it, use the relate option. If you want to insert it with an id, use the insertMissing option`,
           dataPath: node.dataPath,
         });
       }

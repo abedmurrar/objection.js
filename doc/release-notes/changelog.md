@@ -11,6 +11,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `patchMany()` and `updateMany()` reject a list that has one id in two spellings, like `us` and `US` on MySQL, a UUID in upper and lower case on PostgreSQL, or a date and its text. They used the values of the first row for both and dropped those of the second, without a word
 - **[for()](/api/query-builder/other-methods.md#for) with an object, like `Movie.relatedQuery('studio').for({ id: 1, studioId: 2 })`, finds the owner by its id** when the relation starts from another column than the id, as every belongs-to-one relation does. It took the `studioId` for the id, so it found, patched or deleted the studio of the movie 2, without an error. Models and ids weren't affected. `{ id: 1 }`, and a composite id for a relation from one other column, threw an error, and work now
 - `for()` and `relate()` take an id that is a `Buffer`, like a UUID in a `BINARY(16)` column, or a `Date`. They took it for an object with the id in it, and threw an error
+- The errors of `upsertGraph()` about a model that it didn't find name an id that is a `Buffer` by its hex text, like `id=0x0188…`, not by its bytes
 
 ### Docs
 
