@@ -62,7 +62,7 @@ class InsertAndFetchOperation extends DelegateOperation {
       return insertedModels;
     }
 
-    const fetchedModels = await modelClass
+    const fetchedModels: Model[] = await modelClass
       .query()
       .childQueryOf(builder)
       .findByIds(ids)
