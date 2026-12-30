@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 import { withWhereScope } from '../queryBuilder/whereScopes';
 import { hasFiltersToApply } from '../queryBuilder/filters';
 import { setJoinedColumns } from '../queryBuilder/joinedColumns';
+import { areDifferentKeys } from './equalTexts';
 import { RelationProperty } from './RelationProperty';
 
 import { RelationFindOperation } from './RelationFindOperation';
@@ -121,6 +122,9 @@ class Relation {
   declare joinTableRelatedProp: RelationProperty | null;
   declare joinTableBeforeInsert: RelationBeforeInsert | null;
   declare joinTableExtras: JoinTableExtra[];
+  // The columns that are in both keys of the join table, like a `tenantId`, by
+  // their indexes in the key to the owner and in the one to the related row.
+  declare joinTableSharedKeys: [number, number][];
   // Only many-to-many relations have one. `clone()` copies it.
   declare joinTableModify: RelationModifier | null | undefined;
 
@@ -143,6 +147,7 @@ class Relation {
     this.joinTableRelatedProp = null;
     this.joinTableBeforeInsert = null;
     this.joinTableExtras = [];
+    this.joinTableSharedKeys = [];
 
     this.modify = null;
     this.beforeInsert = null!;
@@ -200,6 +205,24 @@ class Relation {
     return false;
   }
 
+  // Why no join row can relate `rel`, a related model or an id object, to the owner
+  // with the key `ownerValues`: both keys have a column of the join table, and need
+  // different values in it. The value of `rel` would win, and the join row would
+  // relate `rel` to another owner, like one of its own tenant.
+  sharedKeyConflict(ownerValues: unknown[], rel: Record<string, any>): string | null {
+    for (const [ownerIndex, relatedIndex] of this.joinTableSharedKeys) {
+      const ownerValue = ownerValues[ownerIndex];
+      const relatedValue = this.relatedProp.getProp(rel, relatedIndex);
+
+      if (areDifferentKeys(ownerValue, relatedValue)) {
+        const column = this.joinTableOwnerProp!.propDescription(ownerIndex);
+        return `both keys of the join table have the column "${column}", which would need the values ${ownerValue} and ${relatedValue}`;
+      }
+    }
+
+    return null;
+  }
+
   clone(): this {
     const relation = new (this.constructor as RelationConstructor)(
       this.name,
@@ -217,6 +240,7 @@ class Relation {
     relation.joinTableRelatedProp = this.joinTableRelatedProp;
     relation.joinTableBeforeInsert = this.joinTableBeforeInsert;
     relation.joinTableExtras = this.joinTableExtras;
+    relation.joinTableSharedKeys = this.joinTableSharedKeys;
     relation.joinTableModify = this.joinTableModify;
 
     return relation;
