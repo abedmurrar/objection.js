@@ -45,7 +45,7 @@ const connectionIncrements = new WeakMap<object, number>();
 
 // What a MySQL table gives a column that an insert leaves out.
 interface MySqlColumn {
-  // `null` when the table has no such column, as far as MySQL tells.
+  // `null` when MySQL doesn't tell, see `toMySqlColumn()`.
   isAutoIncrement: boolean | null;
   // The SQL of the default, when that's a new UUID.
   uuidDefault: string | null;
@@ -865,11 +865,16 @@ function readMySqlColumn(builder: QueryBuilder, name: string): MySqlColumn | Pro
 
 // A row of `show columns`: Field, Type, Null, Key, Default and Extra. Not by the names,
 // which the `postProcessResponse` of the knex config can change.
+//
+// The `AUTO_INCREMENT` column of a table is a column without a key and with the default 0
+// in a view of the table. An insert through the view returns its value all the same.
 function toMySqlColumn(row: object): MySqlColumn {
-  const [, , , , value, extra] = Object.values(row);
+  const [, , , key, value, extra] = Object.values(row);
+  const isAutoIncrement = /auto_increment/i.test(String(extra));
+  const canBeOfView = !key && String(value) === '0';
 
   return {
-    isAutoIncrement: /auto_increment/i.test(String(extra)),
+    isAutoIncrement: isAutoIncrement || (canBeOfView ? null : false),
     uuidDefault: UUID_DEFAULT.test(String(value)) ? String(value) : null,
   };
 }

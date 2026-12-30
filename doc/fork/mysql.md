@@ -380,7 +380,7 @@ MySQL's insert id is 0 for a row whose id comes from a default, like `(uuid())`.
 - **When the id isn't known**, the model has no id after an `insert()`. `insertGraph()`, `upsertGraph()`, and `insert()` through a belongs-to-one or many-to-many relation throw `can't relate the new row: the database didn't return its Movie.id` before they write a row that needs it. The new row itself is inserted by then, so use a [transaction](/guide/transactions.md), or give the id in [$beforeInsert()](/recipes/custom-id-column.md#uuids-as-ids).
 - **It's one query more for each insert**, or for each batch of up to 1000 rows. An id from `$beforeInsert()` needs none.
 - **With `onConflict()`, the UUID isn't read**, as `merge()` would give it to the row that is there already.
-- objection reads the id column of a table once per knex config, with `show columns`, before the first insert without an id. An `AUTO_INCREMENT` id needs no other query.
+- objection reads the id column of a table once per knex config, with `show columns`, before the first insert without an id. An `AUTO_INCREMENT` id needs no other query, also in an insert through a view of the table.
 
 ### The batch size of graph inserts
 

@@ -264,6 +264,56 @@ module.exports = (session) => {
           }
         });
 
+        // MySQL shows the `AUTO_INCREMENT` id of a table as an ordinary column of the view.
+        describe('through a view', () => {
+          const view = 'dbUuidScreensView';
+
+          afterEach(() => knex.raw('drop view if exists ??', [view]));
+
+          async function createView(Screen) {
+            await knex.raw('drop view if exists ??', [view]);
+            await knex.raw('create view ?? as select * from ??', [view, Screen.tableName]);
+            const { posters } = Screen.relationMappings();
+
+            return class ScreenView extends Screen {
+              static tableName = view;
+              static relationMappings = () => ({
+                posters: { ...posters, join: { from: `${view}.id`, to: posters.join.to } },
+              });
+            };
+          }
+
+          it('should return the ids of the table', async () => {
+            const Screen = await createScreens('Viewed', (table) => table.increments('id'));
+            const ScreenView = await createView(Screen);
+
+            const one = await ScreenView.query(knex).insert({ seats: 1 });
+            const more = await ScreenView.query(knex).insert([{ seats: 2 }, { seats: 3 }]);
+            const graph = await ScreenView.query(knex).insertGraph({ seats: 4, posters: [{}] });
+            const merged = await ScreenView.query(knex)
+              .insert({ seats: 5 })
+              .onConflict('id')
+              .merge();
+
+            expect([one, ...more, graph, merged].map(({ id }) => id)).to.eql([1, 2, 3, 4, 5]);
+            expect(await knex(Screen.tableName).orderBy('id').pluck('seats')).to.eql([
+              1, 2, 3, 4, 5,
+            ]);
+            expect(graph.posters[0].screenId).to.equal(4);
+          });
+
+          it('should return the UUIDs of the table', async () => {
+            const Screen = await createScreens('ViewedUuid', (table) => {
+              table.string('id', 36).primary().defaultTo(knex.raw('(uuid())'));
+              table.specificType('position', 'int not null auto_increment unique');
+            });
+            const ScreenView = await createView(Screen);
+
+            const { id } = await ScreenView.query(knex).insert({ seats: 1 });
+            expect(id).to.equal((await knex(Screen.tableName).first()).id);
+          });
+        });
+
         it('should read the column of a table once', async () => {
           const Screen = await createScreens('Number', (table) => table.increments('id'));
           const queries = [];
