@@ -151,6 +151,26 @@ module.exports = (session) => {
 
     const namesOf = (query) => query.orderBy('name').then((rows) => rows.map(({ name }) => name));
 
+    it('upsertGraph() should name one that it did not find', async () => {
+      const messageOf = async (query) => {
+        try {
+          await query;
+        } catch (err) {
+          return err.message;
+        }
+      };
+
+      expect(await messageOf(Owner.query(knex).upsertGraph({ id: id(99) }))).to.contain(
+        'root model (id=0x00000000000000000000000000000099) does not exist',
+      );
+      expect(await messageOf(Group.query(knex).upsertGraph({ id: id(99), number: 2 }))).to.contain(
+        'root model (id=0x00000000000000000000000000000099,2) does not exist',
+      );
+      expect(
+        await messageOf(Owner.query(knex).upsertGraph({ id: id(1), items: [{ id: 99 }] })),
+      ).to.contain('model (id=99) is not a child of model (id=0x00000000000000000000000000000001)');
+    });
+
     it('for() should take one, and a list of them', async () => {
       expect(await namesOf(Owner.relatedQuery('items', knex).for(id(1)))).to.eql(['a']);
       expect(await namesOf(Owner.relatedQuery('items', knex).for([id(1), id(2)]))).to.eql([

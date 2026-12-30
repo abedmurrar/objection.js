@@ -1,5 +1,6 @@
 const expect = require('expect.js');
 const { Model, ValidationError } = require('../../../');
+const { createDateTextsKnex } = require('../../../testUtils/dateTextsKnex');
 
 // `patchMany()` with one id in two spellings, like `us` and `US` on MySQL: the
 // `case` of the statement took the values of the first row for both, and dropped
@@ -165,6 +166,42 @@ module.exports = (session) => {
 
         expect(updated).to.equal(2);
         expect(await knex(Day.tableName).orderBy('day').pluck('name')).to.eql(['first', 'second']);
+      });
+
+      it('should reject them when the driver returns dates as texts', async () => {
+        const textsKnex = createDateTextsKnex(session);
+
+        try {
+          await knex(Day.tableName).delete();
+          await knex(Day.tableName).insert({ userId: 1, day: '2026-01-03', name: 'old' });
+
+          for (const [first, second] of [
+            [new Date(2026, 0, 3), '2026-01-03'],
+            ['2026-01-03', new Date(2026, 0, 3)],
+            ['2026-1-3', '2026-01-03'],
+            ['2026-1-3', new Date(2026, 0, 3)],
+          ]) {
+            for (const db of [knex, textsKnex]) {
+              let error;
+
+              try {
+                await Day.query(db).patchMany([
+                  { userId: 1, day: first, name: 'first' },
+                  { userId: 1, day: second, name: 'second' },
+                ]);
+              } catch (err) {
+                error = err;
+              }
+
+              expect(error).to.be.a(ValidationError);
+              expect(error.message).to.contain('the rows at index 0 and 1 have the same id');
+            }
+          }
+
+          expect(await knex(Day.tableName).pluck('name')).to.eql(['old']);
+        } finally {
+          await textsKnex.destroy();
+        }
       });
     }
 
