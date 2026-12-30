@@ -27,6 +27,10 @@ class BelongsToOneRelateOperation extends RelateOperation {
   queryExecutor(builder: RelationQueryBuilder): RelationQueryBuilder {
     const patch = {};
     const ownerProp = this.relation.ownerProp;
+    // Read before the models get the new key: a column of the key can be part of
+    // the id, and the row is still stored with the old one.
+    const ownerIdProp = this.relation.ownerModelClass.getIdRelationProperty();
+    const ownerIds = this.owner.getProps(this.relation, ownerIdProp);
 
     ownerProp.forEach((i) => {
       const relatedValue = this.ids[0][i];
@@ -39,9 +43,6 @@ class BelongsToOneRelateOperation extends RelateOperation {
 
       ownerProp.patch(patch, i, relatedValue);
     });
-
-    const ownerIdProp = this.relation.ownerModelClass.getIdRelationProperty();
-    const ownerIds = this.owner.getProps(this.relation, ownerIdProp);
 
     return this.relation.ownerModelClass
       .query()

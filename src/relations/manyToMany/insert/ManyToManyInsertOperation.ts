@@ -1,6 +1,6 @@
 import { RelationInsertOperation } from '../../RelationInsertOperation';
 import { ManyToManyRelateOperation } from '../relate/ManyToManyRelateOperation';
-import { assertOwnerModelsHaveProps } from '../../RelationOwner';
+import { assertOwnerModelsHaveProps, isQueryBuilder } from '../../RelationOwner';
 import type { RelationModel, RelationQueryBuilder } from '../../Relation';
 import type { ManyToManyRelation } from '../ManyToManyRelation';
 
@@ -15,6 +15,7 @@ class ManyToManyInsertOperation extends RelationInsertOperation {
     // Before the related rows are inserted, which would otherwise be left
     // without join rows.
     assertOwnerModelsHaveProps(this.owner, this.relation, 'insert');
+    this._assertNoSharedKeyConflicts();
 
     // Omit extra properties so that we don't try to insert
     // them to the related table. We don't actually remove them
@@ -23,6 +24,25 @@ class ManyToManyInsertOperation extends RelationInsertOperation {
     this.relation.omitExtraProps(this.models);
 
     return retVal;
+  }
+
+  _assertNoSharedKeyConflicts(): void {
+    const { relation, owner } = this;
+
+    if (relation.joinTableSharedKeys.length === 0) {
+      return;
+    }
+
+    const owners = owner.getProps(relation);
+
+    // The key of an owner that is found by a query isn't known yet.
+    if (!isQueryBuilder(owners)) {
+      for (const ownerValues of owners as unknown[][]) {
+        for (const model of this.models) {
+          relation.assertNoSharedKeyConflict(ownerValues, model);
+        }
+      }
+    }
   }
 
   async onAfter1(builder: RelationQueryBuilder, ret: unknown) {
