@@ -1,6 +1,7 @@
 import type { Transform } from 'node:stream';
 import type { Knex } from 'knex';
 import { warnIfStuck } from './queryBuilder/heldConnections';
+import { rejectRolledBackCommit } from './transactionCommit';
 import { isMySql, isPostgres, usesPipelineMode } from './utils/knexUtils';
 
 // The writes of a transaction on MySQL and MariaDB, sent one at a time, and nothing
@@ -197,6 +198,10 @@ function queueQueries(trx: Knex.Transaction): TransactionQueue {
 
     return begin.apply(nestedContext, args);
   };
+
+  if (isPostgres(trx)) {
+    rejectRolledBackCommit(trx);
+  }
 
   return queue;
 }

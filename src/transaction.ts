@@ -3,12 +3,12 @@ import { isModelClass } from './utils/resolveModel';
 import { setTransactionSignal } from './queryBuilder/abortSignal';
 import { getDialect, isMsSql, isMySql, isPostgres, isSqlite } from './utils/knexUtils';
 import {
-  IN_FAILED_TRANSACTION,
   afterCommit,
   afterRollback,
   installHooksOfStarted,
   startWithHooks,
 } from './transactionHooks';
+import { IN_FAILED_TRANSACTION } from './transactionCommit';
 import type { Knex } from 'knex';
 import type { ModelClass } from './model/Model';
 
