@@ -117,6 +117,10 @@ class Relation {
   declare ownerProp: RelationProperty;
   declare relatedProp: RelationProperty;
 
+  // The indexes of the key columns that `join.setNull` names, see
+  // `clearedKeyIndexes()`.
+  declare setNullIndexes: number[] | null;
+
   declare joinTableModelClass: RelationModelClass | null;
   declare joinTableOwnerProp: RelationProperty | null;
   declare joinTableRelatedProp: RelationProperty | null;
@@ -132,6 +136,7 @@ class Relation {
   declare beforeInsert: RelationBeforeInsert;
 
   declare isObjectionRelation: boolean;
+  declare isObjectionBelongsToOneRelation?: boolean;
   declare static isObjectionRelationClass: boolean;
 
   constructor(relationName: string, OwnerClass: RelationModelClass) {
@@ -141,6 +146,7 @@ class Relation {
 
     this.ownerProp = null!;
     this.relatedProp = null!;
+    this.setNullIndexes = null;
 
     this.joinTableModelClass = null;
     this.joinTableOwnerProp = null;
@@ -179,6 +185,10 @@ class Relation {
     this.relatedModelClass = ctx.relatedModelClass!;
     this.ownerProp = ctx.ownerProp!;
     this.relatedProp = ctx.relatedProp!;
+    this.setNullIndexes = parseSetNull(
+      ctx,
+      this.isObjectionBelongsToOneRelation ? this.ownerProp : this.relatedProp,
+    );
     this.modify = ctx.modify;
     this.beforeInsert = ctx.beforeInsert!;
   }
@@ -232,6 +242,7 @@ class Relation {
     relation.relatedModelClass = this.relatedModelClass;
     relation.ownerProp = this.ownerProp;
     relation.relatedProp = this.relatedProp;
+    relation.setNullIndexes = this.setNullIndexes;
     relation.modify = this.modify;
     relation.beforeInsert = this.beforeInsert;
 
@@ -510,6 +521,39 @@ function createJoinProperties(ctx: MappingContext): MappingContext {
   }
 
   return Object.assign(ctx, { ownerProp, relatedProp });
+}
+
+// The indexes in `keyProp`, the foreign key, of the columns that `join.setNull`
+// names, like the columns of SQL's `ON DELETE SET NULL (columns)`.
+function parseSetNull(ctx: MappingContext, keyProp: RelationProperty): number[] | null {
+  const { setNull } = ctx.mapping.join;
+
+  if (setNull === undefined) {
+    return null;
+  }
+
+  const setNullProp = createRelationProperty(ctx, setNull, 'join.setNull');
+  const idProps = keyProp.modelClass.getIdPropertyArray();
+  const keyColumns = keyProp.props.map((_, i) => keyProp.propDescription(i));
+
+  return setNullProp.props.map((prop, i) => {
+    const column = setNullProp.propDescription(i);
+    const index = keyColumns.indexOf(column);
+
+    if (index === -1) {
+      throw ctx.createError(
+        `join.setNull: ${column} must be one of the foreign key columns ${keyColumns.join(', ')}`,
+      );
+    }
+
+    if (idProps.includes(prop)) {
+      throw ctx.createError(
+        `join.setNull: ${column} is part of the id of ${keyProp.modelClass.name}, so it can't be set to null`,
+      );
+    }
+
+    return index;
+  });
 }
 
 function createRelationProperty(

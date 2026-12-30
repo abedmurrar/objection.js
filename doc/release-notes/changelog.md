@@ -8,6 +8,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - **[upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) with `relate` rejects an id without a row in a has-many relation** with a [NotFoundError](/api/types/#class-notfounderror). It wrote nothing, and the returned graph had the model as if it was related. The same goes for a row that a [filter](/recipes/named-filters.md) hides. See [Relating a row that isn't there is an error](/fork/breaking-changes.md#relating-a-row-that-isn-t-there-is-an-error)
 
+### Features
+
+- **[setNull](/recipes/composite-keys.md#a-tenant-in-the-foreign-keys) in the `join` of a relation names the columns of a composite foreign key that removing the relation clears**, like `setNull: 'movies.studioId'` for the key `['movies.studioId', 'movies.tenantId']`. `unrelate()` and `upsertGraph()` cleared both, so the movie lost its tenant too, or failed when `tenantId` is `NOT NULL`. Without `setNull`, they still do
+
 ## 5.22.2 (2026-12-30)
 
 ### Fixes

@@ -8,7 +8,7 @@ class BelongsToOneDeleteOperation extends RelationDeleteOperation {
     // nothing, so the owners are left untouched.
     if (this.owner.isModels && !builder.isExplicitlyResolvedOrRejected()) {
       const { ownerProp, ownerModelClass } = this.relation;
-      const keyIndexes = clearedKeyIndexes(ownerProp, ownerModelClass);
+      const keyIndexes = clearedKeyIndexes(this.relation, ownerProp, ownerModelClass);
 
       for (const owner of this.owner.modelArray) {
         for (const i of keyIndexes) {
