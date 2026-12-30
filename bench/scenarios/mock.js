@@ -254,7 +254,10 @@ module.exports = {
     return () => models.Person.query().findById(1).withGraphJoined('pets.toys');
   },
 
-  // `settings` is a JSON column, of about 2 kB here.
+  // `settings` is a JSON column, of about 1 kB here. The objects of its list have
+  // one property name: with seven, `JSON.stringify()` counted 3% more or not in two
+  // checkouts with the same code for a patch, all of it in V8's cache of the names
+  // (#513).
   'execute: patch by id with a JSON value': async (objection) => {
     const { Person } = defineModels(objection);
     bind(objection, { Person });
@@ -262,10 +265,7 @@ module.exports = {
     const settings = {
       theme: 'dark',
       widgets: Array.from({ length: 20 }, (_, i) => ({
-        id: i,
-        name: `Widget number ${i}`,
-        position: { row: i, column: i % 3 },
-        visible: i % 2 === 0,
+        widget: [i, `Widget number ${i}`, [i, i % 3], i % 2 === 0],
       })),
     };
 
