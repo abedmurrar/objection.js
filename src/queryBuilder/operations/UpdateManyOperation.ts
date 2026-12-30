@@ -13,6 +13,8 @@ import { after, afterReturn, mapAfterAllReturn } from '../../utils/promiseUtils'
 import { isKnexRaw, isMySql, maxBoundValues } from '../../utils/knexUtils';
 import { removeOverriddenValues } from '../../model/modelQueryProps';
 import { valuesKey } from '../../model/modelValues';
+import { readEqualTexts, similarTexts } from '../../relations/equalTexts';
+import type { Key } from '../../relations/equalTexts';
 import { FloatSql, NoNumberColumns, readNumberColumns } from './numberColumns';
 import { createWriteInput, renewModels } from './writeInput';
 import type { NumberColumns } from './numberColumns';
@@ -54,6 +56,8 @@ interface UpdateRow {
 class UpdateManyOperation extends UpdateOperation {
   declare models: Model[];
   declare batchSize: number;
+  // The index of the row with each id.
+  declare indexesById: Map<Key, number>;
   // The rows to write, read in `onBefore3()` after the hooks.
   declare rows: UpdateRow[] | null;
   // The rows of the batch that is being written, while the query runs.
@@ -66,6 +70,7 @@ class UpdateManyOperation extends UpdateOperation {
     super(name, opt);
 
     this.models = [];
+    this.indexesById = new Map();
     this.batchSize = (this.opt.opt?.batchSize as number | undefined) ?? DEFAULT_BATCH_SIZE;
     this.rows = null;
     this.batch = null;
@@ -99,7 +104,7 @@ class UpdateManyOperation extends UpdateOperation {
   assertIds(builder: QueryBuilder): void {
     const modelClass = builder.modelClass();
     const idProps = modelClass.getIdPropertyArray();
-    const seen = new Map<string | number, number>();
+    const seen = new Map<Key, number>();
 
     for (let i = 0; i < this.models.length; ++i) {
       const model = this.models[i];
@@ -117,19 +122,54 @@ class UpdateManyOperation extends UpdateOperation {
       const first = seen.get(key);
 
       if (first !== undefined) {
-        throw idError(
-          builder,
-          idProps[0],
-          `must be unique in ${this.name}(): the rows at index ${first} and ${i} have the same id`,
-        );
+        throw this.sameIdError(builder, first, i);
       }
 
       seen.set(key, i);
     }
+
+    this.indexesById = seen;
   }
 
-  // Only returns a promise when a hook does.
+  // Two different texts can be the same id to the database, like `us` and `US`
+  // on MySQL. Only returns a promise when there are such texts.
+  assertDifferentTexts(builder: QueryBuilder): void | Promise<void> {
+    const indexes = this.indexesById;
+    const pairs = similarTexts([...indexes.keys()]);
+
+    if (pairs.length === 0) {
+      return;
+    }
+
+    const modelClass = builder.modelClass();
+    const idColumn = {
+      table: builder.tableNameFor(modelClass),
+      columns: modelClass.getIdColumnArray(),
+    };
+
+    return readEqualTexts(builder, idColumn, pairs).then((keyOf) => {
+      const equal = pairs.find(([a, b]) => keyOf(a) === keyOf(b));
+
+      if (equal !== undefined) {
+        throw this.sameIdError(builder, indexes.get(equal[0])!, indexes.get(equal[1])!);
+      }
+    });
+  }
+
+  sameIdError(builder: QueryBuilder, first: number, second: number): Error {
+    return idError(
+      builder,
+      builder.modelClass().getIdPropertyArray()[0],
+      `must be unique in ${this.name}(): the rows at index ${first} and ${second} have the same id`,
+    );
+  }
+
+  // Only returns a promise when a hook does, or when it asks the database.
   onBefore2(builder: QueryBuilder, result: unknown): unknown {
+    return after(this.assertDifferentTexts(builder), () => this.runBeforeHooks(builder, result));
+  }
+
+  runBeforeHooks(builder: QueryBuilder, result: unknown): unknown {
     renewModels(this, builder);
 
     const models = this.models;
