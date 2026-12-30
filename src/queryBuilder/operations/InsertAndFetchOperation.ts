@@ -1,8 +1,7 @@
 import { InsertOperation } from './InsertOperation';
 import { DelegateOperation } from './DelegateOperation';
 import { canFetchWithReturning } from './fetchWithReturning';
-import { valuesKey } from '../../model/modelValues';
-import { readStoredKeys } from '../../relations/equalTexts';
+import { matchFetchedModels } from './matchFetchedModels';
 import { asArray } from '../../utils/objectUtils';
 import type { Model, OperationOptions, QueryBuilder } from './types';
 
@@ -68,25 +67,12 @@ class InsertAndFetchOperation extends DelegateOperation {
       .findByIds(ids)
       .castTo(builder.resultModelClass());
 
-    // `castTo()` can give the fetched models another `idColumn`.
-    const idProps = modelClass.getIdPropertyArray();
-    const idOf = (model: Model) => idProps.map((prop) => model[prop]);
-    const modelsByKey = new Map(fetchedModels.map((model) => [valuesKey(idOf(model)), model]));
-
-    // The row can have its id in another way than the model: a UUID in lower case,
-    // or a `Date` for `'2026-01-02'`.
-    const insertedIds = insertedModelArray.map(idOf);
-    const storedKeys = await readStoredKeys(
-      builder,
-      { table: builder.tableNameFor(modelClass), columns: modelClass.getIdColumnArray() },
-      insertedIds.filter((id) => !modelsByKey.has(valuesKey(id))),
-    );
+    const matched = await matchFetchedModels(builder, insertedModelArray, fetchedModels);
 
     // Instead of returning the freshly fetched models, update the input
     // models with the fresh values.
     insertedModelArray.forEach((insertedModel, i) => {
-      const key = storedKeys.get(insertedIds[i]) ?? valuesKey(insertedIds[i]);
-      insertedModel.$set(modelsByKey.get(key));
+      insertedModel.$set(matched[i]);
     });
 
     return insertedModels;
