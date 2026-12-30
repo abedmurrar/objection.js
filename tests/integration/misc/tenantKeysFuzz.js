@@ -223,17 +223,20 @@ module.exports = (session) => {
 
   const sortRows = (rows) => [...rows].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
 
-  // A result without its tenants. Each model of it must have the tenant.
-  function withoutTenant(value) {
+  // A result without its tenants. Each model of it must have the tenant, or can lack
+  // it with `canLackTenant`.
+  function withoutTenant(value, canLackTenant = false) {
     if (Array.isArray(value)) {
-      return sortRows(value.map(withoutTenant));
+      return sortRows(value.map((it) => withoutTenant(it, canLackTenant)));
     }
     if (!isObject(value)) {
       return value;
     }
     const { tenantId, ...rest } = value;
-    expect(tenantId).to.equal(TENANT);
-    return mapValues(rest, withoutTenant);
+    if (!canLackTenant || tenantId !== undefined) {
+      expect(tenantId).to.equal(TENANT);
+    }
+    return mapValues(rest, (it) => withoutTenant(it, canLackTenant));
   }
 
   const sorted = (value) =>
@@ -340,14 +343,17 @@ module.exports = (session) => {
         ? { ...mapValues(node, ofOneTenant), ...('other' in node ? { other: false } : {}) }
         : node;
 
-  // For a has-many insert, an owner that a query doesn't find gives no tenant, which
-  // the id needs. Without tenants, only the foreign key is null.
-  const hasNoTenant = (write, data) =>
+  // MySQL doesn't return the key that such an insert reads from the row of the owner.
+  const getsKeyFromQuery = (write) =>
     write.type === 'relation' &&
     write.relation.kind === 'hasMany' &&
     write.verb === 'insert' &&
-    ['query', 'alias'].includes(write.ownerForm) &&
-    !data.Studios.some((it) => it.id === write.ownerId);
+    ['query', 'alias'].includes(write.ownerForm);
+
+  // An owner that the query doesn't find gives no tenant, which the id needs. Without
+  // tenants, only the foreign key is null.
+  const hasNoTenant = (write, data) =>
+    getsKeyFromQuery(write) && !data.Studios.some((it) => it.id === write.ownerId);
 
   const check = (property) => fc.assert(property, { seed: SEED, numRuns: RUNS });
 
@@ -381,7 +387,9 @@ module.exports = (session) => {
               expected.error === actual.error ? actual.message : expected.message,
             ]);
           } else {
-            expect(withoutTenant(actual.result)).to.eql(sorted(expected.result));
+            expect(withoutTenant(actual.result, getsKeyFromQuery(write))).to.eql(
+              sorted(expected.result),
+            );
           }
 
           expect(await read(withTenants, TENANT)).to.eql(await read(withoutTenants));
