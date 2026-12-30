@@ -183,6 +183,21 @@ const graph = await Person.query().upsertGraph(
 
 Run it in a transaction, as the rows before it may be written already. To insert the rows that aren't there, add `insertMissing: true`.
 
+## A graph can't change the id columns of a new row
+
+Since 5.23.0, `insertGraph()` and `upsertGraph()` throw a [ValidationError](/api/types/#class-validationerror) when a new row and its related row in a belongs-to-one relation have different values for a column that is part of the id of the new row, like the `tenantId` of `idColumn = ['tenantId', 'id']`:
+
+```js
+await Movie.query().insertGraph(
+  { tenantId: 7, id: 3, studio: { tenantId: 8, id: 1 } },
+  { relate: true },
+);
+// Before: movie 3 was inserted for tenant 8.
+// Now: ValidationError: ... "tenantId" is part of the id of a Movie, and would change from 7 to 8
+```
+
+Leave `tenantId` out of the new row to give it the one of its studio, as before.
+
 ## `orWhere` no longer escapes the conditions objection adds
 
 Objection adds where clauses of its own: relation owner conditions, relation `filter`/`modify`, id conditions. Before, these were flattened into the same list as your own clauses. Since `and` binds tighter than `or`, an `orWhere` could match the rows of other owners ([#2191](https://github.com/Vincit/objection.js/issues/2191), [#1909](https://github.com/Vincit/objection.js/issues/1909)):

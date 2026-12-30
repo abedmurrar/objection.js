@@ -128,7 +128,7 @@ In a database with several tenants, the id of a row is often its tenant and a nu
 | --- | --- |
 | [relate](/api/query-builder/mutate-methods.md#relate) of a has-many, has-one or belongs-to-one relation | The row with the foreign key moves to the tenant of the other row, with a new id |
 | `relate` of a many-to-many relation whose join table has one `tenantId` for both keys | Throws an error, or a `NotNullViolationError` when a query finds the owner |
-| [upsertGraph](/api/query-builder/mutate-methods.md#upsertgraph) with `relate` | Throws an error before it writes anything |
+| [insertGraph](/api/query-builder/mutate-methods.md#insertgraph) and [upsertGraph](/api/query-builder/mutate-methods.md#upsertgraph) | Throws an error before it writes anything. A new row below its owner, like a new movie in the `movies` of a studio, gets the tenant of the owner |
 
 So take the tenant from the session of the user, also for the ids that the client sends. Then `relate` never finds the rows of another tenant:
 

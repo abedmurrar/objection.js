@@ -263,10 +263,41 @@ module.exports = (session) => {
             { tenantId: 7, id: 2, title: 'new', studio: { tenantId: 8, id: 9 } },
             { insertMissing: true, unrelate: true },
           ),
+        'a #ref': () =>
+          Movie.query(knex).upsertGraph(
+            [
+              { tenantId: 8, id: 1, title: 'new', studio: { '#id': 's', tenantId: 8, id: 1 } },
+              { tenantId: 7, id: 2, title: 'new', studio: { '#ref': 's' } },
+            ],
+            { relate: true, unrelate: true, allowRefs: true },
+          ),
+        // The new row was inserted for the tenant of the studio.
+        'a new row in insertGraph()': () =>
+          Movie.query(knex).insertGraph(
+            { tenantId: 7, id: 3, studio: { tenantId: 8, id: 1 } },
+            { relate: true },
+          ),
+        'a new row with a #dbRef': () =>
+          Movie.query(knex).insertGraph({ tenantId: 7, id: 3, studio: { '#dbRef': [8, 1] } }),
+        'a new row with a #ref': () =>
+          Movie.query(knex).insertGraph(
+            [
+              { tenantId: 8, id: 3, studio: { '#id': 's', tenantId: 8, id: 9 } },
+              { tenantId: 7, id: 3, studio: { '#ref': 's' } },
+            ],
+            { allowRefs: true },
+          ),
+        'a new row and a new related row': () =>
+          Movie.query(knex).insertGraph({ tenantId: 7, id: 3, studio: { tenantId: 8, id: 9 } }),
+        'a new row in upsertGraph()': () =>
+          Movie.query(knex).upsertGraph(
+            { tenantId: 7, id: 3, studio: { tenantId: 8, id: 1 } },
+            { relate: true, insertMissing: true },
+          ),
       };
 
       for (const [label, run] of Object.entries(GRAPHS)) {
-        it(`should reject it in upsertGraph(), before any write: ${label}`, async () => {
+        it(`should reject it in a graph, before any write: ${label}`, async () => {
           const before = [await movies(), await posters(), await roles()];
           let error = null;
 
@@ -278,7 +309,7 @@ module.exports = (session) => {
 
           expect(error).to.be.a(ValidationError);
           expect(error.type).to.equal('InvalidGraph');
-          expect(error.message).to.contain('"tenantId" is part of its id');
+          expect(error.message).to.contain('"tenantId" is part of the id of a ');
           expect([await movies(), await posters(), await roles()]).to.eql(before);
         });
       }
