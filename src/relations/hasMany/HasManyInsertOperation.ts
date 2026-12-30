@@ -31,6 +31,11 @@ class HasManyInsertOperation extends RelationInsertOperation {
   }
 
   onBefore2(builder: RelationQueryBuilder, result: unknown): Promise<unknown> {
+    // An owner that is a model gave the rows its key in `onAdd()`.
+    if (this.owner.isModels) {
+      return super.onBefore2(builder, result);
+    }
+
     renewModels(this, builder);
 
     const reading = this.returnsIds(builder.knex()) ? undefined : this.readOwnerKey(builder);
