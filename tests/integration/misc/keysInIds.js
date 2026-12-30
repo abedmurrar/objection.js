@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model } = require('../../../');
+const { Model, UniqueViolationError } = require('../../../');
 
 // The key of a relation can share a column with the id of the row that has it, like
 // the `tenantId` of a multi-tenant schema. Removing the relation must not touch that
@@ -19,6 +19,20 @@ module.exports = (session) => {
 
   class Tenant extends Model {
     static tableName = 'keysInIdsTenants';
+  }
+
+  // All of its keys are part of its id, like the ones of a join table.
+  class Role extends Model {
+    static tableName = 'keysInIdsRoles';
+    static idColumn = ['tenantId', 'id'];
+
+    static relationMappings = () => ({
+      tenant: {
+        relation: Model.BelongsToOneRelation,
+        modelClass: Tenant,
+        join: { from: 'keysInIdsRoles.tenantId', to: 'keysInIdsTenants.id' },
+      },
+    });
   }
 
   class Movie extends Model {
@@ -50,7 +64,13 @@ module.exports = (session) => {
     });
   }
 
-  const TABLES = ['keysInIdsPosters', 'keysInIdsMovies', 'keysInIdsStudios', 'keysInIdsTenants'];
+  const TABLES = [
+    'keysInIdsRoles',
+    'keysInIdsPosters',
+    'keysInIdsMovies',
+    'keysInIdsStudios',
+    'keysInIdsTenants',
+  ];
 
   async function dropTables() {
     for (const table of TABLES) {
@@ -74,6 +94,7 @@ module.exports = (session) => {
         table.integer('id').primary();
       });
       await createTable('keysInIdsStudios', (table) => table.string('name'));
+      await createTable('keysInIdsRoles', (table) => table.string('name'));
       await createTable('keysInIdsMovies', (table) => {
         table.integer('studioId');
         table.string('title');
@@ -154,6 +175,69 @@ module.exports = (session) => {
 
       expect(movie.$id()).to.eql([7, 1]);
       expect((await movies())[0]).to.equal('7/1/1/new');
+    });
+
+    // The models got the new key first, and their rows were looked for by the id
+    // with it: the row of another tenant with the same number was written.
+    describe('relating the row of a model to one that changes its id', () => {
+      const roles = () => rowsOf('keysInIdsRoles', ['tenantId', 'id', 'name']);
+
+      beforeEach(async () => {
+        await knex('keysInIdsTenants').insert({ id: 8 });
+        await knex('keysInIdsRoles').insert([
+          { tenantId: 7, id: 1, name: 'first' },
+          { tenantId: 7, id: 2, name: 'second' },
+          { tenantId: 9, id: 2, name: 'other' },
+        ]);
+      });
+
+      it('should write the row of the model with relate()', async () => {
+        const movie = await Movie.query(knex).findById([7, 2]);
+        const numRelated = await movie.$relatedQuery('studio', knex).relate([8, 1]);
+
+        expect(numRelated).to.equal(1);
+        expect(movie.$id()).to.eql([8, 2]);
+        expect(await movies()).to.eql(['7/1/1/first', '8/1/1/other', '8/2/1/second']);
+      });
+
+      it('should not write the row that has the new id', async () => {
+        await knex('keysInIdsMovies').where({ tenantId: 8 }).update({ studioId: null });
+        const movie = await Movie.query(knex).findById([7, 1]);
+        let error = null;
+
+        try {
+          await movie.$relatedQuery('studio', knex).relate([8, 1]);
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.be.a(UniqueViolationError);
+        expect(await movies()).to.eql(['7/1/1/first', '7/2/1/second', '8/1//other']);
+      });
+
+      it('should write the row of the model with insert()', async () => {
+        const movie = await Movie.query(knex).findById([7, 2]);
+        await movie.$relatedQuery('studio', knex).insert({ tenantId: 8, id: 9 });
+
+        expect(await movies()).to.eql(['7/1/1/first', '8/1/1/other', '8/2/9/second']);
+      });
+
+      it('should relate a row by a key that is all part of its id', async () => {
+        const role = await Role.query(knex).findById([7, 2]);
+        expect(await role.$relatedQuery('tenant', knex).relate(8)).to.equal(1);
+        expect(await roles()).to.eql(['7/1/first', '8/2/second', '9/2/other']);
+
+        // The model has the new id.
+        await role.$query(knex).patch({ name: 'new' });
+        expect(await roles()).to.eql(['7/1/first', '8/2/new', '9/2/other']);
+      });
+
+      it('should do the same as with the id of the owner', async () => {
+        await Role.relatedQuery('tenant', knex)
+          .for([[7, 2]])
+          .relate(8);
+        expect(await roles()).to.eql(['7/1/first', '8/2/second', '9/2/other']);
+      });
     });
 
     it('should swap the rows of a has-one relation with a unique key', async () => {
