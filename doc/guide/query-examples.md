@@ -1599,6 +1599,8 @@ const graph = await Person.query().upsertGraph({
 
 By giving `relate: true` and/or `unrelate: true` options as the second argument, you can change the behaviour so that instead of inserting and deleting rows, they are related and/or unrelated. Rows with no id still get inserted, but rows that have an id and are not currently related, get related.
 
+`relate` doesn't check that a row with the id exists. In a has-many relation, nothing is written for an id without a row, and the returned graph has the model all the same. In the other relations the id is written as the foreign key or into the join table, and a foreign key constraint refuses it. When the ids come from a client, find the rows first, or add `insertMissing: true` to insert the missing ones.
+
 ```js
 const options = {
   relate: true,
