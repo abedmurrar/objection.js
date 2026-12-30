@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model, UniqueViolationError } = require('../../../');
+const { Model, UniqueViolationError, ValidationError } = require('../../../');
 
 // The key of a relation can share a column with the id of the row that has it, like
 // the `tenantId` of a multi-tenant schema. Removing the relation must not touch that
@@ -19,6 +19,14 @@ module.exports = (session) => {
 
   class Tenant extends Model {
     static tableName = 'keysInIdsTenants';
+
+    static relationMappings = () => ({
+      roles: {
+        relation: Model.HasManyRelation,
+        modelClass: Role,
+        join: { from: 'keysInIdsTenants.id', to: 'keysInIdsRoles.tenantId' },
+      },
+    });
   }
 
   // All of its keys are part of its id, like the ones of a join table.
@@ -230,6 +238,65 @@ module.exports = (session) => {
         // The model has the new id.
         await role.$query(knex).patch({ name: 'new' });
         expect(await roles()).to.eql(['7/1/first', '8/2/new', '9/2/other']);
+      });
+
+      // The graph wrote `studioId` alone, so the movie got studio 1 of its own
+      // tenant, or looked for the row that has the new id.
+      const GRAPHS = {
+        'a belongs-to-one relation': () =>
+          Movie.query(knex).upsertGraph(
+            { tenantId: 7, id: 2, title: 'new', studio: { tenantId: 8, id: 1 } },
+            { relate: true, unrelate: true },
+          ),
+        'a has-one relation': () =>
+          Movie.query(knex).upsertGraph(
+            { tenantId: 8, id: 1, title: 'new', poster: { tenantId: 7, id: 2 } },
+            { relate: true, unrelate: true },
+          ),
+        'a key that is all part of the id': () =>
+          Tenant.query(knex).upsertGraph(
+            { id: 8, roles: [{ tenantId: 7, id: 2, name: 'new' }] },
+            { relate: true },
+          ),
+        'a new related row': () =>
+          Movie.query(knex).upsertGraph(
+            { tenantId: 7, id: 2, title: 'new', studio: { tenantId: 8, id: 9 } },
+            { insertMissing: true, unrelate: true },
+          ),
+      };
+
+      for (const [label, run] of Object.entries(GRAPHS)) {
+        it(`should reject it in upsertGraph(), before any write: ${label}`, async () => {
+          const before = [await movies(), await posters(), await roles()];
+          let error = null;
+
+          try {
+            await run();
+          } catch (err) {
+            error = err;
+          }
+
+          expect(error).to.be.a(ValidationError);
+          expect(error.type).to.equal('InvalidGraph');
+          expect(error.message).to.contain('"tenantId" is part of its id');
+          expect([await movies(), await posters(), await roles()]).to.eql(before);
+        });
+      }
+
+      it('should relate in upsertGraph() by an equal value of another type', async () => {
+        await Movie.query(knex).upsertGraph(
+          { tenantId: 7, id: 2, studio: { tenantId: '7', id: '1' } },
+          { relate: true, unrelate: true },
+        );
+        expect((await movies())[1]).to.equal('7/2/1/second');
+      });
+
+      it('should insert a movie of the tenant of its studio', async () => {
+        await Movie.query(knex).upsertGraph(
+          { id: 3, title: 'third', studio: { tenantId: 8, id: 1 } },
+          { relate: true, insertMissing: true },
+        );
+        expect(await movies()).to.contain('8/3/1/third');
       });
 
       it('should do the same as with the id of the owner', async () => {
