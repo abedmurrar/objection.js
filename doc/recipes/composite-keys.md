@@ -80,3 +80,42 @@ await MovieActor.query().whereInComposite(
   ]
 );
 ```
+
+## A tenant in the foreign keys
+
+In a database with several tenants, the foreign keys often have the tenant too, so that a movie can't belong to a studio of another tenant:
+
+```sql
+foreign key (studioId, tenantId) references studios (id, tenantId)
+```
+
+[unrelate](/api/query-builder/mutate-methods.md#unrelate) sets both columns to null by default, and the movie loses its tenant with its studio. With a `NOT NULL` `tenantId`, it fails. Name the columns to clear with `setNull`:
+
+<!-- doc-test: skip: the example schema has no tenants -->
+
+```js
+class Movie extends Model {
+  static tableName = 'movies';
+
+  static relationMappings = () => ({
+    studio: {
+      relation: Model.BelongsToOneRelation,
+      modelClass: Studio,
+      join: {
+        from: ['movies.studioId', 'movies.tenantId'],
+        to: ['studios.id', 'studios.tenantId'],
+        setNull: 'movies.studioId'
+      }
+    }
+  });
+}
+
+// update movies set studioId = null where movies.id in (1)
+await Movie.relatedQuery('studio').for(1).unrelate();
+```
+
+`upsertGraph()` clears the same columns when it removes the studio of a movie. The other side of the relation, like the `movies` of a studio, has its own mapping and needs the same `setNull`, with the same column: it's always one of the foreign key.
+
+A foreign key with `on delete set null` does the same as `unrelate()` without `setNull`. PostgreSQL 15 and later take the columns there too: `on delete set null (studioId)`.
+
+Without `setNull`, a column that is part of the id of the row is never cleared. So a model with `idColumn = ['tenantId', 'id']` doesn't need it.

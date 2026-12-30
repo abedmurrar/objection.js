@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- **[setNull](/recipes/composite-keys.md#a-tenant-in-the-foreign-keys) in the `join` of a relation names the columns of a composite foreign key that removing the relation clears**, like `setNull: 'movies.studioId'` for the key `['movies.studioId', 'movies.tenantId']`. `unrelate()` and `upsertGraph()` cleared both, so the movie lost its tenant too, or failed when `tenantId` is `NOT NULL`. Without `setNull`, they still do
+
 ### Fixes
 
 - **[upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) with a graph that went to a client as JSON** and came back doesn't write its unchanged dates. It took a text like `2026-01-02T00:00:00.000Z` for a new value of a `Date`: MySQL and MariaDB rejected it, and PostgreSQL wrote it, which lost the microseconds of a timestamp, and moved a `date` column to the day before when the time zone of the app is ahead of UTC

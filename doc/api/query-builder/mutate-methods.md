@@ -977,7 +977,7 @@ Doesn't delete the items. Only removes the connection. For ManyToMany relations 
 deletes the join row from the join table. For other relation types this sets the
 join columns to null.
 
-With a composite key, all its columns are set to null, except the ones that are part of the id of the row. So a movie that belongs to a studio by `['movies.studioId', 'movies.tenantId']` loses its `tenantId` too when the id of a movie is only `id`, and with a `NOT NULL` `tenantId` the query fails. Clear the one column with a patch instead: `Movie.query().findById(1).patch({ studioId: null })`. The same goes for the relations that [upsertGraph](/api/query-builder/mutate-methods.md#upsertgraph) removes.
+With a composite key, all its columns are set to null, except the ones that are part of the id of the row. So a movie that belongs to a studio by `['movies.studioId', 'movies.tenantId']` loses its `tenantId` too when the id of a movie is only `id`, and with a `NOT NULL` `tenantId` the query fails. Name the columns to clear in the relation, with [setNull](/recipes/composite-keys.md#a-tenant-in-the-foreign-keys). The same goes for the relations that [upsertGraph](/api/query-builder/mutate-methods.md#upsertgraph) removes.
 
 Note that, unlike for `relate`, you shouldn't pass arguments for the `unrelate` method.
 Use `unrelate` like `delete` and filter the rows using the returned query builder.

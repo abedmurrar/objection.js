@@ -95,6 +95,9 @@ features:
   - title: Conditions on related joins
     details: leftJoinRelated('mentees', { on }) adds conditions to the join of the related table, so the rows can be filtered by their owner's columns and every owner stays.
     link: /fork/joins#conditions-on-the-join-of-joinrelated
+  - title: Foreign keys with a tenant
+    details: "setNull in the join of a relation names the columns that unrelate() and upsertGraph() clear, so a movie without a studio keeps its tenant."
+    link: /recipes/composite-keys#a-tenant-in-the-foreign-keys
   - title: Named filters for every query of a request
     details: "Person.query().filters({ tenant: 7 }) applies the models' named filters to that query and every query it starts: eager loading, joins, upsertGraph() reads and writes, and subqueries. Explicit, never on by default."
     link: /recipes/named-filters
