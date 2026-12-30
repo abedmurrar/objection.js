@@ -175,15 +175,38 @@ module.exports = (session) => {
       });
     }
 
-    it('should keep the id when all of the key is part of it', async () => {
-      const movie = await Movie.query(knex).upsertGraph(
-        { ...root, title: 'new', tenant: null },
-        { unrelate: true, noDelete: true },
-      );
+    // `unrelate()` throws the same error. The graph wrote the title, and returned the
+    // movie without its tenant.
+    for (const [label, run] of [
+      [
+        'a belongs-to-one relation',
+        () =>
+          Movie.query(knex).upsertGraph(
+            { ...root, title: 'new', tenant: null },
+            { unrelate: true, noDelete: true },
+          ),
+      ],
+      [
+        'a has-many relation',
+        () => Tenant.query(knex).upsertGraph({ id: 7, roles: [] }, { unrelate: true }),
+      ],
+    ]) {
+      it(`should reject unrelating by a key that is all part of the id: ${label}`, async () => {
+        await knex('keysInIdsRoles').insert({ tenantId: 7, id: 1, name: 'first' });
+        let error = null;
 
-      expect(movie.$id()).to.eql([7, 1]);
-      expect((await movies())[0]).to.equal('7/1/1/new');
-    });
+        try {
+          await run();
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.be.an(Error);
+        expect(error.message).to.match(/can't unrelate: the key (Movie|Role)\.tenantId is part of/);
+        expect((await movies())[0]).to.equal('7/1/1/first');
+        expect(await rowsOf('keysInIdsRoles', ['tenantId', 'id'])).to.eql(['7/1']);
+      });
+    }
 
     // The models got the new key first, and their rows were looked for by the id
     // with it: the row of another tenant with the same number was written.
