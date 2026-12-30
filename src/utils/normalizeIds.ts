@@ -171,4 +171,4 @@ function normalizedToArray(ret: object[], prop: IdProperty): unknown[][] {
   return arr;
 }
 
-export { normalizeIds };
+export { isKeyObject, normalizeIds };

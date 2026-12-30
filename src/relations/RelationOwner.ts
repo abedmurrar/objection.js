@@ -1,6 +1,6 @@
 import { isObject, asArray, uniqBy } from '../utils/objectUtils';
 import { hasModelMarker, hasQueryBuilderMarker } from '../utils/markers';
-import { normalizeIds } from '../utils/normalizeIds';
+import { isKeyObject, normalizeIds } from '../utils/normalizeIds';
 import { valueKey, valuesKey } from '../model/modelValues';
 import type { Relation, RelationModel, RelationQueryBuilder } from './Relation';
 import type { ReferenceBuilder } from '../queryBuilder/ReferenceBuilder';
@@ -132,9 +132,21 @@ class RelationOwner {
   }
 
   getNormalizedIdentifiers(ownerProp: RelationProperty) {
-    return normalizeIds(this.identifiers, ownerProp, {
+    return normalizeIds(this.identifiers, this._getIdentifierProp(ownerProp), {
       arrayOutput: true,
     });
+  }
+
+  // The property that the identifiers are values of: the id of the owners. A
+  // relation can start from more columns than the id, like `['id', 'tenantId']`.
+  // An array is the values of all of them then, as `[1, 2]` could be the owner 1
+  // of the tenant 2 or two owners, and must not find the rows of another tenant.
+  _getIdentifierProp(ownerProp: RelationProperty): RelationProperty {
+    const idProp = ownerProp.modelClass.getIdRelationProperty();
+    const startsWithId = idProp.props.every((prop, i) => prop === ownerProp.props[i]);
+    const isWholeKey = ownerProp.size === idProp.size || isKeyObject(this.identifiers);
+
+    return startsWithId && isWholeKey ? ownerProp : idProp;
   }
 
   _getPropsFromModels(ownerProp: RelationProperty): unknown[][] | null {
@@ -169,7 +181,7 @@ class RelationOwner {
   _getPropsFromIdentifiers(relation: Relation, ownerProp: RelationProperty) {
     const ids = this.getNormalizedIdentifiers(ownerProp);
 
-    if (isIdProp(ownerProp)) {
+    if (this._getIdentifierProp(ownerProp) === ownerProp) {
       return ids;
     } else {
       const query = relation.ownerModelClass.query();
@@ -263,11 +275,6 @@ function containsNonNull(arr: unknown[]): boolean {
   }
 
   return false;
-}
-
-function isIdProp(relationProp: RelationProperty): boolean {
-  const idProp = relationProp.modelClass.getIdRelationProperty();
-  return idProp.props.every((prop, i) => prop === relationProp.props[i]);
 }
 
 function isOwnerModelClassQuery(query: RelationQueryBuilder, relation: Relation): boolean {
