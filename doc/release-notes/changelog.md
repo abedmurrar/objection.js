@@ -13,6 +13,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - **`onConflict('id').merge('title')` updates that column alone**, like `merge(['title'])`. It updated every column of the insert, as knex does for a string
 - [whereInComposite()](/api/query-builder/find-methods.md#whereincomposite) takes a `ref()` or a `raw()` in its values, like `whereInComposite(['a', 'b'], [[ref('c'), 1]])`. The driver got the builder itself as the value
+- Types: the functions of `$modify` in `movie.$fetchGraph({ actors: { $modify: (query) => ... } })` get the query builder of the related model, as in `withGraphFetched()`. `query` was an implicit `any`
 
 ## 5.24.0 (2026-12-31)
 
