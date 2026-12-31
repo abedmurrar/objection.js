@@ -1,4 +1,4 @@
-import { Model, type QueryBuilder } from '../../';
+import { Model, type ModelClass, type QueryBuilder } from '../../';
 
 // Which query builder types can be used as which others. TypeScript compares them by
 // their type arguments, see the `out` of `QueryBuilder`.
@@ -46,5 +46,12 @@ const notOne: QueryBuilder<Animal, Animal> = Dog.query();
 // @ts-expect-error it returns a number
 const notRows: QueryBuilder<Animal> = Dog.query().delete();
 
-void [animals, animal, maybeAnimal, count, anything, dogs];
+// The model that a type takes from a query builder type can be used as a `Model`.
+type ModelClassOf<QB> = QB extends QueryBuilder<infer M, any, any> ? ModelClass<M> : never;
+
+function tableOf(modelClass: ModelClassOf<QueryBuilder<Dog>>): string {
+  return new modelClass().$modelClass.tableName;
+}
+
+void [tableOf, animals, animal, maybeAnimal, count, anything, dogs];
 void [notDogs, notRelated, notOne, notRows];

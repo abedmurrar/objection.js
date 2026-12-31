@@ -156,7 +156,7 @@ declare namespace Objection {
   /**
    * The columns of model `M`: its data properties, without relations and methods.
    */
-  type RefColumnName<M> = Extract<ModelProps<Extract<M, Model>>, string>;
+  type RefColumnName<M> = Extract<ModelProps<Extract<M, ModelLike>>, string>;
 
   type IsJsonType<T> = 0 extends 1 & T
     ? true
@@ -1201,8 +1201,8 @@ declare namespace Objection {
   }
 
   export interface MixinFunction {
-    <MC extends AnyModelConstructor>(modelClass: MC, ...plugins: Plugin[]): MC;
-    <MC extends AnyModelConstructor>(modelClass: MC, plugins: Plugin[]): MC;
+    <MC extends ModelLikeConstructor>(modelClass: MC, ...plugins: Plugin[]): MC;
+    <MC extends ModelLikeConstructor>(modelClass: MC, plugins: Plugin[]): MC;
   }
 
   interface Aliasable {
@@ -1235,8 +1235,8 @@ declare namespace Objection {
     | ColumnRef
     | AnyQueryBuilder
     | CallbackVoid<QB>
-    | AnyModelConstructor
-    | { [alias: string]: string | AnyModelConstructor | AnyQueryBuilder | Raw };
+    | ModelLikeConstructor
+    | { [alias: string]: string | ModelLikeConstructor | AnyQueryBuilder | Raw };
 
   type PrimitiveValue =
     | string
@@ -1283,6 +1283,9 @@ declare namespace Objection {
   type AnyModelConstructor = ModelConstructor<Model>;
   // A model class, also an abstract one, as the `this` of static methods.
   type AbstractModelConstructor = abstract new (...args: any[]) => Model;
+  // The same for the types that only read the class, see `ModelLike`.
+  type ModelLikeConstructor = Constructor<ModelLike>;
+  type AbstractModelLikeConstructor = abstract new (...args: any[]) => ModelLike;
   type ModifierFunction<QB extends AnyQueryBuilder> = (qb: QB, ...args: any[]) => void;
   type Modifier<QB extends AnyQueryBuilder = AnyQueryBuilder> =
     | ModifierFunction<QB>
@@ -1391,7 +1394,7 @@ declare namespace Objection {
     | ((query: ExpressionQueryBuilder<RelationsModel<M>>, ...args: any[]) => unknown)
     | Record<string, Expression<PrimitiveValue>>;
 
-  type ExpressionQueryBuilder<M> = M extends Model
+  type ExpressionQueryBuilder<M> = M extends ModelLike
     ? RowQueryBuilder<QueryBuilderType<M>, M>
     : AnyQueryBuilder;
 
@@ -1777,9 +1780,9 @@ declare namespace Objection {
   // time a model class is compared with another one.
   interface StaticFetchGraphMethod {
     <
-      MC extends AbstractModelConstructor,
-      T extends PartialModelObject<Extract<ModelInstance<MC>, Model>>,
-      const E extends RelationExpressionOf<Extract<ModelInstance<MC>, Model>>,
+      MC extends AbstractModelLikeConstructor,
+      T extends PartialModelObject<Extract<ModelInstance<MC>, ModelLike>>,
+      const E extends RelationExpressionOf<Extract<ModelInstance<MC>, ModelLike>>,
     >(
       this: MC,
       modelOrObject: T,
@@ -1787,9 +1790,9 @@ declare namespace Objection {
       options?: FetchGraphOptions,
     ): StaticFetchGraphQueryBuilder<MC, T, E, 'one'>;
     <
-      MC extends AbstractModelConstructor,
-      T extends PartialModelObject<Extract<ModelInstance<MC>, Model>>,
-      const E extends RelationExpressionOf<Extract<ModelInstance<MC>, Model>>,
+      MC extends AbstractModelLikeConstructor,
+      T extends PartialModelObject<Extract<ModelInstance<MC>, ModelLike>>,
+      const E extends RelationExpressionOf<Extract<ModelInstance<MC>, ModelLike>>,
     >(
       this: MC,
       modelOrObject: T[],
@@ -1799,7 +1802,7 @@ declare namespace Objection {
   }
 
   type StaticFetchGraphQueryBuilder<MC, T, E, Kind extends 'one' | 'many'> =
-    Extract<ModelInstance<MC>, Model> extends infer M extends Model
+    Extract<ModelInstance<MC>, ModelLike> extends infer M extends ModelLike
       ? [M] extends [never]
         ? any
         : FetchGraphQueryBuilder<QueryBuilderType<M>, M, T, E, Kind>
@@ -1808,7 +1811,7 @@ declare namespace Objection {
   // The query builder of `fetchGraph()` for objects of type `T` of model `M`.
   // Plain objects are turned into models.
   type FetchGraphQueryBuilder<QB extends AnyQueryBuilder, M, T, E, Kind extends 'one' | 'many'> =
-    WithGraph<T extends Model ? T : M, M, E> extends infer I
+    WithGraph<T extends ModelLike ? T : M, M, E> extends infer I
       ? RebindQueryBuilder<
           QB,
           ModelType<QB>,
@@ -1887,10 +1890,10 @@ declare namespace Objection {
   /**
    * The JSON of a property value: models become `ModelJson`.
    */
-  type ModelJsonValue<V> = V extends Model
+  type ModelJsonValue<V> = V extends ModelLike
     ? ModelJson<V>
     : V extends ReadonlyArray<infer I>
-      ? I extends Model
+      ? I extends ModelLike
         ? ModelJson<I>[]
         : V
       : V;
@@ -1898,11 +1901,11 @@ declare namespace Objection {
   /**
    * Any object that has some of the properties of model class T match this type.
    */
-  type PartialModelObject<T extends Model> = {
-    [K in DataPropertyNames<T>]?: Defined<T[K]> extends Model
+  type PartialModelObject<T extends ModelLike> = {
+    [K in DataPropertyNames<T>]?: Defined<T[K]> extends ModelLike
       ? T[K]
       : Defined<T[K]> extends Array<infer I>
-        ? I extends Model
+        ? I extends ModelLike
           ? I[]
           : Expression<T[K]>
         : Expression<T[K]>;
@@ -1915,9 +1918,9 @@ declare namespace Objection {
    * columns one at a time: `patch({ 'payload:courseName': 'Physics' })`. The other keys
    * must be properties of the model. Keys that aren't allowed get the type `never`.
    */
-  type CheckModelUpdate<M extends Model, U> = [Extract<keyof U, `${string}:${string}`>] extends [
-    never,
-  ]
+  type CheckModelUpdate<M extends ModelLike, U> = [
+    Extract<keyof U, `${string}:${string}`>,
+  ] extends [never]
     ? // Objects without field keys are checked by the plain overload, which gives better
       // errors and is cheaper for values like subqueries.
       never
@@ -1960,10 +1963,10 @@ declare namespace Objection {
     : never;
 
   type PartialModelGraphField<F> =
-    Defined<F> extends Model
+    Defined<F> extends ModelLike
       ? PartialModelGraph<Defined<F>>
       : Defined<F> extends Array<infer I>
-        ? I extends Model
+        ? I extends ModelLike
           ? PartialModelGraph<I>[]
           : Expression<F>
         : Expression<F>;
@@ -1971,12 +1974,12 @@ declare namespace Objection {
   /**
    * Extracts the property names (excluding relations) of a model class.
    */
-  type ModelProps<T extends Model> = Exclude<
+  type ModelProps<T extends ModelLike> = Exclude<
     {
-      [K in ModelDataKeys<T>]-?: NonNullable<T[K]> extends Model | readonly Model[]
+      [K in ModelDataKeys<T>]-?: NonNullable<T[K]> extends ModelLike | readonly ModelLike[]
         ? never
         : NonNullable<T[K]> extends Array<infer I>
-          ? I extends Model
+          ? I extends ModelLike
             ? never
             : K
           : T[K] extends Function
@@ -1996,12 +1999,12 @@ declare namespace Objection {
   /**
    * Extracts the relation names of the a model class.
    */
-  type ModelRelations<T extends Model> = Defined<
+  type ModelRelations<T extends ModelLike> = Defined<
     {
-      [K in keyof T]?: NonNullable<T[K]> extends Model | readonly Model[]
+      [K in keyof T]?: NonNullable<T[K]> extends ModelLike | readonly ModelLike[]
         ? K
         : NonNullable<T[K]> extends Array<infer I>
-          ? I extends Model
+          ? I extends ModelLike
             ? K
             : never
           : never;
@@ -2012,11 +2015,11 @@ declare namespace Objection {
    * Given a model property type, returns a query builer type of
    * correct kind if the property is a model or a model array.
    */
-  type RelatedQueryBuilder<T> = T extends Model
+  type RelatedQueryBuilder<T> = T extends ModelLike
     ? // A to-one relation query returns `undefined` if there is no related model.
       MaybeSingleQueryBuilder<RowQueryBuilder<QueryBuilderType<T>, T>>
     : T extends Array<infer I>
-      ? I extends Model
+      ? I extends ModelLike
         ? RowQueryBuilder<QueryBuilderType<I>, I>
         : never
       : never;
@@ -2026,10 +2029,10 @@ declare namespace Objection {
    * query builder even if the property type is a model and not
    * an array of models.
    */
-  type ArrayRelatedQueryBuilder<T> = T extends Model
+  type ArrayRelatedQueryBuilder<T> = T extends ModelLike
     ? RowQueryBuilder<QueryBuilderType<T>, T>
     : T extends Array<infer I>
-      ? I extends Model
+      ? I extends ModelLike
         ? RowQueryBuilder<QueryBuilderType<I>, I>
         : never
       : never;
@@ -2136,9 +2139,17 @@ declare namespace Objection {
         : never;
   }[keyof M];
 
-  // Checking for a few members of `Model` is much cheaper than comparing with
-  // `Model`, which compares the types of all its methods.
-  type ModelLike = { $modelClass: unknown; $relatedQuery: unknown; $fetchGraph: unknown };
+  // What the types ask for a model class or a model. TypeScript compares the members of a
+  // model with these four, and the types of all methods of `Model` with those of the model
+  // otherwise. For the models of an app with its own query builder class, that compares all
+  // the methods of the class with those of `QueryBuilder`, for each model and each kind of
+  // result: 380 instead of 92 MB for 100 models.
+  type ModelLike = {
+    QueryBuilderType: any;
+    $modelClass: unknown;
+    $relatedQuery: unknown;
+    $fetchGraph: unknown;
+  };
 
   // Adds back the relations of `M` that `I` doesn't have, as optional
   // properties, for results that may contain relations the types can't see.
@@ -2168,7 +2179,7 @@ declare namespace Objection {
   // The query builder `QB` for model `M` with rows as the result items.
   type RowQueryBuilder<
     QB extends AnyQueryBuilder,
-    M extends Model,
+    M extends ModelLike,
     I = ModelRow<M>,
   > = RebindQueryBuilder<QB, M, I[], QueryBuilderItemState<I>>;
 
@@ -2190,7 +2201,7 @@ declare namespace Objection {
    */
   type RebindQueryBuilder<
     QB extends AnyQueryBuilder,
-    M extends Model,
+    M extends ModelLike,
     R,
     S extends QueryBuilderState = QB['~S'],
   > = (QB['~factory'] & RebindArgs<[M, R, S]>)['~type'];
@@ -2275,7 +2286,7 @@ declare namespace Objection {
    * query builder class at runtime.
    */
   // `I` is the type of the rows.
-  type ModelClassQueryBuilder<MC, M extends Model, I = ModelRow<M>> = MC extends {
+  type ModelClassQueryBuilder<MC, M extends ModelLike, I = ModelRow<M>> = MC extends {
     QueryBuilder: { prototype: infer QB };
   }
     ? keyof QueryBuilderType<M> extends keyof QB
@@ -2287,7 +2298,7 @@ declare namespace Objection {
         InitialQueryBuilder<QB, M, I>
     : RowQueryBuilder<QueryBuilderType<M>, M, I>;
 
-  type InitialQueryBuilder<QB, M extends Model, I> = QB extends { '~factory': any }
+  type InitialQueryBuilder<QB, M extends ModelLike, I> = QB extends { '~factory': any }
     ? (QB['~factory'] & RebindArgs<[M, I[], QueryBuilderItemState<I>]>)['~type']
     : QB;
 
@@ -2740,7 +2751,7 @@ declare namespace Objection {
     // was. Given the expression type too, the expression is checked against the
     // model and the result has the loaded relations:
     // `withGraphFetched<MessageModel, 'user'>('user')`.
-    <RM extends Model = never, const E extends RelationExpressionOf<RM> = never>(
+    <RM extends ModelLike = never, const E extends RelationExpressionOf<RM> = never>(
       expr: [RM] extends [never]
         ? never
         : [E] extends [never]
@@ -2774,7 +2785,7 @@ declare namespace Objection {
 
   interface AllowGraphMethod<QB extends AnyQueryBuilder> {
     // With the model given explicitly, as for `withGraphFetched<RM>()`.
-    <RM extends Model = never, const E extends RelationExpressionOf<RM> = never>(
+    <RM extends ModelLike = never, const E extends RelationExpressionOf<RM> = never>(
       expr: [RM] extends [never]
         ? never
         : [E] extends [never]
@@ -2807,8 +2818,8 @@ declare namespace Objection {
   }
 
   interface LockMethod<QB extends AnyQueryBuilder> {
-    (...tableNames: (string | AnyModelConstructor)[]): QB;
-    (tableNames: readonly (string | AnyModelConstructor)[]): QB;
+    (...tableNames: (string | ModelLikeConstructor)[]): QB;
+    (tableNames: readonly (string | ModelLikeConstructor)[]): QB;
   }
 
   /**
@@ -2878,7 +2889,7 @@ declare namespace Objection {
   }
 
   interface AliasForMethod<QB extends AnyQueryBuilder> {
-    (modelClassOrTableName: string | AnyModelConstructor, alias: string): QB;
+    (modelClassOrTableName: string | ModelLikeConstructor, alias: string): QB;
   }
 
   interface ModelClassMethod<M extends Model> {
@@ -3111,7 +3122,7 @@ declare namespace Objection {
   // expression is a single relation path like `'pets.toys'`.
   interface ModifyGraphMethod<QB extends AnyQueryBuilder> {
     // With the related model type given explicitly: `modifyGraph<Pet>(expr, modifier)`.
-    <RM extends Model = never>(
+    <RM extends ModelLike = never>(
       expr: [RM] extends [never] ? never : RelationExpression<ModelType<QB>>,
       modifier: Modifier<QueryBuilderType<RM>>,
     ): QB;
@@ -3184,7 +3195,7 @@ declare namespace Objection {
       ? GraphPathTarget<I, M, G['children']> extends infer Target
         ? [Target] extends [never]
           ? AnyQueryBuilder
-          : Target extends [any, infer RM extends Model]
+          : Target extends [any, infer RM extends ModelLike]
             ? RowQueryBuilder<QueryBuilderType<RM>, RM>
             : AnyQueryBuilder
         : AnyQueryBuilder
@@ -3705,7 +3716,7 @@ declare namespace Objection {
      *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/tips#rows-that-aren-t-models | Rows that aren't models}
      */
-    castTo<MC extends Model>(
+    castTo<MC extends ModelLike>(
       modelClass: ModelConstructor<MC>,
     ): RebindQueryBuilder<this, MC, ReplaceResultItem<R, MC>, CastItemState<MC>>;
     /**
@@ -4347,8 +4358,8 @@ declare namespace Objection {
 
   export type RelationMappingsThunk = () => RelationMappings;
 
-  type ModelClassFactory = () => AnyModelConstructor;
-  type ModelClassSpecifier = ModelClassFactory | AnyModelConstructor | string;
+  type ModelClassFactory = () => ModelLikeConstructor;
+  type ModelClassSpecifier = ModelClassFactory | ModelLikeConstructor | string;
   type RelationMappingHook<M extends Model> = (
     model: M,
     context: QueryContext,
@@ -4961,7 +4972,7 @@ declare namespace Objection {
 
     // For relation names that can't be checked. The model type of the
     // relation must be given explicitly: `relatedQuery<Movie>(relationName)`.
-    relatedQuery<RM extends Model = never>(
+    relatedQuery<RM extends ModelLike = never>(
       relationName: [RM] extends [never] ? UnknownRelationName : string,
       trxOrKnex?: TransactionOrKnex,
     ): RowQueryBuilder<QueryBuilderType<RM>, RM>;
@@ -5183,7 +5194,7 @@ declare namespace Objection {
     static ref<E extends string = never>(
       expression: [E] extends [never] ? never : NoInfer<E>,
     ): ReferenceBuilder;
-    static ref<MC extends AnyModelConstructor, E extends RefExpression<ModelInstance<MC>>>(
+    static ref<MC extends ModelLikeConstructor, E extends RefExpression<ModelInstance<MC>>>(
       this: MC,
       expression: E,
     ): ReferenceBuilder<RefValue<ModelInstance<MC>, E>>;
@@ -5197,18 +5208,18 @@ declare namespace Objection {
 
     static defaultGraphOptions?: GraphOptions;
 
-    static query<MC extends AbstractModelConstructor>(
+    static query<MC extends AbstractModelLikeConstructor>(
       this: MC,
       trxOrKnex?: TransactionOrKnex,
-    ): ModelClassQueryBuilder<MC, Extract<ModelInstance<MC>, Model>>;
+    ): ModelClassQueryBuilder<MC, Extract<ModelInstance<MC>, ModelLike>>;
 
-    static relatedQuery<MC extends AbstractModelConstructor, K extends RelationNamesOf<MC>>(
+    static relatedQuery<MC extends AbstractModelLikeConstructor, K extends RelationNamesOf<MC>>(
       this: MC,
       relationName: K,
       trxOrKnex?: TransactionOrKnex,
     ): RelationQueryBuilder<RelationMappingsOf<MC>[K]>;
 
-    static relatedQuery<M extends Model, K extends keyof M>(
+    static relatedQuery<M extends ModelLike, K extends keyof M>(
       this: ConstructorType<M>,
       relationName: K,
       trxOrKnex?: TransactionOrKnex,
@@ -5216,22 +5227,22 @@ declare namespace Objection {
 
     // For relation names that can't be checked. The model type of the
     // relation must be given explicitly: `relatedQuery<Movie>(relationName)`.
-    static relatedQuery<RM extends Model = never>(
+    static relatedQuery<RM extends ModelLike = never>(
       relationName: [RM] extends [never] ? UnknownRelationName : string,
       trxOrKnex?: TransactionOrKnex,
     ): RowQueryBuilder<QueryBuilderType<RM>, RM>;
 
-    static fromJson<MC extends AbstractModelConstructor>(
+    static fromJson<MC extends AbstractModelLikeConstructor>(
       this: MC,
       json: object,
       opt?: ModelOptions,
     ): ModelInstance<MC>;
-    static fromJson<M extends Model>(this: Constructor<M>, json: object, opt?: ModelOptions): M;
-    static fromDatabaseJson<MC extends AbstractModelConstructor>(
+    static fromJson<M extends ModelLike>(this: Constructor<M>, json: object, opt?: ModelOptions): M;
+    static fromDatabaseJson<MC extends AbstractModelLikeConstructor>(
       this: MC,
       json: object,
     ): ModelInstance<MC>;
-    static fromDatabaseJson<M extends Model>(this: Constructor<M>, json: object): M;
+    static fromDatabaseJson<M extends ModelLike>(this: Constructor<M>, json: object): M;
 
     static columnNameToPropertyName(columnName: string): string;
     static propertyNameToColumnName(propertyName: string): string;
@@ -5349,7 +5360,7 @@ declare namespace Objection {
 
     // For relation names that can't be checked. The model type of the
     // relation must be given explicitly: `$relatedQuery<Movie>(relationName)`.
-    $relatedQuery<RM extends Model = never>(
+    $relatedQuery<RM extends ModelLike = never>(
       relationName: [RM] extends [never] ? UnknownRelationName : string,
       trxOrKnex?: TransactionOrKnex,
     ): RowQueryBuilder<QueryBuilderType<RM>, RM>;
@@ -5361,7 +5372,7 @@ declare namespace Objection {
 
     // `this` is a type parameter so that the signature is the same for every model,
     // which makes comparing models much faster.
-    $fetchGraph<T extends Model, const E extends RelationExpressionOf<Model>>(
+    $fetchGraph<T extends ModelLike, const E extends RelationExpressionOf<Model>>(
       this: T,
       expression: CheckedRelationExpression<ModelOfRow<T>, E>,
       options?: FetchGraphOptions,
@@ -5405,14 +5416,14 @@ declare namespace Objection {
     // For relation names that can't be checked, and `Relation` objects. When
     // the model has known relations, the related model type must be given
     // explicitly: `$setRelated<Pet>(relationName, pets)`.
-    $setRelated<RM extends Model = never>(
+    $setRelated<RM extends ModelLike = never>(
       relation: UncheckedRelationName<this, RM> | Relation,
       related: UncheckedRelatedValue<NoInfer<RM>>,
     ): this;
     // Checked last, so that its error is the one that is reported.
     $setRelated<K extends RelationKeys<this>>(relation: K, related: SetRelatedValue<this, K>): this;
 
-    $appendRelated<RM extends Model = never>(
+    $appendRelated<RM extends ModelLike = never>(
       relation: UncheckedRelationName<this, RM> | Relation,
       related: UncheckedRelatedValue<NoInfer<RM>>,
     ): this;
@@ -5459,7 +5470,7 @@ declare namespace Objection {
    */
   export interface transaction {
     start(
-      knexOrModel: Knex | AnyModelConstructor,
+      knexOrModel: Knex | ModelLikeConstructor,
       config?: StartTransactionConfig,
     ): Promise<StartedTransaction>;
 
@@ -5481,13 +5492,13 @@ declare namespace Objection {
       callback: () => unknown,
     ): Promise<void>;
 
-    <MC1 extends AnyModelConstructor, ReturnValue>(
+    <MC1 extends ModelLikeConstructor, ReturnValue>(
       modelClass1: MC1,
       callback: (boundModelClass: MC1, trx?: TransactionWithHooks) => Promise<ReturnValue>,
       config?: TransactionConfig,
     ): Promise<ReturnValue>;
 
-    <MC1 extends AnyModelConstructor, MC2 extends AnyModelConstructor, ReturnValue>(
+    <MC1 extends ModelLikeConstructor, MC2 extends ModelLikeConstructor, ReturnValue>(
       modelClass1: MC1,
       modelClass2: MC2,
       callback: (
@@ -5499,9 +5510,9 @@ declare namespace Objection {
     ): Promise<ReturnValue>;
 
     <
-      MC1 extends AnyModelConstructor,
-      MC2 extends AnyModelConstructor,
-      MC3 extends AnyModelConstructor,
+      MC1 extends ModelLikeConstructor,
+      MC2 extends ModelLikeConstructor,
+      MC3 extends ModelLikeConstructor,
       ReturnValue,
     >(
       modelClass1: MC1,
@@ -5517,10 +5528,10 @@ declare namespace Objection {
     ): Promise<ReturnValue>;
 
     <
-      MC1 extends AnyModelConstructor,
-      MC2 extends AnyModelConstructor,
-      MC3 extends AnyModelConstructor,
-      MC4 extends AnyModelConstructor,
+      MC1 extends ModelLikeConstructor,
+      MC2 extends ModelLikeConstructor,
+      MC3 extends ModelLikeConstructor,
+      MC4 extends ModelLikeConstructor,
       ReturnValue,
     >(
       modelClass1: MC1,
@@ -5538,11 +5549,11 @@ declare namespace Objection {
     ): Promise<ReturnValue>;
 
     <
-      MC1 extends AnyModelConstructor,
-      MC2 extends AnyModelConstructor,
-      MC3 extends AnyModelConstructor,
-      MC4 extends AnyModelConstructor,
-      MC5 extends AnyModelConstructor,
+      MC1 extends ModelLikeConstructor,
+      MC2 extends ModelLikeConstructor,
+      MC3 extends ModelLikeConstructor,
+      MC4 extends ModelLikeConstructor,
+      MC5 extends ModelLikeConstructor,
       ReturnValue,
     >(
       modelClass1: MC1,
@@ -5569,8 +5580,8 @@ declare namespace Objection {
   }
 
   interface initialize {
-    (knex: Knex, modelClasses: AnyModelConstructor[]): Promise<void>;
-    (modelClasses: AnyModelConstructor[]): Promise<void>;
+    (knex: Knex, modelClasses: ModelLikeConstructor[]): Promise<void>;
+    (modelClasses: ModelLikeConstructor[]): Promise<void>;
   }
 
   /**
