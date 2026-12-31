@@ -745,7 +745,7 @@ const movies = await Movie.query().withDirector();
 movies[0].director; // Person | null
 ```
 
-In a builder method, `modifyGraph()` takes the related model as a type argument too, since the types can't look it up from a generic `this`. `withGraphJoined()` and `allowGraph()` take the same type arguments as `withGraphFetched()`. Outside builder methods, where the model is known, call them without type arguments, and relation names are checked as before.
+In a builder method, `modifyGraph()` takes the related model as a type argument too, since the types can't look it up from a generic `this`. `withGraphJoined()` and `allowGraph()` take the same type arguments as `withGraphFetched()`. Since 5.24.0, the expression can also be an object in the call, like `withGraphFetched<MovieModel>({ director: { $modify: (director) => director.forBasic() } })`, and `joinRelated<MovieModel>('director')` and its variants take the model. Outside builder methods, where the model is known, call them without type arguments, and relation names are checked as before.
 
 ### A `runAfter()` that returns its input keeps `this`
 

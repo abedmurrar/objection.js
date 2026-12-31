@@ -35,6 +35,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - A `ref()` works in the `whereJson*` methods, like `whereJsonSupersetOf(Movie.ref('metadata:genres'), ['drama'])`, and uses the alias of the table. As the first argument it threw `input.charAt is not a function`, and as the second it was compared as JSON text of the builder
 - An object as an argument of [fn](/api/objection/#fn) and of the [expression methods](/fork/expressions.md) is a JSON value, as in `val()`: `fn.coalesce(ref('metadata'), {})`. Alone it threw `Expected 0 bindings, saw 1`, and with others the driver got the object, which mysql2 writes as `[object Object]`
 - The `orderBy` of [over()](/fork/expressions.md#window-functions) and `fn.groupConcat()` takes `{ column, order }`, like a query's `orderBy()`
+- Types: `this.withGraphFetched<Movie>({ reviews: true })` compiles in a method of a generic query builder class, with the functions of `$modify` typed, and so do `withGraphJoined()` and `allowGraph()`. An object in the call gave `Type instantiation is excessively deep and possibly infinite`. `joinRelated<Movie>('reviews')` and its variants take the model too
 - Types: the results of `fn` no longer have `castText()`, `castTo()` and the other cast methods, and `val()` no longer has `castType()` and `castArray()`. They didn't exist, so calling them failed. `fn.cast()` casts any expression
 
 ### Performance

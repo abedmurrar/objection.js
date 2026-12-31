@@ -2578,6 +2578,11 @@ declare namespace Objection {
   }
 
   interface JoinRelatedMethod<QB extends AnyQueryBuilder> {
+    // With the model given explicitly, as for `withGraphFetched<RM>()`.
+    <RM extends Model = never>(
+      expr: [RM] extends [never] ? never : RelationExpressionOf<NoInfer<RM>>,
+      opt?: JoinRelatedOptions,
+    ): QB;
     <const E extends RelationExpressionOf<ModelType<QB>>>(
       expr: CheckedRelationExpression<GraphModel<QB>, E, ChecksModifierNames<QB>>,
       opt?: JoinRelatedOptions,
@@ -2754,7 +2759,7 @@ declare namespace Objection {
       expr: [RM] extends [never]
         ? never
         : [E] extends [never]
-          ? RelationExpression<RM>
+          ? RelationExpressionOf<NoInfer<RM>>
           : CheckRelationExpression<RelationsModel<RM>, E>,
       options?: GraphOptions,
     ): [E] extends [never] ? QB : WithGraphQueryBuilder<QB, E>;
@@ -2788,7 +2793,7 @@ declare namespace Objection {
       expr: [RM] extends [never]
         ? never
         : [E] extends [never]
-          ? RelationExpression<RM>
+          ? RelationExpressionOf<NoInfer<RM>>
           : CheckRelationExpression<RelationsModel<RM>, E>,
     ): QB;
     <const E extends RelationExpressionOf<ModelType<QB>>>(
