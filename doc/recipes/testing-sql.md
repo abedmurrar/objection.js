@@ -235,6 +235,8 @@ Jest gives each test file its own copies of classes like `Date`, `Object` and `E
 - **It stores a `Date` as the text `[object Object]`**, without an error. Use `client: 'better-sqlite3'` in the tests, which stores it as knex does outside of Jest. `mysql2`, `mariadb` and `pg` have no such problem.
 - `error.nativeError instanceof Error` is `false`. The errors of objection are the usual ones, so `error instanceof UniqueViolationError` works.
 
+Vitest has the same with `pool: 'vmThreads'`. With `pool: 'forks'` or `'threads'`, a `Date` is stored as usual.
+
 ### What a rollback doesn't cover
 
 - **Ids aren't given back.** The next insert skips the ids that the test used, so compare with the id that an insert returned, not with a number like 1.

@@ -47,12 +47,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Performance
 
 - Types: `tsc` checks an app in less time and memory. For a generated app with 200 models, it takes 4.2 instead of 8.1 s and 0.9 instead of 1.7 GB with TypeScript 5.9, and 0.7 instead of 1.8 s with 7.1. With a [custom query builder class](/fork/typescript.md#custom-query-builders-need-one-declaration), 5.7 instead of 8.7 s and 0.8 instead of 1.7 s. See [How long the type check takes](/fork/typescript.md#how-long-the-type-check-takes)
+- Types: calls of `insertGraph()` and `upsertGraph()` take less memory to check when each model has a query builder class of its own. For a generated app with 100 of them that all write graphs, `tsc` needs 3.1 instead of 4.3 GB with TypeScript 7.0, and 1.8 instead of 2.8 GB with [base classes for that](/fork/typescript.md#a-query-builder-class-for-each-model)
 
 ### Docs
 
 - The [requirements](/fork/#requirements) say which TypeScript versions the types work with: 5.4 and newer. They needed 5.4 before too
 - [The rights of the database user](/fork/mysql.md#the-rights-of-the-database-user) on MySQL and MariaDB: which queries objection runs on its own, and what a user who may only insert can use
 - Recipe: [Bundling an app](/recipes/bundling.md) with esbuild and in Next.js
+- [Bun and Deno](/fork/#requirements) work: the integration tests pass on both, with MySQL, and on Bun with MariaDB and SQLite too
 - [Testing in Jest](/recipes/testing-sql.md#in-jest): the `sqlite3` driver stores a `Date` as `[object Object]` there, and which drivers don't
 
 ### Internal
