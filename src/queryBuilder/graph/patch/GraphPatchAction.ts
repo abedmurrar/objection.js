@@ -424,6 +424,7 @@ class GraphPatchAction extends GraphAction {
     node.obj.$validate(null, {
       dataPath: node.dataPathKey,
       patch: shouldPatch || !shouldUpdate,
+      idFindsRow: true,
     });
 
     return { node, shouldPatch, handleUpdate, waitsForHook: hasBeforeUpdate };

@@ -17,6 +17,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - [modifyGraph()](/api/query-builder/eager-methods.md#modifygraph) warns, once, when a name in its path is neither a relation of the model nor an alias in the graph, like `modifyGraph('reveiws', onlyPublic)`: the modifier is skipped, so the graph loads the rows that it would have left out. The warning has the code `OBJECTION_MODIFY_GRAPH_PATH`
 - Types: `select('id', all ? 'name' : undefined)` is a type error. It compiled, and the query threw when it was built. The same for `columns()`, `column()`, `distinct()` and `distinctOn()`
 - The error of [limitPerParent()](/api/query-builder/find-methods.md#limitperparent) in a modifier of `withGraphFetched()` says when the query has `withGraphJoined()` too, which joins all its relations
+- [patchMany()](/api/query-builder/mutate-methods.md#patchmany), `updateMany()` and `upsertGraph()` update rows of a model whose `jsonSchema` has `additionalProperties: false` and doesn't list the id. They rejected with `id: must NOT have additional properties`, although the id only finds the row
 
 ### Performance
 

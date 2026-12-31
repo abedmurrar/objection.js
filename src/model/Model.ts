@@ -76,6 +76,8 @@ interface ModelOptions {
   mutable?: boolean;
   skipValidation?: boolean;
   skipParseRelations?: boolean;
+  // The id of the json finds the row and isn't written, like in `patchMany()`.
+  idFindsRow?: boolean;
   dataPath?: string;
   cache?: Map<unknown, Model>;
   [option: string]: unknown;

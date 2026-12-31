@@ -99,7 +99,7 @@ class UpdateManyOperation extends UpdateOperation {
     }
 
     this.input = createWriteInput(args);
-    this.models = modelClass.ensureModelArray(rows, this.modelOptions);
+    this.models = modelClass.ensureModelArray(rows, { ...this.modelOptions, idFindsRow: true });
     this.assertIds(builder);
 
     return true;
