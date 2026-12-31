@@ -338,46 +338,114 @@ module.exports = (session) => {
         });
 
         // `returning` needs the right to select, and an insert doesn't.
-        it('should insert for a user who may only insert', async () => {
-          const Uuid = await createScreens('WriterUuid', (table) => {
-            table.string('id', 36).primary().defaultTo(knex.raw('(uuid())'));
-          });
-          const Other = await createScreens('WriterOther', (table) => {
-            table.string('id', 40).primary().defaultTo(knex.raw("(concat('s', uuid()))"));
-          });
-          const { connection, ...config } = session.opt.knexConfig;
-          const connect = (user) =>
-            require('knex')({
-              ...config,
-              connection: { ...connection, user },
-              pool: { min: 0, max: 1 },
-            });
-          const root = connect('root');
-          const writer = connect('objection_writer');
+        describe('for a user who may only insert', () => {
+          const NONE = [undefined, undefined, undefined];
+          let root;
+          let writer;
 
-          try {
+          before(async () => {
+            const { connection, ...config } = session.opt.knexConfig;
+            const connect = (user) =>
+              require('knex')({
+                ...config,
+                connection: { ...connection, user },
+                pool: { min: 0, max: 1 },
+              });
+            root = connect('root');
+            writer = connect('objection_writer');
+
             await root.raw('drop user if exists objection_writer');
             await root.raw('create user objection_writer');
+          });
 
-            for (const { tableName } of [Uuid, Other]) {
-              await root.raw('grant insert on ?? to objection_writer', [tableName]);
-            }
-
-            for (const Screen of [Uuid, Other]) {
-              const one = await Screen.query(writer).insert({ seats: 1 });
-              const more = await Screen.query(writer).insert([{ seats: 2 }, { seats: 3 }]);
-              const rows = await knex(Screen.tableName).orderBy('seats');
-
-              expect(rows.map((row) => row.seats)).to.eql([1, 2, 3]);
-              expect([one, ...more].map((it) => it.id)).to.eql(
-                Screen === Uuid ? rows.map((row) => row.id) : [undefined, undefined, undefined],
-              );
-            }
-          } finally {
+          after(async () => {
             await writer.destroy();
             await root.raw('drop user if exists objection_writer');
             await root.destroy();
+          });
+
+          async function createWritable(name, addId) {
+            const Screen = await createScreens(name, addId);
+            await root.raw('grant insert on ?? to objection_writer', [Screen.tableName]);
+            return Screen;
           }
+
+          // The ids of the models, and of their rows.
+          async function insertThree(Screen, row = {}) {
+            const one = await Screen.query(writer).insert({ ...row, seats: 1 });
+            const more = await Screen.query(writer).insert([
+              { ...row, seats: 2 },
+              { ...row, seats: 3 },
+            ]);
+            const rows = await knex(Screen.tableName).orderBy('seats');
+
+            expect(rows.map((it) => it.seats)).to.eql([1, 2, 3]);
+            return [[one, ...more].map((it) => it.id), rows.map((it) => it.id)];
+          }
+
+          it('should insert rows with a UUID', async () => {
+            const Screen = await createWritable('WriterUuid', (table) => {
+              table.string('id', 36).primary().defaultTo(knex.raw('(uuid())'));
+            });
+
+            const [ids, inDatabase] = await insertThree(Screen);
+            expect(ids).to.eql(inDatabase);
+          });
+
+          it('should insert rows with another default', async () => {
+            const Screen = await createWritable('WriterOther', (table) => {
+              table.string('id', 40).primary().defaultTo(knex.raw("(concat('s', uuid()))"));
+            });
+
+            const [ids] = await insertThree(Screen);
+            expect(ids).to.eql(NONE);
+          });
+
+          it('should insert rows with a composite id', async () => {
+            const Screen = await createWritable('WriterRoom', (table) => {
+              table.integer('room').notNullable();
+              table.string('id', 36).notNullable().defaultTo(knex.raw('(uuid())'));
+              table.primary(['room', 'id']);
+            });
+
+            class RoomScreen extends Screen {
+              static idColumn = ['room', 'id'];
+            }
+
+            const [ids, inDatabase] = await insertThree(RoomScreen, { room: 5 });
+            expect(ids).to.eql(inDatabase);
+
+            const graph = await RoomScreen.query(writer).insertGraph([
+              { room: 6, seats: 4 },
+              { room: 6, seats: 5 },
+            ]);
+            const rows = await knex(Screen.tableName).where('room', 6).orderBy('seats');
+            expect(graph.map((it) => it.id)).to.eql(rows.map((it) => it.id));
+          });
+
+          it('should insert a batch with onConflict().ignore()', async () => {
+            const Screen = await createWritable('WriterIgnore', (table) => {
+              table.increments('id');
+              table.integer('number').unique();
+            });
+
+            for (const seats of [1, 2]) {
+              await Screen.query(writer)
+                .insert([
+                  { number: 1, seats },
+                  { number: seats + 1, seats },
+                ])
+                .onConflict('number')
+                .ignore();
+            }
+
+            const rows = await knex(Screen.tableName).orderBy('number');
+            expect(rows.map((it) => [it.number, it.seats])).to.eql([
+              [1, 1],
+              [2, 1],
+              [3, 2],
+            ]);
+          });
         });
 
         it('should give a composite id its UUID', async () => {

@@ -261,19 +261,19 @@ class InsertOperation extends QueryBuilderOperation {
       // The insert id isn't the missing part of the id: with `onConflict()`,
       // or it's no `AUTO_INCREMENT` column, or the models miss different parts,
       // or the table numbers the rows of a multi-row insert in several sequences.
-      if (
-        this.insertIdProperty === null &&
-        !this.models.every((model) => model.$hasId()) &&
-        mariaDbReturnsInsertedRows(builder.knex())
-      ) {
-        this.returnsRows = true;
-        return;
-      }
+      const missesIds =
+        this.insertIdProperty === null && !this.models.every((model) => model.$hasId());
 
-      return after(
-        this.insertIdProperty === null ? this.setDefaultUuids(builder) : undefined,
-        () => (this.models.length > 1 ? this.prepareMySqlBatchInsert(builder) : undefined),
-      );
+      return after(missesIds && canReturnIds(builder), (returnsRows) => {
+        if (returnsRows) {
+          this.returnsRows = true;
+          return;
+        }
+
+        return after(missesIds ? this.setDefaultUuids(builder) : undefined, () =>
+          this.models.length > 1 ? this.prepareMySqlBatchInsert(builder) : undefined,
+        );
+      });
     });
   }
 
@@ -379,37 +379,43 @@ class InsertOperation extends QueryBuilderOperation {
   // returns synchronously after that. On a Galera cluster, where it changes, it
   // queries it for every insert, or lets MariaDB return the ids. On a member of a
   // MySQL group, it queries it once per connection.
-  prepareMySqlBatchInsert(builder: QueryBuilder): void | Promise<void> {
+  prepareMySqlBatchInsert(builder: QueryBuilder): void | PromiseLike<void> {
     const withId = this.models.filter((model) => model.$hasId()).length;
 
     if (withId === this.models.length) {
       return;
     }
 
-    // The ids can't be computed when only some rows have one, and `onConflict()`
-    // may skip or update rows.
-    if ((withId > 0 || builder.has(/onConflict/)) && mariaDbReturnsInsertedRows(builder.knex())) {
-      this.returnsRows = true;
-      return;
-    }
-
-    if (withId > 0) {
-      throw new Error(
-        `batch insert on MySQL can't return ids when only some rows have an id. Set the id on all rows or none.`,
-      );
-    }
-
-    if (Array.isArray(builder.modelClass().getIdColumn()) && this.insertIdProperty === null) {
-      return;
-    }
-
     const knex = builder.knex();
     const increment = autoIncrementIncrements.get(knex.client.config);
 
-    if (increment === CHANGES && mariaDbReturnsInsertedRows(knex)) {
-      this.returnsRows = true;
-      return;
-    }
+    // The ids can't be computed when only some rows have one, `onConflict()` may skip
+    // or update rows, and the increment of a Galera cluster can change.
+    const needsRows = withId > 0 || builder.has(/onConflict/) || increment === CHANGES;
+
+    return after(needsRows && canReturnIds(builder), (returnsRows) => {
+      if (returnsRows) {
+        this.returnsRows = true;
+        return;
+      }
+
+      if (withId > 0) {
+        throw new Error(
+          `batch insert on MySQL can't return ids when only some rows have an id. Set the id on all rows or none.`,
+        );
+      }
+
+      if (Array.isArray(builder.modelClass().getIdColumn()) && this.insertIdProperty === null) {
+        return;
+      }
+
+      return this.prepareIncrement(builder, increment);
+    });
+  }
+
+  // Finds the difference between the ids of the rows of a batch.
+  prepareIncrement(builder: QueryBuilder, increment: number | undefined): void | Promise<void> {
+    const knex = builder.knex();
 
     if (increment === PER_CONNECTION) {
       this.readIncrementOfConnection(builder);
@@ -870,6 +876,28 @@ function readMySqlColumn(builder: QueryBuilder, name: string): MySqlColumn | Pro
     });
 }
 
+// Whether an insert can return the ids of its rows: on MariaDB, for a user who may read
+// them, see `mariaDbReturnsInsertedRows()`. Reads the id columns of each table once per
+// knex instance, and returns synchronously after that.
+function canReturnIds(builder: QueryBuilder): boolean | PromiseLike<boolean> {
+  if (!mariaDbReturnsInsertedRows(builder.knex())) {
+    return false;
+  }
+
+  return builder
+    .modelClass()
+    .getIdColumnArray()
+    .reduce<boolean | PromiseLike<boolean>>(
+      (canReturn, column) =>
+        after(
+          canReturn,
+          (canReturn) =>
+            canReturn && after(readMySqlColumn(builder, column), ({ isReadable }) => isReadable),
+        ),
+      true,
+    );
+}
+
 // A row of `show full columns`: Field, Type, Collation, Null, Key, Default, Extra and
 // Privileges, the rights of the user. Not by the names, which the `postProcessResponse`
 // of the knex config can change.
@@ -1079,4 +1107,4 @@ function valuesOf(rows: object[], builder: QueryBuilder): unknown {
   return idColumn ? rows.map(() => ({ [idColumn]: knex.raw('default') })) : rows;
 }
 
-export { InsertOperation, findMySqlInsertIdProperty };
+export { InsertOperation, canReturnIds, findMySqlInsertIdProperty };
