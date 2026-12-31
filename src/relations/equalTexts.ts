@@ -20,8 +20,11 @@ interface KeyColumns {
 }
 
 // Two different texts can only be equal if one of them has an upper case letter,
-// a space or a character that isn't ASCII.
-const MayEqualAnother = /[^!-@[-~]/;
+// a space or a character that isn't ASCII, or is a UUID without its dashes, which
+// the `uuid` type of PostgreSQL and MariaDB takes.
+const MayEqualAnother = /[^!-@[-~]|(?:^|[_,])[0-9a-f]{32}(?:,|$)/;
+const UuidWithDashes =
+  /([0-9A-F]{8})-([0-9A-F]{4})-([0-9A-F]{4})-([0-9A-F]{4})-([0-9A-F]{12})(?=,|$)/g;
 const Marks = /\p{M}+/gu;
 // Only from the first of the spaces: a search from each of them takes seconds for the
 // 100 KB that a request can have.
@@ -84,7 +87,8 @@ function simplify(text: string): string {
     .replace(Marks, '')
     .toUpperCase()
     .replace(/[ÆŒØĐŁ]/g, (letter) => Letters[letter])
-    .replace(SpacesAtEnd, '');
+    .replace(SpacesAtEnd, '')
+    .replace(UuidWithDashes, '$1$2$3$4$5');
 }
 
 // Asks the database which keys of `groups`, those of `similarTexts()`, are equal in the
