@@ -8,6 +8,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - The [plugin example](https://github.com/abedmurrar/objection.js/tree/main/examples/plugin) is safer to copy: with a session, a patch can't change who created a row
 
+### Fixes
+
+- [modifyGraph()](/api/query-builder/eager-methods.md#modifygraph) warns, once, when a name in its path is neither a relation of the model nor an alias in the graph, like `modifyGraph('reveiws', onlyPublic)`: the modifier is skipped, so the graph loads the rows that it would have left out. The warning has the code `OBJECTION_MODIFY_GRAPH_PATH`
+
 ### Internal
 
 - The package is built in a job without any rights, and published by another one that runs no development packages. The actions of the workflows are pinned to commits
