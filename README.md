@@ -98,6 +98,7 @@ await Person.query().insertGraph({
 | Dependency | Version                                                                                 |
 | ---------- | --------------------------------------------------------------------------------------- |
 | Node.js    | 22 or newer (22, 24 and 26 are tested)                                                  |
+| TypeScript | 5.4 or newer, for the types (tested on 5.4, 5.9, 6.0, 7.0 and 7.1)                         |
 | knex       | 3.3 or newer                                                                            |
 | MySQL      | 8.0.17 or newer (tested on 8.0, 8.4, 9.7 and 26.10 with `mysql2`; use 3.26.5 or newer, which [fixes SQL injections](https://abedmurrar.github.io/objection.js/fork/mysql#driver-versions-with-security-fixes)) |
 | MariaDB    | 10.6 or newer (tested on 10.6, 11.4 and 13.1 with `mariadb`, and on 10.6 with `mysql2`) |

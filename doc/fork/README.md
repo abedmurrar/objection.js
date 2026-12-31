@@ -27,6 +27,7 @@ Releases are published under npm's `latest` dist-tag. Prereleases, when there ar
 | PostgreSQL | Tested on 15 and 19 with the `pg` driver                                                                                                     |
 | SQLite     | 3.35 or newer for inserts that leave the id to the database, 3.25 or newer for window functions. Tested with `sqlite3` and `better-sqlite3`                                       |
 | Node.js    | 22 or newer (22, 24 and 26 are tested)                                                                                                |
+| TypeScript | 5.4 or newer, for the types (tested on 5.4, 5.9, 6.0, 7.0 and 7.1)                                                                     |
 
 ## What the fork adds
 

@@ -129,6 +129,31 @@ jobs:
           OBJECTION_TEST_SQL_CACHE: '1'
           OBJECTION_TEST_PREPARED_STATEMENTS: '1'
 
+  typescript-versions:
+    # The types with the oldest TypeScript that they work with, and with the last
+    # release of the lines after it. `npm test` checks them with the version of
+    # the lockfile.
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      - run: npm ci
+
+      - name: Check the types with each version
+        run: |
+          for version in 5.4 5.9 6.0 7.0; do
+            folder="$RUNNER_TEMP/typescript-$version"
+            npm install --no-save --no-package-lock --prefix "$folder" "typescript@$version"
+            "$folder/node_modules/.bin/tsc" --version
+            "$folder/node_modules/.bin/tsc"
+            "$folder/node_modules/.bin/tsc" -p tests/ts/tsconfig.loose.json
+          done
+
   example-movies:
     # examples/movies against this checkout: packed and installed the way an
     # app installs the package from npm, on the example's own MySQL.

@@ -84,7 +84,7 @@ Two rules keep the compiled code as fast as the JavaScript it replaced:
 
 ## Checks on pull requests
 
-Besides the tests on every database and Node.js version, the `checks` workflow (`.github/workflows/checks.yml`) builds the pull request and `main`, and compares them:
+Besides the tests on every database and Node.js version, and the types with several TypeScript versions, the `checks` workflow (`.github/workflows/checks.yml`) builds the pull request and `main`, and compares them:
 
 - **The SQL.** `bench/sql-check.js` runs every mocked benchmark scenario on postgres, MySQL and SQLite, and compares the SQL, the bindings and the returned models. Any difference fails. If the pull request changes SQL on purpose, for example to fix a bug, add the `sql-change` label: the check then still shows the difference, but doesn't fail.
 - **The SQL, against objection.js 3.1.5.** The same comparison runs against objection.js 3.1.5, with the differences that are on purpose listed in `bench/upstream-differences.json`, each with its reason and docs. A new difference from 3.1.5 fails until it's added there, also with the `sql-change` label, and an entry that no longer differs fails too. `npm run sql-check:upstream` runs it locally.
