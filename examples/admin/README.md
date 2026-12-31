@@ -70,7 +70,7 @@ test/api.test.js         the API against a real database, with the requests that
 | `src/routes/movies.js` | `Movie.query().dataTable(req.query)` for the table, and `onlyDeleted().dataTable(req.query)` for the deleted movies, with Express 5's flat `req.query` keys |
 | `src/routes/movies.js` `GET /:id` | The deleted reviews are left out of the movie's `reviews` relation too |
 | `src/routes/reviews.js` | `restore()` resolves to the number of rows it restored, so a route answers 404 when there was nothing to restore; `hardDelete()` erases a review for real |
-| `public/index.html` | `serverSide: true`, a column of the director that orders the rows, and switching the table to the deleted movies with `ajax.url()` |
+| `public/index.html` | `serverSide: true`, a column of the director that orders the rows, switching the table to the deleted movies with `ajax.url()`, and `DataTable.render.text()` so that a title can't be a script |
 
 Things to know when you build your own:
 

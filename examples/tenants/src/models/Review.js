@@ -8,6 +8,7 @@ class Review extends TenantModel {
   static jsonSchema = {
     type: 'object',
     required: ['score'],
+    additionalProperties: false,
     properties: {
       id: { type: 'integer' },
       movieId: { type: 'integer' },

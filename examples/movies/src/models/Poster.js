@@ -8,6 +8,7 @@ class Poster extends BaseModel {
   static jsonSchema = {
     type: 'object',
     required: ['url'],
+    additionalProperties: false,
     properties: {
       id: { type: 'integer' },
       movieId: { type: 'integer' },

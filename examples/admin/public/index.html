@@ -27,6 +27,9 @@
     <script>
       // Defined by the script of the CDN above.
       const { DataTable } = window;
+      // DataTables writes the cells as HTML. This escapes them, so that a title can't be a
+      // script.
+      const text = DataTable.render.text();
       const deleted = document.getElementById('deleted');
 
       // The server pages, orders and searches: DataTables sends what the user
@@ -36,11 +39,11 @@
         ajax: '/api/movies',
         order: [[0, 'asc']],
         columns: [
-          { data: 'title', title: 'Title' },
-          { data: 'genre', title: 'Genre' },
-          { data: 'releaseYear', title: 'Year' },
+          { data: 'title', title: 'Title', render: text },
+          { data: 'genre', title: 'Genre', render: text },
+          { data: 'releaseYear', title: 'Year', render: text },
           // A column of a relation of one row can order the rows too.
-          { data: 'director.name', title: 'Director', defaultContent: '' },
+          { data: 'director.name', title: 'Director', defaultContent: '', render: text },
           {
             data: 'id',
             title: '',

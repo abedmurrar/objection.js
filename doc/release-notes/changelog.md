@@ -21,6 +21,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - The names that a model class converts between columns and properties are kept for 10,000 names at most, as the keys of a patch from a request are among them
 - [explain()](/api/query-builder/other-methods.md#explain) checks the placeholders on the `mysql` driver and on mysql2 before 3.17, like the query itself
 - Docs: which keys of a request get past a [jsonSchema](/api/model/static-properties.md#static-jsonschema), what [filters don't check](/recipes/named-filters.md#what-they-don-t-do), and an [error handler](/recipes/error-handling.md) that doesn't send the messages of database errors
+- The [example apps](https://github.com/abedmurrar/objection.js/tree/main/examples) are safer to copy: the admin page escapes what it shows, as DataTables writes the cells as HTML. A request can't set a column that the schema doesn't name, or the id of a movie with a patch. And the databases for development only listen on `127.0.0.1`
 
 ### Behaviour changes
 

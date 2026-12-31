@@ -5,7 +5,7 @@ services:
     container_name: 'objection_postgres'
     command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c random_page_cost=1.0
     ports:
-      - '5432:5432'
+      - '127.0.0.1:5432:5432'
     environment:
       - POSTGRES_HOST_AUTH_METHOD=trust
   mysql:
@@ -13,14 +13,14 @@ services:
     image: 'mysql:${MYSQL_VERSION:-8.4}'
     container_name: 'objection_mysql'
     ports:
-      - '3306:3306'
+      - '127.0.0.1:3306:3306'
     environment:
       - 'MYSQL_ALLOW_EMPTY_PASSWORD=yes'
   mariadb10:
     image: 'mariadb:10.6'
     container_name: 'objection_mariadb10'
     ports:
-      - '3307:3306'
+      - '127.0.0.1:3307:3306'
     environment:
       - 'MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=yes'
     healthcheck:
@@ -33,7 +33,7 @@ services:
     image: 'mariadb:${MARIADB_VERSION:-11.4}'
     container_name: 'objection_mariadb11'
     ports:
-      - '3308:3306'
+      - '127.0.0.1:3308:3306'
     environment:
       - 'MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=yes'
     healthcheck:
@@ -45,7 +45,7 @@ services:
     image: 'mariadb:13.1'
     container_name: 'objection_mariadb13'
     ports:
-      - '3309:3306'
+      - '127.0.0.1:3309:3306'
     environment:
       - 'MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=yes'
     healthcheck:

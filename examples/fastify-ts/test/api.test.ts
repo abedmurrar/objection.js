@@ -233,6 +233,13 @@ describe('writing movies', () => {
     assert.equal((await request('PATCH', '/movies/999', { releaseYear: 2020 })).status, 404);
   });
 
+  test('a patch keeps the id of the path', async () => {
+    const { status, body } = await request('PATCH', '/movies/2', { id: 999, releaseYear: 2020 });
+
+    assert.equal(status, 200);
+    assert.equal((body as { id: number }).id, 2);
+  });
+
   test('a delete takes the cast and the reviews with it', async () => {
     assert.deepEqual(await request('DELETE', '/movies/1'), { status: 204, body: undefined });
     assert.equal((await request('GET', '/movies/1')).status, 404);

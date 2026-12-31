@@ -10,6 +10,7 @@ class Movie extends BaseModel {
   static jsonSchema = {
     type: 'object',
     required: ['title'],
+    additionalProperties: false,
     properties: {
       id: { type: 'integer' },
       title: { type: 'string', minLength: 1, maxLength: 255 },

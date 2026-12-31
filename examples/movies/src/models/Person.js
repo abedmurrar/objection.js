@@ -13,6 +13,7 @@ class Person extends BaseModel {
   static jsonSchema = {
     type: 'object',
     required: ['name'],
+    additionalProperties: false,
     properties: {
       id: { type: 'integer' },
       name: { type: 'string', minLength: 1, maxLength: 255 },

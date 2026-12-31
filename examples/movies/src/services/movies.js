@@ -53,8 +53,8 @@ async function createMovie(graph) {
 }
 
 // Changes the columns of a movie. The patch is validated against the parts of
-// the schema it has, so a patch needs no `title`.
-async function patchMovie(id, patch) {
+// the schema it has, so a patch needs no `title`. An `id` in it would change the movie's.
+async function patchMovie(id, { id: _, ...patch }) {
   return Movie.query().patchAndFetchById(id, patch).throwIfNotFound();
 }
 
