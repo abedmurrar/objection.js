@@ -14,6 +14,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - With `additionalProperties: false`, a key like `constructor` in the JSON of a request is a `ValidationError`. It was a `TypeError`, so a server error instead of a bad request
 - **[filters()](/api/query-builder/other-methods.md#filters) apply to the [merge()](/api/query-builder/mutate-methods.md#merge) of an insert.** `Movie.query().filters({ tenant: 7 }).insert(movie).onConflict('id').merge()` updated the movie of another tenant that has the id. Now that row stays as it is, and the model doesn't get its id
 - **The `where()` and the `filters()` of a [relate()](/api/query-builder/mutate-methods.md#relate) apply to belongs-to-one and many-to-many relations too.** They were ignored, so `relate(id).where('tenantId', 7)` related the row of another tenant. Only has-many relations had them. See [A where() of relate() applies to every relation](/fork/breaking-changes.md#a-where-of-relate-applies-to-every-relation)
+- [patchMany()](/api/query-builder/mutate-methods.md#patchmany) with many spellings of one text id, like `anna`, `Anna` and `aNNa`, asks the database once for each, and so does `withGraphFetched()` for foreign keys. They asked for each two of them, so 1,000 ids in one request could start 2,500 queries
 
 ### Behaviour changes
 

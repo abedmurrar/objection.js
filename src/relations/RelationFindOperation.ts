@@ -189,11 +189,11 @@ class RelationFindOperation extends FindOperation {
     if (relatedByOwnerKey.hasTextKeys) {
       const columns = this.ownerKeyColumns(builder);
       const ownerKeys = this.owner.modelArray.map((owner) => this.keyOfOwner(owner));
-      const pairs =
+      const similar =
         columns === null ? [] : similarTexts([...relatedByOwnerKey.groups.keys(), ...ownerKeys]);
 
-      if (pairs.length !== 0) {
-        return readEqualTexts(builder, columns!, pairs).then((keyOf) => {
+      if (similar.length !== 0) {
+        return readEqualTexts(builder, columns!, similar).then((keyOf) => {
           const { groups } = groupByKey(related, (rel) => keyOf(ownerKeyOf(rel)));
           return this.assignGroups(builder, related, groups, keyOf);
         });

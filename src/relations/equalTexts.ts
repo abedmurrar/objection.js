@@ -34,13 +34,12 @@ const DatesInKey = /\d{4}-\d\d?-\d\d?[^,]*/g;
 const Time = /\d\d:\d\d/;
 const TimeZoneAtEnd = /(?:Z|[+-]\d\d(?::?\d\d)?)$/i;
 
-// The pairs of different text keys in `keys` that the database may take as equal.
-function similarTexts(keys: (Key | null)[]): [string, string][] {
+// The groups of different text keys in `keys` that the database may take as equal.
+function similarTexts(keys: (Key | null)[]): string[][] {
   const texts = keys.filter((key) => typeof key === 'string');
-  const pairs: [string, string][] = [];
 
   if (!texts.some((text) => MayEqualAnother.test(text))) {
-    return pairs;
+    return [];
   }
 
   const textsBySimplified = new Map<string, string[]>();
@@ -52,12 +51,11 @@ function similarTexts(keys: (Key | null)[]): [string, string][] {
     if (similar === undefined) {
       textsBySimplified.set(simplified, [text]);
     } else {
-      similar.forEach((other) => pairs.push([other, text]));
       similar.push(text);
     }
   }
 
-  return pairs;
+  return [...textsBySimplified.values()].filter((similar) => similar.length > 1);
 }
 
 // Whether two values of a key are different for every database. Texts that differ
@@ -89,87 +87,59 @@ function simplify(text: string): string {
     .replace(SpacesAtEnd, '');
 }
 
-// Asks the database which of `pairs` are equal in the columns of the key. Returns
-// a function that gives all equal keys the same key.
+// Asks the database which keys of `groups`, those of `similarTexts()`, are equal in the
+// columns of the key. Returns a function that gives all equal keys the same key.
+//
+// Equal texts find the same row, so each text is a question of its own: how is it stored?
+// Comparing them with each other would take a million questions for the 1,500 ways to
+// write one id that a request can have.
 async function readEqualTexts(
   builder: RelationQueryBuilder,
   { table, columns }: KeyColumns,
-  pairs: [string, string][],
+  groups: string[][],
 ): Promise<(key: Key) => Key> {
-  const questions = new Map<string, { column: string; a: string; b: string }>();
-  // Of each pair, the questions whose answers must all be yes.
-  const questionsOfPairs = pairs.map((pair) => {
-    const [a, b] = pair.map((key) => (columns.length === 1 ? [key] : valuesOf(key)));
-    const ids: string[] = [];
+  const valuesOfKeys = new Map(
+    groups.flat().map((key) => [key, columns.length === 1 ? [key] : valuesOf(key)]),
+  );
+  const storedTexts: Map<unknown, Key>[] = [];
 
-    columns.forEach((column, i) => {
-      if (a[i] !== b[i]) {
-        const id = JSON.stringify([i, a[i], b[i]]);
-        ids.push(id);
-        questions.set(id, { column, a: a[i], b: b[i] });
+  for (const [i, column] of columns.entries()) {
+    const texts = new Set<string>();
+
+    for (const group of groups) {
+      const values = new Set(group.map((key) => valuesOfKeys.get(key)![i]));
+
+      if (values.size > 1) {
+        values.forEach((value) => texts.add(value));
       }
-    });
+    }
 
-    return ids;
-  });
-
-  const equal = new Set<string>();
-  const ids = [...questions.keys()];
-  const knex = builder.knex();
-  const { schema } = builder.internalOptions();
-
-  for (let start = 0; start < ids.length; start += QUESTIONS_PER_QUERY) {
-    const batch = ids.slice(start, start + QUESTIONS_PER_QUERY);
-    const row = asArray(
-      await knex.queryBuilder().select(
-        batch.map((id, i) => {
-          const { column, a, b } = questions.get(id)!;
-          // A row has one of the values, so one has `a` if they are equal. MySQL
-          // compares the values with each other in `column = a and column = b`,
-          // by another collation than the one of the column. The limit makes it
-          // read the stored value first.
-          const stored = knex.queryBuilder().select(column).from(table).where(column, a).limit(1);
-
-          if (schema) {
-            stored.withSchema(schema);
-          }
-
-          const matching = knex
-            .queryBuilder()
-            .select(knex.raw('1'))
-            .from(stored.as('stored'))
-            .where(column, b);
-
-          return knex.raw('case when exists ? then 1 else 0 end as ??', [matching, `equal${i}`]);
-        }),
-      ),
-    )[0] as Record<string, unknown>;
-
-    Object.values(row).forEach((isEqual, i) => {
-      if (Number(isEqual) === 1) {
-        equal.add(batch[i]);
-      }
-    });
+    const ids = [...texts].map((text) => [text]);
+    const keys = await readStoredKeys(builder, { table, columns: [column] }, ids);
+    storedTexts.push(new Map([...keys].map(([[text], key]) => [text, key])));
   }
 
   const sameAs = new Map<Key, Key>();
-  const keyOf = (key: Key): Key => {
-    let result = key;
 
-    while (sameAs.has(result)) {
-      result = sameAs.get(result)!;
+  for (const group of groups) {
+    const firstKeys = new Map<string, string>();
+
+    for (const key of group) {
+      // A text without a row is only equal to itself.
+      const stored = JSON.stringify(
+        valuesOfKeys.get(key)!.map((text, i) => storedTexts[i].get(text) ?? [text]),
+      );
+      const first = firstKeys.get(stored);
+
+      if (first === undefined) {
+        firstKeys.set(stored, key);
+      } else {
+        sameAs.set(key, first);
+      }
     }
+  }
 
-    return result;
-  };
-
-  pairs.forEach(([a, b], i) => {
-    if (questionsOfPairs[i].every((id) => equal.has(id)) && keyOf(a) !== keyOf(b)) {
-      sameAs.set(keyOf(b), keyOf(a));
-    }
-  });
-
-  return keyOf;
+  return (key) => sameAs.get(key) ?? key;
 }
 
 // The keys that the columns have where the database finds `ids` in them, as the

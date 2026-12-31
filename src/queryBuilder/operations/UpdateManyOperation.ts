@@ -141,11 +141,11 @@ class UpdateManyOperation extends UpdateOperation {
   // and `US` on MySQL, or `'2026-01-02'` and the `Date` of that day. Only returns
   // a promise when there are ids that could be.
   assertDifferentIds(builder: QueryBuilder): void | Promise<void> {
-    const pairs = similarTexts([...this.indexesById.keys()]);
+    const groups = similarTexts([...this.indexesById.keys()]);
     const ids = this.idsWithDates(builder);
 
-    if (pairs.length !== 0 || ids.length !== 0) {
-      return this.assertDifferentRows(builder, pairs, ids);
+    if (groups.length !== 0 || ids.length !== 0) {
+      return this.assertDifferentRows(builder, groups, ids);
     }
   }
 
@@ -163,7 +163,7 @@ class UpdateManyOperation extends UpdateOperation {
 
   async assertDifferentRows(
     builder: QueryBuilder,
-    pairs: [string, string][],
+    groups: string[][],
     idsWithDates: unknown[][],
   ): Promise<void> {
     const indexes = this.indexesById;
@@ -173,12 +173,15 @@ class UpdateManyOperation extends UpdateOperation {
       columns: modelClass.getIdColumnArray(),
     };
 
-    if (pairs.length !== 0) {
-      const keyOf = await readEqualTexts(builder, idColumns, pairs);
-      const equal = pairs.find(([a, b]) => keyOf(a) === keyOf(b));
+    if (groups.length !== 0) {
+      const keyOf = await readEqualTexts(builder, idColumns, groups);
 
-      if (equal !== undefined) {
-        throw this.sameIdError(builder, indexes.get(equal[0])!, indexes.get(equal[1])!);
+      for (const [key, index] of indexes) {
+        const first = keyOf(key);
+
+        if (first !== key) {
+          throw this.sameIdError(builder, indexes.get(first)!, index);
+        }
       }
     }
 
