@@ -230,6 +230,26 @@ Write `orderBy([{ column: 'title', order: 'desc' }])`, and for the JSON value `f
 
 `onConflict('id').merge('title')` now updates the `title` alone, like `merge(['title'])`. It updated every column of the insert, as knex does for a string.
 
+## Unknown options are errors
+
+Since 5.25.0, an option that a method doesn't have throws, as it already did in `insertGraph()`, `upsertGraph()`, `explain()` and `over()`. It was left out without an error:
+
+```js
+// Before: ran outside of the transaction.
+// Now: throws "fetchGraph(): unknown option "trx". The known options: transaction, ...".
+await movie.$fetchGraph('actors', { trx });
+
+// Before: used the default isolation level.
+// Now: rejects with "objection.transaction: unknown option "isolation"".
+await Movie.transaction(callback, { isolation: 'serializable' });
+
+// Before: joined the names with a comma.
+// Now: throws "fn.groupConcat(): unknown option "seperator"".
+await Movie.query().select(fn.groupConcat('title', { seperator: '; ' }).as('titles'));
+```
+
+It's the same for `withGraphFetched()`, `withGraphJoined()`, `joinRelated()`, `timeout()`, `updateMany()`, `patchMany()`, `snakeCaseMappers()`, `knexSnakeCaseMappers()`, and `fn.trim()`, `fn.char()`, `fn.match()` and `fn.jsonValue()`.
+
 ## `ref()`, `raw()`, `val()` and `fn()` can be used twice
 
 Since 5.25.0, their methods, like `as()`, `castText()`, `filter()`, `over()` and `when()`, return a copy and leave the object as it is. They changed the object and returned it, so a second use got what the first one had set:

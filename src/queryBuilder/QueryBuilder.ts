@@ -8,6 +8,7 @@ import { toFieldError } from '../model/constraintFields';
 import { raw } from './RawBuilder';
 import { ReferenceBuilder } from './ReferenceBuilder';
 import { createModifier } from '../utils/createModifier';
+import { GRAPH_OPTIONS, checkOptions } from '../utils/checkOptions';
 import { addFilters, getFilters, inheritFilters } from './filters';
 import { ValidationErrorType } from '../model/ValidationError';
 import { isObject, isFunction, isPlainObject, asArray } from '../utils/objectUtils';
@@ -359,10 +360,12 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   withGraphFetched(exp: unknown, options: object = {}): this {
+    checkOptions('withGraphFetched()', options, GRAPH_OPTIONS);
     return this._withGraph(exp, options, getWhereInEagerAlgorithm(this));
   }
 
   withGraphJoined(exp: unknown, options: object = {}): this {
+    checkOptions('withGraphJoined()', options, GRAPH_OPTIONS);
     return this._withGraph(exp, options, getJoinEagerAlgorithm(this));
   }
 
@@ -2578,6 +2581,7 @@ function addJoinRelated<T extends QueryBuilder>(
   expression: unknown,
   options: object | undefined,
 ): T {
+  checkOptions('joinRelated()', options, ['alias', 'aliases', 'on']);
   ensureJoinRelatedOperation(builder, joinOperation).addCall({ expression, options });
   return builder;
 }
@@ -3115,6 +3119,7 @@ function updateManyOperation(
     );
   }
 
+  checkOptions(`${name}()`, options, ['batchSize']);
   return new UpdateManyOperation(name, { modelOptions, opt: options });
 }
 
