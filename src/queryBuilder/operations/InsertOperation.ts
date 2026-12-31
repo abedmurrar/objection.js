@@ -226,7 +226,7 @@ class InsertOperation extends QueryBuilderOperation {
   }
 
   // Whether MySQL's insert id may not be enough: for more rows, a composite id, or an
-  // id that isn't given and may not be `AUTO_INCREMENT`.
+  // id that isn't given, or is 0, and may not be `AUTO_INCREMENT`.
   needsMySqlIds(builder: QueryBuilder): boolean {
     const { models } = this;
     const idColumn = builder.modelClass().getIdColumn();
@@ -234,7 +234,7 @@ class InsertOperation extends QueryBuilderOperation {
     return (
       models.length > 1 ||
       Array.isArray(idColumn) ||
-      (models.length === 1 && idColumn !== null && !models[0].$hasId())
+      (models.length === 1 && idColumn !== null && (!models[0].$hasId() || isZeroId(models[0])))
     );
   }
 
@@ -301,10 +301,11 @@ class InsertOperation extends QueryBuilderOperation {
   // after that for an `AUTO_INCREMENT` id.
   prepareMySqlDefaultId(builder: QueryBuilder): void | PromiseLike<void> {
     const idColumn = builder.modelClass().getIdColumn() as string | null;
+    const haveIds = this.models.every((model) => model.$hasId());
 
     if (
       idColumn === null ||
-      this.models.every((model) => model.$hasId()) ||
+      (haveIds && !this.models.some(isZeroId)) ||
       (builder.has(/onConflict/) && !mariaDbReturnsInsertedRows(builder.knex()))
     ) {
       return;
@@ -316,6 +317,10 @@ class InsertOperation extends QueryBuilderOperation {
       }
 
       this.takesInsertId = false;
+
+      if (haveIds) {
+        return;
+      }
 
       if (isReadable && mariaDbReturnsInsertedRows(builder.knex())) {
         this.returnsRows = true;
@@ -400,15 +405,39 @@ class InsertOperation extends QueryBuilderOperation {
   prepareMySqlBatchInsert(builder: QueryBuilder): void | PromiseLike<void> {
     let withId = 0;
     let withSqlId = 0;
+    let withZeroId = 0;
 
     for (const model of this.models) {
-      if (model.$hasId()) {
+      if (isZeroId(model)) {
+        ++withZeroId;
+      } else if (model.$hasId()) {
         ++withId;
       } else if (hasSqlId(model)) {
         ++withSqlId;
       }
     }
 
+    // `onConflict()` can look for the row with the id 0.
+    if (withZeroId === 0 || builder.has(/onConflict/)) {
+      return this.prepareBatchIds(builder, withId + withZeroId, withSqlId, 0);
+    }
+
+    return after(isAutoIncrementId(builder), (isAutoIncrement) =>
+      isAutoIncrement
+        ? this.prepareBatchIds(builder, withId, withSqlId, withZeroId)
+        : this.prepareBatchIds(builder, withId + withZeroId, withSqlId, 0),
+    );
+  }
+
+  // `withId` and `withSqlId` are the numbers of models with an id and with SQL as their id,
+  // and `withZeroId` of the ones that get their id from MySQL although they have one, see
+  // `isZeroId()`.
+  prepareBatchIds(
+    builder: QueryBuilder,
+    withId: number,
+    withSqlId: number,
+    withZeroId: number,
+  ): void | PromiseLike<void> {
     if (withId === this.models.length) {
       return;
     }
@@ -427,13 +456,13 @@ class InsertOperation extends QueryBuilderOperation {
         return;
       }
 
-      if (withId > 0 && withId + withSqlId < this.models.length) {
+      if (withId > 0 && withId + withSqlId + withZeroId < this.models.length) {
         throw new Error(
           `batch insert on MySQL can't return ids when only some rows have an id. Set the id on all rows or none.`,
         );
       }
 
-      if (withSqlId > 0) {
+      if (withId + withSqlId > 0) {
         this.takesInsertId = false;
         return;
       }
@@ -735,15 +764,17 @@ class InsertOperation extends QueryBuilderOperation {
     // If the return value is not an array of objects, we assume it is an array of identifiers.
     for (let i = 0, l = this.models.length; i < l; ++i) {
       const model = this.models[i];
+      const id = model.$id();
 
       // Don't set the id if the model already has one. MySQL and Sqlite don't return the correct
       // primary key value if the id is not generated in db, but given explicitly. MySQL
       // returns `0` when it generated none, also for rows that `onConflict()` ignored.
-      if (!model.$id()) {
+      // It generates one for the id `0`, see `isZeroId()`.
+      if (!id || (id === '0' && isMySql(builder.knex()))) {
         if (ret[i] && this.takesInsertId) {
           model.$id(ret[i]);
         }
-      } else if (this.mergeIdColumn !== null && isOtherId(ret[i], model.$id())) {
+      } else if (this.mergeIdColumn !== null && isOtherId(ret[i], id)) {
         // The row that the model conflicted with, see `prepareMySqlMerge()`.
         model.$id(ret[i]);
       }
@@ -909,6 +940,14 @@ function readMySqlColumn(builder: QueryBuilder, name: string): MySqlColumn | Pro
       columns.set(key, column);
       return column;
     });
+}
+
+// Whether the id of the model is 0, like the one of a new row from a form. MySQL gives a row
+// with 0 in its `AUTO_INCREMENT` column the next id, unless the sql_mode has
+// `NO_AUTO_VALUE_ON_ZERO`, in which only one row of a table can have it.
+function isZeroId(model: Model): boolean {
+  const id = model.$id();
+  return id === 0 || id === '0' || (typeof id === 'bigint' && Number(id) === 0);
 }
 
 // Whether the app gave an id of the model as SQL, like `raw('uuid()')`, whose value only the
@@ -1093,9 +1132,10 @@ function mergeRowsById(
 
   const modelsById = new Map<string, Model>();
   const modelsWithoutId: Model[] = [];
+  const hasZeroRow = rows.some((row) => Number(row[idColumn]) === 0);
 
   for (const model of models) {
-    if (model.$hasId()) {
+    if (model.$hasId() && (hasZeroRow || !isZeroId(model))) {
       modelsById.set(String(model.$id()), model);
     } else {
       modelsWithoutId.push(model);
@@ -1183,4 +1223,11 @@ function valuesOf(rows: object[], builder: QueryBuilder): unknown {
   return idColumn ? rows.map(() => ({ [idColumn]: knex.raw('default') })) : rows;
 }
 
-export { InsertOperation, canReturnIds, findMySqlInsertIdProperty, hasSqlId, isAutoIncrementId };
+export {
+  InsertOperation,
+  canReturnIds,
+  findMySqlInsertIdProperty,
+  hasSqlId,
+  isAutoIncrementId,
+  isZeroId,
+};

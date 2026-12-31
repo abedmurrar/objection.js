@@ -14,6 +14,7 @@ import {
   findMySqlInsertIdProperty,
   hasSqlId,
   isAutoIncrementId,
+  isZeroId,
 } from '../../operations/InsertOperation';
 import { assertReturnedId } from '../../../relations/RelationOwner';
 
@@ -39,6 +40,8 @@ type Dependencies = Map<GraphNode, GraphEdge[]>;
 // MySQL returns the value of an `AUTO_INCREMENT` id that the app gave as SQL, like
 // `raw('? + 1', 100)`, for one row only, so those are inserted one at a time too. An
 // id of another kind is a UUID that the insert reads first, or isn't known either way.
+// It gives the rows with the `AUTO_INCREMENT` id 0 the next ids (see `isZeroId()`), so they
+// get an insert of their own, which sets those.
 async function splitBatch(
   builder: QueryBuilder,
   modelClass: ModelClass,
@@ -50,13 +53,29 @@ async function splitBatch(
 
   const withId: GraphNode[] = [];
   const withSqlId: GraphNode[] = [];
+  const withZeroId: GraphNode[] = [];
   const withoutId: GraphNode[] = [];
 
   for (const node of nodes) {
-    (node.obj.$hasId() ? withId : hasSqlId(node.obj) ? withSqlId : withoutId).push(node);
+    if (isZeroId(node.obj)) {
+      withZeroId.push(node);
+    } else if (node.obj.$hasId()) {
+      withId.push(node);
+    } else if (hasSqlId(node.obj)) {
+      withSqlId.push(node);
+    } else {
+      withoutId.push(node);
+    }
   }
 
   const batches: GraphNode[][] = [];
+
+  if (
+    withZeroId.length !== 0 &&
+    !(await isAutoIncrementId(modelClass.query().childQueryOf(builder)))
+  ) {
+    withId.push(...withZeroId.splice(0));
+  }
 
   if (withId.length !== 0) {
     batches.push(withId);
@@ -71,6 +90,11 @@ async function splitBatch(
     } else {
       batches.push(...withSqlId.map((node) => [node]));
     }
+  }
+
+  // After the rows whose ids the app gave, which could be the next ids.
+  if (withZeroId.length !== 0) {
+    batches.push(withZeroId);
   }
 
   if (withoutId.length !== 0) {
