@@ -101,7 +101,7 @@ await Person.query().insertGraph({
 | TypeScript | 5.4 or newer, for the types (tested on 5.4, 5.9, 6.0, 7.0 and 7.1)                         |
 | knex       | 3.3 or newer                                                                            |
 | MySQL      | 8.0.17 or newer (tested on 8.0, 8.4, 9.7 and 26.10 with `mysql2`; use 3.26.5 or newer, which [fixes SQL injections](https://abedmurrar.github.io/objection.js/fork/mysql#driver-versions-with-security-fixes)) |
-| MariaDB    | 10.6 or newer (tested on 10.6, 11.4 and 13.1 with `mariadb`, and on 10.6 with `mysql2`) |
+| MariaDB    | 10.6 or newer (tested on 10.6, 11.4, 11.8, 12.3 and 13.1 with `mariadb`, and on 10.6 with `mysql2`) |
 | SQLite     | 3.35 or newer for batch inserts                                                         |
 
 PostgreSQL is tested on 15 and 19, and SQLite with `sqlite3` and `better-sqlite3`.
