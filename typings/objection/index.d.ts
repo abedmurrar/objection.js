@@ -2751,7 +2751,7 @@ declare namespace Objection {
     // was. Given the expression type too, the expression is checked against the
     // model and the result has the loaded relations:
     // `withGraphFetched<MessageModel, 'user'>('user')`.
-    <RM extends ModelLike = never, const E extends RelationExpressionOf<RM> = never>(
+    <RM extends Model = never, const E extends RelationExpressionOf<RM> = never>(
       expr: [RM] extends [never]
         ? never
         : [E] extends [never]
@@ -2785,7 +2785,7 @@ declare namespace Objection {
 
   interface AllowGraphMethod<QB extends AnyQueryBuilder> {
     // With the model given explicitly, as for `withGraphFetched<RM>()`.
-    <RM extends ModelLike = never, const E extends RelationExpressionOf<RM> = never>(
+    <RM extends Model = never, const E extends RelationExpressionOf<RM> = never>(
       expr: [RM] extends [never]
         ? never
         : [E] extends [never]
@@ -3716,7 +3716,7 @@ declare namespace Objection {
      *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/tips#rows-that-aren-t-models | Rows that aren't models}
      */
-    castTo<MC extends ModelLike>(
+    castTo<MC extends Model>(
       modelClass: ModelConstructor<MC>,
     ): RebindQueryBuilder<this, MC, ReplaceResultItem<R, MC>, CastItemState<MC>>;
     /**
