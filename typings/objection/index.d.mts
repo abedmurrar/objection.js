@@ -192,6 +192,7 @@ export import RelationKeys = objection.RelationKeys;
 export import ModelLike = objection.ModelLike;
 export import MakeOpaque = objection.MakeOpaque;
 export import OpaqueQueryBuilder = objection.OpaqueQueryBuilder;
+export import OpaqueThis = objection.OpaqueThis;
 export import RowQueryBuilder = objection.RowQueryBuilder;
 export import DefaultQueryBuilderState = objection.DefaultQueryBuilderState;
 export import RebindQueryBuilder = objection.RebindQueryBuilder;

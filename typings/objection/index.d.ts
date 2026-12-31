@@ -2195,6 +2195,12 @@ declare namespace Objection {
         OpaqueItemState<MakeOpaque<QB['~state']['item'], RelationsModel<ModelType<QB>>>>
       >;
 
+  // The same for the `this` of a method that asks for no query builder. `ReturnType` of the
+  // method gets the query of any model.
+  type OpaqueThis<QB> = QB extends AnyQueryBuilder
+    ? OpaqueQueryBuilder<QB>
+    : OpaqueQueryBuilder<AnyQueryBuilder>;
+
   // The query builder `QB` for model `M` with rows as the result items.
   type RowQueryBuilder<
     QB extends AnyQueryBuilder,
@@ -3064,18 +3070,21 @@ declare namespace Objection {
   }
 
   // The result of a graph insert or upsert has the relations of the input graph.
-  // `QB` is a parameter of the type and not of the calls: `this: QB` compared the whole
-  // query builder class with `QueryBuilder` in each model that writes a graph.
-  interface InsertGraphMethod<QB extends AnyQueryBuilder, M extends Model> {
-    (
+  // `QB` has no constraint: with `QB extends AnyQueryBuilder`, each model that writes a graph
+  // compared its whole query builder class with `QueryBuilder`. As a parameter of the type
+  // (`InsertGraphMethod<this, M>`), the class of the soft delete plugin was circular.
+  interface InsertGraphMethod<M extends Model> {
+    <QB>(
+      this: QB,
       graph: PartialModelGraph<M>,
       options?: InsertGraphOptions,
-    ): SingleQueryBuilder<OpaqueQueryBuilder<QB>>;
+    ): SingleQueryBuilder<OpaqueThis<QB>>;
 
-    (
+    <QB>(
+      this: QB,
       graph: PartialModelGraph<M>[],
       options?: InsertGraphOptions,
-    ): ArrayQueryBuilder<OpaqueQueryBuilder<QB>>;
+    ): ArrayQueryBuilder<OpaqueThis<QB>>;
   }
 
   export interface UpsertGraphOptions {
@@ -3117,16 +3126,18 @@ declare namespace Objection {
     fetchStrategy?: 'OnlyNeeded' | 'OnlyIdentifiers' | 'Everything';
   }
 
-  interface UpsertGraphMethod<QB extends AnyQueryBuilder, M extends Model> {
-    (
+  interface UpsertGraphMethod<M extends Model> {
+    <QB>(
+      this: QB,
       graph: PartialModelGraph<M>[],
       options?: UpsertGraphOptions,
-    ): ArrayQueryBuilder<OpaqueQueryBuilder<QB>>;
+    ): ArrayQueryBuilder<OpaqueThis<QB>>;
 
-    (
+    <QB>(
+      this: QB,
       graph: PartialModelGraph<M>,
       options?: UpsertGraphOptions,
-    ): SingleQueryBuilder<OpaqueQueryBuilder<QB>>;
+    ): SingleQueryBuilder<OpaqueThis<QB>>;
   }
 
   interface GraphExpressionObjectMethod<QB extends AnyQueryBuilder> {
@@ -4156,8 +4167,8 @@ declare namespace Objection {
      *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/large-graph-inserts | Inserting large graphs}
      */
-    insertGraph: InsertGraphMethod<this, M>;
-    insertGraphAndFetch: InsertGraphMethod<this, M>;
+    insertGraph: InsertGraphMethod<M>;
+    insertGraphAndFetch: InsertGraphMethod<M>;
 
     /**
      * Makes the rows of the graph's relations match the graph. Related rows that the
@@ -4165,8 +4176,8 @@ declare namespace Objection {
      *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/syncing-a-relation | Syncing a relation with upsertGraph()}
      */
-    upsertGraph: UpsertGraphMethod<this, M>;
-    upsertGraphAndFetch: UpsertGraphMethod<this, M>;
+    upsertGraph: UpsertGraphMethod<M>;
+    upsertGraphAndFetch: UpsertGraphMethod<M>;
 
     graphExpressionObject: GraphExpressionObjectMethod<this>;
 
