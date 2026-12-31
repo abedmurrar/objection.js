@@ -161,4 +161,4 @@ When the server has no room for another statement, the query runs without one in
 
 ## Safety
 
-The values of a query are never part of the cache key, and they're always sent as bindings, as without the cache. The first run of each shape checks that knex bound exactly the values that the cache read, in the same order, or the shape isn't cached. Each model class and knex config keeps at most 10,000 shapes, so queries built from user input can't grow the cache without end.
+The values of a query are never part of the cache key, and they're always sent as bindings, as without the cache. The first run of each shape checks that knex bound exactly the values that the cache read, in the same order, or the shape isn't cached. A query whose SQL has the values in another order than its clauses, like `where(...).findById(id).orWhere(...)`, isn't cached. Each model class and knex config keeps at most 10,000 shapes, so queries built from user input can't grow the cache without end.

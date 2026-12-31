@@ -4,6 +4,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- **With [useSqlCache](/api/model/static-properties.md#static-usesqlcache), which is off by default, a query could run with its values in the wrong places**, since 5.19.5. It needed a condition of its own scope, like `findById()`, `findByIds()` or an `onBuild()` hook, between a `where()` and an `orWhere()`: `Doc.query().where('ownerId', userId).findById(id).orWhere('reviewerId', userId)`. When the first run of the query had the same value for two of them, later runs could find, change or delete another row than the one of `id`. Such a query isn't cached any more. If you use `useSqlCache` and have such a query, update, or put `findById()` first
+- With `useSqlCache`, a `whereIn()` with the name of a column from a request could make `findByIds()` of the same model fail until the app restarted
+
 ### Behaviour changes
 
 - `orderBy([{ title: 'desc' }])` throws, as it sorted by nothing. So do `ref('a').plus(1, 2)`, which left out the `2`, and a `raw()`, a `ref()` or a query inside a JSON value, which was stored as an object of its own properties. See [Arguments that were left out are errors](/fork/breaking-changes.md#arguments-that-were-left-out-are-errors)
