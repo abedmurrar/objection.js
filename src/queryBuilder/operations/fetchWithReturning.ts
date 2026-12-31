@@ -52,4 +52,4 @@ function hasHooks(hooks: unknown): boolean {
   return isFunction(hooks) || (Array.isArray(hooks) && hooks.length !== 0);
 }
 
-export { canFetchWithReturning };
+export { canFetchWithReturning, hasHooks };

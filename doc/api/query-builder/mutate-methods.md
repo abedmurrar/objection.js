@@ -860,6 +860,8 @@ the case of a many-to-many relation, creates a join row to the join table.
 
 For HasMany and ManyToMany relations, several items can be related at once by giving an array of identifiers. A ManyToMany relation can relate items to several owners at once only on postgres, and only when they are given as models or ids, not as a query.
 
+A `where()`, and the [filters()](/api/query-builder/other-methods.md#filters) of the related model class, choose the items that are related: `relate(ids).where('studioId', 1)` relates the ones of studio 1. They are looked up in a query before the write, for HasMany relations in the write itself.
+
 The return value of the query is the number of related items. With `onConflict().ignore()` on a ManyToMany relation, it also counts the ones that were related already.
 
 ##### Arguments
@@ -1202,6 +1204,18 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#merge)
 `merge()` updates all the columns of the insert, `merge('name')` one of them, and `merge(['name', 'birthDate'])` some of them. `merge({ name: 'x' })` writes other values than the insert.
 
 The keys of the merge object can be [field expressions](/api/types/#type-fieldexpression), like `merge({ 'metadata:boxOffice': 98000000 })`, which keeps the other fields of the column. Use [fn.excluded()](/fork/expressions.md#fn-excluded) for the value the upsert tried to insert. See [Upserts](/fork/knex.md#upserts).
+
+A `where()` after `merge()` chooses the rows that it updates. The other rows that exist stay as they are, and their models get no id. [filters()](/api/query-builder/other-methods.md#filters) do the same. Name the table in the condition: on PostgreSQL, a column alone is ambiguous.
+
+```js
+await Movie.query()
+  .insert({ id: 1, title: 'The Long Night', runtimeMinutes: 120 })
+  .onConflict('id')
+  .merge(['runtimeMinutes'])
+  .where('movies.releaseYear', '<', 2000);
+```
+
+MySQL and MariaDB have no `where` for an upsert, so each column gets the condition there: `` `runtimeMinutes` = if(`movies`.`releaseYear` < 2000, values(`runtimeMinutes`), `runtimeMinutes`) ``. Only one of the updated columns can be in the condition, and more of them throw. On MariaDB, `returning()` can't be combined with such a condition.
 
 The returned model gets the id of the inserted or the existing row, also when it was inserted with another id. On MySQL, that's the case when one model is inserted and its table has an `AUTO_INCREMENT` id. A multi-row upsert, or a table with another kind of id, returns models without an id when their rows existed. See [The id of a MySQL upsert](/fork/knex.md#the-id-of-a-mysql-upsert).
 

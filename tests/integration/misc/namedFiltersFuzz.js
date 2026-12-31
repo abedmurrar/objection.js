@@ -663,7 +663,7 @@ module.exports = (session) => {
     };
 
     // The rows of tenant 2, and the join rows of its related rows.
-    const expectTheirsUnchanged = (it, data, tables) => {
+    const expectTheirsUnchanged = (it, data, tables, isOfWritesOnly = false) => {
       const byId = (rows) => [...rows].sort((a, b) => a.id - b.id);
       const { to, isManyToMany } =
         it.kind === 'upsertGraph' ? RELATIONS.people.movies : RELATIONS[it.table][it.relation];
@@ -681,7 +681,8 @@ module.exports = (session) => {
         );
       }
 
-      if (it.kind !== 'relate') {
+      // A filter of writes only lets `relate()` find the rows of tenant 2.
+      if (it.kind !== 'relate' || !isOfWritesOnly) {
         expect(theirCasts(tables.casts)).to.eql(theirCasts(data.casts));
       }
     };
@@ -716,7 +717,27 @@ module.exports = (session) => {
           await fc.assert(
             fc.asyncProperty(dataArb, queryArb([kind]), async (data, it) => {
               const mine = onlyMine(data);
-              const wanted = await run(models, it, mine, mine, null);
+              let own = it;
+
+              if (kind === 'relate') {
+                // Without a filter, `relate()` also writes an id that isn't there.
+                const { to, isOne } = RELATIONS[it.table][it.relation];
+                const ids = (isOne ? it.ids.slice(0, 1) : it.ids).filter((rowId) =>
+                  mine[to].some((row) => row.id === rowId),
+                );
+
+                if (ids.length === 0) {
+                  const { tables } = await run(models, it, data, data, { tenant: 1 });
+
+                  expectTheirsUnchanged(it, data, tables);
+                  expect(sorted(tables)).to.eql(sorted(data));
+                  return;
+                }
+
+                own = { ...it, ids };
+              }
+
+              const wanted = await run(models, own, mine, mine, null);
               const found = await run(models, it, data, data, { tenant: 1 });
 
               if (wanted === null || found === null) {
@@ -760,7 +781,7 @@ module.exports = (session) => {
                 return;
               }
 
-              expectTheirsUnchanged(it, data, found.tables);
+              expectTheirsUnchanged(it, data, found.tables, true);
 
               // Only the unrelate of a many-to-many relation is a write of the
               // query itself. The others update the table with the key.

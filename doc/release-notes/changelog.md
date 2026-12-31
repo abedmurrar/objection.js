@@ -12,6 +12,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - **A relation expression from a request can't replace a method of the models any more**, which could send columns that [$formatJson()](/api/model/instance-methods.md#formatjson) hides. `allowGraph('actors')` allowed `{ actors: { $name: 'toJSON' } }`, which an Express 4 app gets from `?eager[actors][$name]=toJSON`, and `allowGraph('actors.*')` allowed `actors.agency as toJSON`. `allowGraph()` checks `$name`, and an alias that is the name of a property of every model, like `toJSON` or `$formatJson`, throws. Pass a relation expression from a request as a text, `String(req.query.eager)`, as the examples of `allowGraph()` do now
 - A `toJSON` key in the JSON of a request isn't set to the model any more, for the same reason
 - With `additionalProperties: false`, a key like `constructor` in the JSON of a request is a `ValidationError`. It was a `TypeError`, so a server error instead of a bad request
+- **[filters()](/api/query-builder/other-methods.md#filters) apply to the [merge()](/api/query-builder/mutate-methods.md#merge) of an insert.** `Movie.query().filters({ tenant: 7 }).insert(movie).onConflict('id').merge()` updated the movie of another tenant that has the id. Now that row stays as it is, and the model doesn't get its id
+- **The `where()` and the `filters()` of a [relate()](/api/query-builder/mutate-methods.md#relate) apply to belongs-to-one and many-to-many relations too.** They were ignored, so `relate(id).where('tenantId', 7)` related the row of another tenant. Only has-many relations had them. See [A where() of relate() applies to every relation](/fork/breaking-changes.md#a-where-of-relate-applies-to-every-relation)
 
 ### Behaviour changes
 
@@ -19,6 +21,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - The methods of `ref()`, `raw()`, `val()` and `fn()`, like `as()`, `filter()` and `when()`, return a copy. They changed the object, so `select(count.filter(a).as('a'), count.filter(b).as('b'))` selected `b` twice, with both conditions. Code that ignores the returned value needs it now. See [ref(), raw(), val() and fn() can be used twice](/fork/breaking-changes.md#ref-raw-val-and-fn-can-be-used-twice)
 - An option that a method doesn't have throws, like `$fetchGraph('actors', { trx })`, which ran outside of the transaction, or `transaction(callback, { isolation: 'serializable' })`, which used the default level. See [Unknown options are errors](/fork/breaking-changes.md#unknown-options-are-errors)
 - A relation mapping with a typing mistake in `filter`, `modify`, `beforeInsert`, `extra` or `setNull` throws, like `fitler: { active: true }`, which loaded every row. So do these keys in the wrong place, and `modify` together with `filter`, whose `filter` was ignored. See [Unknown options are errors](/fork/breaking-changes.md#unknown-options-are-errors)
+
+### Features
+
+- `onConflict().merge().where()` works on MySQL and MariaDB, where knex throws. Each column gets the condition in the update, see [merge()](/api/query-builder/mutate-methods.md#merge)
 
 ### Fixes
 

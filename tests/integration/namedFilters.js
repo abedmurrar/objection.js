@@ -463,6 +463,110 @@ module.exports = (session) => {
         expect((await petRow(13)).ownerId).to.equal(1);
       });
 
+      it('relate() of a belongs-to-one relation', async () => {
+        const relate = (id, filters = acme) =>
+          Pet.relatedQuery('owner').for(11).filters(filters).relate(id);
+
+        // Carol belongs to globex.
+        expect(await relate(3)).to.equal(0);
+        expect((await petRow(11)).ownerId).to.equal(1);
+        expect(await relate(2)).to.equal(1);
+        expect((await petRow(11)).ownerId).to.equal(2);
+
+        // The pet belongs to acme.
+        expect(await relate(3, { tenant: 'globex' })).to.equal(0);
+        expect((await petRow(11)).ownerId).to.equal(2);
+      });
+
+      it('relate() of a belongs-to-one relation to its own table', async () => {
+        const bob = await Person.query().findById(2);
+
+        expect(await bob.$relatedQuery('parent').filters(acme).relate(4)).to.equal(0);
+        expect(bob.parentId).to.equal(1);
+        expect((await personRow(2)).parentId).to.equal(1);
+
+        expect(await bob.$relatedQuery('parent').relate(4).where('name', 'Eve')).to.equal(0);
+        expect(bob.parentId).to.equal(1);
+
+        // The other one is there, but it isn't the one to relate.
+        const either = bob.$relatedQuery('parent').relate(4).where('name', 'Eve');
+        expect(await either.orWhere('name', 'Alice')).to.equal(0);
+        expect(
+          await bob
+            .$relatedQuery('parent')
+            .relate(4)
+            .onBuild((query) => query.where('name', 'Eve')),
+        ).to.equal(0);
+        expect(bob.parentId).to.equal(1);
+
+        expect(await bob.$relatedQuery('parent').relate(4).where('name', 'Dave')).to.equal(1);
+        expect(bob.parentId).to.equal(4);
+        expect((await personRow(2)).parentId).to.equal(4);
+      });
+
+      it('relate() of a many-to-many relation', async () => {
+        class Tagged extends Movie {
+          static filters = { title: (query, title) => query.where('title', title) };
+        }
+
+        class Actor extends Person {
+          static relationMappings = () => ({
+            movies: { ...Person.relationMappings().movies, modelClass: Tagged },
+          });
+        }
+
+        const movieIds = async () =>
+          (await knex('nf_people_movies').where('personId', 2).orderBy('movieId')).map(
+            (row) => row.movieId,
+          );
+        const relate = (ids) => Actor.relatedQuery('movies').for(2).relate(ids);
+
+        expect(await relate(21).filters({ title: 'Ronin' })).to.equal(0);
+        expect(await relate([21, 22]).where('title', 'Up')).to.equal(0);
+        expect(await relate([21, 22]).onBuild((query) => query.where('title', 'Up'))).to.equal(0);
+        expect(await movieIds()).to.eql([]);
+
+        expect(await relate([21, 22, 99]).filters({ title: 'Ronin' })).to.equal(1);
+        expect(await movieIds()).to.eql([22]);
+        expect(await relate([21, 22]).where('title', 'Heat').orWhere('title', 'Up')).to.equal(1);
+        expect(await movieIds()).to.eql([21, 22]);
+      });
+
+      it('relate() with the conditions of a context hook', async () => {
+        const context = {
+          onBuild: (query) => {
+            if (query.modelClass() === Person) {
+              query.where('nf_people.tenantId', 'acme');
+            }
+          },
+        };
+        const relate = (id) => Pet.relatedQuery('owner').for(11).context(context).relate(id);
+
+        expect(await relate(3)).to.equal(0);
+        expect((await petRow(11)).ownerId).to.equal(1);
+        expect(await relate(2)).to.equal(1);
+        expect((await petRow(11)).ownerId).to.equal(2);
+      });
+
+      it('merge() only updates the rows of the filters', async () => {
+        const upsert = (id) =>
+          Person.query()
+            .filters(acme)
+            .insert({ id, tenantId: 'acme', name: 'New' })
+            .onConflict('id')
+            .merge();
+
+        await upsert(1);
+        await upsert(3);
+        expect((await personRow(1)).name).to.equal('New');
+        expect(await personRow(3)).to.eql({
+          id: 3,
+          tenantId: 'globex',
+          name: 'Carol',
+          parentId: 1,
+        });
+      });
+
       it('unrelate() of a belongs-to-one relation', async () => {
         const unrelate = (id) => Person.relatedQuery('parent').for(id).filters(acme).unrelate();
 

@@ -1541,7 +1541,7 @@ const filters = queryBuilder.filters();
 
 Turns on the [named filters](/api/model/static-properties.html#static-filters) of the models, by name, with their arguments. They apply to this query and to every query it starts: the child queries of `withGraphFetched()`, the joins of `withGraphJoined()` and `joinRelated()`, the reads and writes of `insertGraph()` and `upsertGraph()`, the fetch of the `*AndFetch()` methods, and the subqueries of the query, like `relatedQuery()` in a `select()`. Each of these queries applies the filters that its model class declares, and leaves out the others. A filter adds its conditions in its own parentheses, so an `orWhere()` can't get around it.
 
-Finds, `patch()`, `update()` and `delete()` are filtered, and so are the related rows that `relate()` and `unrelate()` of a has-many relation change. Inserts aren't, and neither are the keys that a write puts in a row. A second call adds to the filters, and a filter's argument can be replaced. In a modifier of a relation, `filters()` applies to that relation and the relations below it.
+Finds, `patch()`, `update()` and `delete()` are filtered, and so are the rows that the `merge()` of an insert updates, the rows that `relate()` relates, and the related rows that `unrelate()` of a has-many relation changes. The new rows of an insert aren't, and neither are the keys that a write puts in a row. A second call adds to the filters, and a filter's argument can be replaced. In a modifier of a relation, `filters()` applies to that relation and the relations below it.
 
 Throws when no model class that the query's model class reaches through its relations declares a name, and when an argument is `undefined`. Without arguments, returns the filters of the query.
 

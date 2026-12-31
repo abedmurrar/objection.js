@@ -3,9 +3,16 @@ import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { convertFieldExpressionsToRaw } from './UpdateOperation';
 import { InsertOperation } from './InsertOperation';
 import { DelegateOperation } from './DelegateOperation';
-import { isMySql, isPostgres, mySqlHasRowAlias } from '../../utils/knexUtils';
+import {
+  isMySql,
+  isPostgres,
+  mariaDbReturnsInsertedRows,
+  mySqlHasRowAlias,
+} from '../../utils/knexUtils';
 import { after } from '../../utils/promiseUtils';
 import { patchCompiler, type KnexCompiler } from '../compilerPatches';
+import { hasFiltersToApply } from '../filters';
+import { WhereSelector } from '../whereScopes';
 import type { KnexBuilder, Model, OperationOptions, QueryBuilder } from './types';
 
 class MergeOperation extends QueryBuilderOperation {
@@ -70,6 +77,10 @@ class MergeOperation extends QueryBuilderOperation {
     // An `AUTO_INCREMENT` id column on MySQL. See `prepareMySqlMerge()`.
     const idColumn = insertOp !== null ? insertOp.mergeIdColumn : null;
 
+    if (builder.has(WhereSelector)) {
+      return this.buildMergeWhere(knexBuilder, builder, insertOp, idColumn);
+    }
+
     if (this.usesRowAlias(builder)) {
       // knex's `onConflict()` returns a builder of its own, whose `merge()`
       // returns the query.
@@ -94,6 +105,32 @@ class MergeOperation extends QueryBuilderOperation {
       (updates === undefined || Array.isArray(updates)) &&
       mySqlHasRowAlias(builder.knex())
     );
+  }
+
+  // A merge with a `where()`, or with the conditions of `filters()`, which leaves the
+  // rows alone that don't meet them.
+  buildMergeWhere(
+    knexBuilder: KnexBuilder,
+    builder: QueryBuilder,
+    insertOp: InsertOperation | null,
+    idColumn: string | null,
+  ): KnexBuilder {
+    const query = this.buildMerge(knexBuilder, builder, insertOp, idColumn);
+    const knex = builder.knex();
+
+    if (isMySql(knex)) {
+      if (builder.has(/returning/) && mariaDbReturnsInsertedRows(knex)) {
+        throw new Error(
+          'returning() of a merge() with where() or filters() is not supported on MariaDB, which would also return the rows that they leave alone',
+        );
+      }
+
+      patchCompiler(query, (compiler) => mergeIfWhere(compiler, idColumn));
+    } else if (isPostgres(knex) && hasFiltersToApply(builder)) {
+      patchCompiler(query, compareExistingRow);
+    }
+
+    return query;
   }
 
   buildMerge(
@@ -159,8 +196,11 @@ class MergeOperation extends QueryBuilderOperation {
 const ROW_ALIAS = '`excluded`';
 
 interface MySqlCompiler extends KnexCompiler {
+  bindings: unknown[];
   _merge(updates: unknown, insert: unknown): string;
   _prepInsert(insert: unknown): { columns: string[] } | string;
+  _prepUpdate(updates: Record<string, unknown>): string[];
+  where(): string | undefined;
 }
 
 // On MySQL 8.0.19+, names the inserted row with a row alias, and updates from
@@ -216,6 +256,119 @@ function mergeFromRowAlias(
       id === null ? json : withLastInsertId(client, json, id.column, id.table),
       insert,
     )}`;
+  };
+}
+
+// `on duplicate key update` has no `where` on MySQL, and knex throws for one. So each
+// update has the condition: `a = if(<condition>, values(a), a)`.
+//
+// MySQL sets the columns from left to right, and the condition of the next one reads the
+// values that are set by then. A row that doesn't meet it stays as it is, in any order.
+// For one that does, a column that the condition reads has to be the last one.
+function mergeIfWhere(knexCompiler: KnexCompiler, idColumn: string | null): void {
+  const compiler = knexCompiler as MySqlCompiler;
+  const { _merge: merge, where } = compiler;
+
+  compiler._merge = function (this: MySqlCompiler, updates: unknown, insert: unknown): string {
+    // Each call of `where()` adds its bindings, so that they are in the order of the SQL.
+    const conditionSql = () => where.call(this)?.slice('where '.length) ?? '';
+    const { length } = this.bindings;
+    const condition = conditionSql();
+    this.bindings.length = length;
+
+    if (condition === '') {
+      return merge.call(this, updates, insert);
+    }
+
+    const values = mergedValues(this, updates, insert);
+    const isRead = (column: string) =>
+      // `id = LAST_INSERT_ID(id)` doesn't change the id.
+      column !== idColumn && readsColumn(condition, identifierOf(this, column));
+    const names = Object.keys(values).filter((column) => values[column] !== undefined);
+    const readColumns = names.filter(isRead);
+
+    if (readColumns.length > 1) {
+      throw new Error(
+        `merge() can't update ${readColumns.join(' and ')} together on MySQL, as its where() or filters() read them. ` +
+          'Give it the columns to update without them, like merge([columns])',
+      );
+    }
+
+    const assignments = [...names.filter((column) => !isRead(column)), ...readColumns].map(
+      (column) => {
+        const sql = conditionSql();
+        const name = identifierOf(this, column);
+        const [assignment] = this._prepUpdate({ [column]: values[column] });
+
+        return `${name} = if(${sql}, ${assignment.slice(name.length + ' = '.length)}, ${name})`;
+      },
+    );
+
+    return ` on duplicate key update ${assignments.join(', ')}`;
+  };
+
+  compiler.where = () => '';
+}
+
+// The values of `merge()`, `merge([columns])` or `merge({ column: value })`.
+function mergedValues(
+  compiler: MySqlCompiler,
+  updates: unknown,
+  insert: unknown,
+): Record<string, unknown> {
+  if (isPlainObject(updates)) {
+    return updates;
+  }
+
+  const prepared = Array.isArray(updates) ? null : compiler._prepInsert(insert);
+
+  if (typeof prepared === 'string') {
+    throw new Error('merge() of an insert of raw SQL needs the updates, like merge([columns])');
+  }
+
+  const columns = prepared === null ? (updates as string[]) : prepared.columns;
+  return Object.fromEntries(
+    columns.map((column) => [column, compiler.client.raw('values(??)', [column])]),
+  );
+}
+
+// `??` converts the column with an identifier mapping, as knex does for the updates.
+function identifierOf(compiler: MySqlCompiler, column: string): string {
+  return String(compiler.client.raw('??', [column]));
+}
+
+// Whether the SQL has the column, and not only a table with its name.
+function readsColumn(sql: string, name: string): boolean {
+  for (let i = sql.indexOf(name); i !== -1; i = sql.indexOf(name, i + 1)) {
+    if (sql[i + name.length] !== '.') {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+// On postgres, a column alone is ambiguous in the `where` of a conflict: the table has it,
+// and so has the row in `excluded`. The filters of a model class are written for all of its
+// queries, so they get a table with the existing row only.
+function compareExistingRow(knexCompiler: KnexCompiler): void {
+  const compiler = knexCompiler as KnexCompiler & {
+    tableName: string;
+    where(): string | undefined;
+  };
+  const { where } = compiler;
+
+  compiler.where = function (this: typeof compiler): string {
+    const sql = where.call(this);
+
+    if (!sql) {
+      return '';
+    }
+
+    const table = this.tableName;
+    // Without the schema.
+    const name = /"(?:[^"]|"")*"$/.exec(table)?.[0] ?? table;
+    return `where exists (select 1 from (select ${table}.*) as ${name} ${sql})`;
   };
 }
 

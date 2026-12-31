@@ -10,7 +10,7 @@
 // Subqueries have a context of their own, so `toKnexQuery()` gives them the
 // filters of the query they're in, see `inheritFilters()`.
 
-import { withWhereScope } from './whereScopes';
+import { WhereSelector, withWhereScope } from './whereScopes';
 import { isFunction, isPlainObject } from '../utils/objectUtils';
 import type { ModelClass } from './QueryBuilderOperationSupport';
 import type { QueryBuilder } from './QueryBuilder';
@@ -130,8 +130,8 @@ function applyFilters(builder: QueryBuilder, names: string[], filterArgs: Filter
   const modelClass = builder.modelClass();
   const filters = declaredFilters(modelClass);
 
-  // An insert has no rows to filter.
-  if (filters === null || builder.isInsert()) {
+  // An insert has no rows to filter, but its `merge()` updates rows that are there.
+  if (filters === null || (builder.isInsert() && !builder.has('merge'))) {
     return;
   }
 
@@ -163,6 +163,12 @@ function hasFiltersToApply(builder: QueryBuilder): boolean {
 
   const modelClass = builder.modelClass();
   return Object.keys(hook.filterArgs).some((name) => declares(modelClass, name));
+}
+
+// Whether the `merge()` of an insert leaves the rows alone that don't meet a condition:
+// its `where()`, or the filters of the model class.
+function hasMergeCondition(builder: QueryBuilder): boolean {
+  return builder.has('merge') && (builder.has(WhereSelector) || hasFiltersToApply(builder));
 }
 
 function getFilters(builder: QueryBuilder): Record<string, unknown> {
@@ -232,4 +238,4 @@ function addFiltersOf(subquery: QueryBuilder, parent: ParentQuery): void {
   );
 }
 
-export { addFilters, getFilters, hasFiltersToApply, inheritFilters };
+export { addFilters, getFilters, hasFiltersToApply, hasMergeCondition, inheritFilters };

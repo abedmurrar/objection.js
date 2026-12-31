@@ -408,7 +408,7 @@ const movies = await Person.query()
   .filters({ studio: 1, released: true });
 ```
 
-A query applies the filters of its model class that it has names for, and leaves out the others. Inserts aren't filtered. See the [named filters recipe](/recipes/named-filters.md) for where filters reach and what they don't do.
+A query applies the filters of its model class that it has names for, and leaves out the others. The new rows of an insert aren't filtered. See the [named filters recipe](/recipes/named-filters.md) for where filters reach and what they don't do.
 
 ## `static` modelPaths
 

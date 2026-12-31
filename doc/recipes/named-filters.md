@@ -220,6 +220,8 @@ assert.strictEqual(readable.length, 3);
 assert.strictEqual(written, 1);
 -->
 
+`relate()` can still relate a row of another studio with such a filter, except in a has-many relation: it finds the row, and doesn't change it.
+
 Use 5.19.6 or newer for such a filter. Before, a write with a limit or a join could leave its condition out, see the [changelog](/release-notes/changelog.md).
 
 [upsertGraph()](/recipes/syncing-a-relation.md) reads the current graph and changes it with the filters on, so it can't see, change or delete the rows of another studio. Without the filter, this would delete Northern Lights, which Ada directed too:
@@ -252,10 +254,33 @@ console.log(titles.map((movie) => movie.title));
 assert.deepStrictEqual(titles.map((movie) => movie.title), ['The Long Night (cut)', 'Northern Lights', 'Paper Moons']);
 -->
 
+An upsert is filtered too: its `merge()` leaves the rows of another studio as they are. And `relate()` only relates the rows that the filters find:
+
+```js
+// Northern Lights, the movie 2, belongs to studio 2.
+await Movie.query()
+  .filters({ studio: 1 })
+  .insert({ id: 2, title: 'Taken over', studioId: 1 })
+  .onConflict('id')
+  .merge();
+
+const movie = await Movie.query().findById(2);
+console.log(movie.title); // Northern Lights
+
+const numRelated = await Person.relatedQuery('actedIn').for(6).filters({ studio: 1 }).relate(2);
+console.log(numRelated); // 0
+```
+
+<!-- doc-test: run
+assert.strictEqual(movie.title, 'Northern Lights');
+assert.strictEqual(movie.studioId, 2);
+assert.strictEqual(numRelated, 0);
+-->
+
 ## What they don't do
 
-- **Inserts aren't filtered.** A new row has the values it's given. Set the studio of new rows yourself, for example in [\$beforeInsert](/api/model/instance-methods.md#beforeinsert) from the [query context](/api/query-builder/other-methods.md#context).
-- **They don't check the keys that a write puts in a row.** `relate()` of a has-many relation only changes the related rows of the filters, but a belongs-to-one relate, an insert or a many-to-many join row can point at a row of another studio. A foreign key that includes the studio, like `(studioId, movieId)`, makes the database refuse that.
+- **The new rows of an insert aren't filtered.** They have the values they're given. Set the studio of new rows yourself, for example in [\$beforeInsert](/api/model/instance-methods.md#beforeinsert) from the [query context](/api/query-builder/other-methods.md#context).
+- **They don't check the keys that a write puts in a row.** `relate()` looks its ids up with the filters, but an `insert()`, a `patch()` or the graph of an `insertGraph()` can have the id of a row of another studio in a foreign key. A foreign key that includes the studio, like `(studioId, movieId)`, makes the database refuse that.
 - **They're never on by default.** Each `Model.query()`, `$query()` and `$relatedQuery()` starts without filters. Only the queries that a filtered query starts get them.
 - **Raw SQL isn't filtered**: `knex.raw()`, `knex('movies')` and the SQL in `whereRaw()` are left as written.
 - **The join table of a many-to-many relation** is only filtered when its `through.modelClass` declares the filter.

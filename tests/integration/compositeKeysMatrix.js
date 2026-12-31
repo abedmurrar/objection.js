@@ -396,6 +396,21 @@ module.exports = (session) => {
         ]);
       });
 
+      it('should only relate the rows of a where()', async () => {
+        const o = await owner(2, 'b');
+        const relate = (code) => o.$relatedQuery('tags').relate({ tenantId: 2, code });
+
+        await relate('red').where('cmTags.code', 'blue');
+        expect(await rows('cmOwnerTags', ['tenantId', 'ownerCode', 'tagCode'])).to.not.contain(
+          '2/b/red',
+        );
+
+        await relate('red').where('cmTags.code', 'red');
+        expect(await rows('cmOwnerTags', ['tenantId', 'ownerCode', 'tagCode'])).to.contain(
+          '2/b/red',
+        );
+      });
+
       it('should relate and unrelate a has-many relation in the tenant', async () => {
         await knex('cmPets').insert({ tenantId: 2, petNo: 9, ownerCode: null, name: 'Stray' });
         await (await owner(2, 'b')).$relatedQuery('pets').relate([2, 9]);
