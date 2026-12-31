@@ -60,7 +60,8 @@ class GraphUpsert {
     const graphOptions = new GraphOptions(this.upsertOpt, this.insertOnly);
     checkStrictRelationPaths(graphOptions, modelClass);
 
-    const graph = ModelGraph.create(modelClass, this.objects) as Graph;
+    const references = graphOptions.allowRefs() ? 'all' : 'known';
+    const graph = ModelGraph.create(modelClass, this.objects, references) as Graph;
     const markedNodes = takeOutMarkedNodes(graph, graphOptions);
     assignDbRefsAsRelateProps(graph);
 

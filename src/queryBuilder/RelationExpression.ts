@@ -9,8 +9,10 @@ import {
   isString,
   union,
 } from '../utils/objectUtils';
+import { getModel } from '../model/getModel';
 import { RelationDoesNotExistError } from '../model/RelationDoesNotExistError';
 import { BoundedCache } from '../utils/boundedCache';
+import { isInternalProp } from '../utils/internalPropUtils';
 
 // A node of a relation expression. The properties that don't start with `$` are
 // the child nodes. `$childNames` is only null while `mergeNodes()` builds a node.
@@ -201,7 +203,13 @@ class RelationExpression {
       const ownSubExpression = own.childExpression(childName);
       const subExpression = expr.childExpression(childName);
 
-      if (!ownSubExpression || !ownSubExpression.isSubExpression(subExpression)) {
+      // `$name` is the property that gets the related models. The object of a request can
+      // have one that isn't the key of its node.
+      if (
+        !ownSubExpression ||
+        ownSubExpression.node.$name !== subExpression!.node.$name ||
+        !ownSubExpression.isSubExpression(subExpression)
+      ) {
         return false;
       }
     }
@@ -544,6 +552,12 @@ function normalizeNode(
     $childNames: normalizeChildNames(node),
   };
 
+  if (normalized.$name !== normalized.$relation && isPropertyOfModels(normalized.$name)) {
+    throw new RelationExpressionParseError(
+      `"${normalized.$name}" can't be the alias of a relation, since every model has a property with that name`,
+    );
+  }
+
   for (const childName of normalized.$childNames) {
     // `node` isn't null here, since a null node has no child names.
     const childNode = node![childName];
@@ -562,6 +576,12 @@ function normalizeNode(
   }
 
   return normalized;
+}
+
+// The related models are assigned to the property with the name of the alias. In the
+// place of `toJSON()`, they would turn off the `$formatJson()` that hides columns.
+function isPropertyOfModels(name: string | null): boolean {
+  return name !== null && (isInternalProp(name) || name in getModel().prototype);
 }
 
 function normalizeName(node: RelationNodeInput | null, name: string | null): string | null {

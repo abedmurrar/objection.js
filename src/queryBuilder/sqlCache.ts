@@ -544,7 +544,14 @@ function readShape(builder: QueryBuilder): Shape | null {
   }
 
   if (shape.hasOr) {
-    shape.parts.push(`scopes:${whereScopeKey(builder)}`);
+    const scopes = whereScopeKey(builder);
+
+    // The first run would only notice values in another order when they differ.
+    if (scopes === null) {
+      return null;
+    }
+
+    shape.parts.push(`scopes:${scopes}`);
   }
 
   return shape;
@@ -880,7 +887,7 @@ function readWhereInComposite(
     isAnyArray(values) &&
     isPostgres(builder.knex())
   ) {
-    shape.parts.push(`whereAny:${column}:${op.prefix || ''}:${typeof values[0]}`);
+    pushWhere(shape, op.name as string, `${column}:any:${typeof values[0]}`);
     shape.whereValues.push(values);
     return true;
   }
@@ -899,7 +906,7 @@ function readWhereInComposite(
   }
 
   padInList(values);
-  shape.parts.push(`whereIn:${column}:${op.prefix || ''}:${type}:${values.length}`);
+  pushWhere(shape, op.name as string, `${column}:${type}:${values.length}`);
 
   for (const value of values) {
     shape.whereValues.push(value);

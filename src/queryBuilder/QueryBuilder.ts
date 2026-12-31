@@ -840,7 +840,16 @@ class QueryBuilder extends QueryBuilderBase {
   // The knex query of this query as a subquery of `parent`. Only the copy that gets
   // built is the parent's: the app can run this query too, or use it in another one.
   toKnexSubqueryOf(parent: QueryBuilder): KnexLike {
-    return buildKnexQuery(prebuildCopy(this.clone().subqueryOf(parent)));
+    const subquery = this.clone().subqueryOf(parent);
+    const { schema } = parent.internalOptions();
+
+    // The query of the owners with the ids of `for(ids)`: the app can't call
+    // `withSchema()` on it.
+    if (schema && this.internalOptions().takesSchema) {
+      subquery.withSchema(schema);
+    }
+
+    return buildKnexQuery(prebuildCopy(subquery));
   }
 
   // The plan of the query, as the rows of the database's `EXPLAIN`. See
@@ -864,6 +873,8 @@ class QueryBuilder extends QueryBuilderBase {
       method: 'select',
       returning: undefined,
     });
+
+    guardPlaceholders(knexQuery);
 
     const result = (await knexQuery) as
       | Record<string, unknown>[]
@@ -2713,6 +2724,14 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
   return builder;
 }
 
+// Whether the query has conditions or joins, of its own or added by its hooks and filters.
+function hasConditions(query: QueryBuilder): boolean {
+  const { JoinSelector, WhereSelector } = QueryBuilderBase;
+  const built = prebuiltCopy(query);
+
+  return built.has(WhereSelector) || built.has(JoinSelector);
+}
+
 // Copies the conditions that the `onBuild` hooks add to `write`, which isn't
 // built yet, to `findQuery`, which finds the rows that it changes. The hooks run
 // for the find query too, but one that only adds its conditions to writes, like
@@ -3033,7 +3052,7 @@ function isCounterAmount(value: unknown): boolean {
   return (
     (typeof value === 'number' && Number.isFinite(value)) ||
     typeof value === 'bigint' ||
-    (typeof value === 'string' && /^[+-]?(\d+\.?\d*|\.\d+)$/.test(value))
+    (typeof value === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(value))
   );
 }
 
@@ -3137,4 +3156,4 @@ function deleteOperationFactory(): Operation {
   return new DeleteOperation('delete');
 }
 
-export { QueryBuilder, copyHookConditions };
+export { QueryBuilder, copyHookConditions, hasConditions };

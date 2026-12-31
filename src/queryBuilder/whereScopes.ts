@@ -175,10 +175,14 @@ function createWhereGrouping(builder: QueryBuilderOperationSupport): WhereGroupi
 }
 
 // Which where clauses of the query are in the same scope, for the key of the SQL
-// cache: with the clauses themselves, it decides the groups.
-function whereScopeKey(builder: QueryBuilderOperationSupport): string {
+// cache: with the clauses themselves, it decides the groups. `null` when the clauses of
+// a scope aren't next to each other: a group is written where its first clause is, so
+// the SQL then has the values in another order than the clauses.
+function whereScopeKey(builder: QueryBuilderOperationSupport): string | null {
   const scopes = new Map<unknown, number>();
   let key = '';
+  let previous: unknown;
+  let isInOrder = true;
 
   builder.forEachOperation(WhereSelector, (op) => {
     if (!hasWhereAncestor(op)) {
@@ -186,13 +190,16 @@ function whereScopeKey(builder: QueryBuilderOperationSupport): string {
 
       if (!scopes.has(scope)) {
         scopes.set(scope, scopes.size);
+      } else if (scope !== previous) {
+        isInOrder = false;
       }
 
+      previous = scope;
       key += `${scopes.get(scope)},`;
     }
   });
 
-  return key;
+  return isInOrder ? key : null;
 }
 
 function buildOperationTree(

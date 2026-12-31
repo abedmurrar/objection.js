@@ -4,12 +4,35 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- **With [useSqlCache](/api/model/static-properties.md#static-usesqlcache), which is off by default, a query could run with its values in the wrong places**, since 5.19.5. It needed a condition of its own scope, like `findById()`, `findByIds()` or an `onBuild()` hook, between a `where()` and an `orWhere()`: `Doc.query().where('ownerId', userId).findById(id).orWhere('reviewerId', userId)`. When the first run of the query had the same value for two of them, later runs could find, change or delete another row than the one of `id`. Such a query isn't cached any more. If you use `useSqlCache` and have such a query, update, or put `findById()` first
+- With `useSqlCache`, a `whereIn()` with the name of a column from a request could make `findByIds()` of the same model fail until the app restarted
+- **A long text in a request can't block the process any more.** Some regular expressions took a time that grows with the square of the length of a text, so 100 KB could take from 3 to 13 seconds, in which Node.js answers no other request. The text could be an id of spaces in `upsertGraph()` or `patchMany()`, a text with many `#ref{` in any property of a graph, a number with many digits in `increment()`, a date in a composite id, or a column name in `select()`. For a graph, this happened before `allowGraph()` and the validation. If your models have a [propRefRegex](/api/model/static-properties.md#static-proprefregex) of their own, take over the new default
+- **A relation expression from a request can't replace a method of the models any more**, which could send columns that [$formatJson()](/api/model/instance-methods.md#formatjson) hides. `allowGraph('actors')` allowed `{ actors: { $name: 'toJSON' } }`, which an Express 4 app gets from `?eager[actors][$name]=toJSON`, and `allowGraph('actors.*')` allowed `actors.agency as toJSON`. `allowGraph()` checks `$name`, and an alias that is the name of a property of every model, like `toJSON` or `$formatJson`, throws. Pass a relation expression from a request as a text, `String(req.query.eager)`, as the examples of `allowGraph()` do now
+- A `toJSON` key in the JSON of a request isn't set to the model any more, for the same reason
+- With `additionalProperties: false`, a key like `constructor` in the JSON of a request is a `ValidationError`. It was a `TypeError`, so a server error instead of a bad request
+- **[filters()](/api/query-builder/other-methods.md#filters) apply to the [merge()](/api/query-builder/mutate-methods.md#merge) of an insert.** `Movie.query().filters({ tenant: 7 }).insert(movie).onConflict('id').merge()` updated the movie of another tenant that has the id. Now that row stays as it is, and the model doesn't get its id
+- **The `where()` and the `filters()` of a [relate()](/api/query-builder/mutate-methods.md#relate) apply to belongs-to-one and many-to-many relations too.** They were ignored, so `relate(id).where('tenantId', 7)` related the row of another tenant. Only has-many relations had them. See [A where() of relate() applies to every relation](/fork/breaking-changes.md#a-where-of-relate-applies-to-every-relation)
+- [patchMany()](/api/query-builder/mutate-methods.md#patchmany) with many spellings of one text id, like `anna`, `Anna` and `aNNa`, asks the database once for each, and so does `withGraphFetched()` for foreign keys. They asked for each two of them, so 1,000 ids in one request could start 2,500 queries
+- **A text like `write #ref{a.b} here` doesn't make a graph fail any more.** `insertGraph()` and `upsertGraph()` threw for it, also without `allowRefs`, and a stored one made every later `upsertGraph()` of its parent fail. Without `allowRefs`, it's a text now, unless a model of the graph has that `#id`
+- `Movie.relatedQuery('studio').for(1).withSchema('tenant7')` looks movie 1 up in that schema. It read the movies of the default schema, so it could find the studio of another tenant's movie
+- `upsertGraph()` with `relate` and `insertMissing` takes a time that grows with the number of rows, and not with its square
+- The names that a model class converts between columns and properties are kept for 10,000 names at most, as the keys of a patch from a request are among them
+- [explain()](/api/query-builder/other-methods.md#explain) checks the placeholders on the `mysql` driver and on mysql2 before 3.17, like the query itself
+- Docs: which keys of a request get past a [jsonSchema](/api/model/static-properties.md#static-jsonschema), what [filters don't check](/recipes/named-filters.md#what-they-don-t-do), and an [error handler](/recipes/error-handling.md) that doesn't send the messages of database errors
+- The [example apps](https://github.com/abedmurrar/objection.js/tree/main/examples) are safer to copy: the admin page escapes what it shows, as DataTables writes the cells as HTML. A request can't set a column that the schema doesn't name, or the id of a movie with a patch. And the databases for development only listen on `127.0.0.1`
+
 ### Behaviour changes
 
 - `orderBy([{ title: 'desc' }])` throws, as it sorted by nothing. So do `ref('a').plus(1, 2)`, which left out the `2`, and a `raw()`, a `ref()` or a query inside a JSON value, which was stored as an object of its own properties. See [Arguments that were left out are errors](/fork/breaking-changes.md#arguments-that-were-left-out-are-errors)
 - The methods of `ref()`, `raw()`, `val()` and `fn()`, like `as()`, `filter()` and `when()`, return a copy. They changed the object, so `select(count.filter(a).as('a'), count.filter(b).as('b'))` selected `b` twice, with both conditions. Code that ignores the returned value needs it now. See [ref(), raw(), val() and fn() can be used twice](/fork/breaking-changes.md#ref-raw-val-and-fn-can-be-used-twice)
 - An option that a method doesn't have throws, like `$fetchGraph('actors', { trx })`, which ran outside of the transaction, or `transaction(callback, { isolation: 'serializable' })`, which used the default level. See [Unknown options are errors](/fork/breaking-changes.md#unknown-options-are-errors)
 - A relation mapping with a typing mistake in `filter`, `modify`, `beforeInsert`, `extra` or `setNull` throws, like `fitler: { active: true }`, which loaded every row. So do these keys in the wrong place, and `modify` together with `filter`, whose `filter` was ignored. See [Unknown options are errors](/fork/breaking-changes.md#unknown-options-are-errors)
+
+### Features
+
+- `onConflict().merge().where()` works on MySQL and MariaDB, where knex throws. Each column gets the condition in the update, see [merge()](/api/query-builder/mutate-methods.md#merge)
 
 ### Fixes
 
@@ -19,6 +42,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - **`onConflict('id').merge('title')` updates that column alone**, like `merge(['title'])`. It updated every column of the insert, as knex does for a string
 - [whereInComposite()](/api/query-builder/find-methods.md#whereincomposite) takes a `ref()` or a `raw()` in its values, like `whereInComposite(['a', 'b'], [[ref('c'), 1]])`. The driver got the builder itself as the value
 - Types: the functions of `$modify` in `movie.$fetchGraph({ actors: { $modify: (query) => ... } })` get the query builder of the related model, as in `withGraphFetched()`. `query` was an implicit `any`
+- A `#ref{movie.title}` inside a longer text copies a title with a `$&` or `$'` as it is. JavaScript's `replace()` gives them a meaning
+- A reference to an `#id` that no model has throws a [ValidationError](/api/types/#class-validationerror) of the type `InvalidGraph`, not an `Error`
 
 ## 5.24.0 (2026-12-31)
 

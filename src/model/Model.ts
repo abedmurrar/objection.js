@@ -19,6 +19,7 @@ import {
   formatJsonAttributes,
 } from './modelJsonAttributes';
 import { columnNameToPropertyName, propertyNameToColumnName } from './modelColPropMap';
+import { BoundedCache } from '../utils/boundedCache';
 import type { ConstraintFields } from './constraintFields';
 
 import { raw } from '../queryBuilder/RawBuilder';
@@ -216,8 +217,9 @@ class Model {
   declare static $$replicas: ReplicaSet | null | undefined;
   declare static $$validator: Validator;
   declare static $$jsonSchema: JsonSchema | null;
-  declare static $$colToProp: Map<string, string>;
-  declare static $$propToCol: Map<string, string>;
+  // Bounded, as the keys of a patch from a request are among them.
+  declare static $$colToProp: BoundedCache<string>;
+  declare static $$propToCol: BoundedCache<string>;
   declare static $$relationMappings: RelationMappings;
   declare static $$relations: Record<string, Relation>;
   declare static $$relationNames: string[];
@@ -618,7 +620,7 @@ class Model {
   }
 
   static columnNameToPropertyName(columnName: string): string {
-    const colToProp = cachedGet(this, '$$colToProp', () => new Map());
+    const colToProp = cachedGet(this, '$$colToProp', () => new BoundedCache<string>());
     let propertyName = colToProp.get(columnName);
 
     if (!propertyName) {
@@ -630,7 +632,7 @@ class Model {
   }
 
   static propertyNameToColumnName(propertyName: string): string {
-    const propToCol = cachedGet(this, '$$propToCol', () => new Map());
+    const propToCol = cachedGet(this, '$$propToCol', () => new BoundedCache<string>());
     let columnName = propToCol.get(propertyName);
 
     if (!columnName) {
@@ -999,7 +1001,7 @@ Model.idColumn = 'id';
 Model.uidProp = '#id';
 Model.uidRefProp = '#ref';
 Model.dbRefProp = '#dbRef';
-Model.propRefRegex = /#ref{([^.]+)\.([^}]+)}/g;
+Model.propRefRegex = /#ref{([^.{}]+)\.([^{}]+)}/g;
 Model.jsonAttributes = null;
 Model.cloneObjectAttributes = true;
 Model.virtualAttributes = null;
@@ -1197,8 +1199,13 @@ function getReadOnlyAttributes(modelClass: ModelClass): string[] {
 }
 
 function getReadOnlyAttributesRecursively(modelClass: ModelClass): string[] {
-  if (modelClass === Model || modelClass.prototype == undefined) {
-    // Stop recursion to the model class or its prototype is null or undefined.
+  if (modelClass === Model) {
+    // The JSON of a request can have a `toJSON` of its own. `JSON.stringify()` would call
+    // neither the model's nor `$formatJson()` then, which can hide columns.
+    return ['toJSON'];
+  }
+
+  if (modelClass.prototype == undefined) {
     return [];
   }
 

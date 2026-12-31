@@ -95,8 +95,8 @@ export async function createMovie(graph: NewMovie): Promise<MovieDetail> {
 // Changes the columns of a movie, and returns the changed row in the same
 // statement: `UPDATE ... RETURNING *`. `patchAndFetchById()` would run an
 // UPDATE and then a SELECT. The patch is validated against the parts of the
-// schema it has, so it needs no `title`.
-export async function patchMovie(id: number, patch: PartialModelObject<Movie>) {
+// schema it has, so it needs no `title`. An `id` in it would change the movie's.
+export async function patchMovie(id: number, { id: _, ...patch }: PartialModelObject<Movie>) {
   return Movie.query().patch(patch).findById(id).returning('*').throwIfNotFound();
 }
 

@@ -3,7 +3,7 @@ import { isPlainObject, isString } from '../../utils/objectUtils';
 import { isModelClass } from '../../utils/resolveModel';
 import type { KnexBuilder, ModelClass, OperationOptions, QueryBuilder } from './types';
 
-const ALIAS_REGEX = /\s+as\s+/i;
+const ALIAS_REGEX = /(?<!\s)\s+as\s+/i;
 
 interface TableAndAlias {
   table: string | null;

@@ -476,28 +476,44 @@ function isSameKey(a: RelationProperty, b: RelationProperty): boolean {
 // pet 20 in `{ pets: [{ id: 20 }], likedPets: [{ id: 20, name: 'X' }] }` with
 // `insertMissing: ['likedPets']` (dito 90869e85).
 function isInsertedByOtherPlace(node: GraphNode, graphData: GraphData): boolean {
-  const { graphOptions } = graphData;
-  const insertsMissing = graphOptions.shouldInsertMissing(node);
-  const rowKey = getRowKey(node);
+  const { nodes } = graphData.graph;
+  let insertingNodes = insertingNodesOf.get(nodes);
 
-  for (const other of graphData.graph.nodes) {
-    if (other === node) {
-      // A later place with `insertMissing` relates the row that `node` inserts.
-      if (insertsMissing) {
-        return false;
-      }
-    } else if (
-      !other.isReference &&
-      !other.isDbReference &&
-      other.hasId &&
-      graphOptions.shouldInsertMissing(other) &&
-      getRowKey(other) === rowKey
+  if (insertingNodes === undefined) {
+    insertingNodes = firstInsertingNodes(nodes, graphData.graphOptions);
+    insertingNodesOf.set(nodes, insertingNodes);
+  }
+
+  const first = insertingNodes.get(getRowKey(node));
+  return first !== undefined && first !== node;
+}
+
+// The first node with `insertMissing` of each row, for the nodes of a graph. A request can
+// have thousands of them, so they aren't compared with each other.
+const insertingNodesOf = new WeakMap<GraphNode[], Map<string, GraphNode>>();
+
+function firstInsertingNodes(
+  nodes: GraphNode[],
+  graphOptions: GraphOptions,
+): Map<string, GraphNode> {
+  const firstNodes = new Map<string, GraphNode>();
+
+  for (const node of nodes) {
+    if (
+      !node.isReference &&
+      !node.isDbReference &&
+      node.hasId &&
+      graphOptions.shouldInsertMissing(node)
     ) {
-      return true;
+      const key = getRowKey(node);
+
+      if (!firstNodes.has(key)) {
+        firstNodes.set(key, node);
+      }
     }
   }
 
-  return false;
+  return firstNodes;
 }
 
 function isKeptInPlace(currentNode: GraphNode, graphData: GraphData): boolean {

@@ -101,7 +101,11 @@ module.exports = (session) => {
     const idsOf = (rows) => rows.map((row) => row.id).sort((a, b) => a - b);
 
     // Every value of the rows, with its type, in any order of the rows.
-    const rowsOf = (rows) => rows.map((row) => JSON.stringify(row)).sort();
+    const rowsOf = (rows) =>
+      [rows]
+        .flat()
+        .map((row) => JSON.stringify(row))
+        .sort();
 
     // Runs the query of `build` with each of the values, which have one shape:
     // only the first run compiles it, and each finds what it finds without the
@@ -389,34 +393,118 @@ module.exports = (session) => {
       }
     });
 
+    // A group of clauses is written where its first one is. The values of the first run
+    // are the same in both orders, so it can't tell them apart.
+    describe('a clause of another scope between the clauses of an or', () => {
+      const between = {
+        'findById()': (query, id) => query.findById(id),
+        'findByIds()': (query, id) => query.findByIds([id]),
+        'onBuild()': (query, id) => query.onBuild((it) => void it.where('id', id)),
+        'whereNotInComposite() in onBuild()': (query, id) =>
+          query.onBuild((it) => void it.whereNotInComposite('id', [id])),
+      };
+      const starts = {
+        'orWhere()': (query, a, b, add) => add(query.where('num', a)).orWhere('ownerId', b),
+        'whereNotInComposite()': (query, a, b, add) =>
+          add(query.whereNotInComposite('num', [a])).where('ownerId', b),
+      };
+      const runs = {
+        find: (query) => query,
+        'patch()': (query) => query.patch({ name: 'new' }),
+        'delete()': (query) => query.delete(),
+      };
+
+      for (const [startName, start] of Object.entries(starts)) {
+        for (const [name, add] of Object.entries(between)) {
+          for (const [runName, run] of Object.entries(runs)) {
+            it(`${startName}, ${name}, ${runName}`, async () => {
+              const { Item: Fresh } = defineModels(true);
+              const results = [];
+
+              // Gives the rows of the table after the query, and rolls it back.
+              const runWith = async (Item, [a, b, id]) => {
+                let result;
+                queries = [];
+
+                await knex
+                  .transaction(async (trx) => {
+                    const found = await start(run(Item.query(trx)), a, b, (it) => add(it, id));
+                    const { sql, bindings } = queries.at(-1);
+                    const rows = await trx('scwItem').orderBy('id');
+                    result = { found: rowsOf(found), sql, bindings, rows };
+                    throw new Error('rollback');
+                  })
+                  .catch((err) => expect(err.message).to.equal('rollback'));
+
+                return result;
+              };
+
+              for (const values of [
+                [2, 2, 2],
+                [1, 2, 5],
+                [4, 3, 11],
+              ]) {
+                results.push([await runWith(Fresh, values), await runWith(Uncached, values)]);
+              }
+
+              for (const [cached, uncached] of results) {
+                expect(cached).to.eql(uncached);
+              }
+            });
+          }
+        }
+      }
+    });
+
+    it('whereIn() does not share the shape of whereInComposite()', async () => {
+      const { Item: Fresh } = defineModels(true);
+
+      // A name that isn't a column, like one from a request.
+      for (const [name, build] of [
+        ['scwItem.id:', (query) => query.findByIds([1, 2])],
+        ['id:not', (query) => query.whereNotInComposite('id', [1, 2])],
+      ]) {
+        const error = await Fresh.query(knex)
+          .whereIn(name, [1, 2])
+          .catch((err) => err);
+        expect(error).to.be.an(Error);
+        expect(rowsOf(await build(Fresh.query(knex)))).to.eql(
+          rowsOf(await build(Uncached.query(knex))),
+        );
+      }
+    });
+
     it('does not pad a list without useSqlCache', async () => {
       await Uncached.query(knex).whereIn('id', [1, 2, 3, 4, 5, 6, 7, 8, 9]);
       expect(queries.at(-1).bindings).to.have.length(9);
     });
 
-    // Clauses with the values that `next()` gives them.
+    // Clauses with what `next()` picks and the values that `next.value()` gives them.
     const clauses = [
-      (query, next) => query.where('num', next(6)),
-      (query, next) => query.where('num', ['<', '>', '<>', '>='][next(4)], next(6)),
+      (query, next) => query.where('num', next.value(6)),
+      (query, next) => query.where('num', ['<', '>', '<>', '>='][next(4)], next.value(6)),
       (query, next) => query.where('name', [null, 'n1', 'n2'][next(3)]),
-      (query, next) => query.where({ num: next(6), name: [null, 'n3'][next(2)] }),
-      (query, next) => query.where({ name: 'n2', num: next(6) }),
-      (query, next) => query.andWhere('id', '<', next(24)),
-      (query, next) => query.whereNot('num', next(6)),
-      (query, next) => query.whereNot({ num: next(6), name: 'n1' }),
-      (query, next) => query.orWhere('num', next(6)),
-      (query, next) => query.orWhere({ num: next(6), name: 'n1' }),
-      (query, next) => query.orWhereNot('id', '>', next(24)),
+      (query, next) => query.where({ num: next.value(6), name: [null, 'n3'][next(2)] }),
+      (query, next) => query.where({ name: 'n2', num: next.value(6) }),
+      (query, next) => query.andWhere('id', '<', next.value(24)),
+      (query, next) => query.whereNot('num', next.value(6)),
+      (query, next) => query.whereNot({ num: next.value(6), name: 'n1' }),
+      (query, next) => query.orWhere('num', next.value(6)),
+      (query, next) => query.orWhere({ num: next.value(6), name: 'n1' }),
+      (query, next) => query.orWhereNot('id', '>', next.value(24)),
       (query, next) => query[['whereNull', 'whereNotNull'][next(2)]]('name'),
       (query, next) => query[['orWhereNull', 'orWhereNotNull'][next(2)]]('num'),
-      (query, next) => query.whereBetween('id', [next(12), 12 + next(12)]),
-      (query, next) => query.orWhereNotBetween('id', [next(12), 12 + next(12)]),
+      (query, next) => query.whereBetween('id', [next.value(12), 12 + next.value(12)]),
+      (query, next) => query.orWhereNotBetween('id', [next.value(12), 12 + next.value(12)]),
       (query, next) => query.whereIn('id', list(next)),
       (query, next) => query.whereNotIn('id', list(next)),
       (query, next) => query.orWhereIn('id', list(next)),
       (query, next) => query.findByIds(list(next)),
-      (query, next) => query.where(ref('num'), ['<', '>', '='][next(3)], next(6)),
-      (query, next) => query.orWhere(Uncached.ref('num'), [null, 1, 4][next(3)]),
+      (query, next) => query.findById(1 + next.value(24)),
+      (query, next) => query.whereNotInComposite('id', list(next)),
+      (query, next) => query.where(ref('num'), ['<', '>', '='][next(3)], next.value(6)),
+      (query, next) => query.orWhere(Uncached.ref('num'), next.value(6)),
+      (query) => query.orWhere(Uncached.ref('num'), null),
       (query, next) => query.whereIn(Uncached.ref('id'), list(next)),
       (query) => query.modify('small'),
       (query, next) => query.onBuild((it) => it.where('num', '<', next.fixed)),
@@ -432,7 +520,7 @@ module.exports = (session) => {
       (query) => query.sum('num as total').select('name').groupBy('name', 'ownerId'),
     ];
 
-    const list = (next) => Array.from({ length: 1 + next(11) }, () => 1 + next(24));
+    const list = (next) => Array.from({ length: 1 + next(11) }, () => 1 + next.value(24));
 
     // The numbers that a clause asks for, each smaller than what it gives
     // `next()`.
@@ -448,26 +536,32 @@ module.exports = (session) => {
       }),
     });
 
-    function reader(numbers, fixed) {
+    // With `sameValues`, every value is 1, and the query has the same shape.
+    function reader(numbers, fixed, sameValues) {
       let i = 0;
       const next = (count) => numbers[i++ % numbers.length] % count;
-      next.fixed = fixed;
+      next.value = (count) => {
+        const value = next(count);
+        return sameValues ? 1 : value;
+      };
+      next.fixed = sameValues ? 1 : fixed;
       return next;
     }
 
     // A query of an item, of the items of an owner, or of the items of a query
     // for owners, with 1 to 4 clauses, or a summary of them. With `lastInHook`,
     // a hook adds the last clause, so it's in a scope of its own.
-    function buildQuery({ Item, Owner }, { source, owners, fixed, summary, steps }, lastInHook) {
-      const next = reader(owners, fixed);
+    function buildQuery({ Item, Owner }, spec, { lastInHook, sameValues = false }) {
+      const { source, owners, fixed, summary, steps } = spec;
+      const next = reader(owners, fixed, sameValues);
       let query = [
         () => Item.query(knex),
-        () => Owner.fromJson({ id: 1 + next(3) }).$relatedQuery('items', knex),
-        () => Owner.relatedQuery('items', knex).for([1 + next(3), 1 + next(3)]),
+        () => Owner.fromJson({ id: 1 + next.value(3) }).$relatedQuery('items', knex),
+        () => Owner.relatedQuery('items', knex).for([1 + next.value(3), 1 + next.value(3)]),
       ][source]();
 
       for (const [i, { clause, numbers }] of steps.entries()) {
-        const add = (it) => clauses[clause](it, reader(numbers, fixed));
+        const add = (it) => clauses[clause](it, reader(numbers, fixed, sameValues));
         query =
           lastInHook && i === steps.length - 1 ? query.onBuild((it) => void add(it)) : add(query);
       }
@@ -482,7 +576,7 @@ module.exports = (session) => {
 
       // Runs a query and its count, and expects what they are without a cache.
       async function expectOwnShape(spec, lastInHook) {
-        const build = (models) => buildQuery(models, spec, lastInHook);
+        const build = (models) => buildQuery(models, spec, { lastInHook });
         const uncached = { Item: Uncached, Owner: UncachedOwner };
         const expected = {
           rows: rowsOf(await build(uncached)),
@@ -494,6 +588,17 @@ module.exports = (session) => {
         await build(fresh);
         await build(fresh).resultSize();
         expected.queries = queries;
+
+        // The first run can't tell values that are the same apart. The query must get its
+        // own values in the right places after it too.
+        const warmed = defineModels(true);
+        queries = [];
+        await buildQuery(warmed, spec, { lastInHook, sameValues: true });
+        queries = [];
+        expect({ rows: rowsOf(await build(warmed)), query: queries[0] }).to.eql({
+          rows: expected.rows,
+          query: expected.queries[0],
+        });
 
         queries = [];
         compiles = 0;

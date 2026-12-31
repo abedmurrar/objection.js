@@ -598,6 +598,8 @@ Sets the allowed tree of relations to fetch, insert or upsert using [withGraphFe
 
 When using [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) or [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) the query is rejected and an error is thrown if the [expression](/api/types/#type-relationexpression) passed to the methods is not a subset of the [expression](/api/types/#type-relationexpression) passed to `allowGraph`. This method is useful when the relation expression comes from an untrusted source like query parameters of a http request. `*`, which loads every relation, is only allowed by `allowGraph('*')`. A recursive relation allows the relations inside it on each of its levels, and no others: `allowGraph('mentees.^3')` rejects `mentees.actedIn`, and `allowGraph('mentees.^3.actedIn')` allows it. An alias doesn't hide a relation: `allowGraph('actors.*')` rejects `secrets as actors`. Before 5.16.2, neither was checked.
 
+`allowGraph()` checks the relations and their aliases, not their modifiers. A query parameter can be an object, like `?eager[actors][$modify][contact]=...` with the `qs` parser of Express 4, and its `$modify` can filter the related rows by any column, also a hidden one. So pass a text: `withGraphFetched(String(req.query.eager))`. A text can only name [modifiers](/recipes/modifiers.md) of your models.
+
 If the model tree given to the [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) or the [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) method isn't a subtree of the given [expression](/api/types/#type-relationexpression), the query is rejected and an error is thrown.
 
 See the examples.
@@ -660,14 +662,14 @@ Calling `allowGraph` multiple times merges the expressions. The following is equ
 await Person.query()
   .allowGraph('directedMovies.reviews')
   .allowGraph('actedIn')
-  .withGraphFetched(req.query.eager);
+  .withGraphFetched(String(req.query.eager));
 ```
 
 ```js [Object]
 await Person.query()
   .allowGraph({ directedMovies: { reviews: true } })
   .allowGraph({ actedIn: true })
-  .withGraphFetched(req.query.eager);
+  .withGraphFetched(String(req.query.eager));
 ```
 
 :::

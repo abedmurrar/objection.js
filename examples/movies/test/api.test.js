@@ -191,6 +191,11 @@ test('PATCH /movies/:id changes only the given columns', async () => {
 
   assert.equal((await api('PATCH', `/movies/${id}`, { releaseYear: 1500 })).status, 400);
   assert.equal((await api('PATCH', '/movies/999999', { runtimeMinutes: 1 })).status, 404);
+
+  // The id of the path counts.
+  const withId = await api('PATCH', `/movies/${id}`, { id: 999999, runtimeMinutes: 107 });
+  assert.equal(withId.body.id, id);
+  assert.equal(withId.body.runtimeMinutes, 107);
 });
 
 test('PUT /movies/:id/actors replaces the cast without changing the people', async () => {
@@ -223,6 +228,11 @@ test('POST /movies/:id/reviews adds a review to an existing movie only', async (
   assert.equal(created.status, 201);
   assert.equal(created.body.movieId, id);
   assert.equal((await api('POST', `/movies/${id}/reviews`, { score: 11 })).status, 400);
+
+  // A column that a client may not set.
+  const dated = await api('POST', `/movies/${id}/reviews`, { score: 5, createdAt: '2001-01-01' });
+  assert.equal(dated.status, 400);
+  assert.ok(dated.body.data.createdAt);
   assert.equal((await api('POST', '/movies/999999/reviews', { score: 5 })).status, 422);
 });
 

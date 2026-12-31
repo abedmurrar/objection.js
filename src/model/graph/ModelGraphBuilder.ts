@@ -14,6 +14,15 @@ interface PropertyReference {
   refPath: string[];
 }
 
+// Which references a graph can have:
+//
+// - `all`: `#ref` and `#ref{id.prop}`. One to an `#id` that no model has is an error.
+// - `known`: the same, but a text like `#ref{a.b}` is only a reference when a model has
+//   the `#id`. It's what someone typed otherwise. For a graph without `allowRefs`, which
+//   throws for the references that it does have.
+// - `none`: the rows of the database, whose texts are only texts.
+type References = 'all' | 'known' | 'none';
+
 class ModelGraphBuilder {
   declare nodes: ModelGraphNode[];
   declare edges: ModelGraphEdge[];
@@ -26,14 +35,19 @@ class ModelGraphBuilder {
   static buildGraph(
     rootModelClass: ModelClass,
     roots: Model | Model[] | null | undefined,
+    references: References,
   ): ModelGraphBuilder {
     const builder = new this();
-    builder._buildGraph(rootModelClass, roots);
+    builder._buildGraph(rootModelClass, roots, references);
 
     return builder;
   }
 
-  _buildGraph(rootModelClass: ModelClass, roots: Model | Model[] | null | undefined): void {
+  _buildGraph(
+    rootModelClass: ModelClass,
+    roots: Model | Model[] | null | undefined,
+    references: References,
+  ): void {
     if (roots) {
       if (Array.isArray(roots)) {
         this._buildNodes(rootModelClass, roots);
@@ -44,7 +58,9 @@ class ModelGraphBuilder {
       }
     }
 
-    this._buildReferences();
+    if (references !== 'none') {
+      this._buildReferences(references);
+    }
   }
 
   _buildNodes(
@@ -110,11 +126,15 @@ class ModelGraphBuilder {
     }
   }
 
-  _buildReferences(): void {
+  _buildReferences(references: 'all' | 'known'): void {
     const nodesByUid = this._nodesByUid();
 
     this._buildObjectReferences(nodesByUid);
-    this._buildPropertyReferences(nodesByUid);
+
+    // Without an `#id`, no text is a known reference.
+    if (references === 'all' || nodesByUid.size !== 0) {
+      this._buildPropertyReferences(nodesByUid, references);
+    }
   }
 
   _nodesByUid(): Map<unknown, ModelGraphNode> {
@@ -153,7 +173,7 @@ class ModelGraphBuilder {
       const refNode = nodesByUid.get(ref);
 
       if (!refNode) {
-        throw createReferenceNotFoundError(ref);
+        throw createReferenceNotFoundError(node.modelClass, ref);
       }
 
       const edge = new ModelGraphEdge(ModelGraphEdge.Type.Reference, node, refNode);
@@ -163,13 +183,20 @@ class ModelGraphBuilder {
     }
   }
 
-  _buildPropertyReferences(nodesByUid: Map<unknown, ModelGraphNode>): void {
+  _buildPropertyReferences(
+    nodesByUid: Map<unknown, ModelGraphNode>,
+    references: 'all' | 'known',
+  ): void {
     for (const node of this.nodes) {
       forEachPropertyReference(node.obj, ({ path, refMatch, ref, refPath }) => {
         const refNode = nodesByUid.get(ref);
 
         if (!refNode) {
-          throw createReferenceNotFoundError(ref);
+          if (references === 'known') {
+            return;
+          }
+
+          throw createReferenceNotFoundError(node.modelClass, ref);
         }
 
         const edge = new ModelGraphEdge(ModelGraphEdge.Type.Reference, node, refNode);
@@ -270,8 +297,11 @@ function forEachMatch(regex: RegExp, str: string, cb: (match: RegExpExecArray) =
   }
 }
 
-function createReferenceNotFoundError(ref: unknown): Error {
-  return new Error(`could not resolve reference ${ref} in a graph: no model in it has that #id.`);
+function createReferenceNotFoundError(modelClass: ModelClass, ref: unknown): Error {
+  return modelClass.createValidationError({
+    type: ValidationErrorType.InvalidGraph,
+    message: `could not resolve reference ${ref} in a graph: no model in it has that #id.`,
+  });
 }
 
 function createNotModelError(modelClass: ModelClass, value: unknown): Error {
@@ -281,4 +311,5 @@ function createNotModelError(modelClass: ModelClass, value: unknown): Error {
   });
 }
 
+export type { References };
 export { ModelGraphBuilder, createNotModelError, forEachPropertyReference };

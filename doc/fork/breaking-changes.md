@@ -183,6 +183,25 @@ const graph = await Person.query().upsertGraph(
 
 Run it in a transaction, as the rows before it may be written already. To insert the rows that aren't there, add `insertMissing: true`.
 
+## A where() of relate() applies to every relation
+
+Since 5.25.0, the `where()` clauses of a `relate()` choose the related rows in every relation. Before, only a has-many relation had them, and the others related the row all the same:
+
+```js
+const numRelated = await Person.relatedQuery('actedIn')
+  .for(5)
+  .relate(2)
+  .where('movies.studioId', 1);
+// Before: 1, also when movie 2 belongs to another studio.
+// Now: 0, and nothing is written.
+```
+
+The same goes for [filters()](../api/query-builder/other-methods.md#filters), and for the conditions that an `onBuild()` hook adds, of the query or of its context. A filter that leaves the finds alone doesn't stop a `relate()`, which finds the row and doesn't change it. The rows are looked up in a query before the write. A `relate()` without conditions, or with hooks that add none, runs the same statements as before.
+
+## An upsert has the conditions of its query
+
+Since 5.25.0, the `merge()` of an insert with [filters()](../api/query-builder/other-methods.md#filters) only updates the rows of the filters. Before, it updated a row of another tenant too. `merge().where()` works on MySQL and MariaDB now, where it threw. See [merge()](../api/query-builder/mutate-methods.md#merge).
+
 ## A graph can't change the id columns of a new row
 
 Since 5.23.0, `insertGraph()` and `upsertGraph()` throw a [ValidationError](/api/types/#class-validationerror) when a new row and its related row in a belongs-to-one relation have different values for a column that is part of the id of the new row, like the `tenantId` of `idColumn = ['tenantId', 'id']`:

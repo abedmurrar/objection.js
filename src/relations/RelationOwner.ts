@@ -190,7 +190,7 @@ class RelationOwner {
     if (this._getIdentifierProp(ownerProp) === ownerProp) {
       return ids;
     } else {
-      const query = relation.ownerModelClass.query();
+      const query = relation.ownerModelClass.query().internalOptions({ takesSchema: true });
 
       query.findByIds(ids);
       query.select(ownerProp.refs(query));

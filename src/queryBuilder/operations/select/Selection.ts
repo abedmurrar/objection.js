@@ -2,7 +2,7 @@ import { isString, isObject, isPlainObject } from '../../../utils/objectUtils';
 import { isKnexQueryBuilder, isKnexRaw } from '../../../utils/knexUtils';
 import type { QueryBuilder } from '../types';
 
-const ALIAS_REGEX = /\s+as\s+/i;
+const ALIAS_REGEX = /(?<!\s)\s+as\s+/i;
 
 // An alias at the end of raw SQL: `as "alias"`, `as \`alias\``, `as [alias]`,
 // `as ??`, `as :name:` or `as alias`.

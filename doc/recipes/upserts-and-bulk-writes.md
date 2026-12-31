@@ -117,6 +117,8 @@ insert into `posters` (`movieId`, `url`) select ? as `movieId`, ? as `url` union
 on conflict (`movieId`) do update set `url` = excluded.`url` returning `id`
 ```
 
+A `where()` after `merge()` only updates some of the rows that exist, like the ones that aren't locked. It works on every database, see [merge()](/api/query-builder/mutate-methods.md#merge).
+
 MySQL deprecated `values()` in `on duplicate key update` in 8.0.20, and warns about it on every statement. So on 8.0.19 and later, `merge()` and `merge([columns])` name the inserted row with a row alias instead. An object of updates keeps `values()`, see [Upserts](/fork/knex.md#upserts). MariaDB has no row alias, and no such warning.
 
 What the models of the rows go through:

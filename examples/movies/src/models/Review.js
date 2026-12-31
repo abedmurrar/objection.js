@@ -5,9 +5,12 @@ const { BaseModel } = require('./BaseModel');
 class Review extends BaseModel {
   static tableName = 'reviews';
 
+  // A request can't set `createdAt` and `updatedAt`: with `additionalProperties: false`,
+  // a property that isn't here is an error.
   static jsonSchema = {
     type: 'object',
     required: ['score'],
+    additionalProperties: false,
     properties: {
       id: { type: 'integer' },
       movieId: { type: 'integer' },

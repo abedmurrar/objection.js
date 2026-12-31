@@ -11,6 +11,7 @@ class Tenant extends Model {
   static jsonSchema = {
     type: 'object',
     required: ['slug', 'name'],
+    additionalProperties: false,
     properties: {
       id: { type: 'integer' },
       // The slug goes into the name of the tenant's database, so it's checked

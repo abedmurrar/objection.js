@@ -273,7 +273,8 @@ function parseValidationError(
   }
 
   const relationNames = modelClass.getRelationNames();
-  const errorHash: Record<string, ValidationErrorItem[]> = {};
+  // Not an object yet: a key can be `constructor` or `__proto__`, which objects have.
+  const errorsByKey = new Map<string, ValidationErrorItem[]>();
   let numErrors = 0;
 
   for (const error of errors) {
@@ -300,7 +301,12 @@ function parseValidationError(
     const key = `${options.dataPath || ''}${path}`.substring(1);
 
     // More than one error can occur for the same key in Ajv, merge them in the array:
-    const array = errorHash[key] || (errorHash[key] = []);
+    let array = errorsByKey.get(key);
+
+    if (array === undefined) {
+      array = [];
+      errorsByKey.set(key, array);
+    }
 
     // Prepare error object
     const errorObj: ValidationErrorItem = {
@@ -327,7 +333,7 @@ function parseValidationError(
 
   return modelClass.createValidationError({
     type: ValidationErrorType.ModelValidation,
-    data: errorHash,
+    data: Object.fromEntries(errorsByKey),
   });
 }
 

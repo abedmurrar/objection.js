@@ -5,6 +5,8 @@ import { raw } from '../../../queryBuilder/RawBuilder';
 import type { RelationModel, RelationOperationOptions, RelationQueryBuilder } from '../../Relation';
 import { assertOwnerModelsHaveProps, assertSingleOwner } from '../../RelationOwner';
 import type { RelationOwner } from '../../RelationOwner';
+import { relatableIds } from '../../relatableIds';
+import { after } from '../../../utils/promiseUtils';
 import type { ManyToManyRelation } from '../ManyToManyRelation';
 
 class ManyToManyRelateOperation extends RelateOperation {
@@ -21,6 +23,18 @@ class ManyToManyRelateOperation extends RelateOperation {
     assertOwnerIsSingleItem(builder, this.owner, this.relation);
     assertOwnerModelsHaveProps(this.owner, this.relation, 'relate');
     return true;
+  }
+
+  onBefore2(builder: RelationQueryBuilder, result: unknown): unknown {
+    const { relatedProp } = this.relation;
+
+    return after(
+      relatableIds(builder, this.relation, this.ids, (id) => relatedProp.getProps(id)),
+      (ids) => {
+        this.ids = ids;
+        return result;
+      },
+    );
   }
 
   queryExecutor(builder: RelationQueryBuilder): RelationQueryBuilder {

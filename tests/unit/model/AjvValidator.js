@@ -1,5 +1,5 @@
 const addFormats = require('ajv-formats');
-const { AjvValidator, Model } = require('../../../');
+const { AjvValidator, Model, ValidationError } = require('../../../');
 const expect = require('expect.js');
 
 function modelClass(tableName, schema) {
@@ -381,4 +381,23 @@ describe('AjvValidator', () => {
       );
     });
   });
+
+  // Names that every object has.
+  for (const key of ['constructor', 'toString', '__proto__']) {
+    it(`should name the unknown key ${key} in the error`, () => {
+      const Movie = modelClass('movies', {
+        type: 'object',
+        additionalProperties: false,
+        properties: { title: { type: 'string' } },
+      });
+
+      expect(() =>
+        Movie.fromJson(JSON.parse(`{ "title": "Alien", "${key}": 1 }`)),
+      ).to.throwException((err) => {
+        expect(err).to.be.a(ValidationError);
+        expect(Object.keys(err.data)).to.eql([key]);
+        expect(Object.entries(err.data)[0][1][0].keyword).to.equal('additionalProperties');
+      });
+    });
+  }
 });

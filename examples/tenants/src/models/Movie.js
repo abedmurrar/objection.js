@@ -8,6 +8,7 @@ class Movie extends TenantModel {
   static jsonSchema = {
     type: 'object',
     required: ['title'],
+    additionalProperties: false,
     properties: {
       id: { type: 'integer' },
       title: { type: 'string', minLength: 1, maxLength: 300 },

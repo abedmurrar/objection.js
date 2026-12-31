@@ -5,6 +5,7 @@ import { callStaticBeforeHook, callStaticAfterHook, hasStaticHook } from '../Sta
 import { getModel } from '../../model/getModel';
 import { after, mapAfterAllReturn } from '../../utils/promiseUtils';
 import { getConflictColumns, mergeMatchingRows } from './conflictRows';
+import { hasMergeCondition } from '../filters';
 import {
   driverParsesJson,
   getDialect,
@@ -311,7 +312,7 @@ class InsertOperation extends QueryBuilderOperation {
     if (
       idColumn === null ||
       (haveIds && !this.models.some(isZeroId)) ||
-      (builder.has(/onConflict/) && !mariaDbReturnsInsertedRows(builder.knex()))
+      (builder.has(/onConflict/) && !canReturnRows(builder))
     ) {
       return;
     }
@@ -327,7 +328,7 @@ class InsertOperation extends QueryBuilderOperation {
         return;
       }
 
-      if (isReadable && mariaDbReturnsInsertedRows(builder.knex())) {
+      if (isReadable && canReturnRows(builder)) {
         this.returnsRows = true;
         return;
       }
@@ -567,7 +568,7 @@ class InsertOperation extends QueryBuilderOperation {
         return;
       }
 
-      if (mariaDbReturnsInsertedRows(builder.knex())) {
+      if (canReturnRows(builder)) {
         this.returnsRows = true;
         return;
       }
@@ -580,8 +581,7 @@ class InsertOperation extends QueryBuilderOperation {
     return after(readMySqlColumn(builder, idColumn), ({ isAutoIncrement, isReadable }) => {
       this.mergeIdColumn = isAutoIncrement ? idColumn : null;
       this.takesInsertId = isAutoIncrement !== false;
-      this.returnsRows =
-        !this.takesInsertId && isReadable && mariaDbReturnsInsertedRows(builder.knex());
+      this.returnsRows = !this.takesInsertId && isReadable && canReturnRows(builder);
     });
   }
 
@@ -1018,11 +1018,17 @@ function uuidSqlOf(value: unknown, builder: QueryBuilder): string | null {
   return UUID_SQL.test(sql) ? sql : null;
 }
 
+// Whether an insert can return its rows on MariaDB. With a condition for `merge()`, MariaDB
+// would also return the rows that it leaves alone, which can be those of another tenant.
+function canReturnRows(builder: QueryBuilder): boolean {
+  return mariaDbReturnsInsertedRows(builder.knex()) && !hasMergeCondition(builder);
+}
+
 // Whether an insert can return the ids of its rows: on MariaDB, for a user who may read
 // them, see `mariaDbReturnsInsertedRows()`. Reads the id columns of each table once per
 // knex instance, and returns synchronously after that.
 function canReturnIds(builder: QueryBuilder): boolean | PromiseLike<boolean> {
-  if (!mariaDbReturnsInsertedRows(builder.knex())) {
+  if (!canReturnRows(builder)) {
     return false;
   }
 

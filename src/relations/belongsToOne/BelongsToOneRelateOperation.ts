@@ -3,14 +3,19 @@ import { RelateOperation } from '../../queryBuilder/operations/RelateOperation';
 import type { Relation, RelationQueryBuilder } from '../Relation';
 import type { RelationOwner } from '../RelationOwner';
 import { assertOwnerModelsHaveProps } from '../RelationOwner';
+import { relatableIds } from '../relatableIds';
+import { after } from '../../utils/promiseUtils';
 
 class BelongsToOneRelateOperation extends RelateOperation {
   declare relation: Relation;
   declare owner: RelationOwner;
   declare ids: unknown[][];
+  // Whether a `where()` or a filter leaves the related row out.
+  declare isExcluded: boolean;
 
   onAdd(_: RelationQueryBuilder, args: unknown[]): boolean {
     this.input = args[0];
+    this.isExcluded = false;
     this.ids = normalizeIds(args[0], this.relation.relatedProp, { arrayOutput: true });
 
     assertOneId(this.ids);
@@ -24,6 +29,16 @@ class BelongsToOneRelateOperation extends RelateOperation {
     return true;
   }
 
+  onBefore2(builder: RelationQueryBuilder, result: unknown): unknown {
+    return after(
+      relatableIds(builder, this.relation, this.ids, (id) => id),
+      (ids) => {
+        this.isExcluded = ids.length === 0;
+        return result;
+      },
+    );
+  }
+
   queryExecutor(builder: RelationQueryBuilder): RelationQueryBuilder {
     const patch = {};
     const ownerProp = this.relation.ownerProp;
@@ -35,7 +50,7 @@ class BelongsToOneRelateOperation extends RelateOperation {
     ownerProp.forEach((i) => {
       const relatedValue = this.ids[0][i];
 
-      if (this.owner.isModels) {
+      if (this.owner.isModels && !this.isExcluded) {
         for (const owner of this.owner.modelArray) {
           ownerProp.setProp(owner, i, relatedValue);
         }
@@ -44,11 +59,19 @@ class BelongsToOneRelateOperation extends RelateOperation {
       ownerProp.patch(patch, i, relatedValue);
     });
 
-    return this.relation.ownerModelClass
+    const query = this.relation.ownerModelClass
       .query()
       .childQueryOf(builder)
       .patch(patch)
       .whereInComposite(ownerIdProp.refs(builder), ownerIds);
+
+    return this.isExcluded ? query.resolve(0) : query;
+  }
+
+  clone(): this {
+    const clone = super.clone();
+    clone.isExcluded = this.isExcluded;
+    return clone;
   }
 }
 

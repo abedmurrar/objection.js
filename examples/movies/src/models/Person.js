@@ -13,6 +13,7 @@ class Person extends BaseModel {
   static jsonSchema = {
     type: 'object',
     required: ['name'],
+    additionalProperties: false,
     properties: {
       id: { type: 'integer' },
       name: { type: 'string', minLength: 1, maxLength: 255 },
@@ -27,6 +28,10 @@ class Person extends BaseModel {
           phone: { type: 'string', maxLength: 50 },
         },
       },
+      // The extra columns of the join tables, on the actors and producers of a movie.
+      characterName: { type: ['string', 'null'], maxLength: 255 },
+      billingOrder: { type: ['integer', 'null'] },
+      credit: { type: ['string', 'null'], maxLength: 255 },
     },
   };
 

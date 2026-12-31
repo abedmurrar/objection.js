@@ -144,6 +144,14 @@ The optional schema against which the model is validated.
 
 Must follow [JSON Schema](https://json-schema.org) specification. If unset, no validation is done.
 
+A schema only checks the properties that it names, and the other keys go to the database as columns. For JSON from a request, set `additionalProperties: false`, which rejects them. A column can have more names than the one with the rule:
+
+- `ROLE` for `role`: MySQL, MariaDB and SQLite ignore the case of a column's name.
+- `user_role` for `userRole`, with [columnNameMappers](/api/model/static-properties.md#static-columnnamemappers) or [snake case mappers](/recipes/snake-case-to-camel-case-conversion.md).
+- `contact:role` for a field of the JSON column `contact`.
+
+[pickJsonSchemaProperties](/api/model/static-properties.md#static-pickjsonschemaproperties) leaves out the first two without an error, but not the fields of a JSON column that the schema names.
+
 ##### Read more
 
 - [\$validate](/api/model/instance-methods.html#validate)
@@ -408,7 +416,7 @@ const movies = await Person.query()
   .filters({ studio: 1, released: true });
 ```
 
-A query applies the filters of its model class that it has names for, and leaves out the others. Inserts aren't filtered. See the [named filters recipe](/recipes/named-filters.md) for where filters reach and what they don't do.
+A query applies the filters of its model class that it has names for, and leaves out the others. The new rows of an insert aren't filtered. See the [named filters recipe](/recipes/named-filters.md) for where filters reach and what they don't do.
 
 ## `static` modelPaths
 
@@ -631,14 +639,14 @@ Defaults to '#dbRef'.
 ```js
 class Person extends Model {
   static get propRefRegex() {
-    return /#ref{([^\.]+)\.([^}]+)}/g;
+    return /#ref{([^.{}]+)\.([^{}]+)}/g;
   }
 }
 ```
 
 Regular expression for parsing a reference to a property.
 
-Defaults to `/#ref{([^\.]+)\.([^}]+)}/g`.
+Defaults to `/#ref{([^.{}]+)\.([^{}]+)}/g`.
 
 ## `static` pickJsonSchemaProperties
 
