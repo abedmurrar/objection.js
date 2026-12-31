@@ -780,6 +780,40 @@ module.exports = (session) => {
         expect(owners.map((it) => it.$id())).to.eql(rows.map((it) => [it.tenant, it.id]));
       });
 
+      // Like the `humps` package, which starts every name with a lower case letter.
+      it('a batch insert should return the ids when the knex config renames all columns', async () => {
+        const rename = (value) => {
+          if (Array.isArray(value)) {
+            return value.map(rename);
+          }
+
+          if (value === null || typeof value !== 'object') {
+            return value;
+          }
+
+          return Object.fromEntries(
+            Object.entries(value).map(([key, it]) => [key[0].toLowerCase() + key.slice(1), it]),
+          );
+        };
+        const ownKnex = require('knex')({
+          ...session.opt.knexConfig,
+          pool: { min: 0, max: 1 },
+          postProcessResponse: rename,
+        });
+
+        try {
+          const owners = await TenantOwner.query(ownKnex).insert([
+            { tenant: 1, name: 'a' },
+            { tenant: 2, name: 'b' },
+          ]);
+
+          const rows = await ownerRows();
+          expect(owners.map((it) => it.$id())).to.eql(rows.map((it) => [it.tenant, it.id]));
+        } finally {
+          await ownKnex.destroy();
+        }
+      });
+
       it('an insert of one row without an id should return the id of the row', async () => {
         const owner = await TenantOwner.query(knex).insert({ tenant: 1, name: 'a' });
 
