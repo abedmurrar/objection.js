@@ -53,6 +53,7 @@ export interface ExpressionMethods {
   minus(value: unknown): FunctionBuilder;
   times(value: unknown): FunctionBuilder;
   div(value: unknown): FunctionBuilder;
+  collate(collation: string): FunctionBuilder;
 }
 
 // `this` is the expression the method is called on.
@@ -143,6 +144,10 @@ const methods: Record<string, ExpressionMethod | undefined> = {
 
   not() {
     return expression('(NOT ?)', [this]);
+  },
+
+  collate(collation: string) {
+    return functionBuilderModule().collate(this, collation);
   },
 };
 

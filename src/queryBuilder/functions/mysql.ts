@@ -26,8 +26,8 @@ import { ref } from '../ReferenceBuilder';
 // The typings in `typings/objection/index.d.ts` are generated from this list
 // with `node scripts/generate-fn-typings.js`.
 //
-// Not included: spatial functions, operators, `CASE`, `JSON_TABLE()`, internal functions and functions
-// that are deprecated (`JSON_MERGE()`, `FOUND_ROWS()`, `VALUES()`,
+// Not included: spatial functions, operators, `CASE`, `JSON_TABLE()` (see
+// `JsonTableBuilder`), internal functions and functions that are deprecated (`JSON_MERGE()`, `FOUND_ROWS()`, `VALUES()`,
 // `MASTER_POS_WAIT()`) or that need a component (`VALIDATE_PASSWORD_STRENGTH()`).
 // `fn('NAME', ...args)` calls any function.
 

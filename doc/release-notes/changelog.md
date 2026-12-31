@@ -14,6 +14,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Features
 
+- `fn.jsonTable(json, path, columns)` is `JSON_TABLE()` of MySQL, MariaDB and PostgreSQL 17+: a table with a row for each item of a JSON array, for `join()` and `from()`. It needed raw SQL. See [Rows from JSON arrays](/recipes/rows-from-json-arrays.md)
+- `ref('title').collate('utf8mb4_bin')` compares or sorts by another collation, on `ref()`, `val()`, `fn()` and `raw()`
 - [Tracing](/recipes/tracing.md): each query has `sqlFromCache`, whether its SQL came from the [SQL cache](/recipes/sql-cache.md). [A few lines](/recipes/sql-cache.md#finding-the-queries-that-aren-t-cached) list the queries that the cache never takes
 - Types: a query of a model can be used as a query of its base class, like `Dog.query()` for a parameter of the type `QueryBuilder<Animal>`
 - [withGraphJoined()](/api/query-builder/eager-methods.md#withgraphjoined) warns when a modifier of a joined relation calls `withGraphFetched()`, `runBefore()` or `runAfter()`. A join runs no query for the relation, so they do nothing, and the rows came without the relations that the modifier loads. It's a Node.js warning with the code `OBJECTION_JOINED_MODIFIER`, once for each relation

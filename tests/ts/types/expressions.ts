@@ -96,6 +96,21 @@ fn.rowNumber().over({ orderBy: [{ column: 'order', order: 'desc' }, { column: 'i
 // @ts-expect-error a direction that doesn't exist
 fn.rowNumber().over({ orderBy: { column: 'order', order: 'up' } });
 
+// A table of the items of a JSON array, and collations.
+Lesson.query()
+  .join(
+    fn
+      .jsonTable(['a', 'b'], '$[*]', {
+        type: { type: 'varchar(20)', path: '$' },
+        n: 'for ordinality',
+      })
+      .as('asked'),
+    (join) => join.on(Lesson.ref('type').collate('utf8mb4_bin').eq(ref('asked.type'))),
+  )
+  .orderBy(Lesson.ref('body').collate('utf8mb4_bin'));
+// @ts-expect-error the columns are missing
+fn.jsonTable(ref('data'), '$[*]');
+
 // The casts are methods of ref() and val(), and `fn.cast()` is one for the rest.
 Lesson.ref('order').castTo('text');
 val([1, 2]).asArray().castTo('integer[]');

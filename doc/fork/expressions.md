@@ -9,6 +9,7 @@ The fork can build conditions, comparisons and arithmetic without raw SQL. Every
 | Method                                                      | SQL                                                                                                                 |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `eq(value)`, `ne(value)`                                    | `(a = value)`, `(a <> value)`. `eq(null)` is `IS NULL` and `ne(null)` is `IS NOT NULL`, as in `where(column, null)` |
+| `collate(collation)`                                        | Compares or sorts by another collation, like `ref('title').collate('utf8mb4_bin')`. Since 5.24.0                     |
 | `isDistinctFrom(value)`, `isNotDistinctFrom(value)`         | Comparisons where `null` is a value. See [null-safe comparisons](#null-safe-comparisons)                             |
 | `gt(value)`, `gte(value)`, `lt(value)`, `lte(value)`        | `(a > value)`, `(a >= value)`, ...                                                                                  |
 | `in(values)`, `notIn(values)`                               | `(a IN (...))`. Takes an array or a subquery. `in([])` matches nothing                                              |
