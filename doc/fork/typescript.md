@@ -831,7 +831,7 @@ For a generated app of 100 models that each have a class, `tsc` needs this much 
 
 | TypeScript | Base classes as [above](#custom-query-builders-need-one-declaration) | Base classes with `any` |
 | ---------- | -----: | -----: |
-| 7.0        | 3.1 GB | 1.6 GB |
+| 7.0        | 3.1 GB | 1.8 GB |
 | 7.1        | 0.6 GB | 0.3 GB |
 
 ## `runAfter()` and `castTo<T>()` set the result type
