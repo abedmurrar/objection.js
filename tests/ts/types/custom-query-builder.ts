@@ -181,3 +181,30 @@ function withPetCount(query: QueryBuilder<PersonWithPetCount>) {
 }
 
 Person.query().modify(withPetCount);
+
+// A class that only overrides a method keeps the override after the other methods.
+class HardDeleteQueryBuilder<
+  M extends Model,
+  R = M[],
+  S extends QueryBuilderState = DefaultQueryBuilderState<M, R>,
+> extends QueryBuilder<M, R, S> {
+  declare '~rebind': HardDeleteQueryBuilder<this['~M'], this['~R'], this['~S']>;
+
+  delete(options?: { hard: boolean }): this['~count'] {
+    return options?.hard ? super.delete() : this.patch();
+  }
+}
+
+class Note extends Model {
+  declare QueryBuilderType: HardDeleteQueryBuilder<this>;
+  static QueryBuilder = HardDeleteQueryBuilder;
+
+  id!: number;
+}
+
+async () => {
+  expectType<number>()(await Note.query().delete({ hard: true }));
+  expectType<number>()(await Note.query().findById(1).delete({ hard: true }));
+  // @ts-expect-error
+  Note.query().findById(1).delete({ hard: 1 });
+};

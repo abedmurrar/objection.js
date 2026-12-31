@@ -2193,7 +2193,35 @@ declare namespace Objection {
     M extends Model,
     R,
     S extends QueryBuilderState = QB['~S'],
-  > = (QB['~rebind'] & { '~args': [M, R, S] })['~rebind'];
+  > = (QB['~factory'] & RebindArgs<[M, R, S]>)['~type'];
+
+  type RebindArgs<Args> = { '~args': Args };
+
+  type RebindArg<Args, I extends 0 | 1 | 2> = Args extends [any, any, any] ? Args[I] : any;
+
+  // Makes the type of a query builder of the same class for `'~args'`. `Rebound` is the
+  // `'~rebind'` of the class, which only the custom ones declare.
+  //
+  // It's a type of its own because TypeScript makes a copy of all members of the type that
+  // `'~args'` is added to. That's cheap here, and not for a query builder: with its 300
+  // members, it took a third of the memory to check an app with 200 models.
+  type QueryBuilderFactory<Rebound> = [Rebound] extends [{ '~rebind': any }]
+    ? CustomQueryBuilderFactory<Rebound>
+    : PlainQueryBuilderFactory;
+
+  interface PlainQueryBuilderFactory {
+    '~args': unknown;
+    '~type': QueryBuilder<
+      RebindArg<this['~args'], 0>,
+      RebindArg<this['~args'], 1>,
+      RebindArg<this['~args'], 2>
+    >;
+  }
+
+  interface CustomQueryBuilderFactory<Rebound extends { '~rebind': any }> {
+    '~args': unknown;
+    '~type': (Rebound & RebindArgs<this['~args']>)['~rebind'];
+  }
 
   /**
    * Gets the single item query builder type for a query builder.
@@ -2259,8 +2287,8 @@ declare namespace Objection {
         InitialQueryBuilder<QB, M, I>
     : RowQueryBuilder<QueryBuilderType<M>, M, I>;
 
-  type InitialQueryBuilder<QB, M extends Model, I> = QB extends { '~rebind': any }
-    ? (QB['~rebind'] & { '~args': [M, I[], QueryBuilderItemState<I>] })['~rebind']
+  type InitialQueryBuilder<QB, M extends Model, I> = QB extends { '~factory': any }
+    ? (QB['~factory'] & RebindArgs<[M, I[], QueryBuilderItemState<I>]>)['~type']
     : QB;
 
   interface ForClassMethod {
@@ -3326,10 +3354,11 @@ declare namespace Objection {
      * ```
      */
     '~args': unknown;
-    '~M': this['~args'] extends [any, any, any] ? this['~args'][0] : any;
-    '~R': this['~args'] extends [any, any, any] ? this['~args'][1] : any;
-    '~S': this['~args'] extends [any, any, any] ? this['~args'][2] : any;
-    '~rebind': QueryBuilder<this['~M'], this['~R'], this['~S']>;
+    '~M': RebindArg<this['~args'], 0>;
+    '~R': RebindArg<this['~args'], 1>;
+    '~S': RebindArg<this['~args'], 2>;
+    '~rebind': unknown;
+    '~factory': QueryBuilderFactory<this['~rebind']>;
 
     // The query builder types for each result kind. These are members (instead
     // of type aliases) so that comparing a custom query builder to its base

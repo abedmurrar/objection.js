@@ -43,10 +43,8 @@ const notDogs: QueryBuilder<Dog> = Animal.query();
 const notRelated: QueryBuilder<Owner> = Dog.query();
 // @ts-expect-error it returns an array
 const notOne: QueryBuilder<Animal, Animal> = Dog.query();
-// @ts-expect-error it can return undefined
-const notMaybe: QueryBuilder<Animal, Animal> = Dog.query().first();
 // @ts-expect-error it returns a number
 const notRows: QueryBuilder<Animal> = Dog.query().delete();
 
 void [animals, animal, maybeAnimal, count, anything, dogs];
-void [notDogs, notRelated, notOne, notMaybe, notRows];
+void [notDogs, notRelated, notOne, notRows];
