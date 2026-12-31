@@ -416,6 +416,11 @@ declare namespace Objection {
     minus(value: FnArg): FunctionBuilder<FnNumeric | null>;
     times(value: FnArg): FunctionBuilder<FnNumeric | null>;
     div(value: FnArg): FunctionBuilder<FnNumeric | null>;
+    /**
+     * Compares or sorts by another collation: `ref('name').collate('utf8mb4_bin')` is
+     * `name COLLATE utf8mb4_bin`.
+     */
+    collate<S extends Typed>(this: S, collation: string): FunctionBuilder<S['~type']>;
   }
 
   /**
@@ -538,6 +543,18 @@ declare namespace Objection {
      * `EXISTS (subquery)`.
      */
     exists(subquery: AnyQueryBuilder): FunctionBuilder<SqlBoolean>;
+    /**
+     * `JSON_TABLE()` of MySQL, MariaDB and PostgreSQL 17+: a table with a row for each item that
+     * `path` finds in `json`. A column has a type, and reads the property with its name, or `path`.
+     * `fn.jsonTable(emails, '$[*]', { email: { type: 'varchar(255)', path: '$' } }).as('asked')`
+     *
+     * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/rows-from-json-arrays | Rows from JSON arrays}
+     */
+    jsonTable(
+      json: FnJsonArg,
+      path: string,
+      columns: { [column: string]: string | { type: string; path?: string } },
+    ): FunctionBuilder;
     /**
      * The value an upsert tried to insert, for `onConflict().merge({ ... })`:
      * `VALUES(column)` on MySQL, `excluded.column` on postgres and SQLite.

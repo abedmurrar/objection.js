@@ -4,10 +4,11 @@ import { ref, type ReferenceBuilder } from './ReferenceBuilder';
 import { val } from './ValueBuilder';
 import { expression, type ExpressionQueryBuilder } from './expressions';
 import { asArray, asSingle, isNumber, isObject, isPlainObject } from '../utils/objectUtils';
-import { getDialect, isMySql, isMariaDb, isSqlite } from '../utils/knexUtils';
+import { getDialect, isMySql, isMariaDb, isPostgres, isSqlite } from '../utils/knexUtils';
 import { hasQueryBuilderMarker } from '../utils/markers';
 import { limitedInSubquery } from './transformations/derivedTable';
 import type { QueryBuilder } from './QueryBuilder';
+import { checkCastType } from '../utils/castType';
 import { jsonCastsForDialect, JSON_CAST } from '../utils/mysqlJsonPath';
 import {
   FUNCTIONS,
@@ -264,6 +265,80 @@ class ExcludedBuilder extends FunctionBuilder {
   }
 }
 
+// `JSON_TABLE(json, path columns (...))`: a table with a row for each item that
+// `path` finds in `json`. A path can't be a binding, and the types aren't values.
+class JsonTableBuilder extends FunctionBuilder {
+  declare _json: unknown;
+  declare _path: string;
+  // The name, the type and the path of each column. `for ordinality` has no path.
+  declare _columns: [name: string, type: string, path: string | null][];
+
+  constructor(json: unknown, path: unknown, columns: unknown) {
+    super('', []);
+
+    if (!isPlainObject(columns) || Object.keys(columns).length === 0) {
+      throw new Error(
+        "fn.jsonTable() takes the columns as an object, like { email: 'varchar(255)' }.",
+      );
+    }
+
+    this._json = json;
+    this._path = checkJsonTablePath(path);
+    this._columns = Object.entries(columns).map(([name, column]) => {
+      // Its type, or its type and the path of its value.
+      const { type, path } = (isPlainObject(column) ? column : { type: column }) as {
+        type?: unknown;
+        path?: unknown;
+      };
+      const sqlType = checkCastType(type, `fn.jsonTable(), column "${name}"`);
+
+      if (sqlType.trim().toLowerCase() === 'for ordinality') {
+        return [name, sqlType, null];
+      }
+
+      return [name, sqlType, checkJsonTablePath(path ?? `$.${JSON.stringify(name)}`)];
+    });
+  }
+
+  toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
+    const knex = builder.unsafeKnex();
+
+    if (isSqlite(knex)) {
+      throw new Error("fn.jsonTable(): SQLite has no JSON_TABLE(). Use raw('json_each(...)').");
+    }
+
+    // A value is JSON text for the database: an array would become a list.
+    const isValue = !isObject(this._json) || Array.isArray(this._json) || isPlainObject(this._json);
+    const json =
+      isValue && typeof this._json !== 'string' ? JSON.stringify(this._json) : this._json;
+    const document = isValue && isPostgres(knex) ? 'CAST(? AS jsonb)' : '?';
+    const args: unknown[] = [json];
+
+    const columns = this._columns.map(([name, type, path]) => {
+      args.push(name);
+      return path === null ? `?? ${type}` : `?? ${type} PATH '${path}'`;
+    });
+
+    this._sql = `JSON_TABLE(${document}, '${this._path}' COLUMNS (${columns.join(', ')}))`;
+    this._args = args;
+
+    return super.toKnexRaw(builder);
+  }
+}
+
+function checkJsonTablePath(path: unknown): string {
+  // It becomes a string literal, in which a `?` would be a binding.
+  if (typeof path !== 'string' || !path.trim() || /['\\?]/.test(path)) {
+    throw new Error(
+      `fn.jsonTable(): ${JSON.stringify(path)} is not a path that it can write. ` +
+        "Pass a JSON path like '$[*]' without quotes ('), backslashes and question marks, " +
+        'and use raw() for any other.',
+    );
+  }
+
+  return path;
+}
+
 // `CURRENT_TIMESTAMP(precision)`. SQLite's `CURRENT_TIMESTAMP` has whole
 // seconds and takes no precision, and `strftime()` gives at most 3 fractional
 // digits, with `%f`. There `fn.now()` stays `CURRENT_TIMESTAMP`, and a
@@ -418,6 +493,9 @@ fn.exists = (subquery: unknown): FunctionBuilder => {
   return new FunctionBuilder('(EXISTS ?)', [subquery]);
 };
 
+fn.jsonTable = (json: unknown, path: unknown, columns: unknown): JsonTableBuilder =>
+  new JsonTableBuilder(json, path, columns);
+
 fn.excluded = (column: unknown): ExcludedBuilder => new ExcludedBuilder(column);
 
 for (const [name, sql, , , options = {}] of FUNCTIONS) {
@@ -544,6 +622,36 @@ function distinctFrom(left: unknown, right: unknown, distinct: boolean): Functio
   return builder;
 }
 
+// `a.collate(name)`: compares or sorts `a` by another collation. The name can't be
+// a binding.
+class CollateBuilder extends FunctionBuilder {
+  declare _collation: string;
+
+  toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
+    // PostgreSQL makes a name without quotes lower case: `"C"`, `"de-DE-x-icu"`.
+    const isQuoted = isPostgres(builder.unsafeKnex());
+    const name = isQuoted ? this._collation.replace(/[^.]+/g, '"$&"') : this._collation;
+    this._sql = `(? COLLATE ${name})`;
+    return super.toKnexRaw(builder);
+  }
+}
+
+const COLLATION = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?$/;
+
+function collate(value: unknown, collation: unknown): FunctionBuilder {
+  // A `-` is only in the names of PostgreSQL. Two of them start a comment.
+  if (typeof collation !== 'string' || !COLLATION.test(collation) || collation.includes('--')) {
+    throw new Error(
+      `collate(): ${JSON.stringify(collation)} is not the name of a collation. ` +
+        "Pass a name like 'utf8mb4_bin', and use raw() for any other.",
+    );
+  }
+
+  const builder = new CollateBuilder('(? COLLATE ?)', [value]);
+  builder._collation = collation;
+  return builder;
+}
+
 // `a.in(query)` and `a.notIn(query)`. MySQL and MariaDB need another SQL for a
 // query with a limit, see `limitedInSubquery()`.
 class InSubqueryBuilder extends FunctionBuilder {
@@ -559,4 +667,4 @@ function inSubquery(left: unknown, subquery: unknown, operator: string): Functio
   return new Builder(`(? ${operator} ?)`, [left, subquery]);
 }
 
-export { FunctionBuilder, fn, distinctFrom, inSubquery };
+export { FunctionBuilder, fn, collate, distinctFrom, inSubquery };

@@ -86,8 +86,6 @@ Nothing now.
 
 Features 1 to 19 shipped; see the changelog. Feature 19 is the warning for a query that waits for a `stream()` of its transaction, whose loop waits for the query.
 
-- [ ] **20. `fn.jsonTable()` and `collate()`.** `JSON_TABLE()` as a table to join or select from, like `.join(fn.jsonTable(json, '$[*]', { email: 'varchar(255)' }).as('asked'), ...)`, and `ref('email').collate('utf8mb4_bin')`. Both need `raw()` now, see [Rows from JSON arrays](doc/recipes/rows-from-json-arrays.md). The path, the types and the name of the collation can't be bindings, so they need checks like the ones of `castTo()`. MySQL and MariaDB first; PostgreSQL 17 has `JSON_TABLE()` too. Medium. Checked: asked for by an app that removed its raw SQL, where they were the only gaps.
-
 Looked at on 2026-12-25 and left out, so they aren't looked at again:
 
 - **`withCount()`.** `Movie.relatedQuery('reviews').count().as('reviewCount')` in a `select()` already does it in one line, as the [relation subqueries recipe](doc/recipes/relation-subqueries.md) shows.
