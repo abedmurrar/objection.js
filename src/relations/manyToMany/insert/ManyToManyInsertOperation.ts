@@ -1,6 +1,7 @@
 import { RelationInsertOperation } from '../../RelationInsertOperation';
 import { ManyToManyRelateOperation } from '../relate/ManyToManyRelateOperation';
-import { assertOwnerModelsHaveProps, isQueryBuilder } from '../../RelationOwner';
+import { assertOwnerModelsHaveProps, assertReturnedId, isQueryBuilder } from '../../RelationOwner';
+import { InsertGraphOperation } from '../../../queryBuilder/operations/InsertGraphOperation';
 import type { RelationModel, RelationQueryBuilder } from '../../Relation';
 import type { ManyToManyRelation } from '../ManyToManyRelation';
 
@@ -47,6 +48,17 @@ class ManyToManyInsertOperation extends RelationInsertOperation {
 
   async onAfter1(builder: RelationQueryBuilder, ret: unknown) {
     const inserted = await super.onAfter1(builder, ret);
+
+    // A query resolved without executing it, e.g. with `resolve()`, inserted nothing,
+    // and `onConflict()` can ignore rows.
+    if (
+      (builder.isExecutable() || builder.has(InsertGraphOperation)) &&
+      !builder.has(/onConflict/)
+    ) {
+      for (const model of this.models) {
+        assertReturnedId(model, this.relation.relatedProp, this.relation);
+      }
+    }
 
     const relateOp = new ManyToManyRelateOperation('relate', {
       dontCopyReturning: true,

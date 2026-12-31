@@ -690,15 +690,7 @@ module.exports = (session) => {
               Item.query(db).insert([{ id, uniq: uniqs[0] }, { uniq: uniqs[1] }]);
 
             try {
-              // The SQL of the first query is built before knex connects.
-              const error = await insert(learningKnex, 8000, ['x', 'y']).then(
-                () => null,
-                (err) => err,
-              );
-              expect(error.message).to.contain('Set the id on all rows or none');
-
-              await learningKnex.raw('select 1');
-
+              // Reading the id column connects, before the SQL of the insert is built.
               expect(ids(await insert(learningKnex, 8000, ['x', 'y']))).to.eql([8000, 8001]);
               // The client of a transaction doesn't know the server.
               const items = await Item.transaction(learningKnex, (trx) =>
