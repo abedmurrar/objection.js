@@ -8,6 +8,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - **With [useSqlCache](/api/model/static-properties.md#static-usesqlcache), which is off by default, a query could run with its values in the wrong places**, since 5.19.5. It needed a condition of its own scope, like `findById()`, `findByIds()` or an `onBuild()` hook, between a `where()` and an `orWhere()`: `Doc.query().where('ownerId', userId).findById(id).orWhere('reviewerId', userId)`. When the first run of the query had the same value for two of them, later runs could find, change or delete another row than the one of `id`. Such a query isn't cached any more. If you use `useSqlCache` and have such a query, update, or put `findById()` first
 - With `useSqlCache`, a `whereIn()` with the name of a column from a request could make `findByIds()` of the same model fail until the app restarted
+- **A long text in a request can't block the process any more.** Some regular expressions took a time that grows with the square of the length of a text, so 100 KB could take from 3 to 13 seconds, in which Node.js answers no other request. The text could be an id of spaces in `upsertGraph()` or `patchMany()`, a text with many `#ref{` in any property of a graph, a number with many digits in `increment()`, a date in a composite id, or a column name in `select()`. For a graph, this happened before `allowGraph()` and the validation. If your models have a [propRefRegex](/api/model/static-properties.md#static-proprefregex) of their own, take over the new default
 
 ### Behaviour changes
 

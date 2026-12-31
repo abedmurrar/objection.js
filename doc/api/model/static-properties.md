@@ -631,14 +631,14 @@ Defaults to '#dbRef'.
 ```js
 class Person extends Model {
   static get propRefRegex() {
-    return /#ref{([^\.]+)\.([^}]+)}/g;
+    return /#ref{([^.{}]+)\.([^{}]+)}/g;
   }
 }
 ```
 
 Regular expression for parsing a reference to a property.
 
-Defaults to `/#ref{([^\.]+)\.([^}]+)}/g`.
+Defaults to `/#ref{([^.{}]+)\.([^{}]+)}/g`.
 
 ## `static` pickJsonSchemaProperties
 

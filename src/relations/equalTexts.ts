@@ -23,13 +23,16 @@ interface KeyColumns {
 // a space or a character that isn't ASCII.
 const MayEqualAnother = /[^!-@[-~]/;
 const Marks = /\p{M}+/gu;
-const SpacesAtEnd = / +(?=,|$)/g;
+// Only from the first of the spaces: a search from each of them takes seconds for the
+// 100 KB that a request can have.
+const SpacesAtEnd = /(?<! ) +(?=,|$)/g;
 // Letters that some collations take as others, and that `normalize()` keeps.
 const Letters: Record<string, string> = { Æ: 'AE', Œ: 'OE', Ø: 'O', Đ: 'D', Ł: 'L' };
 const QUESTIONS_PER_QUERY = 200;
 const DateText = /^\d{4}-\d\d?-\d\d?/;
 const DatesInKey = /\d{4}-\d\d?-\d\d?[^,]*/g;
-const TimeZoneAtEnd = /\d\d:\d\d.*(?:Z|[+-]\d\d(?::?\d\d)?)$/i;
+const Time = /\d\d:\d\d/;
+const TimeZoneAtEnd = /(?:Z|[+-]\d\d(?::?\d\d)?)$/i;
 
 // The pairs of different text keys in `keys` that the database may take as equal.
 function similarTexts(keys: (Key | null)[]): [string, string][] {
@@ -216,7 +219,12 @@ function isDateText(value: unknown): value is string {
 // PostgreSQL ignores the time zone for a `date` column, and the text of midnight
 // at +02:00 is on the day before.
 function isMoment(value: unknown): value is string {
-  return isDateText(value) && TimeZoneAtEnd.test(value);
+  if (!isDateText(value)) {
+    return false;
+  }
+
+  const time = value.search(Time);
+  return time !== -1 && TimeZoneAtEnd.test(value.slice(time + '00:00'.length));
 }
 
 // How the dates in the text or key are written: '0000-00-00 00:00:00' for

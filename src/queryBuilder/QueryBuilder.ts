@@ -3033,7 +3033,7 @@ function isCounterAmount(value: unknown): boolean {
   return (
     (typeof value === 'number' && Number.isFinite(value)) ||
     typeof value === 'bigint' ||
-    (typeof value === 'string' && /^[+-]?(\d+\.?\d*|\.\d+)$/.test(value))
+    (typeof value === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(value))
   );
 }
 

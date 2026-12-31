@@ -4,7 +4,7 @@ import { ObjectionToKnexConvertingOperation } from '../ObjectionToKnexConverting
 import type { KnexBuilder, OperationOptions, QueryBuilder } from '../types';
 
 const COUNT_REGEX = /count/i;
-const ALIAS_REGEX = /\s+as\s+/i;
+const ALIAS_REGEX = /(?<!\s)\s+as\s+/i;
 
 const AGGREGATE_METHODS = new Set([
   'count',
