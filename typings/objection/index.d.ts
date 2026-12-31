@@ -2348,8 +2348,9 @@ declare namespace Objection {
     <QBP extends QB>(...columns: Selection<QBP>[]): QB;
     <QBP extends QB>(columns: Selection<QBP>[]): QB;
 
-    // Allows things like `select(1)`, not sure if we should be more specific here?
-    <QBP extends QB>(...args: any[]): QB;
+    // Allows things like `select(1)`. Not `undefined`, like `select(all ? '*' : undefined)`,
+    // which throws.
+    <QBP extends QB>(...args: ({} | null)[]): QB;
   }
 
   interface AsMethod<QB extends AnyQueryBuilder> {
