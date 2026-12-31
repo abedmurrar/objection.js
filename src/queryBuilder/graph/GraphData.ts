@@ -1,3 +1,5 @@
+import { groupBy } from '../../utils/objectUtils';
+import { canHaveOtherSpellings, similarRowKey } from './storedIds';
 import type { GraphNodeDbExistence } from './GraphNodeDbExistence';
 import type { GraphOptions } from './GraphOptions';
 import type { ModelClass } from '../QueryBuilderOperationSupport';
@@ -114,6 +116,8 @@ class GraphData {
   // See `keptNodesForRow()` and `placedNodesForRow()`.
   declare _keptNodesByRowKey: Map<string, GraphNode[]> | null;
   declare _placedNodesByRowKey: Map<string, GraphNode[]> | null;
+  // See `similarNodes()`.
+  declare _nodesBySimilarKey: Map<string, GraphNode[]> | null;
   // Whether a row has several nodes in `_keptNodesByRowKey`.
   declare _hasRepeatedKeptRow: boolean;
 
@@ -133,6 +137,7 @@ class GraphData {
     this.markedRows = markedRows;
     this._keptNodesByRowKey = null;
     this._placedNodesByRowKey = null;
+    this._nodesBySimilarKey = null;
     this._hasRepeatedKeptRow = false;
   }
 
@@ -230,15 +235,55 @@ class GraphData {
   // 90869e85).
   placedNodesForRow(currentNode: GraphNode): GraphNode[] | undefined {
     // Inserted nodes have their ids by now.
-    this._placedNodesByRowKey ??= groupByRowKey(
-      this.nodesBeforePruning,
-      (node) => (node.action === 'insert' || isKeptNode(node)) && node.obj.$hasId(),
-    )[0];
+    this._placedNodesByRowKey ??= groupByRowKey(this.nodesBeforePruning, isPlacedNode)[0];
 
     return (
       this._placedNodesByRowKey.get(getRowKey(currentNode)) ??
       this.graphOptions.outerGraphData?.placedNodesForRow(currentNode)
     );
+  }
+
+  // For the recursive calls too: the nodes of this graph and of the graphs around
+  // it whose ids can be those of `rows` in another spelling. A node that only
+  // relates its row has the id as the graph wrote it, so `placedNodesForRow()`
+  // didn't find it, and the recursive call deleted the row.
+  similarNodes(rows: GraphModel[]): GraphNode[] {
+    this._nodesBySimilarKey ??= groupBy(
+      this.nodesBeforePruning.filter(canHaveOtherSpellings),
+      (node) => similarRowKey(node.obj),
+    );
+
+    const nodesByKey = this._nodesBySimilarKey;
+    const keys = nodesByKey.size === 0 ? NO_KEYS : new Set(rows.map(similarRowKey));
+    const nodes = this.graphOptions.outerGraphData?.similarNodes(rows) ?? [];
+
+    for (const key of keys) {
+      nodes.push(...(nodesByKey.get(key) ?? NO_NODES));
+    }
+
+    return nodes;
+  }
+
+  // Lets `placedNodesForRow()` find `nodes`, those of `similarNodes()`, by the
+  // ids that `takeStoredIds()` gave them.
+  indexPlacedNodes(nodes: GraphNode[]): void {
+    const placedNodes = this._placedNodesByRowKey;
+
+    // Otherwise, they're grouped by their new ids later.
+    if (placedNodes !== null) {
+      for (const node of nodes.filter(isPlacedNode)) {
+        const key = getRowKey(node);
+        const group = placedNodes.get(key);
+
+        if (group === undefined) {
+          placedNodes.set(key, [node]);
+        } else if (!group.includes(node)) {
+          group.push(node);
+        }
+      }
+    }
+
+    this.graphOptions.outerGraphData?.indexPlacedNodes(nodes);
   }
 
   // The nodes that patch the row of `node`, `node` included if it patches it:
@@ -292,7 +337,13 @@ function isUpsertedBelowRelatedNode(node: GraphNode): boolean {
     : isUpsertedBelowRelatedNode(parentNode);
 }
 
+// Whether the node writes its row, or keeps it.
+function isPlacedNode(node: GraphNode): boolean {
+  return (node.action === 'insert' || isKeptNode(node)) && node.obj.$hasId();
+}
+
 const NO_NODES: GraphNode[] = [];
+const NO_KEYS: Iterable<string> = [];
 
 // The nodes that pass `filter`, by their row keys, and whether a row has
 // several of them.

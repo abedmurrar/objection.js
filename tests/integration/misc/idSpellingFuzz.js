@@ -343,6 +343,20 @@ module.exports = (session) => {
       });
     }
 
+    it('a nested graph should keep a row that another place relates', async () => {
+      await knex(tables.pets).update({ ownerId: null });
+
+      // The mentor is the owner itself, whose pets leave out the pet that the owner gets.
+      await Owner.query(knex).upsertGraph(
+        { id: uuid(1), pets: [{ id: upper(1) }], mentor: { id: upper(1), pets: [] } },
+        { relate: true },
+      );
+
+      expect(await knex(tables.pets)).to.eql([
+        { id: uuid(1), name: 'old', note: 'kept', ownerId: uuid(1) },
+      ]);
+    });
+
     it('#unrelate should unrelate the row and not delete it', async () => {
       await Owner.query(knex).upsertGraph({
         id: uuid(1),

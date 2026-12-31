@@ -17,11 +17,7 @@ async function takeStoredIds(
   nodes: GraphNode[],
   rows: GraphModel[],
 ): Promise<void> {
-  // A number is written in one way only.
-  const nodesToCheck =
-    rows.length === 0
-      ? []
-      : nodes.filter((node) => node.hasId && typeof node.obj.$id() !== 'number');
+  const nodesToCheck = rows.length === 0 ? [] : nodes.filter(canHaveOtherSpellings);
 
   if (nodesToCheck.length === 0) {
     return;
@@ -72,6 +68,16 @@ async function takeStoredIds(
       keysInGraph.add(key);
     }
   }
+}
+
+// A number is written in one way only.
+function canHaveOtherSpellings(node: GraphNode): boolean {
+  return node.hasId && typeof node.obj.$id() !== 'number';
+}
+
+// The same text for the models whose ids can be the same to the database.
+function similarRowKey(obj: GraphModel): string {
+  return `${obj.constructor.getTableName()}:${simplifiedId(idOf(obj))}`;
 }
 
 // `id` with a `Date` for a text with a time zone, where the id of `row` has one.
@@ -126,4 +132,4 @@ function idKeyOf(obj: GraphModel): Key {
   return valuesKey(idOf(obj));
 }
 
-export { takeStoredIds };
+export { canHaveOtherSpellings, similarRowKey, takeStoredIds };

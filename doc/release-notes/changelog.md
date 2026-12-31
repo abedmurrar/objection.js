@@ -21,6 +21,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - [page()](/api/query-builder/other-methods.md#page), `range()` and `resultSize()` count a query on MySQL and MariaDB that selects columns with the same name from joined tables, like `select('movies.id', 'director.id')`. The count rejected with `Duplicate column name 'id'`
 - **`onConflict('email').merge()` leaves an existing row its id** when the row of the insert has `id: null`, or `id: 0` on MySQL and MariaDB, or no id next to rows that have one. The existing row got a new id, and the rows that relate to it lost it. An id that the app gives is still written. See [merge()](/api/query-builder/mutate-methods.md#merge)
 - **`upsertGraph()` finds the row of a UUID that is written without dashes**, in a `uuid` column on PostgreSQL and MariaDB. The database takes both forms, but the row counted as one that the graph leaves out. See [upsertGraph()](/guide/query-examples.md#graph-upserts)
+- **`upsertGraph()` keeps a row that one place of the graph relates and another one leaves out, also when they write its id in different ways**, like a UUID in upper case. It was deleted when the place that leaves it out was below a related row. With the id written as it's stored, it was kept already
 
 ### Performance
 
