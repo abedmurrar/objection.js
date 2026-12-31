@@ -4,6 +4,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Internal
+
+- The package is built in a job without any rights, and published by another one that runs no development packages. The actions of the workflows are pinned to commits
+- [SECURITY.md](https://github.com/abedmurrar/objection.js/blob/main/SECURITY.md) says how to report a vulnerability in private
+
 ## 5.25.0 (2026-12-31)
 
 ### Security

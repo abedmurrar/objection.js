@@ -11,21 +11,28 @@ jobs:
   test:
     uses: ./.github/workflows/test.yml
 
-  publish:
+  # Installs and runs the development packages, so it has no rights: with `id-token`, the
+  # install script of any of them could publish to npm.
+  build:
     needs: test
     runs-on: ubuntu-latest
 
     permissions:
-      contents: write # create the GitHub release
-      id-token: write # npm trusted publishing and provenance
+      contents: read
+
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      dist-tag: ${{ steps.version.outputs.dist-tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24.x
-          registry-url: https://registry.npmjs.org
 
       - name: Install dependencies
         run: npm ci
@@ -55,16 +62,58 @@ jobs:
           esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # npm doesn't run this script when it publishes a package file.
+      - name: Check the package
+        run: npm run prepublishOnly
+
+      - name: Pack
+        run: npm pack --ignore-scripts
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: package
+          path: '*.tgz'
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write # npm trusted publishing and provenance
+
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24.x
+          registry-url: https://registry.npmjs.org
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: package
+
       # Trusted publishing: npm checks this workflow's OIDC token, so no npm
       # token is stored. It needs npm 11.5.1 or later, which Node.js 24 has.
       - name: Publish to npm
-        run: npm publish --provenance --access public --tag ${{ steps.version.outputs.dist-tag }}
+        run: npm publish ./*.tgz --provenance --access public --tag "$DIST_TAG"
+        env:
+          DIST_TAG: ${{ needs.build.outputs.dist-tag }}
+
+  github-release:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Create the GitHub release
         run: |
-          node scripts/changelog.js notes "${{ steps.version.outputs.version }}" > release-notes.md
+          node scripts/changelog.js notes "${{ needs.build.outputs.version }}" > release-notes.md
           flags=""
-          if [ "${{ steps.version.outputs.prerelease }}" = "true" ]; then flags="--prerelease"; fi
+          if [ "${{ needs.build.outputs.prerelease }}" = "true" ]; then flags="--prerelease"; fi
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md $flags
         env:
           GH_TOKEN: ${{ github.token }}
