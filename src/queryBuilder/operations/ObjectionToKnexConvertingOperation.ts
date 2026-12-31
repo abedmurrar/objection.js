@@ -5,6 +5,7 @@ import { hasModelMarker, hasQueryBuilderMarker } from '../../utils/markers';
 import { limitedInSubquery } from '../transformations/derivedTable';
 import { toKnexSubquery } from '../transformations/toKnexSubquery';
 import { isModelClass } from '../../utils/resolveModel';
+import { buildArg } from '../../utils/buildUtils';
 import type { QueryBuilderBase } from '../QueryBuilderBase';
 import type {
   KnexBuilder,
@@ -173,22 +174,49 @@ function convertArray(
   return arr.map((item) => {
     if (item === undefined) {
       throw new Error(`undefined passed as an item in argument #${i} for '${opName}' operation`);
-    } else if (opName === 'orderBy' && isObject(item)) {
-      // knex's `orderBy()` only reads `{ column, order, nulls }` objects from
-      // an array, so a ref, a raw or a query builder is put in one, and the
-      // properties of the object are converted (#2252).
-      const obj = isPlainObject(item) ? (item as Record<string, unknown>) : { column: item };
-      return convertPlainObject(obj, builder, i, opName);
+    } else if (opName === 'orderBy' && typeof item !== 'string') {
+      return convertOrderItem(item, builder, i, opName);
     } else if (hasToKnexRawMethod(item)) {
       return convertToKnexRaw(item, builder);
     } else if (isObjectionQueryBuilderBase(item)) {
       return convertQueryBuilderBase(item, builder);
     } else if (isModelClass(item)) {
       return (item as ModelClass).getTableName();
+    } else if (isArray(item) && i === 1 && InOperation.test(opName as string)) {
+      return convertCompositeValue(item, builder);
     } else {
       return item;
     }
   });
+}
+
+// An item of `orderBy([...])`. knex only reads `{ column, order, nulls }` objects from
+// an array, so a ref, a raw or a query builder is put in one, and the properties of the
+// object are converted (#2252). knex leaves out everything else, like
+// `{ title: 'desc' }`, and the rows came in any order.
+function convertOrderItem(
+  item: unknown,
+  builder: QueryBuilder,
+  i: number,
+  opName: string,
+): Record<string, unknown> | number {
+  if (typeof item === 'number') {
+    return item;
+  } else if (!isObject(item) || (isPlainObject(item) && !('column' in item))) {
+    throw new Error(
+      "orderBy(): an item of the list is a column, ref(), raw() or an object like { column: 'title', order: 'desc' }",
+    );
+  }
+
+  const obj = isPlainObject(item) ? (item as Record<string, unknown>) : { column: item };
+  return convertPlainObject(obj, builder, i, opName);
+}
+
+// One value of a list of composite values, like `[ref('a'), 1]` in
+// `whereInComposite(['x', 'y'], [[ref('a'), 1]])`. The driver got the builders
+// themselves. Most lists have none, and aren't copied.
+function convertCompositeValue(value: unknown[], builder: QueryBuilder): unknown[] {
+  return value.some(isObject) ? value.map((item) => buildArg(item, builder)) : value;
 }
 
 function convertFunction(func: ArgumentFunction, builder: QueryBuilder): ArgumentFunction {

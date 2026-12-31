@@ -154,6 +154,7 @@ type InternalQueryBuilderMembers =
   | 'summarizeOperation'
   | 'summarizeOperations'
   | 'toFindQuery'
+  | 'toJSON'
   | 'traverse'
   | 'unrelateOperationFactory'
   | 'unsafeKnex'

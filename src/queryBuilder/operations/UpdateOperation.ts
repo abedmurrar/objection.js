@@ -20,6 +20,7 @@ import { surelyHasColumns } from '../../model/modelToJson';
 import { createWriteInput, renewModels } from './writeInput';
 import type { WriteInput } from './writeInput';
 import { ValidationErrorType } from '../../model/ValidationError';
+import { toJsonText } from '../../utils/jsonText';
 
 class UpdateOperation extends QueryBuilderOperation {
   // `null` until `onAdd()`, which runs before all the other hooks. The hooks
@@ -396,7 +397,7 @@ function convertFieldExpressionsToRaw(
       const isFirstSet = !convertedJson[parsed.column];
 
       if (!isSql) {
-        val = JSON.stringify(val);
+        val = toJsonText(val);
       }
 
       const dialect = getJsonDialect(knex, key);

@@ -9,6 +9,7 @@ import {
   type ExpressionMethods,
   type ExpressionQueryBuilder,
 } from './expressions';
+import { builderToJson, toJsonText } from '../utils/jsonText';
 
 // The expression methods are added to the prototype by `addExpressionMethods()`.
 interface ValueBuilder extends ExpressionMethods {}
@@ -84,6 +85,10 @@ class ValueBuilder {
     return this;
   }
 
+  toJSON(): this {
+    return builderToJson(this);
+  }
+
   toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
     return builder.knex().raw(...this._createRawArgs(builder));
   }
@@ -93,7 +98,7 @@ class ValueBuilder {
     const bindings: Knex.RawBinding[] = [];
 
     if (this._toJson) {
-      bindings.push(JSON.stringify(this._value));
+      bindings.push(toJsonText(this._value));
       sql = '?';
     } else if (this._toArray) {
       const values = asArray(this._value);

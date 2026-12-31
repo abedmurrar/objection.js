@@ -16,6 +16,7 @@ import {
   type ExpressionQueryBuilder,
   type ModelClass,
 } from './expressions';
+import { builderToJson } from '../utils/jsonText';
 
 // The expression methods are added to the prototype by `addExpressionMethods()`.
 interface ReferenceBuilder extends ExpressionMethods {}
@@ -195,6 +196,10 @@ class ReferenceBuilder {
     clone._modelClass = this._modelClass;
 
     return clone;
+  }
+
+  toJSON(): this {
+    return builderToJson(this);
   }
 
   toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {

@@ -7,6 +7,7 @@ import {
   type ExpressionMethods,
   type ExpressionQueryBuilder,
 } from './expressions';
+import { builderToJson } from '../utils/jsonText';
 
 // The expression methods are added to the prototype by `addExpressionMethods()`.
 interface RawBuilder extends ExpressionMethods {}
@@ -30,6 +31,10 @@ class RawBuilder {
   as(as: string | null): this {
     this._as = as;
     return this;
+  }
+
+  toJSON(): this {
+    return builderToJson(this);
   }
 
   toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
