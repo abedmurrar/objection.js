@@ -306,6 +306,25 @@ function assertOwnerModelsHaveProps(
   }
 }
 
+// A database can give a new row an id that it doesn't return, like MySQL for an id that
+// a trigger sets. The rows that relate to the new row by its id would get no key.
+function assertReturnedId(model: RelationModel, prop: RelationProperty, relation: Relation): void {
+  if (prop.hasProps(model)) {
+    return;
+  }
+
+  const idProps = prop.modelClass.getIdPropertyArray();
+  const missing = prop.props.find(
+    (name, i) => idProps.includes(name) && prop.getProp(model, i) === undefined,
+  );
+
+  if (missing !== undefined) {
+    throw relation.createError(
+      `can't relate the new row: the database didn't return its ${prop.modelClass.name}.${missing}. Give it a value before the insert, for example in $beforeInsert().`,
+    );
+  }
+}
+
 // Inserting or relating through a has-many or many-to-many relation needs one
 // owner: a single model, a single id, or a query that selects the owner.
 function assertSingleOwner(
@@ -339,4 +358,10 @@ function resolveWithoutOwner(builder: RelationQueryBuilder): void {
   builder.where(false).resolve(isCount ? 0 : []);
 }
 
-export { RelationOwner, assertSingleOwner, assertOwnerModelsHaveProps, isQueryBuilder };
+export {
+  RelationOwner,
+  assertSingleOwner,
+  assertOwnerModelsHaveProps,
+  assertReturnedId,
+  isQueryBuilder,
+};

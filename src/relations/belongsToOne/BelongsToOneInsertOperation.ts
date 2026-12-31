@@ -2,7 +2,7 @@ import { RelationInsertOperation } from '../RelationInsertOperation';
 import { BelongsToOneRelateOperation } from './BelongsToOneRelateOperation';
 import { InsertGraphOperation } from '../../queryBuilder/operations/InsertGraphOperation';
 import type { RelationQueryBuilder } from '../Relation';
-import { assertOwnerModelsHaveProps } from '../RelationOwner';
+import { assertOwnerModelsHaveProps, assertReturnedId } from '../RelationOwner';
 
 class BelongsToOneInsertOperation extends RelationInsertOperation {
   // Its query is the insert of its rows alone, so the SQL cache takes it.
@@ -37,6 +37,10 @@ class BelongsToOneInsertOperation extends RelationInsertOperation {
       (!builder.isExecutable() && !builder.has(InsertGraphOperation))
     ) {
       return inserted;
+    }
+
+    if (!builder.has(/onConflict/)) {
+      assertReturnedId(this.models[0], this.relation.relatedProp, this.relation);
     }
 
     const relateOp = new BelongsToOneRelateOperation('relate', {

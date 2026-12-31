@@ -198,6 +198,16 @@ await Movie.query().insertGraph(
 
 Leave `tenantId` out of the new row to give it the one of its studio, as before.
 
+## The first insert into a table reads its id column on MySQL
+
+Since 5.24.0, the first insert of a model without its id runs one query more on MySQL and MariaDB, once for each table and knex config:
+
+```sql
+show columns from `movies` where `Field` = 'id'
+```
+
+It tells whether the insert id of the driver is the id of the row, which it's not for an id like `DEFAULT (uuid())`: see [Ids that aren't AUTO_INCREMENT](./mysql.md#ids-that-aren-t-auto-increment). The other databases return the id itself. A test that counts the queries of an insert, or answers them with a fake knex, needs to expect this one.
+
 ## `orWhere` no longer escapes the conditions objection adds
 
 Objection adds where clauses of its own: relation owner conditions, relation `filter`/`modify`, id conditions. Before, these were flattened into the same list as your own clauses. Since `and` binds tighter than `or`, an `orWhere` could match the rows of other owners ([#2191](https://github.com/Vincit/objection.js/issues/2191), [#1909](https://github.com/Vincit/objection.js/issues/1909)):

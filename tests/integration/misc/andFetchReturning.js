@@ -57,8 +57,9 @@ module.exports = (session) => {
 
     // Only the queries of the table, not the ones that objection sends to
     // learn about the server, like MySQL's `auto_increment_increment`.
-    const record = (query) => {
-      if (query.sql.includes('afr_person')) queries.push(query.sql);
+    // Without the one that reads the id column on MySQL, once for each table.
+    const record = ({ sql }) => {
+      if (sql.includes('afr_person') && !sql.startsWith('show columns')) queries.push(sql);
     };
 
     // The properties of a model, in the order of their names.

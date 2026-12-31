@@ -80,6 +80,10 @@ function isOracle(knex: unknown): boolean {
 }
 
 function isMySql(knex: unknown): boolean {
+  if (knex === lastKnown) {
+    return lastKnownIsMySql;
+  }
+
   const dialect = getDialect(knex);
   return dialect === 'mysql' || dialect === 'mysql2';
 }
@@ -254,6 +258,7 @@ function isMySqlServerUnknown(knex: KnexLike): boolean {
   const unknown = checkMySqlServerUnknown(knex);
 
   if (!unknown) {
+    lastKnownIsMySql = isMySql(knex);
     lastKnown = knex;
   }
 
@@ -267,6 +272,8 @@ function isMySqlServerUnknown(knex: KnexLike): boolean {
 // `delete().where()`. With this, the check costs 0.3% to 1.2% of the small
 // mocked queries.
 let lastKnown: KnexLike | null = null;
+// The answer of `isMySql()` for it, which an insert asks twice.
+let lastKnownIsMySql = false;
 
 function checkMySqlServerUnknown(knex: KnexLike): boolean {
   const client = knex.client;

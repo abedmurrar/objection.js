@@ -23,15 +23,41 @@ function variables(increment, wsrepOn, groupName) {
   return [rows, []];
 }
 
+const COLUMN_SQL = "show columns from `persons` where `Field` = 'id'";
+
+// What the drivers return for `COLUMN_SQL`.
+const AUTO_INCREMENT_COLUMN = [
+  [
+    {
+      Field: 'id',
+      Type: 'int unsigned',
+      Null: 'NO',
+      Key: 'PRI',
+      Default: null,
+      Extra: 'auto_increment',
+    },
+  ],
+  [],
+];
+
 describe('batch insert', () => {
+  // Without the ones that read the id column, which don't need a result.
   let executedQueries = [];
+  let columnQueries = [];
   let results = [];
 
   function createKnex(client, config = {}) {
     return mockKnexFactory(
       Knex({ client, useNullAsDefault: true, ...config }),
       function (mock, oldImpl, args) {
-        executedQueries.push(this.toString());
+        const sql = this.toString();
+
+        if (sql.startsWith('show columns')) {
+          columnQueries.push(sql);
+          return Promise.resolve(AUTO_INCREMENT_COLUMN).then(...args);
+        }
+
+        executedQueries.push(sql);
         const result = results.shift();
 
         if (result instanceof Error) {
@@ -54,6 +80,7 @@ describe('batch insert', () => {
 
   beforeEach(() => {
     executedQueries = [];
+    columnQueries = [];
     results = [];
   });
 
@@ -233,6 +260,7 @@ describe('batch insert', () => {
       expect(executedQueries).to.eql([
         "insert into `persons` (`id`, `name`) values (3, 'a'), (1, 'b')",
       ]);
+      expect(columnQueries).to.eql([]);
       expect(people.map((it) => it.id)).to.eql([3, 1]);
     });
 
@@ -270,11 +298,19 @@ describe('batch insert', () => {
       expect(people.map((it) => it.id)).to.eql([undefined, undefined]);
     });
 
-    it('should not change single inserts', async () => {
-      results = [[7]];
-      const person = await Person.query().insert({ name: 'a' });
+    it('should only read the id column for single inserts, once and without an id', async () => {
+      results = [[0], [7], [8]];
+      await Person.query().insert({ id: 3, name: 'a' });
+      expect(columnQueries).to.eql([]);
 
-      expect(executedQueries).to.eql(["insert into `persons` (`name`) values ('a')"]);
+      const person = await Person.query().insert({ name: 'b' });
+      await Person.query().insert({ name: 'c' });
+
+      expect(columnQueries).to.eql([COLUMN_SQL]);
+      expect(executedQueries.slice(1)).to.eql([
+        "insert into `persons` (`name`) values ('b')",
+        "insert into `persons` (`name`) values ('c')",
+      ]);
       expect(person.id).to.equal(7);
     });
   });

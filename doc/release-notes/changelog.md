@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Behaviour changes
+
+- MySQL and MariaDB: the first insert into a table without an id runs one more query, `show columns from ... where Field = 'id'`, once for each table and knex config. See [The first insert into a table reads its id column](/fork/breaking-changes.md#the-first-insert-into-a-table-reads-its-id-column-on-mysql)
+
 ### Features
 
 - Types: a query of a model can be used as a query of its base class, like `Dog.query()` for a parameter of the type `QueryBuilder<Animal>`
@@ -12,6 +16,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `insertGraphAndFetch()` and `upsertGraphAndFetch()` of an array return the models in the order of the array, as `insertAndFetch()` does. It was the order in which the database found the rows, which is random for UUIDs
 - [upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) of a graph with one row in two places, when all foreign keys share a column like `tenantId`: the second place gets the key of the new row that the first one relates. The rows below it that are related by that key, like the movies of the same studio, stayed with the old one. A `#ref{}` in such a graph could fail with "the object graph contains cyclic references"
+- **MySQL and MariaDB: a row whose id is a UUID from the database, like `DEFAULT (uuid())`, has that id in its model**. It was `0`, so `insertGraph()`, `upsertGraph()`, and `insert()` through a belongs-to-one or many-to-many relation wrote `0` as the foreign key, without an error, and `insertAndFetch()` could return another row. The first insert without an id reads the id column of the table, one query per table and knex config. An id that a trigger or another default sets isn't known on MySQL: the model has no id, and relating a row by it throws. See [Ids that aren't AUTO_INCREMENT](/fork/mysql.md#ids-that-aren-t-auto-increment)
 
 ### Performance
 

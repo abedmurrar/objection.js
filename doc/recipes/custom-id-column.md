@@ -54,6 +54,37 @@ if (storedTheater?.name !== 'Rialto' || theater.id.length !== 36) {
 
 knex's `table.uuid()` is a `uuid` column on PostgreSQL, and a `char(36)` one on MySQL, MariaDB and SQLite.
 
+### UUIDs from the database
+
+The default of the column can give the id instead, like `gen_random_uuid()` on PostgreSQL, or `(uuid())` on MySQL and MariaDB. The models get it, and `insertGraph()` relates the rows by it:
+
+<!-- doc-test: only mysql -->
+
+```js
+await knex.schema.createTable('festivals', (table) => {
+  table.uuid('id').primary().defaultTo(knex.raw('(uuid())'));
+  table.string('name').notNullable();
+});
+
+class Festival extends Model {
+  static tableName = 'festivals';
+}
+
+const festival = await Festival.query().insert({ name: 'Night Reels' });
+console.log(festival.id); // '1f0c9a52-e5b1-11f0-8d3e-0242ac110002', for example
+```
+
+<!-- doc-test: run
+if (typeof festival !== 'undefined') {
+  const stored = await Festival.query().findById(festival.id);
+  if (stored?.name !== 'Night Reels' || festival.id.length !== 36) {
+    throw new Error(`unexpected festival: ${JSON.stringify(stored)}`);
+  }
+}
+-->
+
+MySQL doesn't return such an id, so objection reads the UUID before the insert, with a query of its own. See [Ids that aren't AUTO_INCREMENT](/fork/mysql.md#ids-that-aren-t-auto-increment) for the other defaults. `$beforeInsert()` needs no such query, and works the same on every database.
+
 ### BINARY(16) on MySQL and MariaDB
 
 As `BINARY(16)`, a UUID takes 16 bytes instead of 36, in the table, in each index and in each foreign key. knex's `useBinaryUuid` option creates such a column, and the drivers return its values as `Buffer`s. Relations, `insertGraph()` and `upsertGraph()` compare `Buffer`s by their bytes, so they work as with other ids.

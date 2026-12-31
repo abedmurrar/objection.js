@@ -100,5 +100,29 @@
     "scenario": "rows: stream 1 of 1000 rows",
     "reason": "objection.js 3.1.5 has no stream()",
     "link": "doc/recipes/streaming.md"
+  },
+  {
+    "scenario": "execute: insert 1 row",
+    "client": "mysql2",
+    "reason": "the first insert into a table on MySQL asks the server whether the id is `AUTO_INCREMENT`: without that, a row with a UUID from the database got the id 0",
+    "link": "doc/fork/mysql.md#ids-that-aren-t-auto-increment"
+  },
+  {
+    "scenario": "sql cache: insert 1 row",
+    "client": "mysql2",
+    "reason": "the first insert into a table on MySQL asks the server whether the id is `AUTO_INCREMENT`: without that, a row with a UUID from the database got the id 0",
+    "link": "doc/fork/mysql.md#ids-that-aren-t-auto-increment"
+  },
+  {
+    "scenario": "sql cache: insert 1 row through a relation",
+    "client": "mysql2",
+    "reason": "the first insert into a table on MySQL asks the server whether the id is `AUTO_INCREMENT`: without that, a row with a UUID from the database got the id 0",
+    "link": "doc/fork/mysql.md#ids-that-aren-t-auto-increment"
+  },
+  {
+    "scenario": "transaction: bindKnex + validated insert",
+    "client": "mysql2",
+    "reason": "the first insert into a table on MySQL asks the server whether the id is `AUTO_INCREMENT`: without that, a row with a UUID from the database got the id 0",
+    "link": "doc/fork/mysql.md#ids-that-aren-t-auto-increment"
   }
 ]
