@@ -197,7 +197,7 @@ class InsertOperation extends QueryBuilderOperation {
         })
       : hooks;
 
-    if (this.needsMySqlIds(builder) && isMySql(builder.knex())) {
+    if (isMySql(builder.knex()) && this.needsMySqlIds(builder)) {
       return after(
         after(maybePromise, () => this.prepareMySqlInsertIds(builder)),
         () => result,
