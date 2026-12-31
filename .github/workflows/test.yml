@@ -146,7 +146,7 @@ jobs:
 
       - name: Check the types with each version
         run: |
-          for version in 5.4 5.9 6.0 7.1; do
+          for version in 5.4 5.9 6.0 7.0; do
             folder="$RUNNER_TEMP/typescript-$version"
             npm install --no-save --no-package-lock --prefix "$folder" "typescript@$version"
             "$folder/node_modules/.bin/tsc" --version
