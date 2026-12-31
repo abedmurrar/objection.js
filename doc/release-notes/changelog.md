@@ -16,6 +16,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [Tracing](/recipes/tracing.md): each query has `sqlFromCache`, whether its SQL came from the [SQL cache](/recipes/sql-cache.md). [A few lines](/recipes/sql-cache.md#finding-the-queries-that-aren-t-cached) list the queries that the cache never takes
 - Types: a query of a model can be used as a query of its base class, like `Dog.query()` for a parameter of the type `QueryBuilder<Animal>`
+- [withGraphJoined()](/api/query-builder/eager-methods.md#withgraphjoined) warns when a modifier of a joined relation calls `withGraphFetched()`, `runBefore()` or `runAfter()`. A join runs no query for the relation, so they do nothing, and the rows came without the relations that the modifier loads. It's a Node.js warning with the code `OBJECTION_JOINED_MODIFIER`, once for each relation
 
 ### Fixes
 
