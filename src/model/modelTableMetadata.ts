@@ -102,6 +102,12 @@ function fetchTableMetadata(
           columns: await visibleColumns(builder, table!, Object.keys(columnInfo)),
         };
 
+        // The table doesn't exist, and a migration may create it later. This query reads
+        // the empty list, and the next one looks again.
+        if (metadata.columns.length === 0) {
+          outdated.add(metadata);
+        }
+
         cache.set(table, metadata);
         return metadata;
       })
