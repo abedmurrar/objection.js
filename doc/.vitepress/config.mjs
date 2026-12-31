@@ -220,6 +220,7 @@ export default defineConfig({
           'multitenancy-using-multiple-databases': 'Multitenancy using multiple databases',
           'testing-sql': 'Testing',
           'database-settings': 'Settings that change results',
+          bundling: 'Bundling an app',
         }),
         ...section('Speed and monitoring', '/recipes/', {
           'sql-cache': 'Caching the SQL of small queries',
