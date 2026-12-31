@@ -1,5 +1,5 @@
 import { ObjectionToKnexConvertingOperation } from '../ObjectionToKnexConvertingOperation';
-import { isFunction, isObject } from '../../../utils/objectUtils';
+import { isFunction, isObject, isPlainObject } from '../../../utils/objectUtils';
 import type { ReferenceBuilder } from '../../ReferenceBuilder';
 import type { QueryBuilder } from '../types';
 
@@ -18,6 +18,9 @@ class JsonFieldOperation extends ObjectionToKnexConvertingOperation {
             ? `${this.name}() takes a column, a field expression like 'data:address.city' or a ref() first.`
             : `${this.name}() takes a value, a field expression or a ref() second, not an SQL expression.`,
         );
+      } else if (i > 0 && (Array.isArray(arg) || isPlainObject(arg))) {
+        // A JSON value, whose builders aren't SQL: `toJsonText()` rejects them.
+        args[i] = arg;
       }
     }
 

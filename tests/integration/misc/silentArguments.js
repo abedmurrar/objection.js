@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model, fn, ref } = require('../../../');
+const { Model, fn, raw, ref } = require('../../../');
 
 // Arguments that were left out, or written as something else, without an error.
 module.exports = (session) => {
@@ -76,9 +76,13 @@ module.exports = (session) => {
         .patch({ 'data:title': ref('title') });
       expect((await Film.query().findById(1)).data).to.eql({ a: 1, title: 'Alien' });
 
-      await Film.query()
-        .findById(2)
-        .patch({ data: fn.jsonObject({ title: ref('title') }) });
+      const document = session.isMySql()
+        ? fn.jsonObject({ title: ref('title') })
+        : raw(`${session.isPostgres() ? 'jsonb_build_object' : 'json_object'}('title', ??)`, [
+            'title',
+          ]);
+
+      await Film.query().findById(2).patch({ data: document });
       expect((await Film.query().findById(2)).data).to.eql({ title: 'Dune' });
     });
   });

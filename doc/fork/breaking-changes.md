@@ -210,7 +210,7 @@ It tells whether the insert id of the driver is the id of the row, which it's no
 
 ## Arguments that were left out are errors
 
-Since 5.25.0, two mistakes throw that gave a wrong result without an error:
+Since 5.25.0, three mistakes throw that gave a wrong result without an error:
 
 ```js
 // Before: `order by` nothing, so the rows came in any order.
@@ -220,9 +220,13 @@ await Movie.query().orderBy([{ title: 'desc' }]);
 // Before: stored {"at":{"_sql":"now()","_args":[],"_as":null}} in the JSON column.
 // Now: throws "raw(), ref(), fn() and queries are not run as SQL inside a JSON value".
 await Movie.query().insert({ title: 'Dune', metadata: { at: raw('now()') } });
+
+// Before: `score` + 1.
+// Now: throws "plus() takes one value, not 2".
+await Review.query().select(ref('score').plus(1, 2).as('total'));
 ```
 
-Write `orderBy([{ column: 'title', order: 'desc' }])`, and `fn.jsonObject({ at: raw('now()') })` for the JSON value.
+Write `orderBy([{ column: 'title', order: 'desc' }])`, and for the JSON value `fn.jsonObject({ at: raw('now()') })` on MySQL and MariaDB, or `raw("jsonb_build_object('at', now())")` on PostgreSQL.
 
 `onConflict('id').merge('title')` now updates the `title` alone, like `merge(['title'])`. It updated every column of the insert, as knex does for a string.
 

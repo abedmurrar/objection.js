@@ -19,7 +19,7 @@ function builderToJson<T>(builder: T): T {
   if (writing) {
     throw new Error(
       'raw(), ref(), fn() and queries are not run as SQL inside a JSON value. ' +
-        "Set the field alone, like patch({ 'data:at': fn.now() }), or build the JSON with fn.jsonObject({ at: fn.now() }).",
+        "Set the field alone, like patch({ 'data:at': fn.now() }), or build the JSON in the database.",
     );
   }
 

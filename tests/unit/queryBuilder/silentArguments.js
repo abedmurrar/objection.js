@@ -107,6 +107,23 @@ describe('arguments that were left out without an error', () => {
         });
       });
 
+      describe('expression methods', () => {
+        it('take one value', () => {
+          for (const name of ['plus', 'minus', 'times', 'div', 'eq', 'ne', 'gt', 'like', 'in']) {
+            expect(() => ref('a')[name]([1], [2])).to.throwException((err) => {
+              expect(err.message).to.equal(`${name}() takes one value, not 2.`);
+            });
+          }
+
+          const { bindings } = compile(
+            Movie.query(knex).select(
+              ref('a').plus(1).and(ref('b').eq(2), ref('c').between(3, 4)).as('v'),
+            ),
+          );
+          expect(bindings).to.eql([1, 2, 3, 4]);
+        });
+      });
+
       describe('SQL in a JSON value', () => {
         const text = 'are not run as SQL inside a JSON value';
 
