@@ -403,6 +403,11 @@ class InsertOperation extends QueryBuilderOperation {
   // queries it for every insert, or lets MariaDB return the ids. On a member of a
   // MySQL group, it queries it once per connection.
   prepareMySqlBatchInsert(builder: QueryBuilder): void | PromiseLike<void> {
+    if (this.insertIdProperty !== null) {
+      // MySQL gives every model that part of its composite id.
+      return this.prepareBatchIds(builder, 0, 0, 0);
+    }
+
     let withId = 0;
     let withSqlId = 0;
     let withZeroId = 0;
@@ -422,16 +427,18 @@ class InsertOperation extends QueryBuilderOperation {
       return this.prepareBatchIds(builder, withId + withZeroId, withSqlId, 0);
     }
 
-    return after(isAutoIncrementId(builder), (isAutoIncrement) =>
-      isAutoIncrement
-        ? this.prepareBatchIds(builder, withId, withSqlId, withZeroId)
-        : this.prepareBatchIds(builder, withId + withZeroId, withSqlId, 0),
+    const idProps = builder.modelClass().getIdPropertyArray();
+
+    return after(findAutoIncrementProperty(builder, idProps), (autoIncrement) =>
+      autoIncrement === null
+        ? this.prepareBatchIds(builder, withId + withZeroId, withSqlId, 0)
+        : this.prepareBatchIds(builder, withId, withSqlId, withZeroId),
     );
   }
 
   // `withId` and `withSqlId` are the numbers of models with an id and with SQL as their id,
   // and `withZeroId` of the ones that get their id from MySQL although they have one, see
-  // `isZeroId()`.
+  // `isZero()`.
   prepareBatchIds(
     builder: QueryBuilder,
     withId: number,
@@ -769,7 +776,7 @@ class InsertOperation extends QueryBuilderOperation {
       // Don't set the id if the model already has one. MySQL and Sqlite don't return the correct
       // primary key value if the id is not generated in db, but given explicitly. MySQL
       // returns `0` when it generated none, also for rows that `onConflict()` ignored.
-      // It generates one for the id `0`, see `isZeroId()`.
+      // It generates one for the id `0`, see `isZero()`.
       if (!id || (id === '0' && isMySql(builder.knex()))) {
         if (ret[i] && this.takesInsertId) {
           model.$id(ret[i]);
@@ -851,65 +858,65 @@ async function readServerVariables(knex: any, connection?: object): Promise<Map<
   return new Map(rows.map((row: object) => Object.values(row) as [string, string]));
 }
 
-// The id property that MySQL's insert id belongs to, for models with a
-// composite id: the one id column that none of the models has a value for, when
-// it's `AUTO_INCREMENT`. `null` when the models miss different columns, or one
-// of them has the whole id, or the ids of several rows can't be computed from
-// the first one (see `isMySqlInnoDb()`). Graph inserts ask this before they put
-// rows without ids in one insert, see `GraphInsertAction`.
+// The id property that MySQL's insert id belongs to, for models with a composite id: the
+// `AUTO_INCREMENT` one, when none of the models has a value for it, or only 0 (see
+// `isZero()`), and all of them have the others. `null` otherwise, and when the ids of
+// several rows can't be computed from the first one (see `isMySqlInnoDb()`). Graph inserts
+// ask this before they put rows without ids in one insert, see `GraphInsertAction`.
 // Returns synchronously after the first lookup of a table.
 function findMySqlInsertIdProperty(
   builder: QueryBuilder,
   models: Model[],
 ): string | null | PromiseLike<string | null> {
-  const modelClass = builder.modelClass();
-  const props = modelClass.getIdPropertyArray();
-  let missing = -1;
+  const props = builder.modelClass().getIdPropertyArray();
+  const isGenerated = (value: unknown): boolean =>
+    value === undefined || value === null || isZero(value);
+  const candidates = props.filter((prop) => isGenerated(models[0][prop]));
 
-  for (const model of models) {
-    let missingOfModel = -1;
+  return after(findAutoIncrementProperty(builder, candidates), (autoIncrement) => {
+    const isInsertId =
+      autoIncrement !== null &&
+      models.every((model) =>
+        props.every((prop) =>
+          prop === autoIncrement
+            ? isGenerated(model[prop])
+            : model[prop] !== undefined && model[prop] !== null,
+        ),
+      );
 
-    for (let i = 0; i < props.length; ++i) {
-      const value = model[props[i]];
-
-      if (value !== undefined && value !== null) {
-        continue;
-      }
-
-      if (missingOfModel !== -1) {
-        return null;
-      }
-
-      missingOfModel = i;
+    if (!isInsertId || models.length === 1) {
+      return isInsertId ? autoIncrement : null;
     }
 
-    // A model with the whole id, or one that misses another column than the
-    // models before it.
-    if (missingOfModel === -1 || (missing !== -1 && missing !== missingOfModel)) {
-      return null;
-    }
-
-    missing = missingOfModel;
-  }
-
-  if (missing === -1) {
-    return null;
-  }
-
-  const prop = props[missing];
-  const column = (modelClass.getIdColumn() as string[])[missing];
-
-  return after(readMySqlColumn(builder, column), ({ isAutoIncrement }) => {
-    if (!isAutoIncrement) {
-      return null;
-    }
-
-    if (models.length === 1) {
-      return prop;
-    }
-
-    return after(isMySqlInnoDb(builder), (isInnoDb) => (isInnoDb ? prop : null));
+    return after(isMySqlInnoDb(builder), (isInnoDb) => (isInnoDb ? autoIncrement : null));
   });
+}
+
+// The one of the id properties `props` whose column is `AUTO_INCREMENT`, or `null`. A table
+// has one such column at most. MySQL doesn't tell for the columns of a view, see
+// `toMySqlColumn()`: an id of one column counts then. Reads each column once per knex
+// instance, and returns synchronously after that.
+function findAutoIncrementProperty(
+  builder: QueryBuilder,
+  props: string[],
+): string | null | PromiseLike<string | null> {
+  const modelClass = builder.modelClass();
+  const idProps = modelClass.getIdPropertyArray();
+  const idColumns = modelClass.getIdColumnArray();
+
+  return props.reduce<string | null | PromiseLike<string | null>>(
+    (found, prop) =>
+      after(
+        found,
+        (found) =>
+          found ??
+          after(
+            readMySqlColumn(builder, idColumns[idProps.indexOf(prop)]),
+            ({ isAutoIncrement }) => ((isAutoIncrement ?? idProps.length === 1) ? prop : null),
+          ),
+      ),
+    null,
+  );
 }
 
 // What the builder's table gives the column `name` on MySQL. Reads the columns of each
@@ -942,12 +949,16 @@ function readMySqlColumn(builder: QueryBuilder, name: string): MySqlColumn | Pro
     });
 }
 
-// Whether the id of the model is 0, like the one of a new row from a form. MySQL gives a row
-// with 0 in its `AUTO_INCREMENT` column the next id, unless the sql_mode has
-// `NO_AUTO_VALUE_ON_ZERO`, in which only one row of a table can have it.
-function isZeroId(model: Model): boolean {
-  const id = model.$id();
+// Whether an id is 0, like the one of a new row from a form. MySQL gives a row with 0 in its
+// `AUTO_INCREMENT` column the next id, unless the sql_mode has `NO_AUTO_VALUE_ON_ZERO`, in
+// which only one row of a table can have it.
+function isZero(id: unknown): boolean {
   return id === 0 || id === '0' || (typeof id === 'bigint' && Number(id) === 0);
+}
+
+// Whether the id of a model is one column, and 0.
+function isZeroId(model: Model): boolean {
+  return isZero(model.$id());
 }
 
 // Whether the app gave an id of the model as SQL, like `raw('uuid()')`, whose value only the
@@ -971,17 +982,6 @@ function uuidSqlOf(value: unknown, builder: QueryBuilder): string | null {
   const sql = isKnexRaw(raw) ? String(raw) : '';
 
   return UUID_SQL.test(sql) ? sql : null;
-}
-
-// Whether the id is one column, which is `AUTO_INCREMENT`. Reads the column once per knex
-// instance, and returns synchronously after that.
-function isAutoIncrementId(builder: QueryBuilder): boolean | PromiseLike<boolean> {
-  const idColumn = builder.modelClass().getIdColumn();
-
-  return (
-    typeof idColumn === 'string' &&
-    after(readMySqlColumn(builder, idColumn), ({ isAutoIncrement }) => isAutoIncrement !== false)
-  );
 }
 
 // Whether an insert can return the ids of its rows: on MariaDB, for a user who may read
@@ -1228,6 +1228,6 @@ export {
   canReturnIds,
   findMySqlInsertIdProperty,
   hasSqlId,
-  isAutoIncrementId,
-  isZeroId,
+  findAutoIncrementProperty,
+  isZero,
 };

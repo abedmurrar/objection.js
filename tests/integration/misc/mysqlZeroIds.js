@@ -238,6 +238,90 @@ module.exports = (session) => {
       expect(graph.map((it) => it.code)).to.eql(['0', 'a']);
     });
 
+    // MyISAM numbers the rows of each tenant from 1.
+    for (const engine of ['InnoDB', 'MyISAM']) {
+      describe(`in a composite id of an ${engine} table`, () => {
+        class Room extends Model {
+          static tableName = 'zero_rooms';
+          static idColumn = ['tenant', 'id'];
+          static relationMappings = () => ({
+            doors: {
+              relation: Model.HasManyRelation,
+              modelClass: Room,
+              join: {
+                from: ['zero_rooms.tenant', 'zero_rooms.id'],
+                to: ['zero_rooms.ownerTenant', 'zero_rooms.ownerId'],
+              },
+            },
+          });
+        }
+
+        let ownKnex;
+
+        // A knex of its own, which hasn't read the table of the other engine.
+        before(async () => {
+          ownKnex = require('knex')({ ...session.opt.knexConfig, pool: { min: 0, max: 1 } });
+          await ownKnex.schema.dropTableIfExists('zero_rooms');
+          await ownKnex.raw(
+            'create table zero_rooms (tenant int not null, id int not null auto_increment, ' +
+              'name varchar(20), ownerTenant int, ownerId int, primary key (tenant, id)' +
+              `${engine === 'InnoDB' ? ', key (id)' : ''}) engine = ${engine}`,
+          );
+        });
+
+        after(async () => {
+          await ownKnex.schema.dropTableIfExists('zero_rooms');
+          await ownKnex.destroy();
+        });
+
+        beforeEach(() => ownKnex('zero_rooms').delete());
+
+        const keyOf = ({ tenant, id }) => `${tenant}, ${id}`;
+        const keys = async () =>
+          Object.fromEntries((await ownKnex('zero_rooms')).map((row) => [row.name, keyOf(row)]));
+
+        it('should relate the rows of a graph', async () => {
+          const rooms = await Room.query(ownKnex).insertGraph([
+            { tenant: 5, id: 0, name: 'a', doors: [{ tenant: 5, id: 0, name: 'a1' }] },
+            { tenant: 5, id: 0, name: 'b', doors: [{ tenant: 6, name: 'b1' }] },
+            { tenant: 6, id: 0, name: 'c', doors: [{ tenant: 0, id: 0, name: 'c1' }] },
+            { tenant: 0, id: 0, name: 'd', doors: [{ tenant: 0, name: 'd1' }] },
+            { tenant: 0, id: 700, name: 'e', doors: [{ tenant: 0, id: 800, name: 'e1' }] },
+            { tenant: 0, name: 'f', doors: [{ tenant: 7, id: 0, name: 'f1' }] },
+          ]);
+          const inDatabase = await keys();
+
+          for (const room of rooms) {
+            const door = await ownKnex('zero_rooms')
+              .where({ name: `${room.name}1` })
+              .first();
+
+            expect(room.id).to.be.greaterThan(0);
+            expect(keyOf(room)).to.equal(inDatabase[room.name]);
+            expect(keyOf(room.doors[0])).to.equal(inDatabase[door.name]);
+            expect(`${door.ownerTenant}, ${door.ownerId}`).to.equal(inDatabase[room.name]);
+          }
+
+          expect([inDatabase.e, inDatabase.e1]).to.eql(['0, 700', '0, 800']);
+        });
+
+        it('should be set by insert()', async () => {
+          const room = await Room.query(ownKnex).insert({ tenant: 5, id: 0, name: 'a' });
+          expect({ a: keyOf(room) }).to.eql(await keys());
+
+          if (engine === 'InnoDB') {
+            const rooms = await Room.query(ownKnex).insert([
+              { tenant: 5, id: 0, name: 'b' },
+              { tenant: 0, name: 'c' },
+              { tenant: 6, id: 0, name: 'd' },
+            ]);
+            const inDatabase = await keys();
+            expect(rooms.map(keyOf)).to.eql(['b', 'c', 'd'].map((name) => inDatabase[name]));
+          }
+        });
+      });
+    }
+
     it('should keep the id 0 in the NO_AUTO_VALUE_ON_ZERO sql_mode', async () => {
       const [zero, other] = await Item.query(session.knex).insertGraph([
         { id: 0, name: 'zero', children: [{ name: 'zero1' }] },
