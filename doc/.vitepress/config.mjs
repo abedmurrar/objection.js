@@ -183,6 +183,7 @@ export default defineConfig({
         ...section('Relations', '/recipes/', {
           'relation-subqueries': 'Relation subqueries',
           'latest-rows-per-parent': 'The latest rows of each parent',
+          'fetched-or-joined': 'Fetched or joined',
           'trees-and-hierarchies': 'Trees and hierarchies',
           'extra-properties': 'Join table extra properties',
           'polymorphic-associations': 'Polymorphic associations',
@@ -208,6 +209,7 @@ export default defineConfig({
           'composite-keys': 'Composite keys',
           timestamps: 'Timestamps and default values',
           'custom-validation': 'Custom validation',
+          'hidden-columns': 'Hidden columns',
           'snake-case-to-camel-case-conversion': 'Snake case to camel case conversion',
           plugins: 'TypeScript plugins',
         }),
