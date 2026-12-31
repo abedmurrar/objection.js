@@ -6,6 +6,7 @@ import { rejectAfterAll, waitForAll } from '../utils/promiseUtils';
 import { GRAPH_OPTIONS, checkOptions } from '../utils/checkOptions';
 import { visitModels } from './modelVisitor';
 import { hasId, getSetId } from './modelId';
+import { warnAboutMistypedProperties } from './mistypedProperties';
 import { toJson, toDatabaseJson } from './modelToJson';
 import { values, propKey, hasProps } from './modelValues';
 import { defineNonEnumerableProperty } from './modelUtils';
@@ -1180,6 +1181,8 @@ function getValidator(modelClass: ModelClass): Validator {
 }
 
 function getJsonSchema(modelClass: ModelClass): JsonSchema | null {
+  // Reads and writes both ask each class once for its schema.
+  warnAboutMistypedProperties(modelClass, Model);
   return modelClass.jsonSchema;
 }
 
