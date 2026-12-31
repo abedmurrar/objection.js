@@ -88,7 +88,15 @@ module.exports = (session) => {
         Object.keys(trace)
           .filter((key) => key !== 'result')
           .sort(),
-      ).to.eql(['eager', 'modelClass', 'operation', 'relation', 'sql', 'tableName']);
+      ).to.eql([
+        'eager',
+        'modelClass',
+        'operation',
+        'relation',
+        'sql',
+        'sqlFromCache',
+        'tableName',
+      ]);
     });
 
     it('should publish writes without their values', async () => {
