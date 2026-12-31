@@ -250,6 +250,27 @@ await Movie.query().select(fn.groupConcat('title', { seperator: '; ' }).as('titl
 
 It's the same for `withGraphFetched()`, `withGraphJoined()`, `joinRelated()`, `timeout()`, `updateMany()`, `patchMany()`, `snakeCaseMappers()`, `knexSnakeCaseMappers()`, and `fn.trim()`, `fn.char()`, `fn.match()` and `fn.jsonValue()`.
 
+A key of a relation mapping that looks like one of objection's throws too. The relation was used without it:
+
+```js
+class Movie extends Model {
+  static tableName = 'movies';
+
+  static relationMappings = {
+    goodReviews: {
+      relation: Model.HasManyRelation,
+      modelClass: Review,
+      // Before: loaded every review.
+      // Now: throws `unknown key "fitler". Did you mean "filter"?`.
+      fitler: (query) => query.where('score', '>', 8),
+      join: { from: 'movies.id', to: 'reviews.movieId' },
+    },
+  };
+}
+```
+
+So do `extra` outside of `join.through`, `setNull` outside of `join`, a `beforeInsert` that isn't a function, and a mapping with both `modify` and `filter`, whose `filter` was ignored. Other keys of your own stay allowed.
+
 ## `ref()`, `raw()`, `val()` and `fn()` can be used twice
 
 Since 5.25.0, their methods, like `as()`, `castText()`, `filter()`, `over()` and `when()`, return a copy and leave the object as it is. They changed the object and returned it, so a second use got what the first one had set:

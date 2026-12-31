@@ -4,6 +4,7 @@ import { hasFiltersToApply } from '../queryBuilder/filters';
 import { setJoinedColumns } from '../queryBuilder/joinedColumns';
 import { areDifferentKeys } from './equalTexts';
 import { RelationProperty } from './RelationProperty';
+import { checkMappingKeys } from './mappingKeys';
 
 import { RelationFindOperation } from './RelationFindOperation';
 import { RelationUpdateOperation } from './RelationUpdateOperation';
@@ -174,6 +175,7 @@ class Relation {
     };
 
     ctx = checkForbiddenProperties(ctx);
+    checkMappingKeys(mapping, ctx.createError);
     ctx = checkOwnerModelClass(ctx);
     ctx = checkRelatedModelClass(ctx);
     ctx = resolveRelatedModelClass(ctx);
