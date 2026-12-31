@@ -4,6 +4,16 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Behaviour changes
+
+- `orderBy([{ title: 'desc' }])` throws, as it sorted by nothing. So do `ref('a').plus(1, 2)`, which left out the `2`, and a `raw()`, a `ref()` or a query inside a JSON value, which was stored as an object of its own properties. See [Arguments that were left out are errors](/fork/breaking-changes.md#arguments-that-were-left-out-are-errors)
+- The methods of `ref()`, `raw()`, `val()` and `fn()`, like `as()`, `filter()` and `when()`, return a copy. They changed the object, so `select(count.filter(a).as('a'), count.filter(b).as('b'))` selected `b` twice, with both conditions. Code that ignores the returned value needs it now. See [ref(), raw(), val() and fn() can be used twice](/fork/breaking-changes.md#ref-raw-val-and-fn-can-be-used-twice)
+
+### Fixes
+
+- **`onConflict('id').merge('title')` updates that column alone**, like `merge(['title'])`. It updated every column of the insert, as knex does for a string
+- [whereInComposite()](/api/query-builder/find-methods.md#whereincomposite) takes a `ref()` or a `raw()` in its values, like `whereInComposite(['a', 'b'], [[ref('c'), 1]])`. The driver got the builder itself as the value
+
 ## 5.24.0 (2026-12-31)
 
 ### Security
