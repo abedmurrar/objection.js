@@ -11,9 +11,10 @@ import type { ModelClass } from '../../QueryBuilderOperationSupport';
 import {
   InsertOperation,
   canReturnIds,
+  findAutoIncrementProperty,
   findMySqlInsertIdProperty,
   hasSqlId,
-  isAutoIncrementId,
+  isZero,
 } from '../../operations/InsertOperation';
 import { assertReturnedId } from '../../../relations/RelationOwner';
 
@@ -39,6 +40,8 @@ type Dependencies = Map<GraphNode, GraphEdge[]>;
 // MySQL returns the value of an `AUTO_INCREMENT` id that the app gave as SQL, like
 // `raw('? + 1', 100)`, for one row only, so those are inserted one at a time too. An
 // id of another kind is a UUID that the insert reads first, or isn't known either way.
+// It gives the rows with 0 as the `AUTO_INCREMENT` id, or as that part of a composite one,
+// the next ids (see `isZero()`), so they get an insert of their own, which sets those.
 async function splitBatch(
   builder: QueryBuilder,
   modelClass: ModelClass,
@@ -48,12 +51,32 @@ async function splitBatch(
     return [nodes];
   }
 
+  const idProps = modelClass.getIdPropertyArray();
+  const isOneId = !Array.isArray(modelClass.getIdColumn());
   const withId: GraphNode[] = [];
   const withSqlId: GraphNode[] = [];
+  const withZeroId: GraphNode[] = [];
   const withoutId: GraphNode[] = [];
+  // Only made when it's needed, to read the columns of the table.
+  let tableQuery: QueryBuilder | undefined;
+  const query = (): QueryBuilder => {
+    tableQuery ??= modelClass.query().childQueryOf(builder);
+    return tableQuery;
+  };
+  const zeroProp = nodes.some((node) => idProps.some((prop) => isZero(node.obj[prop])))
+    ? await findAutoIncrementProperty(query(), idProps)
+    : null;
 
   for (const node of nodes) {
-    (node.obj.$hasId() ? withId : hasSqlId(node.obj) ? withSqlId : withoutId).push(node);
+    if (zeroProp !== null && isZero(node.obj[zeroProp])) {
+      withZeroId.push(node);
+    } else if (node.obj.$hasId()) {
+      withId.push(node);
+    } else if (hasSqlId(node.obj)) {
+      withSqlId.push(node);
+    } else {
+      withoutId.push(node);
+    }
   }
 
   const batches: GraphNode[][] = [];
@@ -63,26 +86,31 @@ async function splitBatch(
   }
 
   if (withSqlId.length !== 0) {
-    const query = modelClass.query().childQueryOf(builder);
-    const isOneId = !Array.isArray(modelClass.getIdColumn());
-
-    if ((await canReturnIds(query)) || (isOneId && !(await isAutoIncrementId(query)))) {
+    if (
+      (await canReturnIds(query())) ||
+      (isOneId && (await findAutoIncrementProperty(query(), idProps)) === null)
+    ) {
       batches.push(withSqlId);
     } else {
       batches.push(...withSqlId.map((node) => [node]));
     }
   }
 
+  // After the rows whose ids the app gave, which could be the next ids.
+  if (withZeroId.length !== 0) {
+    if (isOneId || (await areInsertIds(query(), withZeroId))) {
+      batches.push(withZeroId);
+    } else {
+      batches.push(...withZeroId.map((node) => [node]));
+    }
+  }
+
   if (withoutId.length !== 0) {
     if (
       withoutId.length === 1 ||
-      !Array.isArray(modelClass.getIdColumn()) ||
-      (missSameIdProps(modelClass, withoutId) &&
-        (await canReturnIds(modelClass.query().childQueryOf(builder)))) ||
-      (await findMySqlInsertIdProperty(
-        modelClass.query().childQueryOf(builder),
-        withoutId.map((node) => node.obj),
-      )) !== null
+      isOneId ||
+      (missSameIdProps(modelClass, withoutId) && (await canReturnIds(query()))) ||
+      (await areInsertIds(query(), withoutId))
     ) {
       batches.push(withoutId);
     } else {
@@ -93,6 +121,13 @@ async function splitBatch(
   }
 
   return batches;
+}
+
+// Whether MySQL's insert id is a part of the composite ids of all the nodes, and gives those
+// of the others too.
+async function areInsertIds(query: QueryBuilder, nodes: GraphNode[]): Promise<boolean> {
+  const models = nodes.map((node) => node.obj);
+  return (await findMySqlInsertIdProperty(query, models)) !== null;
 }
 
 // Whether every node has no value for the same id properties as the others.
