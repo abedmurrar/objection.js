@@ -150,6 +150,7 @@ type InternalQueryBuilderMembers =
   | 'replaceOperation'
   | 'resultModelClass'
   | 'subqueryOf'
+  | 'toKnexSubqueryOf'
   | 'summarizeOperation'
   | 'summarizeOperations'
   | 'toFindQuery'

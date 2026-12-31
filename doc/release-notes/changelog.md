@@ -20,6 +20,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- A query that was a subquery of another one can be used on its own afterwards. Its SQL, `resultSize()` and the total of `page()` kept the [named filters](/recipes/named-filters.md) of the query it was in, and without a bound model it kept the transaction, so it failed with `Transaction query already complete`
 - **`context()` in a callback is the context of the query**: in `where((group) => group.modify('ofUser'))`, a modifier that reads `query.context()` got an empty one, so a condition like `if (query.context().userId) query.where(...)` was left out without an error. Upstream does the same
 - `insertGraphAndFetch()` and `upsertGraphAndFetch()` of an array return the models in the order of the array, as `insertAndFetch()` does. It was the order in which the database found the rows, which is random for UUIDs
 - [upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) of a graph with one row in two places, when all foreign keys share a column like `tenantId`: the second place gets the key of the new row that the first one relates. The rows below it that are related by that key, like the movies of the same studio, stayed with the old one. A `#ref{}` in such a graph could fail with "the object graph contains cyclic references"

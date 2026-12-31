@@ -834,6 +834,12 @@ class QueryBuilder extends QueryBuilderBase {
     return buildKnexQuery(prebuiltCopy(this), knexBuilder);
   }
 
+  // The knex query of this query as a subquery of `parent`. Only the copy that gets
+  // built is the parent's: the app can run this query too, or use it in another one.
+  toKnexSubqueryOf(parent: QueryBuilder): KnexLike {
+    return buildKnexQuery(prebuildCopy(this.clone().subqueryOf(parent)));
+  }
+
   // The plan of the query, as the rows of the database's `EXPLAIN`. See
   // explain.ts.
   async explain(options: ExplainOptions = {}): Promise<Record<string, unknown>[]> {
@@ -2594,11 +2600,13 @@ function ensureJoinRelatedOperation(
 
 // A copy of the query with everything that its `onBuild()` hooks add.
 function prebuiltCopy(query: QueryBuilder): QueryBuilder {
-  const builder = query.clone();
+  return prebuildCopy(query.clone());
+}
 
-  if (query._parentQuery !== null && !query._isPartialQuery) {
+function prebuildCopy(builder: QueryBuilder): QueryBuilder {
+  if (builder._parentQuery !== null && !builder._isPartialQuery) {
     // A subquery gets the filters of the query it's in.
-    inheritFilters(builder, query._parentQuery);
+    inheritFilters(builder, builder._parentQuery);
   }
 
   return prebuildQuery(builder);

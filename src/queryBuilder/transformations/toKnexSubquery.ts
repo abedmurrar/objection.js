@@ -24,7 +24,7 @@ function toKnexSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexBuil
 function toKnexBinding(subquery: QueryBuilder, builder: QueryBuilder): KnexBuilder {
   return readsTableOfInsert(subquery, builder)
     ? sameTableSubquery(subquery, builder)
-    : (subquery.subqueryOf(builder).toKnexQuery() as KnexBuilder);
+    : (subquery.toKnexSubqueryOf(builder) as KnexBuilder);
 }
 
 function sameTableSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexBuilder {
