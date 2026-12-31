@@ -138,6 +138,9 @@ class InsertOperation extends QueryBuilderOperation {
   // Whether MySQL's insert id is the id of the row. It isn't when the id column isn't
   // `AUTO_INCREMENT`: it's 0 then, or the value of another column that is.
   declare takesInsertId: boolean;
+  // The models with the id 0 of a batch in which others have ids of the app, see
+  // `setZeroIds()`.
+  declare zeroIdModels: Model[] | null;
   // Whether a MariaDB insert reads its rows back with a `returning` clause, for
   // the ids that the insert id can't give. See `prepareMySqlInsertIds()`.
   declare returnsRows: boolean;
@@ -162,6 +165,7 @@ class InsertOperation extends QueryBuilderOperation {
     this.mergeIdColumn = null;
     this.insertIdProperty = null;
     this.takesInsertId = true;
+    this.zeroIdModels = null;
     this.returnsRows = false;
     this.columnGroups = null;
     this.columnGroup = null;
@@ -260,6 +264,7 @@ class InsertOperation extends QueryBuilderOperation {
   prepareMySqlInsertIds(builder: QueryBuilder): void | PromiseLike<void> {
     this.returnsRows = false;
     this.takesInsertId = true;
+    this.zeroIdModels = null;
 
     if (!Array.isArray(builder.modelClass().getIdColumn())) {
       return after(this.prepareMySqlDefaultId(builder), () =>
@@ -471,6 +476,7 @@ class InsertOperation extends QueryBuilderOperation {
 
       if (withId + withSqlId > 0) {
         this.takesInsertId = false;
+        this.zeroIdModels = withZeroId > 0 ? this.models.filter(isZeroId) : null;
         return;
       }
 
@@ -789,6 +795,11 @@ class InsertOperation extends QueryBuilderOperation {
   }
 
   setMySqlBatchInsertIds(builder: QueryBuilder, firstId: InsertedId): void {
+    if (this.zeroIdModels !== null) {
+      this.setZeroIds(builder, this.zeroIdModels, firstId);
+      return;
+    }
+
     const increment = this.autoIncrementIncrement;
 
     // `onConflict()` may skip or update rows, which breaks the id sequence.
@@ -806,6 +817,24 @@ class InsertOperation extends QueryBuilderOperation {
       } else {
         this.models[i][prop] = id;
       }
+    }
+  }
+
+  // The ids of the models with 0 in a batch in which others have ids of the app. MySQL
+  // returns the first id that it gave to a row, or the last one of the app when it gave none,
+  // as with `NO_AUTO_VALUE_ON_ZERO`. That's enough for one such model. The ids of more depend
+  // on the ids of the app, and on the inserts of others, so those models get none. As 0, it
+  // would relate rows to no row.
+  setZeroIds(builder: QueryBuilder, models: Model[], insertId: InsertedId): void {
+    const [idProp] = builder.modelClass().getIdPropertyArray();
+    const isOfApp = this.models.some((model) => String(model.$id()) === String(insertId));
+
+    if (models.length > 1 || this.models.some(hasSqlId)) {
+      for (const model of models) {
+        model[idProp] = undefined;
+      }
+    } else if (!isOfApp) {
+      models[0].$id(insertId);
     }
   }
 
@@ -829,6 +858,7 @@ class InsertOperation extends QueryBuilderOperation {
     clone.mergeIdColumn = this.mergeIdColumn;
     clone.insertIdProperty = this.insertIdProperty;
     clone.takesInsertId = this.takesInsertId;
+    clone.zeroIdModels = this.zeroIdModels;
     clone.returnsRows = this.returnsRows;
     clone.columnGroups = null;
     clone.columnGroup = null;
@@ -868,6 +898,10 @@ function findMySqlInsertIdProperty(
   builder: QueryBuilder,
   models: Model[],
 ): string | null | PromiseLike<string | null> {
+  if (models.length === 0) {
+    return null;
+  }
+
   const props = builder.modelClass().getIdPropertyArray();
   const isGenerated = (value: unknown): boolean =>
     value === undefined || value === null || isZero(value);

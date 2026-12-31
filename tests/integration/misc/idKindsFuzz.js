@@ -178,12 +178,13 @@ module.exports = (session) => {
 
   describe('random kinds of ids', function () {
     this.timeout(300000);
-    let isMariaDb = false;
+    // MariaDB returns the rows of an insert, which knex asks for with the `mariadb` driver only.
+    let returnsIds = false;
 
     before(async () => {
       if (session.isMySql()) {
         const [[{ version }]] = await knex.raw('select version() as version');
-        isMariaDb = /mariadb/i.test(version);
+        returnsIds = knex.client.driverName === 'mariadb' && /mariadb/i.test(version);
       }
 
       for (const table of [FRIENDS, NOTES, ITEMS]) {
@@ -265,8 +266,11 @@ module.exports = (session) => {
         await reset();
         const rows = toGraph(kinds.map((id) => ({ id })));
         const has = (...names) => kinds.some((kind) => names.includes(kind));
+        // MySQL returns the first id that it gave to a row.
+        const tellsZero =
+          !has('sql') && kinds.filter((kind) => kind.startsWith('zero')).length === 1;
         const tellsAll =
-          !session.isMySql() || isMariaDb || rows.length === 1 || !has('number', 'text', 'sql');
+          !session.isMySql() || returnsIds || rows.length === 1 || !has('number', 'text', 'sql');
 
         const models = await Item.query(knex)
           .insert(rows)
@@ -282,12 +286,16 @@ module.exports = (session) => {
         expect(ids.size).to.equal(rows.length);
 
         for (const [i, { id, name }] of models.entries()) {
-          const isTold = tellsAll || kinds[i] === 'number' || kinds[i] === 'text';
+          const isTold =
+            tellsAll ||
+            kinds[i] === 'number' ||
+            kinds[i] === 'text' ||
+            (kinds[i].startsWith('zero') && tellsZero);
 
           if (isTold) {
             expect(`${name}: ${id}`).to.equal(`${name}: ${ids.get(name)}`);
           } else {
-            expect([undefined, null, 0, '0']).to.contain(id);
+            expect([undefined, null]).to.contain(id);
           }
         }
       }));

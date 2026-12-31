@@ -190,6 +190,41 @@ module.exports = (session) => {
       );
     });
 
+    it('should relate a row that a many-to-many relation inserts next to others with an id', async () => {
+      const item = await Item.query(knex).insert({ name: 'a' });
+      const friends = await item.$relatedQuery('friends', knex).insert([
+        { id: item.id + 5, name: 'f1' },
+        // Gets the next id, `item.id + 6`.
+        { id: 0, name: 'f2' },
+        { id: item.id + 3, name: 'f3' },
+      ]);
+
+      await expectIdsOfRows(friends);
+      expect(await knex('zero_friends').orderBy('b').pluck('b')).to.eql(
+        friends.map((friend) => friend.id).sort((a, b) => a - b),
+      );
+    });
+
+    it('should not relate rows whose ids MySQL does not tell to the id 0', async () => {
+      const item = await Item.query(knex).insert({ name: 'a' });
+      const friends = await item
+        .$relatedQuery('friends', knex)
+        .insert([
+          { id: item.id + 5, name: 'f1' },
+          { id: 0, name: 'f2' },
+          { id: 0, name: 'f3' },
+        ])
+        .catch((err) => err);
+
+      if (friends instanceof Error) {
+        expect(friends.message).to.contain("can't relate the new row");
+        expect(await knex('zero_friends')).to.eql([]);
+      } else {
+        // MariaDB returns the ids.
+        await expectIdsOfRows(friends);
+      }
+    });
+
     it('should relate the new rows of upsertGraph() with insertMissing', async () => {
       const root = await Item.query(knex).insert({ name: 'root' });
 
