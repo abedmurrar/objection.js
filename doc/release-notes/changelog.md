@@ -6,7 +6,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Behaviour changes
 
-- MySQL and MariaDB: the first insert into a table without an id runs one more query, `show columns from ... where Field = 'id'`, once for each table and knex config. See [The first insert into a table reads its id column](/fork/breaking-changes.md#the-first-insert-into-a-table-reads-its-id-column-on-mysql)
+- MySQL and MariaDB: the first insert into a table without an id runs one more query, `show full columns from ... where Field = 'id'`, once for each table and knex config. See [The first insert into a table reads its id column](/fork/breaking-changes.md#the-first-insert-into-a-table-reads-its-id-column-on-mysql)
 
 ### Features
 

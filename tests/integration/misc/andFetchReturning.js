@@ -59,7 +59,7 @@ module.exports = (session) => {
     // learn about the server, like MySQL's `auto_increment_increment`.
     // Without the one that reads the id column on MySQL, once for each table.
     const record = ({ sql }) => {
-      if (sql.includes('afr_person') && !sql.startsWith('show columns')) queries.push(sql);
+      if (sql.includes('afr_person') && !sql.startsWith('show full columns')) queries.push(sql);
     };
 
     // The properties of a model, in the order of their names.

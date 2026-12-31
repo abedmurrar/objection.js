@@ -203,10 +203,10 @@ Leave `tenantId` out of the new row to give it the one of its studio, as before.
 Since 5.24.0, the first insert of a model without its id runs one query more on MySQL and MariaDB, once for each table and knex config:
 
 ```sql
-show columns from `movies` where `Field` = 'id'
+show full columns from `movies` where `Field` = 'id'
 ```
 
-It tells whether the insert id of the driver is the id of the row, which it's not for an id like `DEFAULT (uuid())`: see [Ids that aren't AUTO_INCREMENT](./mysql.md#ids-that-aren-t-auto-increment). The other databases return the id itself. A test that counts the queries of an insert, or answers them with a fake knex, needs to expect this one.
+It tells whether the insert id of the driver is the id of the row, which it's not for an id like `DEFAULT (uuid())`: see [Ids that aren't AUTO_INCREMENT](./mysql.md#ids-that-aren-t-auto-increment). The other databases return the id itself. An insert into a table that doesn't exist fails with the same `ER_NO_SUCH_TABLE`, and this query is the one in its message. A test that counts the queries of an insert, or answers them with a fake knex, needs to expect this one.
 
 ## `orWhere` no longer escapes the conditions objection adds
 

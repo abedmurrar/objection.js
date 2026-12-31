@@ -23,7 +23,7 @@ function variables(increment, wsrepOn, groupName) {
   return [rows, []];
 }
 
-const COLUMN_SQL = "show columns from `persons` where `Field` = 'id'";
+const COLUMN_SQL = "show full columns from `persons` where `Field` = 'id'";
 
 // What the drivers return for `COLUMN_SQL`.
 const AUTO_INCREMENT_COLUMN = [
@@ -31,10 +31,13 @@ const AUTO_INCREMENT_COLUMN = [
     {
       Field: 'id',
       Type: 'int unsigned',
+      Collation: null,
       Null: 'NO',
       Key: 'PRI',
       Default: null,
       Extra: 'auto_increment',
+      Privileges: 'select,insert,update,references',
+      Comment: '',
     },
   ],
   [],
@@ -52,7 +55,7 @@ describe('batch insert', () => {
       function (mock, oldImpl, args) {
         const sql = this.toString();
 
-        if (sql.startsWith('show columns')) {
+        if (sql.startsWith('show full columns')) {
           columnQueries.push(sql);
           return Promise.resolve(AUTO_INCREMENT_COLUMN).then(...args);
         }
