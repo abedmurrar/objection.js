@@ -17,6 +17,8 @@ type PlaceEdges = Map<GraphNode, PlaceEdge[]>;
 interface PlaceEdge {
   place: GraphNode;
   edge: GraphEdge;
+  // The indexes of the columns of the key that the node gets from `edge`.
+  indexes: number[];
 }
 
 class GraphInsert extends GraphOperation {
@@ -91,13 +93,12 @@ class GraphInsert extends GraphOperation {
         for (const node of this.graphData.keptPlacesOfRow(place)) {
           graphNodes ??= new Set(this.graph.nodes);
 
-          if (
-            node !== place &&
-            !node.isReference &&
-            graphNodes.has(node) &&
-            !this._fillsOwnKey(node, edge.relation.ownerProp.props)
-          ) {
-            this._addPlaceEdge(node, { place, edge }, placeEdges);
+          if (node !== place && !node.isReference && graphNodes.has(node)) {
+            const indexes = this._findMissingKeyIndexes(node, edge.relation.ownerProp.props);
+
+            if (indexes.length !== 0) {
+              this._addPlaceEdge(node, { place, edge, indexes }, placeEdges);
+            }
           }
         }
       }
@@ -106,20 +107,21 @@ class GraphInsert extends GraphOperation {
     return placeEdges;
   }
 
-  // Whether a relation of `node` itself fills one of `props`.
-  _fillsOwnKey(node: GraphNode, props: string[]): boolean {
+  // The indexes of the `props` of a key that no relation of `node` itself fills. Keys
+  // can share columns, like the `tenantId` of `['tenantId', 'studioId']` and
+  // `['tenantId', 'prequelId']`. The row of `node` exists, so it has its id.
+  _findMissingKeyIndexes(node: GraphNode, props: string[]): number[] {
+    const filledProps = node.modelClass.getIdPropertyArray().slice();
+
     for (const edge of this.dependencies.get(node) ?? []) {
-      if (
-        edge.type === ModelGraphEdge.Type.Relation &&
-        (edge.isOwnerNode(node) ? edge.relation.ownerProp : edge.relation.relatedProp).props.some(
-          (prop) => props.includes(prop),
-        )
-      ) {
-        return true;
+      if (edge.type === ModelGraphEdge.Type.Relation) {
+        filledProps.push(
+          ...(edge.isOwnerNode(node) ? edge.relation.ownerProp : edge.relation.relatedProp).props,
+        );
       }
     }
 
-    return false;
+    return props.flatMap((prop, i) => (filledProps.includes(prop) ? [] : [i]));
   }
 
   _addPlaceEdge(node: GraphNode, placeEdge: PlaceEdge, placeEdges: PlaceEdges): void {
@@ -271,7 +273,9 @@ class GraphInsert extends GraphOperation {
   // they're filled in: a `#ref{}` value (dito #356), or the key of a relation
   // that another relation of the model writes, like the `ownerId` of
   // `{ id: 10, owner: { id: 3 }, siblings: [{ id: 11 }] }`, which pet 11 reads
-  // for the siblings that it stays among, and person 3's insert gives.
+  // for the siblings that it stays among, and person 3's insert gives. The graph
+  // doesn't write the ids of existing models, also when a key of theirs shares a
+  // column with the id, like the `tenantId` of `['tenantId', 'id']`.
   _readsFilledProp(edge: GraphEdge, dependencyNode: GraphNode): boolean {
     let props: string[];
 
@@ -292,7 +296,8 @@ class GraphInsert extends GraphOperation {
     }
 
     const filledProps = this._getFilledProps(dependencyNode);
-    return props.some((prop) => filledProps.includes(prop));
+    const idProps = dependencyNode.modelClass.getIdPropertyArray();
+    return props.some((prop) => filledProps.includes(prop) && !idProps.includes(prop));
   }
 
   // The props of `node` that the graph fills in from other models: the
@@ -302,8 +307,8 @@ class GraphInsert extends GraphOperation {
     const props: string[] = [];
 
     if (this.placeEdges.size !== 0) {
-      for (const { edge } of this.placeEdges.get(node) ?? []) {
-        props.push(...edge.relation.ownerProp.props);
+      for (const { edge, indexes } of this.placeEdges.get(node) ?? []) {
+        props.push(...indexes.map((i) => edge.relation.ownerProp.props[i]));
       }
     }
 
