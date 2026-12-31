@@ -163,7 +163,9 @@ The optional schema against which the model is validated.
 
 Must follow [JSON Schema](https://json-schema.org) specification. If unset, no validation is done.
 
-A schema only checks the properties that it names, and the other keys go to the database as columns. For JSON from a request, set `additionalProperties: false`, which rejects them. A column can have more names than the one with the rule:
+A schema only checks the properties that it names, and the other keys go to the database as columns. For JSON from a request, set `additionalProperties: false`, which rejects them. `insertGraph()` and `upsertGraph()` validate a row with the foreign keys that they set and the `extra` columns of its join table, so list those too.
+
+A column can have more names than the one with the rule:
 
 - `ROLE` for `role`: MySQL, MariaDB and SQLite ignore the case of a column's name.
 - `user_role` for `userRole`, with [columnNameMappers](/api/model/static-properties.md#static-columnnamemappers) or [snake case mappers](/recipes/snake-case-to-camel-case-conversion.md).

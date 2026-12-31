@@ -85,7 +85,6 @@ type InternalModelStatics =
   | 'getModifiers'
   | 'getReadOnlyAttributes'
   | 'getRelationMappings'
-  | 'getRelationNames'
   | 'getRelationUnsafe'
   | 'getTableName'
   | 'getValidator'

@@ -125,3 +125,26 @@ await Movie.query()
 :::
 
 A graph with any other relation throws before anything is written.
+
+Think of the relations that lead back up too, not only of those that go down. The people in `actors` have relations of their own, and `actedIn` leads from an actor to all of their movies. Without `allowGraph()`, this graph for movie 1 also renames movie 3, which the actor plays in too. With it, it throws:
+
+<!-- doc-test: run
+{
+  const graph = { id: 1, actors: [{ id: 2, actedIn: [{ id: 1 }, { id: 3, title: 'Renamed' }] }] };
+  await Movie.query().upsertGraph(graph, { relate: true, unrelate: true });
+  const { title } = await Movie.query().findById(3);
+  if (title !== 'Renamed') throw new Error(`the graph should reach movie 3: ${title}`);
+}
+-->
+<!-- doc-test: throws: trying to upsert an unallowed relation -->
+
+```js
+await Movie.query()
+  .allowGraph('actors')
+  .upsertGraph(
+    { id: 1, actors: [{ id: 2, actedIn: [{ id: 1 }, { id: 3, title: 'Renamed' }] }] },
+    { relate: true, unrelate: true }
+  );
+```
+
+[insertGraph()](/api/query-builder/mutate-methods.html#insertgraph) inserts the rows that such a relation names, so limit it too.

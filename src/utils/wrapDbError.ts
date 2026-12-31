@@ -85,6 +85,17 @@ const MARIADB_CHECK_REGEX = /^CONSTRAINT `(.+)` failed for `.+`\.`(.+)`$/;
 const ANSI_FOREIGN_KEY_REGEX =
   /a foreign key constraint fails \(".+"\."(.+)", CONSTRAINT "(.+)" FOREIGN KEY \("/;
 
+// MySQL cuts the details of a foreign key error off after some length, so with
+// long names, the message can end before the columns, or in the name of the
+// constraint. A name without its closing quote is left out.
+const CUT_FOREIGN_KEY_REGEX =
+  /a foreign key constraint fails \((["`]).+?\1\.\1(.+?)\1(?:, CONSTRAINT \1(.+?)\1)?/;
+
+// ER_ROW_IS_REFERENCED_2 and ER_NO_REFERENCED_ROW_2.
+function isForeignKeyErrno(errno: number): boolean {
+  return errno === 1451 || errno === 1452;
+}
+
 // db-errors knows the codes of MySQL up to 5.6 only (errno 1727), and leaves
 // the errors of newer codes unwrapped, like a CHECK violation, invalid JSON
 // text or a query timeout. Those are wrapped here by the same rules, by their
@@ -150,6 +161,16 @@ function wrapMySqlError(err: MySqlError): unknown {
 
   // Typed as a DBError, but the error itself when db-errors doesn't know it.
   const wrapped: unknown = wrapError(err);
+
+  if (isForeignKeyErrno(err.errno) && !(wrapped instanceof ForeignKeyViolationError)) {
+    const match = CUT_FOREIGN_KEY_REGEX.exec(err.sqlMessage);
+
+    return new (ForeignKeyViolationError as unknown as DbErrorClass)({
+      ...args,
+      table: match?.[2] ?? null,
+      constraint: match?.[3] ?? null,
+    });
+  }
 
   if (wrapped !== err) {
     return wrapped;

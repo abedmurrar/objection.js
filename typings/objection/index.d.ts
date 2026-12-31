@@ -5096,6 +5096,7 @@ declare namespace Objection {
 
     getRelations(): Relations;
     getRelation(name: string): Relation;
+    getRelationNames(): readonly string[];
 
     traverse(models: Model | Model[], traverser: TraverserFunction): void;
     traverse<M extends Model>(
@@ -5364,6 +5365,7 @@ declare namespace Objection {
 
     static getRelations(): Relations;
     static getRelation(name: string): Relation;
+    static getRelationNames(): readonly string[];
 
     static traverse(models: Model | Model[], traverser: TraverserFunction): void;
     static traverse<M extends Model>(

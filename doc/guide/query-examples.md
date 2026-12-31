@@ -1241,7 +1241,7 @@ const people = await Person.query()
 
 Arbitrary relation graphs can be inserted using the [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) method. This is best explained using examples, so check them out.
 
-See the [allowGraph](/api/query-builder/eager-methods.html#allowgraph) method if you need to limit which relations can be inserted using [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) method to avoid security issues.
+See the [allowGraph](/api/query-builder/eager-methods.html#allowgraph) method if you need to limit which relations can be inserted using [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) method to avoid security issues. The rows below can name relations that lead back up, and reach other rows through them, see [graphs from user input](/recipes/syncing-a-relation.html#graphs-from-user-input).
 
 On postgres and MySQL, the new rows of a table are inserted together, up to 100 in one query. On SQLite the rows are inserted one at a time. Without a transaction, up to 4 queries run at the same time, see [concurrency](/api/model/static-properties.html#static-concurrency).
 
@@ -1443,7 +1443,7 @@ With `relate: true`, a related model that has relations of its own is upserted w
 
 [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) operation is **not** atomic by default! You need to start a transaction and pass it to the query using any of the supported ways. See the section about [transactions](/guide/transactions.html) for more information.
 
-See the [allowGraph](/api/query-builder/eager-methods.html#allowgraph) method if you need to limit which relations can be modified using [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) method to avoid security issues.
+See the [allowGraph](/api/query-builder/eager-methods.html#allowgraph) method if you need to limit which relations can be modified using [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) method to avoid security issues. The rows below can name relations that lead back up, and reach other rows through them, see [graphs from user input](/recipes/syncing-a-relation.html#graphs-from-user-input).
 
 ::: warning
 WARNING!

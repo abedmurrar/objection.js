@@ -1179,6 +1179,20 @@ This method is mainly useful for plugin developers and for other generic usages.
 | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | Object&lt;string,&nbsp;[Relation](/api/types/#class-relation)&gt; | Object whose keys are relation names and values are [Relation](/api/types/#class-relation) instances. |
 
+## `static` getRelationNames()
+
+```js
+const relationNames = Person.getRelationNames();
+```
+
+Returns the names of the relations defined in [relationMappings](/api/model/static-properties.html#static-relationmappings). The array is the same one for each call, so copy it before you change it.
+
+##### Return value
+
+| Type     | Description                 |
+| -------- | --------------------------- |
+| string[] | The names of the relations. |
+
 ## `static` getRelation()
 
 ```js

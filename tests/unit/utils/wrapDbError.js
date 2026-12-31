@@ -276,6 +276,45 @@ describe('wrapDbError', () => {
     });
   });
 
+  describe('foreign key errors of MySQL with a message that is cut off', () => {
+    const start = 'Cannot add or update a child row: a foreign key constraint fails (';
+
+    function wrap(details, errno = 1452) {
+      const code = errno === 1452 ? 'ER_NO_REFERENCED_ROW_2' : 'ER_ROW_IS_REFERENCED_2';
+
+      return [mysql2Error, mariadbError].map((make) =>
+        wrapDbError(make('insert into pets (id) values (1)', code, errno, start + details)),
+      );
+    }
+
+    it('should be a ForeignKeyViolationError with the names that are whole', () => {
+      const constraint = 'pets_owner_id_foreign';
+
+      for (const [details, expected] of [
+        ['`db`.`pets`, CONSTRAINT `pets_owner_id_foreign` FOREIGN KEY (`own)', constraint],
+        ['`db`.`pets`, CONSTRAINT `pets_owner_id_foreign`)', constraint],
+        ['"db"."pets", CONSTRAINT "pets_owner_id_foreign" FOR)', constraint],
+        ['`db`.`pets`, CONSTRAINT `pets_owner_id)', null],
+        ['`db`.`pets`, CONS)', null],
+      ]) {
+        for (const err of [...wrap(details), ...wrap(details, 1451)]) {
+          expect(err.constructor.name).to.equal('ForeignKeyViolationError');
+          expect(err.client).to.equal('mysql');
+          expect(err.table).to.equal('pets');
+          expect(err.constraint).to.equal(expected);
+        }
+      }
+    });
+
+    it('should be one without names when the message has none', () => {
+      for (const err of wrap('`db`.`pe')) {
+        expect(err.constructor.name).to.equal('ForeignKeyViolationError');
+        expect(err.table).to.equal(null);
+        expect(err.constraint).to.equal(null);
+      }
+    });
+  });
+
   it('should leave errors that are not from a database as they are', () => {
     const err = new TypeError('x is not a function');
     expect(wrapDbError(err)).to.equal(err);

@@ -24,6 +24,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - **`upsertGraph()` keeps a row that one place of the graph relates and another one leaves out, also when they write its id in different ways**, like a UUID in upper case. It was deleted when the place that leaves it out was below a related row. With the id written as it's stored, it was kept already
 - Types: the callback of [Model.traverse(Review, movies, callback)](/api/model/static-methods.md#static-traverse) gets a `Review`, and so do those of `traverseAsync()`, `$traverse()` and `$traverseAsync()`. It was a `Model`, without the properties of the class
 - [patchMany()](/api/query-builder/mutate-methods.md#patchmany) and `updateMany()` throw for a UUID that is in the list with and without its dashes, in a `uuid` column on PostgreSQL and MariaDB, as for one in upper case. The values of the second one were left out without an error
+- A foreign key error of MySQL is a [ForeignKeyViolationError](/recipes/error-handling.md) when its message is cut off, as MySQL does for long names of tables and constraints. It was a `ConstraintViolationError`, so [constraintFields](/api/model/static-properties.md#static-constraintfields) missed it too. `constraint` is null if the message ends before the end of its name
+- Types: [getRelationNames()](/api/model/static-methods.md#static-getrelationnames), the names of a model's relations
 
 ### Performance
 
