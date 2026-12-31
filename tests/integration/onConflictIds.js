@@ -202,6 +202,9 @@ module.exports = (session) => {
           expect(otherQueries.filter((sql) => /^insert/i.test(sql))).to.have.length(3);
         });
 
+        // MariaDB with knex's mariadb client returns the ids that aren't AUTO_INCREMENT.
+        const returnsIds = knex.client.driverName === 'mariadb';
+
         it('should not add LAST_INSERT_ID() for an id that is not AUTO_INCREMENT', async () => {
           await knex('upsert_uuid_items').insert({ key: 'a', name: 'apple' });
           const before = await knex('upsert_uuid_items').where('key', 'a').first();
@@ -212,7 +215,7 @@ module.exports = (session) => {
               .onConflict('key')
               .merge();
 
-            expect(item.id).to.equal(undefined);
+            expect(item.id).to.equal(returnsIds ? before.id : undefined);
           }
 
           const after = await knex('upsert_uuid_items').where('key', 'a').first();
@@ -304,7 +307,7 @@ module.exports = (session) => {
             // LAST_INSERT_ID() would have made the uuid a number.
             expect(after.id).to.equal(before.id);
             expect(after.name).to.equal('apricot');
-            expect(item.id).to.equal(undefined);
+            expect(item.id).to.equal(returnsIds ? before.id : undefined);
           });
 
           it('should give the id for a table only the schema has', async () => {

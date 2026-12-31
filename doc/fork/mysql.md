@@ -380,7 +380,7 @@ MySQL's insert id is 0 for a row whose id comes from a default, like `(uuid())`.
 - **When the id isn't known**, the model has no id after an `insert()`. `insertGraph()`, `upsertGraph()`, and `insert()` through a belongs-to-one or many-to-many relation throw `can't relate the new row: the database didn't return its Movie.id` before they write a row that needs it. The new row itself is inserted by then, so use a [transaction](/guide/transactions.md), or give the id in [$beforeInsert()](/recipes/custom-id-column.md#uuids-as-ids).
 - **MariaDB's `returning` needs the `SELECT` right on the id column.** For a database user without it, like one that may only add rows to an audit log, objection does what it does on MySQL.
 - **A `select uuid()` is one query more for each insert**, or for each batch of up to 1000 rows. An id from `$beforeInsert()` needs none.
-- **With `onConflict()`, the UUID isn't read**, as `merge()` would give it to the row that is there already.
+- **With `onConflict()`, no UUID is read before the insert**, as `merge()` would give it to the row that is there already. MariaDB with the `mariadb` client returns the id of the row that was inserted or merged, since 5.24.0 also for an insert of one row. On MySQL, the model has no id: read the row by its unique column.
 - objection reads the id column of a table once per knex config, with `show full columns`, before the first insert without an id. An `AUTO_INCREMENT` id needs no other query, also in an insert through a view of the table.
 
 ### The batch size of graph inserts
