@@ -26,6 +26,8 @@ With `--format=esm`, a bundle of objection and knex also needs `require()`, whic
 
 Tell Next.js to load both packages from `node_modules`:
 
+<!-- doc-test: skip: a Next.js config -->
+
 ```js
 // next.config.mjs
 export default {

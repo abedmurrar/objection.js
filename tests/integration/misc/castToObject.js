@@ -2,6 +2,9 @@ const vm = require('node:vm');
 const expect = require('expect.js');
 const { Model } = require('../../../');
 
+const mapKeys = (obj, map) =>
+  Object.fromEntries(Object.entries(obj).map(([key, value]) => [map(key), value]));
+
 // `castTo(Object)` returns the rows of a query as they are, without making models.
 module.exports = (session) => {
   const { knex } = session;
@@ -32,6 +35,18 @@ module.exports = (session) => {
           to: 'castPeople.id',
         },
       },
+    };
+  }
+
+  // Its properties have other names than its columns.
+  class MappedMovie extends Movie {
+    static columnNameMappers = {
+      parse: (row) => mapKeys(row, (key) => `${key}Mapped`),
+      format: (json) => mapKeys(json, (key) => key.replace(/Mapped$/, '')),
+    };
+    static relationMappings = {
+      ...Movie.relationMappings,
+      sequels: { ...Movie.relationMappings.sequels, modelClass: MappedMovie },
     };
   }
 
@@ -125,6 +140,84 @@ module.exports = (session) => {
         expect(names(rows)).to.eql(expected);
       });
     }
+
+    it('should omit the join columns that only the graph needs', async () => {
+      const movie = await Movie.query(knex)
+        .findById(1)
+        .withGraphFetched('[director(onlyName), sequels(onlyName), actors(onlyName)]')
+        .modifiers({ onlyName: (query) => query.select('name').orderBy('name').castTo(Object) });
+
+      expect({ ...movie.director }).to.eql({ name: 'Ann' });
+      expect(movie.sequels.map((row) => ({ ...row }))).to.eql([{ name: 'Three' }, { name: 'Two' }]);
+      expect(movie.actors.map((row) => ({ ...row }))).to.eql([{ name: 'Ann' }, { name: 'Bo' }]);
+    });
+
+    it('should load relations for rows', async () => {
+      const rows = await Movie.query(knex)
+        .select('name')
+        .orderBy('castMovies.id')
+        .withGraphFetched('[director, sequels(asRows).director, actors]')
+        .modifiers({ asRows: (query) => query.orderBy('id').castTo(Object) })
+        .castTo(Object);
+      const [one, two] = rows;
+
+      expect(rows.every(isRow)).to.equal(true);
+      expect(Object.keys(one).sort()).to.eql(['actors', 'director', 'name', 'sequels']);
+      expect(one.director.name).to.equal('Ann');
+      expect(names(one.actors).sort()).to.eql(['Ann', 'Bo']);
+      expect(names(one.sequels)).to.eql(['Two', 'Three']);
+      expect(one.sequels.every(isRow)).to.equal(true);
+      expect(one.sequels.map((row) => row.director.name)).to.eql(['Ann', 'Bo']);
+      expect(two.director.name).to.equal('Ann');
+      expect(two.sequels).to.eql([]);
+      expect(two.actors).to.eql([]);
+    });
+
+    it('should return pages of rows', async () => {
+      for (const modelClass of [Movie, MappedMovie]) {
+        const query = () =>
+          modelClass.query(knex).orderBy('directorId', 'desc').castTo(Object).select('*');
+        const first = await query().cursorPage(2);
+        const second = await query().cursorPage(2, first.next);
+
+        expect(names(first.results)).to.eql(['Three', 'One']);
+        expect(names(second.results)).to.eql(['Two']);
+        expect(second.next).to.equal(null);
+        expect([...first.results, ...second.results].every(isRow)).to.equal(true);
+        expect(Object.keys(second.results[0]).sort()).to.eql([
+          'directorId',
+          'id',
+          'name',
+          'sequelOf',
+        ]);
+      }
+    });
+
+    it('should reject relations by a property that the rows have by another name', async () => {
+      const asRows = (query) => query.castTo(Object);
+      const errorOf = (query) =>
+        query.then(
+          () => null,
+          (error) => error,
+        );
+
+      const owners = await errorOf(
+        MappedMovie.query(knex).withGraphFetched('director').castTo(Object),
+      );
+      const related = await errorOf(
+        MappedMovie.query(knex)
+          .findById(1)
+          .withGraphFetched('sequels(asRows)')
+          .modifiers({ asRows }),
+      );
+
+      expect(owners.message).to.contain('missing the join property "castMovies.directorId"');
+      expect(related.message).to.contain('the related rows have no "castMovies.sequelOf"');
+
+      for (const error of [owners, related]) {
+        expect(error.message).to.contain('The rows of castTo(Object) have the columns');
+      }
+    });
 
     it('should keep rows that have an Object of another context, as in Jest', async () => {
       const toForeign = vm.runInNewContext('(json) => JSON.parse(json)');

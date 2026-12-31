@@ -9,6 +9,7 @@ import { RelationDoesNotExistError } from '../../../model/RelationDoesNotExistEr
 import { RelationOwner } from '../../../relations/RelationOwner';
 import { hasStaticHook } from '../../StaticHookArguments';
 import { RunAfterOperation } from '../RunAfterOperation';
+import { modelClassOfRows } from '../modelClassOfRows';
 import { RelationFindOperation } from '../../../relations/RelationFindOperation';
 import { cachedDatabaseRowWriter } from '../../../model/modelDatabaseRows';
 import { defineNonEnumerableProperty } from '../../../model/modelUtils';
@@ -90,7 +91,7 @@ class WhereInEagerOperation extends EagerOperation {
   // `result` is whatever the query returned: models, a model, or something else
   // like a `count` result.
   async onAfter2(builder: QueryBuilder, result: any): Promise<unknown> {
-    const modelClass = builder.resultModelClass();
+    const modelClass = modelClassOfRows(builder);
 
     if (!result) {
       return result;
@@ -146,7 +147,7 @@ class WhereInEagerOperation extends EagerOperation {
     relation: Relation,
     expr: RelationExpression,
   ): Promise<void> {
-    const modelClass = builder.resultModelClass();
+    const modelClass = modelClassOfRows(builder);
     const batchSize = this.batchSize(builder.knex(), relation.ownerProp.size);
     const modelBatches = chunk(models, batchSize);
 
@@ -173,7 +174,7 @@ class WhereInEagerOperation extends EagerOperation {
     // `Relation` types the operations it creates as `RelationOperation`.
     const findOperation = relation.find(
       queryBuilder,
-      RelationOwner.create(models),
+      RelationOwner.ofModels(models),
     ) as RelationFindOperation;
 
     findOperation.alwaysReturnArray = true;

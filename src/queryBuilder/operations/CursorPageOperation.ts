@@ -6,6 +6,7 @@ import { isObject } from '../../utils/objectUtils';
 import { isPromise } from '../../utils/promiseUtils';
 import { ValidationErrorType } from '../../model/ValidationError';
 import { isMySql, isMsSql, sortsNullsLast } from '../../utils/knexUtils';
+import { modelClassOfRows } from './modelClassOfRows';
 import { NoNumberColumns, PositionSql, readNumberColumns } from './numberColumns';
 import type { NumberColumns } from './numberColumns';
 import type { Model, OperationOptions, QueryBuilder } from './types';
@@ -296,7 +297,7 @@ function assertCursorPageable(builder: QueryBuilder): void {
 
 // The columns of the query's `orderBy()` calls.
 function sortKeys(builder: QueryBuilder): CursorKey[] {
-  const modelClass = builder.resultModelClass();
+  const modelClass = modelClassOfRows(builder);
   const keys: CursorKey[] = [];
 
   builder.forEachOperation(/^orderBy/, (op) => {
@@ -336,7 +337,7 @@ function sortKeys(builder: QueryBuilder): CursorKey[] {
 // The sort columns of the query, then the id columns that aren't among them,
 // so that every row has its own place in the order.
 function cursorKeys(builder: QueryBuilder): CursorKey[] {
-  const modelClass = builder.resultModelClass();
+  const modelClass = modelClassOfRows(builder);
   const tableRef = builder.tableRef();
   const keys = sortKeys(builder);
 
@@ -387,7 +388,10 @@ function createKey(
   return {
     column,
     name: columnName,
-    property: modelClass.columnNameToPropertyName(columnName),
+    // The rows of `castTo(Object)` have the columns.
+    property: builder.resultModelClass().isObjectionModelClass
+      ? modelClass.columnNameToPropertyName(columnName)
+      : columnName,
     desc,
     // `orderBy()` has checked `nulls`: 'first', 'last' or nothing.
     nullsFirst: nulls ? nulls === 'first' : sortsNullsLast(builder.knex()) === desc,
