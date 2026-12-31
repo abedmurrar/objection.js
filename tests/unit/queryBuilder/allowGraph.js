@@ -46,6 +46,8 @@ describe('allowGraph() with expressions that have no children', () => {
   });
 
   const RENAMED = { sequel: { $relation: 'secret' } };
+  // Its models would be in `secret`.
+  const NAMED = { sequel: { $name: 'secret' } };
 
   const NOT_ALLOWED = [
     '*',
@@ -61,6 +63,7 @@ describe('allowGraph() with expressions that have no children', () => {
     'sequel.secret',
     { sequel: { $allRecursive: true } },
     RENAMED,
+    NAMED,
     { sequel: { $recursive: 2 } },
   ];
 
@@ -111,7 +114,7 @@ describe('allowGraph() with expressions that have no children', () => {
         });
       }
 
-      for (const expr of NOT_ALLOWED.filter((it) => it !== RENAMED)) {
+      for (const expr of NOT_ALLOWED.filter((it) => it !== RENAMED && it !== NAMED)) {
         it(`should reject ${JSON.stringify(expr)} merged with an allowed one`, async () => {
           const query = () => Movie.query().allowGraph('sequel')[method]('sequel')[method](expr);
           expect((await expectRejected(query)).type).to.equal('UnallowedRelation');
@@ -122,6 +125,33 @@ describe('allowGraph() with expressions that have no children', () => {
         const query = Movie.query().allowGraph('sequel')[method]('sequel')[method](RENAMED);
         expect(query.graphExpressionObject().sequel.$relation).to.equal('sequel');
       });
+
+      it('should keep the name of a relation when it merges it with another name', () => {
+        const query = Movie.query().allowGraph('sequel')[method]('sequel')[method](NAMED);
+        expect(query.graphExpressionObject().sequel.$name).to.equal('sequel');
+      });
+
+      // `JSON.stringify()` calls `toJSON()`, and `$formatJson()` can hide columns.
+      for (const name of ['toJSON', '$formatJson', '$$omitFromJson', 'constructor', '__proto__']) {
+        it(`should reject a relation in the place of ${name}`, async () => {
+          const alias = { $relation: 'sequel' };
+
+          for (const expr of [
+            { sequel: { $name: name } },
+            ...(name[0] === '$' ? [] : [JSON.parse(`{ "${name}": ${JSON.stringify(alias)} }`)]),
+            `sequel as ${name}`,
+            `sequel.sequel as ${name}`,
+          ]) {
+            for (const query of [
+              () => Movie.query()[method](expr),
+              () => Movie.query().allowGraph('*')[method](expr),
+              () => Movie.query().allowGraph('sequel.*')[method](expr),
+            ]) {
+              expect((await expectRejected(query)).type).to.equal('RelationExpression');
+            }
+          }
+        });
+      }
 
       for (const expr of MARKED) {
         it(`should reject ${JSON.stringify(expr)}`, async () => {

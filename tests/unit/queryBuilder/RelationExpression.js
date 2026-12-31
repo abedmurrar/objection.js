@@ -1419,7 +1419,10 @@ describe('RelationExpression', () => {
     testNotSubExpression('a.^3.b', 'a.^2.[b, a as x]');
     // Would load four levels, the last one through the relation inside.
     testNotSubExpression('a.^3', { a: { $name: 'x', $recursive: 3, a: true } });
-    testSubExpression('a.^3', { a: { $name: 'x', $recursive: 2, a: true } });
+    // `x` is where the related models are put, which must be allowed too.
+    testNotSubExpression('a.^3', { a: { $name: 'x', $recursive: 2 } });
+    testNotSubExpression('a', { a: { $name: 'x' } });
+    testSubExpression('a as x', { x: { $name: 'x', $relation: 'a' } });
   });
 
   describe('#toString', () => {

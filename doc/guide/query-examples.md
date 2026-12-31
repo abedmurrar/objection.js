@@ -737,7 +737,7 @@ You can fetch an arbitrary graph of relations for the results of any query by ch
 
 A relation expression is a string like `'[directedMovies, mentees.directedMovies]'`, or the same relations as an object, like `{ directedMovies: true, mentees: { directedMovies: true } }`. Both are supported everywhere a relation expression is taken, and load the same relations; the examples below show both. The [object notation](/api/types/#relationexpression-object-notation) has `$relation` for aliases, `$modify` for modifiers (names, functions, or an array of both), `$recursive` (`true` or a depth) and `$allRecursive`, and a relation's value is `true` to load it or `false` to skip it. Only the object notation takes modifier functions, so it's handy when a modifier is used once; a string is handy when the expression comes from outside the code. `*` and `$allRecursive` load every relation recursively, which never ends on relations that lead back to themselves, like people and their movies' people: use them only on relations that form a tree.
 
-Because the relation expressions can be strings, they can be easily passed, for example, as a query parameter of an HTTP request. However, allowing the client to execute expressions like this without any limitations is not very secure. Therefore the [QueryBuilder](/api/query-builder/) has the [allowGraph](/api/query-builder/eager-methods.html#allowgraph) method. [allowGraph](/api/query-builder/eager-methods.html#allowgraph) can be used to limit the allowed relation expression to a certain subset.
+Because the relation expressions can be strings, they can be easily passed, for example, as a query parameter of an HTTP request. However, allowing the client to execute expressions like this without any limitations is not very secure. Therefore the [QueryBuilder](/api/query-builder/) has the [allowGraph](/api/query-builder/eager-methods.html#allowgraph) method. [allowGraph](/api/query-builder/eager-methods.html#allowgraph) can be used to limit the allowed relation expression to a certain subset. Pass what comes from a request as a text, like `String(req.query.eager)`: [the object notation can also filter the related rows](/api/query-builder/eager-methods.md#allowgraph).
 
 In TypeScript, the result types only contain the relations the query loaded, and relation expressions are checked at compile time. See [Loaded relations](/guide/relations.html#loaded-relations).
 
@@ -1199,7 +1199,7 @@ Example usage for [allowGraph](/api/query-builder/eager-methods.html#allowgraph)
 expressApp.get('/people', async (req, res) => {
   const people = await Person.query()
     .allowGraph('[directedMovies, mentees.directedMovies]')
-    .withGraphFetched(req.query.eager);
+    .withGraphFetched(String(req.query.eager));
 
   res.send(people);
 });
@@ -1209,7 +1209,7 @@ expressApp.get('/people', async (req, res) => {
 expressApp.get('/people', async (req, res) => {
   const people = await Person.query()
     .allowGraph({ directedMovies: true, mentees: { directedMovies: true } })
-    .withGraphFetched(req.query.eager);
+    .withGraphFetched(String(req.query.eager));
 
   res.send(people);
 });

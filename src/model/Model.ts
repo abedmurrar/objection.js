@@ -1197,8 +1197,13 @@ function getReadOnlyAttributes(modelClass: ModelClass): string[] {
 }
 
 function getReadOnlyAttributesRecursively(modelClass: ModelClass): string[] {
-  if (modelClass === Model || modelClass.prototype == undefined) {
-    // Stop recursion to the model class or its prototype is null or undefined.
+  if (modelClass === Model) {
+    // The JSON of a request can have a `toJSON` of its own. `JSON.stringify()` would call
+    // neither the model's nor `$formatJson()` then, which can hide columns.
+    return ['toJSON'];
+  }
+
+  if (modelClass.prototype == undefined) {
     return [];
   }
 
