@@ -213,6 +213,8 @@ A stream saves memory, not time: see [Streaming](../recipes/streaming.md).
 
 ## The TypeScript build
 
+This is about objection's own code. For the time that `tsc` needs to check an app that uses it, see [How long the type check takes](./typescript.md#how-long-the-type-check-takes).
+
 The source is TypeScript, compiled to CommonJS by `tsc`. The compiled code does the same work as the JavaScript it replaced, and it's as fast. Against the last JavaScript build, 7 rounds of every benchmark scenario, the largest differences were within noise:
 
 | Operation                                   | JavaScript | TypeScript |  Change |

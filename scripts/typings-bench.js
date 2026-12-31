@@ -6,8 +6,10 @@
 //   node scripts/typings-bench.js --check   fail if they grew too much
 //   node scripts/typings-bench.js --update  store the numbers as the new baseline
 //
-// Instantiation and type counts are deterministic for a given TypeScript
-// version, so they are compared instead of the (noisy) check time.
+// The counts are deterministic for a given TypeScript version, so they are
+// compared instead of the (noisy) check time. `Symbols` is the one that shows
+// the memory: TypeScript copies all members of a query builder for each type of
+// one that it reads a member of.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -17,7 +19,7 @@ const rootDir = path.join(__dirname, '..');
 const baselinePath = path.join(rootDir, 'tests', 'ts-bench-baseline.json');
 // Allowed growth compared to the baseline before `--check` fails.
 const TOLERANCE = 1.1;
-const METRICS = ['Types', 'Instantiations'];
+const METRICS = ['Symbols', 'Types', 'Instantiations'];
 
 function measure() {
   const tsc = path.join(rootDir, 'node_modules', '.bin', 'tsc');

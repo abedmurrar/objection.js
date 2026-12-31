@@ -903,3 +903,30 @@ row?.createdAt; // Date | undefined (the column added by the mixin)
 ```
 
 Set custom query builders in a shared base class rather than in a mixin. TypeScript intersects a mixin's query builder with the base class's query builder, and it can't type-check that intersection efficiently. See the [plugins recipe](../recipes/plugins.md).
+
+## How long the type check takes
+
+The types do more than those of objection.js 3.1.5, and before 5.24.0 `tsc` needed much more time and memory for them. The check of a generated app with 200 models and 400 services, which use 20 kinds of queries, with TypeScript 7.0.2 on a GitHub runner:
+
+| Query builder of the models        | 5.23.0          | 5.24.0          | objection.js 3.1.5 |
+| ---------------------------------- | --------------: | --------------: | -----------------: |
+| `QueryBuilder`                     | 8.3 s, 3.5 GB   | 2.1 s, 1.0 GB   |      1.6 s, 0.8 GB |
+| A [custom class](#custom-query-builders-need-one-declaration) of a base model | 11.6 s, 4.3 GB  | 5.2 s, 2.1 GB   |      4.5 s, 1.4 GB |
+
+TypeScript also accepts a query of a model as a query of its base class since then, like it accepts a `Dog[]` as an `Animal[]`:
+
+```ts
+class Animal extends Model {
+  name!: string;
+}
+
+class Dog extends Animal {
+  breed!: string;
+}
+
+function animalsByName(query: QueryBuilder<Animal>, name: string) {
+  return query.where('name', name);
+}
+
+const dogs = await animalsByName(Dog.query(), 'Rex'); // Animal[]
+```

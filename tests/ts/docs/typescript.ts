@@ -302,3 +302,21 @@ export async function anyQueryBuilder() {
   const third = await paginate(Person.query().orderBy('id'), 2);
   expectType<PersonRow[]>()(third);
 }
+
+// "How long the type check takes": a query of a model is one of its base class.
+class Animal extends Model {
+  name!: string;
+}
+
+class Dog extends Animal {
+  breed!: string;
+}
+
+function animalsByName(query: QueryBuilder<Animal>, name: string) {
+  return query.where('name', name);
+}
+
+export async function queriesOfABaseClass() {
+  const dogs = await animalsByName(Dog.query(), 'Rex');
+  expectType<Animal[]>()(dogs);
+}
