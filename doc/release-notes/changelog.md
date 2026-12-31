@@ -20,6 +20,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - [patchMany()](/api/query-builder/mutate-methods.md#patchmany), `updateMany()` and `upsertGraph()` update rows of a model whose `jsonSchema` has `additionalProperties: false` and doesn't list the id. They rejected with `id: must NOT have additional properties`, although the id only finds the row
 - [page()](/api/query-builder/other-methods.md#page), `range()` and `resultSize()` count a query on MySQL and MariaDB that selects columns with the same name from joined tables, like `select('movies.id', 'director.id')`. The count rejected with `Duplicate column name 'id'`
 - **`onConflict('email').merge()` leaves an existing row its id** when the row of the insert has `id: null`, or `id: 0` on MySQL and MariaDB, or no id next to rows that have one. The existing row got a new id, and the rows that relate to it lost it. An id that the app gives is still written. See [merge()](/api/query-builder/mutate-methods.md#merge)
+- **`upsertGraph()` finds the row of a UUID that is written without dashes**, in a `uuid` column on PostgreSQL and MariaDB. The database takes both forms, but the row counted as one that the graph leaves out. See [upsertGraph()](/guide/query-examples.md#graph-upserts)
 
 ### Performance
 

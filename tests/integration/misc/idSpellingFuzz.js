@@ -15,11 +15,17 @@ const SEED = Number(process.env.ID_SPELLING_FUZZ_SEED || 7373);
 
 const uuid = (n) => `0000000${n}-abcd-4abc-8abc-abcdefabcdef`;
 const UUID = /^0000000\d-/;
-// Everything in lower case, and the numbers as strings, `01` as `1`.
+const plain = (id) => id.replaceAll('-', '');
+// Everything in lower case, the numbers as strings, `01` as `1`, and the UUIDs without
+// dashes.
 const normalized = (value) =>
-  JSON.parse(JSON.stringify(value).toLowerCase(), (_, item) =>
-    typeof item === 'number' || /^\d+$/.test(item) ? String(Number(item)) : item,
-  );
+  JSON.parse(JSON.stringify(value).toLowerCase(), (_, item) => {
+    if (typeof item === 'number' || /^\d+$/.test(item)) {
+      return String(Number(item));
+    }
+
+    return UUID.test(item) ? plain(item) : item;
+  });
 
 const idArb = fc.integer({ min: 1, max: 3 }).map(uuid);
 // The row 4 doesn't exist.
@@ -80,7 +86,7 @@ const optionsArb = fc.record(
 );
 
 // The spellings that the ids of a graph get, one after another.
-const spellingsArb = fc.array(fc.constantFrom('lower', 'upper', 'mixed'), {
+const spellingsArb = fc.array(fc.constantFrom('lower', 'upper', 'mixed', 'plain'), {
   minLength: 1,
   maxLength: 12,
 });
@@ -115,6 +121,10 @@ function spell(id, spelling) {
     return id.toUpperCase();
   }
 
+  if (spelling === 'plain') {
+    return plain(id);
+  }
+
   return spelling === 'mixed' ? id.replace('abcd', 'aBCd') : id;
 }
 
@@ -127,6 +137,8 @@ function withNumberIds(value) {
 
 module.exports = (session) => {
   const { knex } = session;
+  // Whether the id columns have the type `uuid`, which takes a UUID without its dashes.
+  let hasUuidType = false;
 
   class Toy extends Model {
     static tableName = 'idSpellingToys';
@@ -191,13 +203,22 @@ module.exports = (session) => {
   async function createTables({ numberIds = false } = {}) {
     await dropTables();
 
+    if (session.isMySql()) {
+      const { version } = await knex.first(knex.raw('version() as version'));
+      const [major, minor] = version.split('.').map(Number);
+      // MariaDB has it since 10.7.
+      hasUuidType = /mariadb/i.test(version) && (major > 10 || (major === 10 && minor >= 7));
+    } else {
+      hasUuidType = session.isPostgres();
+    }
+
     const idColumn = (table, name) => {
       if (numberIds) {
         return table.integer(name);
       }
 
-      if (session.isPostgres()) {
-        return table.uuid(name);
+      if (hasUuidType) {
+        return table.specificType(name, 'uuid');
       }
 
       // SQLite compares text as it is unless it is told not to.
@@ -274,23 +295,33 @@ module.exports = (session) => {
       joins: [{ ownerId: uuid(1), tagId: uuid(1) }],
     };
     const upper = (n) => uuid(n).toUpperCase();
+    const withoutDashes = (n) => plain(uuid(n));
 
     beforeEach(() => writeState(state));
 
-    for (const options of [
+    const cases = [
       {},
       { relate: true },
       { insertMissing: true },
       { relate: true, unrelate: true, insertMissing: true },
-    ]) {
-      it(`upsertGraph() should update the rows with ${JSON.stringify(options)}`, async () => {
+    ].flatMap((options) => [
+      [options, 'in upper case', upper],
+      [options, 'without dashes', withoutDashes],
+    ]);
+
+    for (const [options, name, spelled] of cases) {
+      it(`upsertGraph() should update the rows with ids ${name} and ${JSON.stringify(options)}`, async function () {
+        if (spelled === withoutDashes && !hasUuidType) {
+          this.skip();
+        }
+
         const owner = await Owner.query(knex).upsertGraph(
           {
-            id: upper(1),
+            id: spelled(1),
             name: 'new',
-            pets: [{ id: upper(1), name: 'new' }],
-            mentor: { id: upper(2), name: 'new' },
-            tags: [{ id: upper(1), name: 'new' }],
+            pets: [{ id: spelled(1), name: 'new' }],
+            mentor: { id: spelled(2), name: 'new' },
+            tags: [{ id: spelled(1), name: 'new' }],
           },
           options,
         );
@@ -362,7 +393,8 @@ module.exports = (session) => {
               let place = 0;
               const respelled = respell(graph, (id) => {
                 const index = perPlace && id !== NEW_ID ? place++ : Number(id[7]);
-                return spellings[index % spellings.length];
+                const spelling = spellings[index % spellings.length];
+                return spelling === 'plain' && !hasUuidType ? 'upper' : spelling;
               });
 
               expect(await upsert(state, respelled, options)).to.eql(
