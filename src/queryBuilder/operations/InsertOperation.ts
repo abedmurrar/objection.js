@@ -49,9 +49,15 @@ interface MySqlColumn {
   isAutoIncrement: boolean | null;
   // The SQL of the default, when that's a new UUID.
   uuidDefault: string | null;
+  // Whether the database user may read the column, which `returning` needs.
+  isReadable: boolean;
 }
 
-const UNKNOWN_COLUMN: MySqlColumn = { isAutoIncrement: null, uuidDefault: null };
+const UNKNOWN_COLUMN: MySqlColumn = {
+  isAutoIncrement: null,
+  uuidDefault: null,
+  isReadable: false,
+};
 
 // `uuid()`, MariaDB's `uuid_v4()` and `uuid_v7()`, and `uuid_to_bin(uuid(), 1)` for a
 // `BINARY(16)`. Other defaults aren't run, as they can depend on the row.
@@ -274,8 +280,9 @@ class InsertOperation extends QueryBuilderOperation {
   // An id that isn't `AUTO_INCREMENT` can have a default, like `(uuid())`. MySQL doesn't
   // tell which one a row got: its insert id is 0. As the id, that would relate the
   // rows of a graph to no row, and MySQL finds any text that starts with a letter
-  // with `id = 0`. MariaDB can return the id, and otherwise the row gets its UUID before
-  // the insert, see `setDefaultUuids()`. Another id isn't known after the insert.
+  // with `id = 0`. MariaDB can return the id to a user who may read it, and otherwise the
+  // row gets its UUID before the insert, see `setDefaultUuids()`. Another id isn't known
+  // after the insert.
   // Not with `onConflict()`: `merge()` would give the existing row the new id.
   // Reads the column of each table once per knex instance, and returns synchronously
   // after that for an `AUTO_INCREMENT` id.
@@ -290,14 +297,14 @@ class InsertOperation extends QueryBuilderOperation {
       return;
     }
 
-    return after(readMySqlColumn(builder, idColumn), ({ isAutoIncrement }) => {
+    return after(readMySqlColumn(builder, idColumn), ({ isAutoIncrement, isReadable }) => {
       if (isAutoIncrement !== false) {
         return;
       }
 
       this.takesInsertId = false;
 
-      if (mariaDbReturnsInsertedRows(builder.knex())) {
+      if (isReadable && mariaDbReturnsInsertedRows(builder.knex())) {
         this.returnsRows = true;
         return;
       }
@@ -855,7 +862,7 @@ function readMySqlColumn(builder: QueryBuilder, name: string): MySqlColumn | Pro
   }
 
   return knex
-    .raw('show columns from ?? where `Field` = ?', [table, nameInDatabase(builder, name)])
+    .raw('show full columns from ?? where `Field` = ?', [table, nameInDatabase(builder, name)])
     .then(([rows]: any) => {
       const column = rows.length === 1 ? toMySqlColumn(rows[0]) : UNKNOWN_COLUMN;
       columns.set(key, column);
@@ -863,19 +870,21 @@ function readMySqlColumn(builder: QueryBuilder, name: string): MySqlColumn | Pro
     });
 }
 
-// A row of `show columns`: Field, Type, Null, Key, Default and Extra. Not by the names,
-// which the `postProcessResponse` of the knex config can change.
+// A row of `show full columns`: Field, Type, Collation, Null, Key, Default, Extra and
+// Privileges, the rights of the user. Not by the names, which the `postProcessResponse`
+// of the knex config can change.
 //
 // The `AUTO_INCREMENT` column of a table is a column without a key and with the default 0
 // in a view of the table. An insert through the view returns its value all the same.
 function toMySqlColumn(row: object): MySqlColumn {
-  const [, , , key, value, extra] = Object.values(row);
+  const [, , , , key, value, extra, privileges] = Object.values(row);
   const isAutoIncrement = /auto_increment/i.test(String(extra));
   const canBeOfView = !key && String(value) === '0';
 
   return {
     isAutoIncrement: isAutoIncrement || (canBeOfView ? null : false),
     uuidDefault: UUID_DEFAULT.test(String(value)) ? String(value) : null,
+    isReadable: /select/i.test(String(privileges)),
   };
 }
 

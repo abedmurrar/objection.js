@@ -205,6 +205,13 @@ function createMockKnex(
 
   function respond(builder) {
     if (builder.isRawInstance) {
+      if (/^show full columns/.test(builder.sql)) {
+        const id = { Field: 'id', Type: 'int', Collation: null, Null: 'NO', Key: 'PRI' };
+        const rest = { Default: null, Extra: 'auto_increment', Privileges: 'select', Comment: '' };
+        return [[{ ...id, ...rest }], []];
+      }
+
+      // Before 5.24.0.
       if (/^show columns/.test(builder.sql)) {
         const id = { Field: 'id', Type: 'int', Null: 'NO', Key: 'PRI', Default: null };
         return [[{ ...id, Extra: 'auto_increment' }], []];

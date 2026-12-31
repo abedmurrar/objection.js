@@ -198,7 +198,7 @@ module.exports = (session) => {
             await other.destroy();
           }
 
-          expect(otherQueries.filter((sql) => /^show columns/i.test(sql))).to.have.length(1);
+          expect(otherQueries.filter((sql) => /^show full columns/i.test(sql))).to.have.length(1);
           expect(otherQueries.filter((sql) => /^insert/i.test(sql))).to.have.length(3);
         });
 

@@ -235,7 +235,7 @@ module.exports = (session) => {
           }
 
           created.push(posters, screens);
-          await dropTables(created);
+          await dropTables([posters, screens]);
           await knex.schema.createTable(screens, (table) => {
             addId(table);
             table.integer('seats');
@@ -331,10 +331,53 @@ module.exports = (session) => {
           }
 
           expect(queries.map((sql) => sql.split(' ', 2).join(' '))).to.eql([
-            'show columns',
+            'show full',
             'insert into',
             'insert into',
           ]);
+        });
+
+        // `returning` needs the right to select, and an insert doesn't.
+        it('should insert for a user who may only insert', async () => {
+          const Uuid = await createScreens('WriterUuid', (table) => {
+            table.string('id', 36).primary().defaultTo(knex.raw('(uuid())'));
+          });
+          const Other = await createScreens('WriterOther', (table) => {
+            table.string('id', 40).primary().defaultTo(knex.raw("(concat('s', uuid()))"));
+          });
+          const { connection, ...config } = session.opt.knexConfig;
+          const connect = (user) =>
+            require('knex')({
+              ...config,
+              connection: { ...connection, user },
+              pool: { min: 0, max: 1 },
+            });
+          const root = connect('root');
+          const writer = connect('objection_writer');
+
+          try {
+            await root.raw('drop user if exists objection_writer');
+            await root.raw('create user objection_writer');
+
+            for (const { tableName } of [Uuid, Other]) {
+              await root.raw('grant insert on ?? to objection_writer', [tableName]);
+            }
+
+            for (const Screen of [Uuid, Other]) {
+              const one = await Screen.query(writer).insert({ seats: 1 });
+              const more = await Screen.query(writer).insert([{ seats: 2 }, { seats: 3 }]);
+              const rows = await knex(Screen.tableName).orderBy('seats');
+
+              expect(rows.map((row) => row.seats)).to.eql([1, 2, 3]);
+              expect([one, ...more].map((it) => it.id)).to.eql(
+                Screen === Uuid ? rows.map((row) => row.id) : [undefined, undefined, undefined],
+              );
+            }
+          } finally {
+            await writer.destroy();
+            await root.raw('drop user if exists objection_writer');
+            await root.destroy();
+          }
         });
 
         it('should give a composite id its UUID', async () => {
