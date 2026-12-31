@@ -15,6 +15,7 @@ class Dog extends Animal {
 
 class Owner extends Model {
   id!: number;
+  city!: string;
   pets?: Dog[];
 }
 
