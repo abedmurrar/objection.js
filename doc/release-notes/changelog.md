@@ -18,10 +18,12 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - Types: `select('id', all ? 'name' : undefined)` is a type error. It compiled, and the query threw when it was built. The same for `columns()`, `column()`, `distinct()` and `distinctOn()`
 - The error of [limitPerParent()](/api/query-builder/find-methods.md#limitperparent) in a modifier of `withGraphFetched()` says when the query has `withGraphJoined()` too, which joins all its relations
 - [patchMany()](/api/query-builder/mutate-methods.md#patchmany), `updateMany()` and `upsertGraph()` update rows of a model whose `jsonSchema` has `additionalProperties: false` and doesn't list the id. They rejected with `id: must NOT have additional properties`, although the id only finds the row
+- [page()](/api/query-builder/other-methods.md#page), `range()` and `resultSize()` count a query on MySQL and MariaDB that selects columns with the same name from joined tables, like `select('movies.id', 'director.id')`. The count rejected with `Duplicate column name 'id'`
 
 ### Performance
 
 - Queries in an app with a [query builder class](/recipes/custom-query-builder.md) for each model take less time: with 60 classes, a find takes 16.9 instead of 42.4 µs without the database, a patch 21.2 instead of 43.7 µs and an insert 25.6 instead of 49.0 µs. V8 looks up each field and method of an object again when it meets more than four classes of them, and a find uses about 70 of its builder. Those that objection uses are in one object of the same class now. With one builder class, nothing changes
+- [page()](/api/query-builder/other-methods.md#page) and `range()` with `withGraphFetched()` count the rows of a full page while its relations load, not after that. A page of 20 movies with their reviews and a count of 200,000 rows takes 18.9 instead of 23.5 ms on MySQL 8.4, and 10.4 instead of 12.6 ms on PostgreSQL 19
 
 ### Docs
 

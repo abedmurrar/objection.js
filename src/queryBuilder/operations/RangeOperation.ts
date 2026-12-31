@@ -1,15 +1,19 @@
 import { QueryBuilderOperation } from './QueryBuilderOperation';
+import { WhereInEagerOperation } from './eager/WhereInEagerOperation';
 import type { OperationOptions, QueryBuilder } from './types';
 
 class RangeOperation extends QueryBuilderOperation {
   declare resultSizeBuilder: QueryBuilder | null;
   // The total, when the rows of the page tell it.
   declare total: number | null;
+  // The count, when it has started before the relations are loaded.
+  declare count: Promise<number> | null;
 
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
     this.resultSizeBuilder = null;
     this.total = null;
+    this.count = null;
   }
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
@@ -50,11 +54,19 @@ class RangeOperation extends QueryBuilderOperation {
   // Before the hooks of the query, which can add and remove rows.
   onAfter1(builder: QueryBuilder, result: unknown): unknown {
     this.total = Array.isArray(result) ? builder._totalOfRows(result.length) : null;
+
+    if (this.total === null && countsWithGraph(builder)) {
+      this.count = countRows(this.resultSizeBuilder as QueryBuilder);
+      // Its error is for `onAfter3()`, which comes later.
+      this.count.catch(() => {});
+    }
+
     return result;
   }
 
   async onAfter3(_: QueryBuilder, results: unknown): Promise<{ results: unknown; total: number }> {
-    const resultSize = this.total ?? (await (this.resultSizeBuilder as QueryBuilder).resultSize());
+    const resultSize =
+      this.total ?? (await (this.count ?? countRows(this.resultSizeBuilder as QueryBuilder)));
 
     return {
       results,
@@ -63,12 +75,36 @@ class RangeOperation extends QueryBuilderOperation {
     };
   }
 
+  // A query that fails rejects once the count has settled too, like the queries of its
+  // relations wait for each other: nothing of it still runs then.
+  async onError(_: QueryBuilder, error: unknown): Promise<never> {
+    await this.count?.catch(() => {});
+    throw error;
+  }
+
   clone(): this {
     const clone = super.clone();
     clone.resultSizeBuilder = this.resultSizeBuilder;
     clone.total = this.total;
     return clone;
   }
+}
+
+// Whether the count runs at the same time as the queries that load the relations of the
+// page. In a transaction, which has one connection, they would only wait for it.
+function countsWithGraph(builder: QueryBuilder): boolean {
+  const knex = builder.$$fields.knex();
+
+  return (
+    builder.has(WhereInEagerOperation) &&
+    !(knex as { isTransaction?: boolean }).isTransaction &&
+    builder.$$fields.modelClass.getConcurrency(knex) > 1
+  );
+}
+
+// Async, so that a `resultSize()` of an app that throws rejects.
+async function countRows(builder: QueryBuilder): Promise<number> {
+  return builder.resultSize();
 }
 
 export { RangeOperation };

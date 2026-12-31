@@ -107,6 +107,21 @@ await Review.query().delete().where('score', '<', 3).orderBy('id').limit(10).off
 
 To let the client filter and sort the list too, see [filtering and sorting from a request](/recipes/filtering-and-sorting.md).
 
+## Counting at the same time
+
+`page()` counts after its rows have arrived, as a page that isn't full needs no count. When the count is slow and most pages are full, run both at once with [resultSize](/api/query-builder/other-methods.html#resultsize), so that the request takes as long as the slower one instead of both:
+
+```js
+const query = Movie.query().where('releaseYear', '>', 2000);
+
+const [results, total] = await Promise.all([
+  query.clone().withGraphFetched('director').orderBy('id').limit(20),
+  query.resultSize(),
+]);
+```
+
+`resultSize()` leaves out the order, the limit and the relations of the query, and what it doesn't need of its `select()`. In a [transaction](/guide/transactions.html), which has one connection, the two queries run one after the other.
+
 ## Cursor pagination
 
 [cursorPage](/api/query-builder/other-methods.html#cursorpage) pages by the values of the sort columns instead of an offset. It doesn't count the rows, and a page far into the result is as fast as the first one. Use it for infinite scrolling, APIs and exports, where the user goes to the next page rather than to page 2500:

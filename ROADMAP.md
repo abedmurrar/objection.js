@@ -264,6 +264,8 @@ Tests 47, random transactions, is in `tests/integration/misc/transactionFuzz.js`
 
 Tests 48, random writes of rows whose ids have the tenant, is in `tests/integration/misc/tenantKeysFuzz.js`. With ids like `['tenantId', 'id']`, all keys share the `tenantId`, which no other random test has. Each write through a relation and each graph of one tenant also runs on tables without tenants, and must give the same rows, results and errors there, and leave the rows of the other tenant as they are. The ones that name rows of both tenants must only change the rows they name. Its first run found that a new movie in a graph, below a studio of its tenant, was saved for the tenant of another studio that the graph gave the movie. With the relations of a movie to its prequel and sequels, it found that a second place of a row in a graph didn't get the key of a new row that the first one relates.
 
+Tests 49, random kinds of ids, is in `tests/integration/misc/idKindsFuzz.js`: graphs and batches whose rows have no id, null, 0, a number, a text or SQL as their id. It compares the relations and the ids of the returned models with the tables, on connections with the `sql_mode` of the server. The connections of the other tests have `NO_AUTO_VALUE_ON_ZERO`, which hid that MySQL and MariaDB replace an id of 0. Its first run found that several rows with SQL as their id got each other's ids on MariaDB.
+
 Planned:
 
 Nothing now.

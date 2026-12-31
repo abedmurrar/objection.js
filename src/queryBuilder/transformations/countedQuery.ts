@@ -1,9 +1,10 @@
 import { buildArg } from '../../utils/buildUtils';
 import { hasQueryBuilderMarker } from '../../utils/markers';
-import { isObject } from '../../utils/objectUtils';
+import { isObject, isString } from '../../utils/objectUtils';
 import { isKnexQueryBuilder, isMariaDb, isMySql } from '../../utils/knexUtils';
 import { SelectOperation } from '../operations/select/SelectOperation';
 import { RawBuilder } from '../RawBuilder';
+import { ReferenceBuilder } from '../ReferenceBuilder';
 import type { FunctionBuilder } from '../FunctionBuilder';
 import type { QueryBuilder } from '../operations/types';
 
@@ -21,7 +22,8 @@ const TABLES = /\b(?:from|join)\s+(?:`[^`]+`\.)*(`[^`]+`)(?:\s+as\s+(`[^`]+`))?/
 // `*`, or a column with or without its table.
 const COLUMN = /^(?:\*|\w+|(?:(?:`[^`]+`\.)*(`[^`]+`)\.)?`[^`]+`)$/;
 
-// The query that `resultSize()` counts, without the subqueries that it selects.
+// The query that `resultSize()` counts, without the subqueries that it selects, and
+// without the columns of joined tables.
 //
 // The count is `select count(*) from (<the query>)`. MySQL merges the query into the
 // count when it can, and then never looks at the selected columns. It can't with a
@@ -29,20 +31,29 @@ const COLUMN = /^(?:\*|\w+|(?:(?:`[^`]+`\.)*(`[^`]+`)\.)?`[^`]+`)$/;
 // value for each row, so the number of rows is the same without it. The other
 // databases, also MariaDB, leave out what the count doesn't use themselves.
 //
+// The columns of joined tables can have the same name, like `movies.id` and `people.id`,
+// which MySQL and MariaDB reject in a derived table.
+//
 // Changes `query`, which has been cloned and whose `onBuild()` hooks have run.
 function countedQuery(query: QueryBuilder): QueryBuilder {
   const knex = query.knex();
 
-  if (!isMySql(knex) || isMariaDb(knex) || query.has(COUNTS_SELECTED_VALUES)) {
+  if (!isMySql(knex) || query.has(COUNTS_SELECTED_VALUES)) {
     return query;
   }
 
+  const omitsSubqueries = !isMariaDb(knex);
+  const omitsColumns = query.has(/join/i) && selectsSeveral(query);
   const emptied: SelectOperation[] = [];
 
   query.forEachOperation(SelectOperation, (it) => {
     const op = it as SelectOperation;
     const args = op.args as unknown[];
-    const kept = args.filter((arg) => !isSubqueryValue(arg) || !hasOwnAggregates(arg, query));
+    const kept = args.filter(
+      (arg) =>
+        !(omitsColumns && op.aggregateSelections === null && isColumn(arg)) &&
+        !(omitsSubqueries && isSubqueryValue(arg) && hasOwnAggregates(arg, query)),
+    );
 
     if (kept.length !== args.length) {
       op.args = kept;
@@ -62,6 +73,21 @@ function countedQuery(query: QueryBuilder): QueryBuilder {
   return emptied.length !== 0 && !query.hasSelects()
     ? query.select(new RawBuilder('1', []))
     : query;
+}
+
+function selectsSeveral(query: QueryBuilder): boolean {
+  let count = 0;
+
+  query.forEachOperation(SelectOperation, (op) => {
+    count += ((op as SelectOperation).args as unknown[]).length;
+  });
+
+  return count > 1;
+}
+
+// `'movies.id'`, `'movies.id as movieId'`, `'movies.*'` or `ref('movies.id')`.
+function isColumn(value: unknown): boolean {
+  return isString(value) || (value instanceof ReferenceBuilder && value.isPlainColumnRef);
 }
 
 // A subquery, `fn.exists(subquery)`, or `fn.coalesce(subquery, 0)`.
