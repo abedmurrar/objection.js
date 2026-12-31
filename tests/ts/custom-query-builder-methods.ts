@@ -38,6 +38,21 @@ class MessageQueryBuilder<
       .modifyGraph<MessageModel>('threadedMessage', (threaded) => threaded.forInfo());
   }
 
+  // Expressions in object notation, whose `$modify` functions are typed.
+  withNestedObjects(): this {
+    return this.withGraphFetched<MessageModel>({ user: true, threadedMessage: { user: true } })
+      .withGraphFetched<MessageModel>({
+        user: { $modify: (user) => user.forBasic().where('firstName', 'Ann') },
+      })
+      .allowGraph<MessageModel>({ user: true, threadedMessage: { user: true } });
+  }
+
+  whereUser(): this {
+    return this.joinRelated<MessageModel>('user')
+      .leftJoinRelated<MessageModel>({ threadedMessage: { user: true } }, { alias: true })
+      .where('user.firstName', 'Ann');
+  }
+
   withJoinedUser(): this {
     return this.withGraphJoined<MessageModel>('user').allowGraph<MessageModel>('user');
   }

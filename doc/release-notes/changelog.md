@@ -16,9 +16,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [Tracing](/recipes/tracing.md): each query has `sqlFromCache`, whether its SQL came from the [SQL cache](/recipes/sql-cache.md). [A few lines](/recipes/sql-cache.md#finding-the-queries-that-aren-t-cached) list the queries that the cache never takes
 - Types: a query of a model can be used as a query of its base class, like `Dog.query()` for a parameter of the type `QueryBuilder<Animal>`
+- [withGraphJoined()](/api/query-builder/eager-methods.md#withgraphjoined) warns when a modifier of a joined relation calls `withGraphFetched()`, `runBefore()` or `runAfter()`. A join runs no query for the relation, so they do nothing, and the rows came without the relations that the modifier loads. It's a Node.js warning with the code `OBJECTION_JOINED_MODIFIER`, once for each relation
 
 ### Fixes
 
+- **`distinct()` of a `raw()`, an object or a callback only selects those columns**, as in knex. `Movie.query().distinct(raw('lower(title)'))` and `distinct({ name: 'title' })` also selected `movies.*`, so the rows were as many as without `distinct()`
+- `onExists()`, `onNotExists()` and their `or` variants in a join take a function, like `join.onExists(function () { this.select('id').from('reviews') })`. It failed with `this.select is not a function`
+- A query that was a subquery of another one can be used on its own afterwards. Its SQL, `resultSize()` and the total of `page()` kept the [named filters](/recipes/named-filters.md) of the query it was in, and without a bound model it kept the transaction, so it failed with `Transaction query already complete`
+- **`context()` in a callback is the context of the query**: in `where((group) => group.modify('ofUser'))`, a modifier that reads `query.context()` got an empty one, so a condition like `if (query.context().userId) query.where(...)` was left out without an error. Upstream does the same
 - `insertGraphAndFetch()` and `upsertGraphAndFetch()` of an array return the models in the order of the array, as `insertAndFetch()` does. It was the order in which the database found the rows, which is random for UUIDs
 - [upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) of a graph with one row in two places, when all foreign keys share a column like `tenantId`: the second place gets the key of the new row that the first one relates. The rows below it that are related by that key, like the movies of the same studio, stayed with the old one. A `#ref{}` in such a graph could fail with "the object graph contains cyclic references"
 - MariaDB with the `mariadb` driver: a database user without the `SELECT` right can insert rows with a [composite id](/fork/mysql.md#ids-that-aren-t-auto-increment) that the database completes, and batches with `onConflict().ignore()`. They failed with `SELECT command denied`, as objection read the ids back with `returning`
@@ -28,6 +33,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - MariaDB with the `mariadb` driver: `insert().onConflict().merge()` of one row [returns its id](/fork/mysql.md#ids-that-aren-t-auto-increment) when it isn't `AUTO_INCREMENT`, like a UUID, and so does `ignore()` when it inserted the row. They only did for several rows
 - `withGraphJoined()` and [fetchTableMetadata()](/api/model/static-methods.md#static-fetchtablemetadata) look for the columns again when the table didn't exist the first time, like before its migration ran. The empty list was kept, so `withGraphJoined()` failed with "the id column(s) are missing from the result" until the process restarted
 - [castTo(Object)](/api/query-builder/other-methods.md#castto) works with `withGraphFetched()`, in a modifier of a graph, and with `cursorPage()`, which failed with `modelClass.getConcurrency is not a function` and similar errors. It also works in Jest with the `sqlite3` driver, whose rows aren't instances of the `Object` that Jest gives an app
+- **[having()](/api/query-builder/find-methods.md#having) with a callback keeps the `having()` conditions in it.** knex leaves them out without an error, so `having((group) => group.having('n', '>', 1).orHaving('n', '=', 0))` returned every group. `orHaving({ n: 1 })` lost its condition the same way. knex's own query builder still does this
+- `having(column, value)` and `having({ column: value })` work, like in `where()`, with a `null` too. They threw `(value || "").toLowerCase is not a function` or `The operator "undefined" is not permitted`
+- `groupBy()` groups by every argument when the first one is a `ref()`, a `raw()` or an `fn`. It left out the others, without an error
+- A `ref()` works in the `whereJson*` methods, like `whereJsonSupersetOf(Movie.ref('metadata:genres'), ['drama'])`, and uses the alias of the table. As the first argument it threw `input.charAt is not a function`, and as the second it was compared as JSON text of the builder
+- An object as an argument of [fn](/api/objection/#fn) is a JSON value, as in `val()`: `fn.coalesce(ref('metadata'), {})`. Alone it threw `Expected 0 bindings, saw 1`, and with others the driver got the object, which mysql2 writes as `[object Object]`
+- The `orderBy` of [over()](/fork/expressions.md#window-functions) and `fn.groupConcat()` takes `{ column, order }`, like a query's `orderBy()`
+- Types: `this.withGraphFetched<Movie>({ reviews: true })` compiles in a method of a generic query builder class, with the functions of `$modify` typed, and so do `withGraphJoined()` and `allowGraph()`. An object in the call gave `Type instantiation is excessively deep and possibly infinite`. `joinRelated<Movie>('reviews')` and its variants take the model too
+- Types: the results of `fn` no longer have `castText()`, `castTo()` and the other cast methods, and `val()` no longer has `castType()` and `castArray()`. They didn't exist, so calling them failed. `fn.cast()` casts any expression
 
 ### Performance
 

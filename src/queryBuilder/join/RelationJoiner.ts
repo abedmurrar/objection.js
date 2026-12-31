@@ -32,6 +32,12 @@ interface JoinOptions {
   aliases: Record<string, string>;
 }
 
+// What the modifiers of a joined relation call that a join can't do.
+interface SkippedCalls {
+  path: string;
+  methods: string[];
+}
+
 // The query of each table node that has the selects of the user.
 type UserSelectQueries = Map<TableNode, QueryBuilder>;
 
@@ -53,6 +59,7 @@ class RelationJoiner {
   // The callbacks of the `on` option of `joinRelated()` by the alias of the
   // table whose join they add conditions to.
   declare joinConditions: Map<string, JoinCondition[]> | null;
+  declare skippedCalls: SkippedCalls[];
 
   constructor({ modelClass }: { modelClass: ModelClass }) {
     this.rootModelClass = modelClass;
@@ -68,6 +75,7 @@ class RelationJoiner {
     this.internalSelections = null;
     this.joinOperations = [];
     this.joinConditions = null;
+    this.skippedCalls = [];
   }
 
   setExpression(expression: RelationExpression): this {
@@ -104,11 +112,7 @@ class RelationJoiner {
   // The `joinOperation` of the last `withGraphJoined()` call whose relations
   // contain the relation of `tableNode`, or else the one of the options.
   _getJoinOperation(tableNode: TableNode): string {
-    const path: string[] = [];
-
-    for (let node: TableNode | null = tableNode; node.parentNode; node = node.parentNode) {
-      path.unshift(node.relationProperty!);
-    }
+    const path = pathOf(tableNode);
 
     for (let i = this.joinOperations.length - 1; i >= 0; --i) {
       const { expression, joinOperation } = this.joinOperations[i];
@@ -140,7 +144,22 @@ class RelationJoiner {
     );
   }
 
+  // The modifiers of a relation run on its subquery, which isn't executed on its
+  // own: the relations that they load and the callbacks that they add do nothing.
+  _addSkippedCalls(tableNode: TableNode, modifierQuery: QueryBuilder): void {
+    const methods = ['runBefore', 'runAfter'].filter((name) => modifierQuery.has(name));
+
+    if (modifierQuery.hasWithGraph()) {
+      methods.unshift('withGraphFetched');
+    }
+
+    if (methods.length !== 0) {
+      this.skippedCalls.push({ path: pathOf(tableNode).join('.'), methods });
+    }
+  }
+
   build(builder: QueryBuilder, buildSelects = true): void {
+    this.skippedCalls = [];
     const rootTableNode = this._getTableTree(builder).rootNode;
     const userSelectQueries: UserSelectQueries = new Map([[rootTableNode, builder]]);
 
@@ -200,6 +219,10 @@ class RelationJoiner {
     // Save the query that contains the user specified selects
     // for later use.
     userSelectQueries.set(tableNode, userSelectQuery);
+
+    if (tableNode.expression.node.$modify.length !== 0 || tableNode.relation!.modify) {
+      this._addSkippedCalls(tableNode, userSelectQuery);
+    }
 
     // A modifier can select the extra columns of a many-to-many join table, as
     // with `withGraphFetched()`. The join table is joined outside the subquery,
@@ -263,6 +286,17 @@ class RelationJoiner {
 
     builder.select(selectionsToStrings(selections));
   }
+}
+
+// The names of the relations from the root to `tableNode`.
+function pathOf(tableNode: TableNode): string[] {
+  const path: string[] = [];
+
+  for (let node = tableNode; node.parentNode; node = node.parentNode) {
+    path.unshift(node.relationProperty!);
+  }
+
+  return path;
 }
 
 function defaultOptions(): JoinOptions {

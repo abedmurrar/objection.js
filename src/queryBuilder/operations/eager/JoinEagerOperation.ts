@@ -65,6 +65,7 @@ class JoinEagerOperation extends EagerOperation {
   }
 
   onRawResult(builder: QueryBuilder, rows: unknown): unknown {
+    warnOnSkippedCalls(this.joiner!, builder.modelClass().name);
     this.models = this.joiner!.parseResult(builder, rows);
     return this.models;
   }
@@ -193,6 +194,21 @@ function warnOnSideBySideToMany(tableTree: TableTree, modelName: string): void {
         `${modelName}, 10 of each come back as 100 rows. Use withGraphFetched() for the graph, ` +
         'or load one of them with fetchGraph() on the result, which reads each row once.',
       'OBJECTION_JOINED_TO_MANY',
+    );
+  }
+}
+
+// A modifier of a joined relation that loads relations or adds a `runAfter()`
+// works with `withGraphFetched()`, and does only a part of its work here.
+function warnOnSkippedCalls({ skippedCalls }: RelationJoiner, modelName: string): void {
+  for (const { path, methods } of skippedCalls) {
+    const calls = methods.map((method) => `${method}()`).join(', ');
+
+    warnOnce(
+      `withGraphJoined() of ${modelName} skips these calls in the modifiers of "${path}": ` +
+        `${calls}. It joins the relation and runs no query for it. Use withGraphFetched() for ` +
+        'the graph, or name the relations in the expression of withGraphJoined().',
+      'OBJECTION_JOINED_MODIFIER',
     );
   }
 }

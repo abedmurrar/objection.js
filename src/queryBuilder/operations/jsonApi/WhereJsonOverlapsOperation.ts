@@ -2,11 +2,11 @@ import * as mysqlJsonApi from './mysqlJsonApi';
 import { getJsonDialect } from '../../../utils/postgresJsonPath';
 import { getMariaDbVersion } from '../../../utils/knexUtils';
 import { jsonCastsForDialect } from '../../../utils/mysqlJsonPath';
-import { ObjectionToKnexConvertingOperation } from '../ObjectionToKnexConvertingOperation';
+import { JsonFieldOperation } from './JsonFieldOperation';
 import type { KnexBuilder, QueryBuilder } from '../types';
 
 // `whereJsonOverlaps` and its variants. Postgres has no operator for this.
-class WhereJsonOverlapsOperation extends ObjectionToKnexConvertingOperation {
+class WhereJsonOverlapsOperation extends JsonFieldOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     const knex = builder.unsafeKnex();
 

@@ -303,6 +303,9 @@ class QueryBuilderOperationSupport {
 
         ctx.aliasMap = mergeMaps(query.internalContext().aliasMap, ctx.aliasMap);
         ctx.tableMap = mergeMaps(query.internalContext().tableMap, ctx.tableMap);
+        // A callback is a part of the query, so a modifier in it reads the
+        // context of the query.
+        ctx.userContext = query.internalContext().userContext;
       }
 
       this._parentQuery = query;

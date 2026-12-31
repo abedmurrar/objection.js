@@ -212,7 +212,7 @@ declare namespace Objection {
       ? M[C & keyof M]
       : M[E & keyof M];
 
-  export interface FunctionBuilder<T = unknown> extends Castable, ExpressionMethods {
+  export interface FunctionBuilder<T = unknown> extends Aliasable, ExpressionMethods {
     /**
      * The type of the result of the function. Only used by the typings.
      */
@@ -441,7 +441,8 @@ declare namespace Objection {
    * An `fn` argument that isn't a plain value.
    */
   type FnExpression = Exclude<FnArg, PrimitiveValue>;
-  type FnOrderBy = FnArg | [FnArg, 'asc' | 'desc' | 'ASC' | 'DESC'];
+  type FnOrderDirection = 'asc' | 'desc' | 'ASC' | 'DESC';
+  type FnOrderBy = FnArg | [FnArg, FnOrderDirection] | { column: FnArg; order?: FnOrderDirection };
 
   // <generated:mysql-function-types>
   type FnIntervalUnit =
@@ -1218,9 +1219,7 @@ declare namespace Objection {
     castReal(): this;
     castBool(): this;
     castJson(): this;
-    castArray(): this;
     asArray(): this;
-    castType(sqlType: string): this;
     castTo(sqlType: string): this;
   }
 
@@ -2474,17 +2473,17 @@ declare namespace Objection {
 
   interface WhereJsonMethod<QB extends AnyQueryBuilder> {
     (
-      fieldExpression: FieldExpression,
+      fieldExpression: FieldExpression | ReferenceBuilder,
       jsonObjectOrFieldExpression: JsonObjectOrFieldExpression,
     ): QB;
   }
 
   interface WhereFieldExpressionMethod<QB extends AnyQueryBuilder> {
-    (fieldExpression: FieldExpression): QB;
+    (fieldExpression: FieldExpression | ReferenceBuilder): QB;
   }
 
   interface WhereJsonExpressionMethod<QB extends AnyQueryBuilder> {
-    (fieldExpression: FieldExpression, keys: string | string[]): QB;
+    (fieldExpression: FieldExpression | ReferenceBuilder, keys: string | string[]): QB;
   }
 
   interface WhereJsonField<QB extends AnyQueryBuilder> {
@@ -2579,6 +2578,11 @@ declare namespace Objection {
   }
 
   interface JoinRelatedMethod<QB extends AnyQueryBuilder> {
+    // With the model given explicitly, as for `withGraphFetched<RM>()`.
+    <RM extends Model = never>(
+      expr: [RM] extends [never] ? never : RelationExpressionOf<NoInfer<RM>>,
+      opt?: JoinRelatedOptions,
+    ): QB;
     <const E extends RelationExpressionOf<ModelType<QB>>>(
       expr: CheckedRelationExpression<GraphModel<QB>, E, ChecksModifierNames<QB>>,
       opt?: JoinRelatedOptions,
@@ -2755,7 +2759,7 @@ declare namespace Objection {
       expr: [RM] extends [never]
         ? never
         : [E] extends [never]
-          ? RelationExpression<RM>
+          ? RelationExpressionOf<NoInfer<RM>>
           : CheckRelationExpression<RelationsModel<RM>, E>,
       options?: GraphOptions,
     ): [E] extends [never] ? QB : WithGraphQueryBuilder<QB, E>;
@@ -2789,7 +2793,7 @@ declare namespace Objection {
       expr: [RM] extends [never]
         ? never
         : [E] extends [never]
-          ? RelationExpression<RM>
+          ? RelationExpressionOf<NoInfer<RM>>
           : CheckRelationExpression<RelationsModel<RM>, E>,
     ): QB;
     <const E extends RelationExpressionOf<ModelType<QB>>>(

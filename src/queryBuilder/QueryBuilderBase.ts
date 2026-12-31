@@ -1,11 +1,13 @@
 import { positionalRawArgs } from '../utils/namedBindings';
 import { EmptyHavingInOperation, isEmptyList } from './operations/EmptyHavingInOperation';
+import { HavingOperation } from './operations/HavingOperation';
 import {
   QueryBuilderOperationSupport,
   HavingSelector,
   GroupBySelector,
 } from './QueryBuilderOperationSupport';
 import { isSqlite, isMsSql } from '../utils/knexUtils';
+import { isObject, isPlainObject } from '../utils/objectUtils';
 
 import { KnexOperation } from './operations/KnexOperation';
 import { FullOuterJoinOperation } from './operations/FullOuterJoinOperation';
@@ -91,6 +93,31 @@ function isRawOrQuery(value: object): boolean {
 
 // An empty list gets `EmptyHavingInOperation`, which writes its condition in
 // `HAVING` instead of knex's `WHERE`. The others stay knex's.
+// knex's `having()` takes only `(column, operator, value)` and a callback. The
+// other forms are those of `where()`: `(column, value)` and an object of columns
+// and values.
+function addHaving<T extends QueryBuilderBase>(
+  builder: T,
+  name: 'having' | 'orHaving' | 'andHaving',
+  args: unknown[],
+): T {
+  const [column, value] = args;
+
+  if (args.length === 2 && value === null) {
+    return builder[`${name}Null`](column);
+  } else if (args.length === 2 && value !== undefined) {
+    args = [column, '=', value];
+  } else if (args.length === 1 && isPlainObject(column)) {
+    return builder[name]((group: QueryBuilderBase) => {
+      for (const key of Object.keys(column)) {
+        group.having(key, column[key]);
+      }
+    });
+  }
+
+  return builder.addOperation(new HavingOperation(name), args);
+}
+
 function addHavingIn<T extends QueryBuilderBase>(builder: T, name: string, args: unknown[]): T {
   return builder.addOperation(
     isEmptyList(args[1]) ? new EmptyHavingInOperation(name) : new KnexOperation(name),
@@ -270,7 +297,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   havingWrapped(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('havingWrapped'), args);
+    return this.addOperation(new HavingOperation('havingWrapped'), args);
   }
 
   whereExists(...args: unknown[]): this {
@@ -370,6 +397,11 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   groupBy(...args: unknown[]): this {
+    // knex takes what comes after a raw for the bindings of the raw, and drops it.
+    if (args.length > 1 && isObject(args[0]) && !Array.isArray(args[0])) {
+      args = [args];
+    }
+
     return this.addOperation(new KnexOperation('groupBy'), args);
   }
 
@@ -407,7 +439,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   having(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('having'), args);
+    return addHaving(this, 'having', args);
   }
 
   // Like clearSelect() and clearWhere(), these remove the operations, so that
@@ -421,7 +453,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   orHaving(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('orHaving'), args);
+    return addHaving(this, 'orHaving', args);
   }
 
   havingIn(...args: unknown[]): this {
@@ -489,7 +521,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   andHaving(...args: unknown[]): this {
-    return this.addOperation(new KnexOperation('andHaving'), args);
+    return addHaving(this, 'andHaving', args);
   }
 
   andHavingIn(...args: unknown[]): this {

@@ -161,6 +161,7 @@ await Person.query().where('awards', val(['Best Director']));
 
 - At the top level, an object only contains an object, as on postgres: `whereJsonSupersetOf('arrayColumn', { a: 1 })` doesn't find `[{ "a": 1 }]`. To enforce this, MySQL gets an extra `JSON_TYPE()` check. Below the top level, MySQL's own rules apply, which also find objects inside arrays.
 - `whereJsonHasAny()` and `whereJsonHasAll()` match object keys, the string items of an array, or a string. To match array items of other types, use `whereJsonSupersetOf('numbers', [1, 2])`.
+- Since 5.24.0, they take a `ref()` too, like `whereJsonSupersetOf(Movie.ref('metadata:genres'), ['drama'])`, which uses the alias of the table. A field expression in a string needs the alias in it.
 - In a JSON path, a value that isn't an array is its own item 0. So a field expression that ends with `[0]`, like `'metadata:genres[0]'`, also reads `"drama"` from `{ "genres": "drama" }`, where postgres finds nothing.
 
 ## `whereJsonOverlaps()` and `whereJsonNotOverlaps()`

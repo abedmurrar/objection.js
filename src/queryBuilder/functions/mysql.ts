@@ -737,14 +737,18 @@ function buildGroupConcat(
   return [`${text})`, args];
 }
 
-// `orderBy` of `groupConcat()` and `over()`: a column, `[column, 'desc']` or a
-// list of them. Strings are column names.
+// `orderBy` of `groupConcat()` and `over()`: a column, `[column, 'desc']`,
+// `{ column, order }` or a list of them. Strings are column names.
 function buildOrderBy(name: string, orderBy: unknown): [string, unknown[]] {
   const list: unknown[] = Array.isArray(orderBy) && !isOrderByPair(orderBy) ? orderBy : [orderBy];
   const args: unknown[] = [];
 
   const sql = list
     .map((it) => {
+      if (isPlainObjectArg(it)) {
+        it = orderByPairOf(name, it);
+      }
+
       if (!Array.isArray(it)) {
         args.push(toColumn(it));
         return '?';
@@ -762,6 +766,21 @@ function buildOrderBy(name: string, orderBy: unknown): [string, unknown[]] {
     .join(', ');
 
   return [sql, args];
+}
+
+// `{ column, order }`, as the array form of a query's `orderBy()` takes it.
+function orderByPairOf(name: string, item: Record<string, unknown>): unknown {
+  const { column, order, ...rest } = item;
+  const unknownKeys = Object.keys(rest);
+
+  if (column === undefined || unknownKeys.length !== 0) {
+    const problem = column === undefined ? 'has no column' : `has "${unknownKeys[0]}"`;
+    throw new Error(
+      `${label(name)}: an orderBy item takes { column, order }, and this ${problem}.`,
+    );
+  }
+
+  return order === undefined ? column : [column, order];
 }
 
 function toColumn(column: unknown): unknown {
