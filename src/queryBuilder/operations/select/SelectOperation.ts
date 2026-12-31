@@ -64,9 +64,10 @@ class SelectOperation extends ObjectionToKnexConvertingOperation {
   }
 
   // `distinct()` without columns makes the selected rows distinct, as in knex,
-  // and selects no columns itself. Objection dropped it (dito #557).
+  // and selects no columns itself. Objection dropped it (dito #557). `selections`
+  // doesn't have every argument: a raw without an alias has no name.
   get isDistinctRows(): boolean {
-    return this.name === 'distinct' && this.selections.length === 0;
+    return this.name === 'distinct' && this.args!.length === 0;
   }
 
   // Whether the query still selects all columns of its table when this is its

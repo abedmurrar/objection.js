@@ -145,6 +145,63 @@ module.exports = (session) => {
       });
     });
 
+    describe('distinct()', () => {
+      it('only selects its columns, also of a raw(), an object or a callback', async () => {
+        const upper = () => raw('upper(??)', ['sku']);
+        const sorted = (rows) =>
+          rows.map((row) => Object.values(row).join()).sort((a, b) => a.localeCompare(b));
+        const sales = () => Sale.query().whereNotNull('sku');
+
+        expect(sorted(await sales().distinct({ name: 'sku' }))).to.eql(['a', 'b', 'c']);
+        expect(sorted(await sales().distinct({ name: 'sku', at: 'shop' }))).to.eql([
+          'a,1',
+          'a,2',
+          'b,1',
+          'c,1',
+          'c,2',
+        ]);
+        expect(sorted(await sales().distinct(upper()))).to.eql(['A', 'B', 'C']);
+        expect(sorted(await sales().distinct({ name: upper() }))).to.eql(['A', 'B', 'C']);
+        expect(
+          sorted(await sales().distinct((sub) => sub.max('id').from('cf_sales').as('last'))),
+        ).to.eql(['7']);
+        expect(await sales().distinct({ name: 'sku' }).resultSize()).to.equal(3);
+        expect(await sales().distinct(upper().as('name')).resultSize()).to.equal(3);
+      });
+
+      it('without columns, selects the columns of the table', async () => {
+        const [sale] = await Sale.query().distinct().where('id', 7);
+        expect(sale).to.eql({ id: 7, sku: null, shop: 2, amount: 1, data: null });
+      });
+    });
+
+    describe('onExists() of a join', () => {
+      const pairs = (addExists) =>
+        Sale.query()
+          .alias('s')
+          .join('cf_sales as o', (join) =>
+            addExists(join.on('o.shop', 's.shop').on('o.id', 's.id')),
+          )
+          .select('s.id')
+          .orderBy('s.id');
+
+      // Another sale of the same product.
+      function another() {
+        this.select('x.id')
+          .from('cf_sales as x')
+          .whereColumn('x.sku', 's.sku')
+          .whereColumn('x.id', '<>', 's.id');
+      }
+
+      it('takes a function, as in knex', async () => {
+        expect(ids(await pairs((join) => join.onExists(another)))).to.eql([1, 2, 4, 5, 6]);
+        expect(ids(await pairs((join) => join.onNotExists(another)))).to.eql([3, 7]);
+        expect(ids(await pairs((join) => join.onExists((query) => another.call(query))))).to.eql([
+          1, 2, 4, 5, 6,
+        ]);
+      });
+    });
+
     describe('orderBy of over()', () => {
       it('takes { column, order }', async () => {
         const last = (orderBy) =>

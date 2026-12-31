@@ -20,6 +20,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- **`distinct()` of a `raw()`, an object or a callback only selects those columns**, as in knex. `Movie.query().distinct(raw('lower(title)'))` and `distinct({ name: 'title' })` also selected `movies.*`, so the rows were as many as without `distinct()`
+- `onExists()`, `onNotExists()` and their `or` variants in a join take a function, like `join.onExists(function () { this.select('id').from('reviews') })`. It failed with `this.select is not a function`
 - A query that was a subquery of another one can be used on its own afterwards. Its SQL, `resultSize()` and the total of `page()` kept the [named filters](/recipes/named-filters.md) of the query it was in, and without a bound model it kept the transaction, so it failed with `Transaction query already complete`
 - **`context()` in a callback is the context of the query**: in `where((group) => group.modify('ofUser'))`, a modifier that reads `query.context()` got an empty one, so a condition like `if (query.context().userId) query.where(...)` was left out without an error. Upstream does the same
 - `insertGraphAndFetch()` and `upsertGraphAndFetch()` of an array return the models in the order of the array, as `insertAndFetch()` does. It was the order in which the database found the rows, which is random for UUIDs
