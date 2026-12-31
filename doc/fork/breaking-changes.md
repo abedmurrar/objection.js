@@ -208,6 +208,24 @@ show full columns from `movies` where `Field` = 'id'
 
 It tells whether the insert id of the driver is the id of the row, which it's not for an id like `DEFAULT (uuid())`: see [Ids that aren't AUTO_INCREMENT](./mysql.md#ids-that-aren-t-auto-increment). The other databases return the id itself. An insert into a table that doesn't exist fails with the same `ER_NO_SUCH_TABLE`, and this query is the one in its message. A test that counts the queries of an insert, or answers them with a fake knex, needs to expect this one.
 
+## Arguments that were left out are errors
+
+Since 5.25.0, two mistakes throw that gave a wrong result without an error:
+
+```js
+// Before: `order by` nothing, so the rows came in any order.
+// Now: throws "an item of the list is a column, ref(), raw() or an object like { column: ... }".
+await Movie.query().orderBy([{ title: 'desc' }]);
+
+// Before: stored {"at":{"_sql":"now()","_args":[],"_as":null}} in the JSON column.
+// Now: throws "raw(), ref(), fn() and queries are not run as SQL inside a JSON value".
+await Movie.query().insert({ title: 'Dune', metadata: { at: raw('now()') } });
+```
+
+Write `orderBy([{ column: 'title', order: 'desc' }])`, and `fn.jsonObject({ at: raw('now()') })` for the JSON value.
+
+`onConflict('id').merge('title')` now updates the `title` alone, like `merge(['title'])`. It updated every column of the insert, as knex does for a string.
+
 ## `orWhere` no longer escapes the conditions objection adds
 
 Objection adds where clauses of its own: relation owner conditions, relation `filter`/`modify`, id conditions. Before, these were flattened into the same list as your own clauses. Since `and` binds tighter than `or`, an `orWhere` could match the rows of other owners ([#2191](https://github.com/Vincit/objection.js/issues/2191), [#1909](https://github.com/Vincit/objection.js/issues/1909)):

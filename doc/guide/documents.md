@@ -20,3 +20,15 @@ const miaFromDb = await Person.query().findById(mia.id);
 console.log(mia.contact.email); // --> mia@example.com
 console.log(miaFromDb.contact.email); // --> mia@example.com
 ```
+
+A value of a document is stored as it is, so `raw()`, `ref()`, `fn()` and queries can't be inside one: the query throws. Set the field alone, with a [field expression](/api/types/#type-fieldexpression), or build the whole document in the database with `fn.jsonObject()`:
+
+```js
+await Person.query()
+  .findById(mia.id)
+  .patch({ 'contact:name': ref('name') });
+
+await Person.query()
+  .findById(mia.id)
+  .patch({ contact: fn.jsonObject({ name: ref('name') }) });
+```
