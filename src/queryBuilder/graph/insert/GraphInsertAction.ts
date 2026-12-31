@@ -2,13 +2,17 @@ import { GraphAction } from '../GraphAction';
 import { groupBy, chunk, get, set } from '../../../utils/objectUtils';
 import { ModelGraphEdge } from '../../../model/graph/ModelGraphEdge';
 import * as promiseUtils from '../../../utils/promiseUtils';
-import { isMySql, mariaDbReturnsInsertedRows } from '../../../utils/knexUtils';
+import { isMySql } from '../../../utils/knexUtils';
 import type { GraphData, GraphEdge, GraphNode } from '../GraphData';
 import type { PlaceEdges } from './GraphInsert';
 import type { QueryBuilder } from '../../QueryBuilder';
 import type { ManyToManyRelation } from '../../../relations/manyToMany/ManyToManyRelation';
 import type { ModelClass } from '../../QueryBuilderOperationSupport';
-import { InsertOperation, findMySqlInsertIdProperty } from '../../operations/InsertOperation';
+import {
+  InsertOperation,
+  canReturnIds,
+  findMySqlInsertIdProperty,
+} from '../../operations/InsertOperation';
 import { assertReturnedId } from '../../../relations/RelationOwner';
 
 // The edges each node depends on.
@@ -25,7 +29,7 @@ type Dependencies = Map<GraphNode, GraphEdge[]>;
 // of the id from 1, so the ids of a batch aren't consecutive.
 // The ids are checked right before the insert, since the inserts of the
 // nodes they depend on can set them.
-// When the insert can return its rows (see `mariaDbReturnsInsertedRows()`), the
+// When the insert can return its rows (see `canReturnIds()`), the
 // rows with a composite id and no id go in one insert whenever they miss the
 // same id columns. The rows with an id stay in their own insert there too: in
 // one insert, knex writes DEFAULT for the missing ids, which is 0 and not the
@@ -56,8 +60,8 @@ async function splitBatch(
     if (
       withoutId.length === 1 ||
       !Array.isArray(modelClass.getIdColumn()) ||
-      (mariaDbReturnsInsertedRows(builder.unsafeKnex()) &&
-        missSameIdProps(modelClass, withoutId)) ||
+      (missSameIdProps(modelClass, withoutId) &&
+        (await canReturnIds(modelClass.query().childQueryOf(builder)))) ||
       (await findMySqlInsertIdProperty(
         modelClass.query().childQueryOf(builder),
         withoutId.map((node) => node.obj),
