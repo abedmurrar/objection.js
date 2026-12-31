@@ -53,6 +53,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - The [requirements](/fork/#requirements) say which TypeScript versions the types work with: 5.4 and newer. They needed 5.4 before too
 - [The rights of the database user](/fork/mysql.md#the-rights-of-the-database-user) on MySQL and MariaDB: which queries objection runs on its own, and what a user who may only insert can use
 - Recipe: [Bundling an app](/recipes/bundling.md) with esbuild and in Next.js
+- [Bun and Deno](/fork/#requirements) work: the integration tests pass on both, with MySQL, and on Bun with MariaDB and SQLite too
 - [Testing in Jest](/recipes/testing-sql.md#in-jest): the `sqlite3` driver stores a `Date` as `[object Object]` there, and which drivers don't
 
 ### Internal
