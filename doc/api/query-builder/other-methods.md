@@ -132,6 +132,8 @@ This method merges the given object with the current context. You can use `clear
 
 In the [modifier](/recipes/modifiers.html) of a relation, `context()` changes the context of the query of that relation and of the queries it starts. The other relations keep theirs (since 5.21.0).
 
+In a callback, like `where((group) => group.modify('visible'))`, `context()` is the context of the query (since 5.24.0). A subquery, like `Movie.relatedQuery('reviews')`, is a query of its own and has its own context.
+
 See the methods [runBefore](/api/query-builder/other-methods.html#runbefore), [onBuild](/api/query-builder/other-methods.html#onbuild) and [runAfter](/api/query-builder/other-methods.html#runafter)
 for more information about the hooks.
 

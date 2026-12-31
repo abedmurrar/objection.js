@@ -2675,7 +2675,11 @@ function moveEagerOperationToEnd(builder: QueryBuilder): void {
 }
 
 function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
-  const onBuild = builder.context().onBuild;
+  // The hook of the context runs for the query, not again for its callbacks.
+  const isOfQuery =
+    builder._isPartialQuery &&
+    builder._parentQuery?.context().onBuild === builder.context().onBuild;
+  const onBuild = isOfQuery ? undefined : builder.context().onBuild;
   const internalOnBuild = builder.internalContext().onBuild;
 
   if (hasOnBuildFuncs(onBuild) || hasOnBuildFuncs(internalOnBuild)) {
