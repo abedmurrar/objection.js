@@ -1,5 +1,6 @@
 import { isFunction, isPlainObject } from './utils/objectUtils';
 import { isModelClass } from './utils/resolveModel';
+import { unknownOptionError } from './utils/checkOptions';
 import { setTransactionSignal } from './queryBuilder/abortSignal';
 import { getDialect, isMsSql, isMySql, isPostgres, isSqlite } from './utils/knexUtils';
 import {
@@ -152,6 +153,20 @@ type TransactionConfig = Knex.TransactionConfig & {
 };
 
 type TransactionSettings = Record<string, string | number | boolean>;
+
+const CONFIG_KEYS = [
+  'isolationLevel',
+  'readOnly',
+  'attempts',
+  'signal',
+  'settings',
+  'immediate',
+  // The other keys of knex.
+  'doNotRejectOnRollback',
+  'enforceForeignCheck',
+  'connection',
+  'userParams',
+];
 
 // The errors after which the whole transaction can run again: the database
 // rolled it back to end a deadlock, or because another transaction changed the
@@ -379,6 +394,12 @@ function checkConfig(knex: Knex, config: unknown, hasCallback: boolean): Error |
     return new Error(
       "objection.transaction: the config must be an object, like { isolationLevel: 'serializable' }",
     );
+  }
+
+  const optionError = unknownOptionError('objection.transaction', config, CONFIG_KEYS);
+
+  if (optionError !== null) {
+    return optionError;
   }
 
   const { isolationLevel, readOnly, attempts, settings, immediate, signal } =

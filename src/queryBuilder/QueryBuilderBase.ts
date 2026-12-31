@@ -8,6 +8,7 @@ import {
 } from './QueryBuilderOperationSupport';
 import { isSqlite, isMsSql } from '../utils/knexUtils';
 import { isObject, isPlainObject } from '../utils/objectUtils';
+import { checkOptions } from '../utils/checkOptions';
 
 import { KnexOperation } from './operations/KnexOperation';
 import { FullOuterJoinOperation } from './operations/FullOuterJoinOperation';
@@ -671,6 +672,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   timeout(...args: unknown[]): this {
+    checkOptions('timeout()', args[1], ['cancel']);
     this.internalContext().knexSettings = true;
     return this.addOperation(new KnexOperation('timeout'), args);
   }

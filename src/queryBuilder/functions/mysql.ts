@@ -1,4 +1,5 @@
 import { ref } from '../ReferenceBuilder';
+import { checkOptions } from '../../utils/checkOptions';
 
 // The MySQL 8.4 built-in functions, as `fn.*` helpers.
 //
@@ -651,6 +652,8 @@ function buildTrim(
   sql: string,
   [str, options = {}]: [unknown, { side?: unknown; remove?: unknown }?],
 ): [string, unknown[]] {
+  checkOptions(label(name), options, ['side', 'remove']);
+
   if (options.side === undefined && options.remove === undefined) {
     return ['TRIM(?)', [str]];
   }
@@ -670,6 +673,7 @@ function buildChar(
   sql: string,
   [codes, options = {}]: [unknown, { using?: unknown }?],
 ): [string, unknown[]] {
+  checkOptions(label(name), options, ['using']);
   // `codes`, `columns` and `exprs` below are arrays after the first line.
   codes = Array.isArray(codes) ? codes : [codes];
   const placeholders = (codes as unknown[]).map(() => '?').join(', ');
@@ -690,6 +694,7 @@ function buildMatch(
   sql: string,
   [columns, search, options = {}]: [unknown, unknown, { mode?: string }?],
 ): [string, unknown[]] {
+  checkOptions(label(name), options, ['mode']);
   columns = Array.isArray(columns) ? columns : [columns];
   let mode = '';
 
@@ -718,6 +723,7 @@ function buildGroupConcat(
   sql: string,
   [exprs, options = {}]: [unknown, { distinct?: unknown; orderBy?: unknown; separator?: unknown }?],
 ): [string, unknown[]] {
+  checkOptions(label(name), options, ['distinct', 'orderBy', 'separator']);
   exprs = Array.isArray(exprs) ? exprs : [exprs];
 
   let text = `GROUP_CONCAT(${options.distinct ? 'DISTINCT ' : ''}${(exprs as unknown[]).map(() => '?').join(', ')}`;
@@ -844,6 +850,8 @@ function buildJsonValue(
   sql: string,
   [doc, path, options = {}]: [unknown, unknown, { returning?: unknown }?],
 ): [string, unknown[]] {
+  checkOptions(label(name), options, ['returning']);
+
   if (options.returning === undefined) {
     return ['JSON_VALUE(?, ?)', [doc, path]];
   }

@@ -3,6 +3,7 @@ import { bindKnex } from './modelBindKnex';
 import { validate } from './modelValidate';
 import { getDialect, isMsSql, isPostgres, usesPipelineMode } from '../utils/knexUtils';
 import { rejectAfterAll, waitForAll } from '../utils/promiseUtils';
+import { GRAPH_OPTIONS, checkOptions } from '../utils/checkOptions';
 import { visitModels } from './modelVisitor';
 import { hasId, getSetId } from './modelId';
 import { toJson, toDatabaseJson } from './modelToJson';
@@ -878,10 +879,14 @@ class Model {
     expression: unknown,
     options: { transaction?: Knex; [option: string]: unknown } = {},
   ): QueryBuilder {
-    return this.query(options.transaction)
+    checkOptions('fetchGraph()', options, ['transaction', ...GRAPH_OPTIONS]);
+
+    const { transaction, ...graphOptions } = options;
+
+    return this.query(transaction)
       .resolve(this.ensureModelArray($models))
       .findOptions({ dontCallFindHooks: true })
-      .withGraphFetched(expression, options)
+      .withGraphFetched(expression, graphOptions)
       .runAfter((models: unknown) => (Array.isArray($models) ? models : (models as unknown[])[0]));
   }
 

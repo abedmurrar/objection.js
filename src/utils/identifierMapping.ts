@@ -1,5 +1,6 @@
 import { isObject } from './objectUtils';
 import { memoizeBounded } from './boundedCache';
+import { checkOptions } from './checkOptions';
 
 type StringMapper = (str: string) => string;
 type KeyMapper = (obj: unknown) => unknown;
@@ -11,6 +12,14 @@ interface SnakeCaseOptions {
   // Never put an underscore right after another one: `foo_1` stays `foo_1`.
   noDoubleUnderscores?: boolean;
 }
+
+const SNAKE_CASE_OPTIONS = [
+  'upperCase',
+  'underscoreBeforeDigits',
+  'underscoreBetweenUppercaseLetters',
+  'noDoubleUnderscores',
+  'preserveJsonKeys',
+];
 
 interface SnakeCaseMappersOptions extends SnakeCaseOptions {
   // Only map the column part of field expressions like `jsonColumn:someKey`.
@@ -225,6 +234,8 @@ function snakeCaseMappers(opt: SnakeCaseMappersOptions = {}): {
   parse: KeyMapper;
   format: KeyMapper;
 } {
+  checkOptions('snakeCaseMappers()', opt, SNAKE_CASE_OPTIONS);
+
   const formatColumn = memoize((str: string) => snakeCase(str, opt));
 
   return {
@@ -269,6 +280,8 @@ function knexIdentifierMappers({
 }
 
 function knexSnakeCaseMappers(opt: SnakeCaseOptions = {}): KnexMappers {
+  checkOptions('knexSnakeCaseMappers()', opt, SNAKE_CASE_OPTIONS);
+
   return knexIdentifierMappers({
     parse: (str) => camelCase(str, opt),
     format: (str) => snakeCase(str, opt),

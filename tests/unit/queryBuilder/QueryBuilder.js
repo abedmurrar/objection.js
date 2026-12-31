@@ -1893,7 +1893,8 @@ describe('QueryBuilder', () => {
 
   it('clearWithGraph() should clear everything related to eager', () => {
     const builder = QueryBuilder.forClass(TestModel)
-      .withGraphFetched('a(f).b', {
+      .withGraphFetched('a(f).b')
+      .modifiers({
         f: () => {},
       })
       .modifyGraph('a', () => {});
@@ -2278,7 +2279,8 @@ describe('QueryBuilder', () => {
     it("allowGraph('a').withGraphFetched('a(f1)') should be ok", (done) => {
       QueryBuilder.forClass(TestModel)
         .allowGraph('a')
-        .withGraphFetched('a(f1)', { f1: () => {} })
+        .withGraphFetched('a(f1)')
+        .modifiers({ f1: () => {} })
         .then(() => {
           expect(executedQueries).to.have.length(1);
           done();
@@ -2290,7 +2292,8 @@ describe('QueryBuilder', () => {
 
     it("withGraphFetched('a(f1)').allowGraph('a') should be ok", (done) => {
       QueryBuilder.forClass(TestModel)
-        .withGraphFetched('a(f1)', { f1: () => {} })
+        .withGraphFetched('a(f1)')
+        .modifiers({ f1: () => {} })
         .allowGraph('a')
         .then(() => {
           expect(executedQueries).to.have.length(1);

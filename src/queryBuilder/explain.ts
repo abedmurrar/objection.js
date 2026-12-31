@@ -1,3 +1,4 @@
+import { checkOptions } from '../utils/checkOptions';
 import { getDialect, isMariaDb, isMySql, isPostgres, isSqlite } from '../utils/knexUtils';
 
 // `explain()`: the plan of a query, from the database. The query is compiled
@@ -21,11 +22,7 @@ const FORMATS: Record<string, readonly string[]> = {
 function explainPrefix(knex: unknown, options: ExplainOptions, isFind: boolean): string {
   const { analyze = false, format } = options;
 
-  for (const key of Object.keys(options)) {
-    if (key !== 'analyze' && key !== 'format') {
-      throw new Error(`explain(): unknown option "${key}". Use analyze and format.`);
-    }
-  }
+  checkOptions('explain()', options, ['analyze', 'format']);
 
   if (analyze && !isFind) {
     throw new Error(
