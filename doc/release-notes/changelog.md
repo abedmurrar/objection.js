@@ -9,6 +9,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `orderBy([{ title: 'desc' }])` throws, as it sorted by nothing. So do `ref('a').plus(1, 2)`, which left out the `2`, and a `raw()`, a `ref()` or a query inside a JSON value, which was stored as an object of its own properties. See [Arguments that were left out are errors](/fork/breaking-changes.md#arguments-that-were-left-out-are-errors)
 - The methods of `ref()`, `raw()`, `val()` and `fn()`, like `as()`, `filter()` and `when()`, return a copy. They changed the object, so `select(count.filter(a).as('a'), count.filter(b).as('b'))` selected `b` twice, with both conditions. Code that ignores the returned value needs it now. See [ref(), raw(), val() and fn() can be used twice](/fork/breaking-changes.md#ref-raw-val-and-fn-can-be-used-twice)
 - An option that a method doesn't have throws, like `$fetchGraph('actors', { trx })`, which ran outside of the transaction, or `transaction(callback, { isolation: 'serializable' })`, which used the default level. See [Unknown options are errors](/fork/breaking-changes.md#unknown-options-are-errors)
+- A relation mapping with a typing mistake in `filter`, `modify`, `beforeInsert`, `extra` or `setNull` throws, like `fitler: { active: true }`, which loaded every row. So do these keys in the wrong place, and `modify` together with `filter`, whose `filter` was ignored. See [Unknown options are errors](/fork/breaking-changes.md#unknown-options-are-errors)
 
 ### Fixes
 
