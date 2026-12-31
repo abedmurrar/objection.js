@@ -1,4 +1,5 @@
 import { hasFiltersToApply } from '../queryBuilder/filters';
+import { hasConditions } from '../queryBuilder/QueryBuilder';
 import { hasHooks } from '../queryBuilder/operations/fetchWithReturning';
 import { withWhereScope } from '../queryBuilder/whereScopes';
 import type { Operation } from '../queryBuilder/QueryBuilderOperationSupport';
@@ -39,7 +40,8 @@ function relatableIds<Id>(
     .copyFrom(builder, WhereSelector)
     .copyFrom(builder, (op: Operation) => hooks.includes(op));
 
-  return findIds(rows, relation, ids, valuesOf);
+  // A hook that only adds a `returning()` leaves no row out.
+  return hasConditions(rows) ? findIds(rows, relation, ids, valuesOf) : ids;
 }
 
 // The `onBuild()` hooks of the query itself, without those that every query of the model

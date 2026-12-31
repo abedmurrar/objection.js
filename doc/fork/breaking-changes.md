@@ -196,7 +196,7 @@ const numRelated = await Person.relatedQuery('actedIn')
 // Now: 0, and nothing is written.
 ```
 
-The same goes for [filters()](../api/query-builder/other-methods.md#filters), and for the conditions that an `onBuild()` hook adds, of the query or of its context. A filter that leaves the finds alone doesn't stop a `relate()`, which finds the row and doesn't change it. The rows are looked up in a query before the write. A `relate()` without conditions runs the same statements as before.
+The same goes for [filters()](../api/query-builder/other-methods.md#filters), and for the conditions that an `onBuild()` hook adds, of the query or of its context. A filter that leaves the finds alone doesn't stop a `relate()`, which finds the row and doesn't change it. The rows are looked up in a query before the write. A `relate()` without conditions, or with hooks that add none, runs the same statements as before.
 
 ## An upsert has the conditions of its query
 
