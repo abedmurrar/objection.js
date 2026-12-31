@@ -16,6 +16,11 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - **The `where()` and the `filters()` of a [relate()](/api/query-builder/mutate-methods.md#relate) apply to belongs-to-one and many-to-many relations too.** They were ignored, so `relate(id).where('tenantId', 7)` related the row of another tenant. Only has-many relations had them. See [A where() of relate() applies to every relation](/fork/breaking-changes.md#a-where-of-relate-applies-to-every-relation)
 - [patchMany()](/api/query-builder/mutate-methods.md#patchmany) with many spellings of one text id, like `anna`, `Anna` and `aNNa`, asks the database once for each, and so does `withGraphFetched()` for foreign keys. They asked for each two of them, so 1,000 ids in one request could start 2,500 queries
 - **A text like `write #ref{a.b} here` doesn't make a graph fail any more.** `insertGraph()` and `upsertGraph()` threw for it, also without `allowRefs`, and a stored one made every later `upsertGraph()` of its parent fail. Without `allowRefs`, it's a text now, unless a model of the graph has that `#id`
+- `Movie.relatedQuery('studio').for(1).withSchema('tenant7')` looks movie 1 up in that schema. It read the movies of the default schema, so it could find the studio of another tenant's movie
+- `upsertGraph()` with `relate` and `insertMissing` takes a time that grows with the number of rows, and not with its square
+- The names that a model class converts between columns and properties are kept for 10,000 names at most, as the keys of a patch from a request are among them
+- [explain()](/api/query-builder/other-methods.md#explain) checks the placeholders on the `mysql` driver and on mysql2 before 3.17, like the query itself
+- Docs: which keys of a request get past a [jsonSchema](/api/model/static-properties.md#static-jsonschema), what [filters don't check](/recipes/named-filters.md#what-they-don-t-do), and an [error handler](/recipes/error-handling.md) that doesn't send the messages of database errors
 
 ### Behaviour changes
 

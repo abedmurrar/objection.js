@@ -16,7 +16,7 @@ Objection throws four kinds of errors:
 
 ## Examples
 
-An example error handler function that handles all possible errors. Note that you should never send the errors directly to the client as they may contain SQL and other information that reveals too much about the inner workings of your app.
+An example error handler function that handles all possible errors. The message of a database error has the SQL and often the values of other rows, so the example sends texts of its own for those, and only logs the error. The names of tables, columns and constraints tell about your database too: leave them out if your clients shouldn't know them.
 
 ```js
 const {
@@ -33,6 +33,8 @@ const {
 
 // In this example `res` is an express response object.
 function errorHandler(err, res) {
+  console.error(err);
+
   if (err instanceof ValidationError) {
     switch (err.type) {
       case 'ModelValidation':
@@ -79,7 +81,7 @@ function errorHandler(err, res) {
     });
   } else if (err instanceof UniqueViolationError) {
     res.status(409).send({
-      message: err.message,
+      message: 'The value is taken',
       type: 'UniqueViolation',
       data: {
         columns: err.columns,
@@ -89,7 +91,7 @@ function errorHandler(err, res) {
     });
   } else if (err instanceof NotNullViolationError) {
     res.status(400).send({
-      message: err.message,
+      message: 'A value is missing',
       type: 'NotNullViolation',
       data: {
         column: err.column,
@@ -98,7 +100,7 @@ function errorHandler(err, res) {
     });
   } else if (err instanceof ForeignKeyViolationError) {
     res.status(409).send({
-      message: err.message,
+      message: 'The row refers to a missing row, or others refer to it',
       type: 'ForeignKeyViolation',
       data: {
         table: err.table,
@@ -107,7 +109,7 @@ function errorHandler(err, res) {
     });
   } else if (err instanceof CheckViolationError) {
     res.status(400).send({
-      message: err.message,
+      message: 'A value is not allowed',
       type: 'CheckViolation',
       data: {
         table: err.table,
@@ -116,19 +118,19 @@ function errorHandler(err, res) {
     });
   } else if (err instanceof DataError) {
     res.status(400).send({
-      message: err.message,
+      message: 'A value has the wrong type or size',
       type: 'InvalidData',
       data: {}
     });
   } else if (err instanceof DBError) {
     res.status(500).send({
-      message: err.message,
+      message: 'Something went wrong',
       type: 'UnknownDatabaseError',
       data: {}
     });
   } else {
     res.status(500).send({
-      message: err.message,
+      message: 'Something went wrong',
       type: 'UnknownError',
       data: {}
     });

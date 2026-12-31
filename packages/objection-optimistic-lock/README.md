@@ -83,6 +83,8 @@ A version can be a number, an integer in a string (from a form or a query string
 Things to know:
 
 - A version check is meant for one row. `Movie.query().where('genre', 'drama').patch({ rating: 5, version: 3 })` only changes the dramas whose version is 3, and only rejects if none has it.
+- A write without a version isn't checked, and `version: null` is none. When the version comes from a request, require it before the write: `if (!Number.isInteger(req.body.version)) return res.sendStatus(400)`.
+- `insert()` keeps a version that the data has. Leave it out of the JSON of a request.
 - The plugin writes the version: the SQL of a write's own value for it, like `raw('version + 1')`, is replaced.
 - Writes that don't go through the model, like `knex('movies').update()`, don't raise the version.
 - A model's own `$beforeInsert()` and `$beforeUpdate()` hooks must call `super`, as with every plugin.

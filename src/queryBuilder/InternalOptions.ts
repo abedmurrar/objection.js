@@ -7,6 +7,8 @@ class InternalOptions {
   declare skipRelationFilter: boolean;
   declare debug: boolean;
   declare schema: string | undefined;
+  // Of a subquery that the app doesn't see: it's in the schema of its query.
+  declare takesSchema: boolean;
 
   constructor() {
     this.keepImplicitJoinProps = false;
@@ -15,6 +17,7 @@ class InternalOptions {
     this.skipRelationFilter = false;
     this.debug = false;
     this.schema = undefined;
+    this.takesSchema = false;
   }
 
   clone(): this {
@@ -26,6 +29,7 @@ class InternalOptions {
     copy.skipRelationFilter = this.skipRelationFilter;
     copy.debug = this.debug;
     copy.schema = this.schema;
+    copy.takesSchema = this.takesSchema;
 
     return copy;
   }

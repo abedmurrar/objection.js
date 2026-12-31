@@ -840,7 +840,16 @@ class QueryBuilder extends QueryBuilderBase {
   // The knex query of this query as a subquery of `parent`. Only the copy that gets
   // built is the parent's: the app can run this query too, or use it in another one.
   toKnexSubqueryOf(parent: QueryBuilder): KnexLike {
-    return buildKnexQuery(prebuildCopy(this.clone().subqueryOf(parent)));
+    const subquery = this.clone().subqueryOf(parent);
+    const { schema } = parent.internalOptions();
+
+    // The query of the owners with the ids of `for(ids)`: the app can't call
+    // `withSchema()` on it.
+    if (schema && this.internalOptions().takesSchema) {
+      subquery.withSchema(schema);
+    }
+
+    return buildKnexQuery(prebuildCopy(subquery));
   }
 
   // The plan of the query, as the rows of the database's `EXPLAIN`. See
@@ -864,6 +873,8 @@ class QueryBuilder extends QueryBuilderBase {
       method: 'select',
       returning: undefined,
     });
+
+    guardPlaceholders(knexQuery);
 
     const result = (await knexQuery) as
       | Record<string, unknown>[]

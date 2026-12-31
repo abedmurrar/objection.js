@@ -281,6 +281,8 @@ assert.strictEqual(numRelated, 0);
 
 - **The new rows of an insert aren't filtered.** They have the values they're given. Set the studio of new rows yourself, for example in [\$beforeInsert](/api/model/instance-methods.md#beforeinsert) from the [query context](/api/query-builder/other-methods.md#context).
 - **They don't check the keys that a write puts in a row.** `relate()` looks its ids up with the filters, but an `insert()`, a `patch()` or the graph of an `insertGraph()` can have the id of a row of another studio in a foreign key. A foreign key that includes the studio, like `(studioId, movieId)`, makes the database refuse that.
+- **They don't check the owner of `for(ids)`.** `Person.relatedQuery('directedMovies').for(1)` finds the movies of person 1 that the filters of `Movie` allow, whoever person 1 is. To check the owner too, give it as a query: `for(Person.query().findById(1).filters(filters))`.
+- **An id in two spellings is an error in `patchMany()`**, like `us` and `US` on MySQL, also when the row with the id belongs to another studio.
 - **They're never on by default.** Each `Model.query()`, `$query()` and `$relatedQuery()` starts without filters. Only the queries that a filtered query starts get them.
 - **Raw SQL isn't filtered**: `knex.raw()`, `knex('movies')` and the SQL in `whereRaw()` are left as written.
 - **The join table of a many-to-many relation** is only filtered when its `through.modelClass` declares the filter.

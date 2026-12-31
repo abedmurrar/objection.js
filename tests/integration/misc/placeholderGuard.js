@@ -132,6 +132,12 @@ module.exports = (session) => {
       expect(error.message).to.contain('has a "?" that isn\'t a value');
     });
 
+    it('checks explain() too', async () => {
+      await expectGuard(() =>
+        Item.query(knex).select('name as n?x').where('name', fromRequest).explain(),
+      );
+    });
+
     it('runs the queries without a ? in a name as before', async () => {
       const Bound = Item.bindKnex(knex);
       const rows = await Bound.query().where('name', 'a?b').orWhere('id', 1);
