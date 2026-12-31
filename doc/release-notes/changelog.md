@@ -15,6 +15,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - **[filters()](/api/query-builder/other-methods.md#filters) apply to the [merge()](/api/query-builder/mutate-methods.md#merge) of an insert.** `Movie.query().filters({ tenant: 7 }).insert(movie).onConflict('id').merge()` updated the movie of another tenant that has the id. Now that row stays as it is, and the model doesn't get its id
 - **The `where()` and the `filters()` of a [relate()](/api/query-builder/mutate-methods.md#relate) apply to belongs-to-one and many-to-many relations too.** They were ignored, so `relate(id).where('tenantId', 7)` related the row of another tenant. Only has-many relations had them. See [A where() of relate() applies to every relation](/fork/breaking-changes.md#a-where-of-relate-applies-to-every-relation)
 - [patchMany()](/api/query-builder/mutate-methods.md#patchmany) with many spellings of one text id, like `anna`, `Anna` and `aNNa`, asks the database once for each, and so does `withGraphFetched()` for foreign keys. They asked for each two of them, so 1,000 ids in one request could start 2,500 queries
+- **A text like `write #ref{a.b} here` doesn't make a graph fail any more.** `insertGraph()` and `upsertGraph()` threw for it, also without `allowRefs`, and a stored one made every later `upsertGraph()` of its parent fail. Without `allowRefs`, it's a text now, unless a model of the graph has that `#id`
 
 ### Behaviour changes
 
@@ -34,6 +35,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - **`onConflict('id').merge('title')` updates that column alone**, like `merge(['title'])`. It updated every column of the insert, as knex does for a string
 - [whereInComposite()](/api/query-builder/find-methods.md#whereincomposite) takes a `ref()` or a `raw()` in its values, like `whereInComposite(['a', 'b'], [[ref('c'), 1]])`. The driver got the builder itself as the value
 - Types: the functions of `$modify` in `movie.$fetchGraph({ actors: { $modify: (query) => ... } })` get the query builder of the related model, as in `withGraphFetched()`. `query` was an implicit `any`
+- A `#ref{movie.title}` inside a longer text copies a title with a `$&` or `$'` as it is. JavaScript's `replace()` gives them a meaning
+- A reference to an `#id` that no model has throws a [ValidationError](/api/types/#class-validationerror) of the type `InvalidGraph`, not an `Error`
 
 ## 5.24.0 (2026-12-31)
 

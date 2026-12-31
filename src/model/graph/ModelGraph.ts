@@ -1,4 +1,5 @@
 import { ModelGraphBuilder } from './ModelGraphBuilder';
+import type { References } from './ModelGraphBuilder';
 import type { Model, ModelClass } from '../Model';
 import type { ModelGraphEdge } from './ModelGraphEdge';
 import type { ModelGraphNode } from './ModelGraphNode';
@@ -22,8 +23,12 @@ class ModelGraph {
     this._nodesByIdPathKeys = NOT_CALCULATED;
   }
 
-  static create(rootModelClass: ModelClass, roots: Model | Model[] | null | undefined): ModelGraph {
-    const builder = ModelGraphBuilder.buildGraph(rootModelClass, roots);
+  static create(
+    rootModelClass: ModelClass,
+    roots: Model | Model[] | null | undefined,
+    references: References = 'all',
+  ): ModelGraph {
+    const builder = ModelGraphBuilder.buildGraph(rootModelClass, roots, references);
     return new ModelGraph(builder.nodes, builder.edges);
   }
 

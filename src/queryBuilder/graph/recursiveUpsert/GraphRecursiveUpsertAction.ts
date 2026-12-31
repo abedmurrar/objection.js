@@ -225,7 +225,11 @@ class GraphRecursiveUpsertAction extends GraphAction {
           set(obj, path, referencedValue);
         } else {
           // The reference is a part of a string: `replace()` converts the value to a string.
-          set(obj, path, (value as string).replace(refMatch, referencedValue as string));
+          set(
+            obj,
+            path,
+            (value as string).replace(refMatch, () => String(referencedValue)),
+          );
         }
       },
     );

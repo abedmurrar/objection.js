@@ -290,7 +290,8 @@ class GraphInsertAction extends GraphAction {
       set(
         dependentNode.obj,
         targetPath,
-        (targetValue as string).replace(edge.refMatch!, sourceValue as string),
+        // A function, as a `$&` in the value would mean the text of the reference.
+        (targetValue as string).replace(edge.refMatch!, () => String(sourceValue)),
       );
     }
   }

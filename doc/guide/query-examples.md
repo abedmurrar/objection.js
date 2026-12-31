@@ -1328,7 +1328,7 @@ await Person
   ], { allowRefs: true });
 ```
 
-Again, make sure you set the `allowRefs` option to `true`.
+Again, make sure you set the `allowRefs` option to `true`. Without it, a reference to a model of the graph throws, and a text like `#ref{a.b}` that refers to none is stored as it is: it can be what someone typed. Don't set `allowRefs` for a graph that comes from a request, unless its texts may be references.
 
 The query above will insert a movie titled `A movie by Iris Vale whose id is 7` for Iris. If `#ref{}` is used within a string, the references are replaced with the referred values inside the string. If the reference string contains nothing but the reference, the referred value is copied to its place preserving its type.
 

@@ -320,7 +320,11 @@ function resolveKnownPropertyReferences(node: GraphNode): void {
       set(node.obj, edge.refOwnerDataPath!, value);
     } else if (typeof targetValue === 'string') {
       // The reference is a part of a string.
-      set(node.obj, edge.refOwnerDataPath!, targetValue.replace(edge.refMatch!, String(value)));
+      set(
+        node.obj,
+        edge.refOwnerDataPath!,
+        targetValue.replace(edge.refMatch!, () => String(value)),
+      );
     }
   }
 }

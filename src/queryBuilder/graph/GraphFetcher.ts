@@ -44,7 +44,7 @@ class GraphFetcher {
       .withGraphFetched(eagerExpr)
       .internalOptions(fetchQueryInternalOptions());
 
-    return ModelGraph.create(modelClass, models) as Graph;
+    return ModelGraph.create(modelClass, models, 'none') as Graph;
   }
 }
 
