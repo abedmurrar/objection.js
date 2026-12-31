@@ -226,6 +226,19 @@ module.exports = (session) => {
       it('is a field as the second argument too', async () => {
         const [tags, same] = [Sale.ref('data:tags'), Sale.ref('data:same')];
 
+        if (session.isSqlite()) {
+          let error = null;
+
+          try {
+            await find('whereJsonSupersetOf', tags, same);
+          } catch (err) {
+            error = err;
+          }
+
+          expect(error.message).to.contain('takes a JSON value on the right');
+          return;
+        }
+
         expect(await find('whereJsonSupersetOf', tags, same)).to.eql([4]);
         expect(await find('whereJsonSupersetOf', 's.data:tags', same)).to.eql([4]);
       });

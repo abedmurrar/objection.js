@@ -1725,7 +1725,7 @@ queryBuilder = queryBuilder.whereJsonSupersetOf(
 
 Where left hand json field reference is a superset of the right hand json value or reference.
 
-Since 5.24.0, a [ref](/api/objection/#ref) works as either argument, here and in the other `whereJson*` methods. `Movie.ref('metadata:genres')` is the field of the table, or of its alias in the query.
+Since 5.24.0, a [ref](/api/objection/#ref) works as either argument, here and in the other `whereJson*` methods (on SQLite, as the first one only). `Movie.ref('metadata:genres')` is the field of the table, or of its alias in the query.
 
 Works on postgres (`@>`), MySQL (`JSON_CONTAINS()`) and [SQLite](/api/types/#on-sqlite), where the right side is a JSON value, and throws on other databases. Like on postgres, an object is only contained in an object on MySQL too: `whereJsonSupersetOf('arrayColumn', { a: 1 })` doesn't find `[{ "a": 1 }]`. Below the top level MySQL's rules apply, which also find objects inside arrays. See [MySQL](/fork/mysql.md#the-wherejson-methods).
 
