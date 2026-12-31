@@ -5412,7 +5412,7 @@ declare namespace Objection {
 
     // `this` is a type parameter so that the signature is the same for every model,
     // which makes comparing models much faster.
-    $fetchGraph<T extends Model, const E extends RelationExpressionOf<Model>>(
+    $fetchGraph<T extends Model, const E extends RelationExpressionOf<ModelOfRow<T>>>(
       this: T,
       expression: CheckedRelationExpression<ModelOfRow<T>, E>,
       options?: FetchGraphOptions,

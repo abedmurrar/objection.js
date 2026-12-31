@@ -99,6 +99,45 @@ declare const withPets: boolean;
     },
   });
 
+  // Also in `fetchGraph()`, of a model class and of an instance or a row.
+  Person.fetchGraph({} as Person, {
+    pets: {
+      $modify: (query) => {
+        type _ = Expect<Queries<typeof query, Pet>>;
+      },
+    },
+  });
+  async () => {
+    const row = await Person.query().findById(1).throwIfNotFound();
+
+    for (const person of [row, new Person()]) {
+      person.$fetchGraph({
+        pets: {
+          $modify: (query) => {
+            type _ = Expect<Queries<typeof query, Pet>>;
+          },
+          toys: {
+            $modify: (query) => {
+              type _ = Expect<Queries<typeof query, Toy>>;
+            },
+          },
+        },
+        animals: {
+          $relation: 'pets',
+          $modify: (query) => {
+            type _ = Expect<Queries<typeof query, Pet>>;
+          },
+        },
+      });
+    }
+
+    await row.$fetchGraph({ pets: { $modify: (query) => query.where('species', 'dog') } });
+    // @ts-expect-error
+    row.$fetchGraph({ pets: { $modify: (query) => query.noSuchMethod() } });
+    // @ts-expect-error
+    row.$fetchGraph({ pest: true });
+  };
+
   // Named functions of the related model, and objects of `where()` values.
   Person.query().withGraphFetched({ pets: { $modify: forPets } });
   Person.query().withGraphFetched({ pets: { $modify: { species: 'dog' } } });
