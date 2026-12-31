@@ -2959,8 +2959,11 @@ function createModelsOfRows(result: unknown, builder: QueryBuilder): unknown {
   return createModels(result, builder, true);
 }
 
+// `castTo(Object)` keeps the rows. They aren't always instances of this `Object`: Jest
+// runs an app with an `Object` of its own, and the rows of the `sqlite3` driver have
+// the one of Node.js.
 function shouldBeConvertedToModel(obj: unknown, modelClass: ModelClass): boolean {
-  return isObject(obj) && !(obj instanceof modelClass);
+  return isObject(obj) && !(obj instanceof modelClass) && modelClass.isObjectionModelClass;
 }
 
 // A patch that sets each column to `column + amount` (or `-`), for
