@@ -955,7 +955,8 @@ function isMySqlInnoDb(builder: QueryBuilder): boolean | Promise<boolean> {
     : knex.raw('show table status where `Name` = ?', [name]);
 
   return query.then(([rows]: any) => {
-    const isInnoDb = rows.length === 1 && String(rows[0].Engine).toLowerCase() === 'innodb';
+    // Name, Engine, Version, ... Not by the names, as in `toMySqlColumn()`.
+    const isInnoDb = rows.length === 1 && /^innodb$/i.test(String(Object.values(rows[0])[1]));
     tables.set(key, isInnoDb);
     return isInnoDb;
   });

@@ -443,6 +443,7 @@ people.map((it) => it.id); // [50, 51]
 | A composite id on a MyISAM or Aria table that numbers the rows of each tenant             | no ids, and `insertGraph()` inserts one row per query   | every row gets its id, and `insertGraph()` uses one insert     |
 | A composite id whose missing part isn't `AUTO_INCREMENT`, like a column with a `DEFAULT`  | not set, and `insertGraph()` inserts one row per query  | set, also for an insert of one row                             |
 
+- **The database user needs the `SELECT` right on the id columns** for it. Without that, the insert goes as on MySQL, since 5.24.0. Before, it failed with `SELECT command denied`.
 - **It needs knex's `mariadb` client.** knex builds no `returning` clause with the `mysql2` and `mysql` clients, so MariaDB through those behaves like MySQL.
 - **The version must be known to be 10.5 or newer**: from the `version` of the knex config, like `'10.6.0-MariaDB'`, or else from the server once knex has connected. Without a `version`, the first query of a knex instance is built before the connection, so it behaves like MySQL. An insert of rows without an id connects first, as it [reads the id column](#ids-that-aren-t-auto-increment).
 - **Batches whose ids can be computed are unchanged**, and get no `returning` clause. Their ids are the insert id of the driver, which the `mariadb` driver returns as a BigInt unless `insertIdAsNumber` is set. The ids that come from `returning` have the type of the column, as in a select: a number for an `INT` column.
@@ -788,6 +789,22 @@ install component 'file://component_classic_hashing';
 ```
 
 MySQL doesn't take them in a generated column, a functional index or a `check` any more, [with the component either](https://bugs.mysql.com/bug.php?id=120948). Change those before the upgrade.
+
+## The rights of the database user
+
+The user that an app connects with needs rights on the app's own database only, for what its queries do: `SELECT`, `INSERT`, `UPDATE` and `DELETE`, and more for migrations. objection needs no global right. The queries that it runs on its own, like these, need none either:
+
+| Query                                          | When                                                                                     |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `show full columns from ...`                   | before the first insert without an id into a table                                       |
+| `show variables where ...`                     | before a batch insert without ids, to compute them                                       |
+| `show table status where ...`                  | before the first batch insert into a table with a composite id                           |
+| `select ... from information_schema.columns`   | when objection reads the columns of a table, like the first `withGraphJoined()` with it  |
+
+- **A user with only the `INSERT` right**, like one that writes an audit log, can use `insert()` for one row or a batch, and `insertGraph()`, since 5.24.0 also where MariaDB would read the [ids back with `returning`](#mariadb-reads-the-ids-it-can-t-compute-with-returning).
+- `insertAndFetch()` and `returning()` read rows, so they need `SELECT`.
+
+The integration tests also ran as a user with rights on one database only, on MySQL 8.4 and MariaDB 10.6 and 13.1. Only the tests failed that create other databases or triggers, or that read or change the state of the server.
 
 ## Driver versions with security fixes
 
