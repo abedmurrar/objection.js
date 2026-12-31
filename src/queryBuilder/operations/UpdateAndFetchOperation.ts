@@ -173,7 +173,7 @@ class UpdateAndFetchOperation extends DelegateOperation {
       }
     }
 
-    return fetch(builder.constructor.forClass(builder.modelClass()), true);
+    return fetch(builder.constructor.forClass(builder.$$fields.modelClass), true);
   }
 
   // `this.id` if the patch doesn't change it. A value like `raw('id + 1')` can't

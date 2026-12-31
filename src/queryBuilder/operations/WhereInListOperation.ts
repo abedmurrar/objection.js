@@ -23,10 +23,10 @@ class WhereInListOperation extends KnexOperation {
 // `KnexOperation`: with a second class that has a `getKnexArgs()`, V8 no longer
 // inlined it, and building a find took 2.4% more CPU instructions.
 function createWhereInOperation(
-  builder: Pick<QueryBuilder, 'modelClass'>,
+  builder: Pick<QueryBuilder, '$$fields'>,
   name: string,
 ): KnexOperation {
-  return builder.modelClass().useSqlCache
+  return builder.$$fields.modelClass.useSqlCache
     ? new WhereInListOperation(name)
     : new KnexOperation(name);
 }

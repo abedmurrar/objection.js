@@ -115,7 +115,7 @@ class ValueBuilder {
       sql = '?';
     }
 
-    const knex = builder.unsafeKnex();
+    const knex = builder.$$fields.knex();
     const mysql = isMySql(knex);
 
     if (isSqlite(knex) && (this._toJson || isJsonType(this._cast))) {

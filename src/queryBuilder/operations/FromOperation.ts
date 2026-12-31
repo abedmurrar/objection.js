@@ -35,7 +35,7 @@ class FromOperation extends ObjectionToKnexConvertingOperation {
     }
 
     if (parsed.alias) {
-      builder.aliasFor(builder.modelClass().getTableName(), parsed.alias);
+      builder.aliasFor(builder.$$fields.modelClass.getTableName(), parsed.alias);
       this.alias = parsed.alias;
     }
 
@@ -102,7 +102,7 @@ function parseTableAndAliasFromObject(
 
     const table = value.trim();
 
-    if (table === builder.modelClass().getTableName()) {
+    if (table === builder.$$fields.modelClass.getTableName()) {
       return {
         alias,
         table,

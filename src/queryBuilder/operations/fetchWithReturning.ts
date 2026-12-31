@@ -14,7 +14,7 @@ import type { Model, QueryBuilder } from './types';
 // loading. So the find query stays whenever any of them could apply, and when
 // the query has a `returning` of its own or a `castTo()`.
 function canFetchWithReturning(builder: QueryBuilder): boolean {
-  const modelClass = builder.modelClass();
+  const modelClass = builder.$$fields.modelClass;
 
   if (!isPostgres(builder.knex()) || builder.resultModelClass() !== modelClass) {
     return false;
@@ -25,7 +25,7 @@ function canFetchWithReturning(builder: QueryBuilder): boolean {
   }
 
   const context = builder.context();
-  const internalContext = builder.internalContext();
+  const internalContext = builder.$$fields.context;
 
   // The internal `onBuild` hooks, of `withSchema()` and `debug()`, apply to
   // the write itself.

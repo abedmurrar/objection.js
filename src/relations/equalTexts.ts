@@ -152,7 +152,7 @@ async function readStoredKeys(
 ): Promise<Map<unknown[], Key>> {
   const keys = new Map<unknown[], Key>();
   const knex = builder.knex();
-  const { schema } = builder.internalOptions();
+  const { schema } = builder.$$fields.context.options;
 
   for (const batch of chunk(ids, QUESTIONS_PER_QUERY)) {
     const selects = batch.flatMap((id, i) =>

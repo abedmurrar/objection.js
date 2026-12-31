@@ -236,7 +236,7 @@ function isSqliteJsonFieldRef(
     reference.cast === null &&
     reference.parsedExpr.access.length > 0 &&
     builder !== undefined &&
-    isSqlite(builder.unsafeKnex())
+    isSqlite(builder.$$fields.knex())
   );
 }
 

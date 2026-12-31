@@ -28,7 +28,7 @@ interface ReplicatedClass {
 }
 
 interface RoutedBuilder {
-  internalContext(): { knex: KnexInstance | null | undefined; primary: boolean };
+  $$fields: { context: { knex: KnexInstance | null | undefined; primary: boolean } };
   modelClass(): ReplicatedClass;
   isFind(): boolean;
   has(selector: RegExp): boolean;
@@ -126,7 +126,7 @@ function sendStartedQueriesToPrimary(builder: RoutedBuilder): void {
     return;
   }
 
-  const ctx = builder.internalContext();
+  const ctx = builder.$$fields.context;
 
   if (!ctx.primary && !readsOnly(builder)) {
     ctx.primary = true;
@@ -139,7 +139,7 @@ function replicaFor(builder: RoutedBuilder): KnexInstance | null {
     return null;
   }
 
-  const ctx = builder.internalContext();
+  const ctx = builder.$$fields.context;
 
   if (
     ctx.knex ||

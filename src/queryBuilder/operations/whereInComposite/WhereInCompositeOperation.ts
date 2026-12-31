@@ -34,7 +34,7 @@ class WhereInCompositeOperation extends ObjectionToKnexConvertingOperation {
       builder.knex(),
       columns,
       values,
-      builder.modelClass().useSqlCache,
+      builder.$$fields.modelClass.useSqlCache,
     );
 
     if (this.prefix === 'not') {

@@ -148,7 +148,7 @@ class GraphPatchAction extends GraphAction {
     // the unique key (in one of five swaps). These rows are written one at a
     // time, next to the others. They are one item of `map()` together, which
     // waits for all that started when one fails.
-    const slotNodes = isMySql(builder.unsafeKnex()) ? this.nodes.filter(isSlotNode) : [];
+    const slotNodes = isMySql(builder.$$fields.knex()) ? this.nodes.filter(isSlotNode) : [];
     const otherNodes =
       slotNodes.length === 0 ? this.nodes : this.nodes.filter((node) => !isSlotNode(node));
 
@@ -441,12 +441,12 @@ class GraphPatchAction extends GraphAction {
       .copyFrom(builder, GraphAction.ReturningAllSelector);
 
     if (waitsForHook) {
-      updateBuilder.internalContext().runBefore.push((result, builder) => {
+      updateBuilder.$$fields.context.runBefore.push((result, builder) => {
         // Call handleUpdate in the runBefore hook which runs after the
         // $beforeUpdate hook, allowing it to modify the object before the
         // updated properties are determined. See issue #2233.
         if (!handleUpdate()) {
-          builder.internalOptions().returnImmediatelyValue = null;
+          builder.$$fields.context.options.returnImmediatelyValue = null;
         }
         return result;
       });

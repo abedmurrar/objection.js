@@ -114,7 +114,7 @@ function assertOwnerIsSingleItem(
 ): void {
   const { isModels, isIdentifiers, isQueryBuilder } = owner;
 
-  if (isPostgres(builder.unsafeKnex())) {
+  if (isPostgres(builder.$$fields.knex())) {
     if (!isModels && !isIdentifiers && !isQueryBuilder) {
       throw new Error(
         'Parent must be a list of identifiers or a list of models when relating a ManyToManyRelation',

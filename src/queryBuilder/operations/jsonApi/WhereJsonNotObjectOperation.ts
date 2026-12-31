@@ -9,7 +9,7 @@ import type { KnexBuilder, KnexInstance, QueryBuilder } from '../types';
 // `whereJsonNotArray` and `whereJsonNotObject`.
 class WhereJsonNotObjectOperation extends JsonFieldOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
-    const dialect = getJsonDialect(builder.unsafeKnex(), this.name as string);
+    const dialect = getJsonDialect(builder.$$fields.knex(), this.name as string);
     const fieldExpression = this.getKnexArgs(builder)[0];
 
     if (dialect === 'sqlite') {
@@ -28,7 +28,7 @@ class WhereJsonNotObjectOperation extends JsonFieldOperation {
         fieldExpression,
         this.opt.compareValue,
       );
-      const sql = jsonCastsForDialect(rawSql, builder.unsafeKnex());
+      const sql = jsonCastsForDialect(rawSql, builder.$$fields.knex());
 
       return this.opt.bool === 'or'
         ? knexBuilder.orWhereRaw(sql, bindings)

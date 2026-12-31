@@ -19,7 +19,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Performance
 
-- Queries in an app with a [query builder class](/recipes/custom-query-builder.md) for each model take less time: with 60 classes, a find takes 15.8 instead of 24.1 µs without the database, and an insert 21.3 instead of 29.2 µs. V8 looks up each field of an object again when it meets more than four classes of them, and a builder had 29 fields. They are in one object of the same class now. With up to four builder classes, nothing changes
+- Queries in an app with a [query builder class](/recipes/custom-query-builder.md) for each model take less time: with 60 classes, a find takes 16.9 instead of 42.4 µs without the database, a patch 21.2 instead of 43.7 µs and an insert 25.6 instead of 49.0 µs. V8 looks up each field and method of an object again when it meets more than four classes of them, and a find uses about 70 of its builder. Those that objection uses are in one object of the same class now. With one builder class, nothing changes
 
 ### Internal
 

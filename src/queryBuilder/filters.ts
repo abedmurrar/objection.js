@@ -181,7 +181,7 @@ function getFilters(builder: QueryBuilder): Record<string, unknown> {
 // copied first: a child query shares the context of its parent, whose other
 // queries keep their filters.
 function setFilters(builder: QueryBuilder, filterArgs: FilterArgs): void {
-  const ctx = builder.internalContext().clone();
+  const ctx = builder.$$fields.context.clone();
   const onBuild = ctx.onBuild;
   const hook = createFiltersHook(Object.freeze(filterArgs));
   const index = onBuild.findIndex(isFiltersHook);

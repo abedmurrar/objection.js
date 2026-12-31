@@ -4,7 +4,7 @@ import type { ModelClass, QueryBuilder } from './types';
 // The rows of `castTo(Object)` aren't models, so it's the class of the query for them.
 function modelClassOfRows(builder: QueryBuilder): ModelClass {
   const modelClass = builder.resultModelClass();
-  return modelClass.isObjectionModelClass ? modelClass : builder.modelClass();
+  return modelClass.isObjectionModelClass ? modelClass : builder.$$fields.modelClass;
 }
 
 export { modelClassOfRows };

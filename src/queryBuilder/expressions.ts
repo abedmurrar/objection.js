@@ -21,10 +21,10 @@ import { isObject } from '../utils/objectUtils';
 export type ModelClass = RelationModelClass;
 
 // The objection query builder an expression is built for: `toKnexRaw(builder)`.
-// Only the methods the expressions call.
+// Only what the expressions use.
 export interface ExpressionQueryBuilder {
   knex(): Knex;
-  unsafeKnex(): Knex | null;
+  $$fields: { knex(): Knex | null };
   tableRefFor(modelClass: ModelClass): string;
 }
 

@@ -35,7 +35,7 @@ class GraphAction {
 
   static getConcurrency(builder: QueryBuilder, nodes: GraphNode[]): number {
     return nodes.reduce((minConcurrency, node) => {
-      return Math.min(minConcurrency, node.modelClass.getConcurrency(builder.unsafeKnex()));
+      return Math.min(minConcurrency, node.modelClass.getConcurrency(builder.$$fields.knex()));
     }, MAX_CONCURRENCY);
   }
 
@@ -70,7 +70,7 @@ class GraphAction {
       return batchSize;
     }
 
-    const knex = builder.unsafeKnex();
+    const knex = builder.$$fields.knex();
 
     if (isPostgres(knex)) {
       return POSTGRES_MAX_INSERT_BATCH_SIZE;

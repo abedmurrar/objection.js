@@ -103,7 +103,7 @@ class FunctionBuilder extends RawBuilder {
   }
 
   toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
-    const knex = builder.unsafeKnex();
+    const knex = builder.$$fields.knex();
 
     if (this._mysqlFunction && knex && !isMySql(knex)) {
       throw new Error(
@@ -257,7 +257,7 @@ class ExcludedBuilder extends FunctionBuilder {
   }
 
   toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
-    if (isMySql(builder.unsafeKnex())) {
+    if (isMySql(builder.$$fields.knex())) {
       this._sql = 'VALUES(??)';
       this._args = [this._column];
     } else {
@@ -306,7 +306,7 @@ class JsonTableBuilder extends FunctionBuilder {
   }
 
   toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
-    const knex = builder.unsafeKnex();
+    const knex = builder.$$fields.knex();
 
     if (isSqlite(knex)) {
       throw new Error("fn.jsonTable(): SQLite has no JSON_TABLE(). Use raw('json_each(...)').");
@@ -363,7 +363,7 @@ class NowBuilder extends FunctionBuilder {
     // for the CURRENT_TIMESTAMP to work. This is okay here since `fn.now()`
     // makes sure `precision` is a number. There's no chance of SQL
     // injection here.
-    this._sql = isSqlite(builder.unsafeKnex())
+    this._sql = isSqlite(builder.$$fields.knex())
       ? sqliteNow(this._given ? this._precision : 0)
       : `CURRENT_TIMESTAMP(${this._precision})`;
 
@@ -603,7 +603,7 @@ class DistinctFromBuilder extends FunctionBuilder {
   declare _distinct: boolean;
 
   toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
-    this._sql = distinctFromSql(builder.unsafeKnex(), this._distinct);
+    this._sql = distinctFromSql(builder.$$fields.knex(), this._distinct);
     return super.toKnexRaw(builder);
   }
 }
@@ -634,7 +634,7 @@ class CollateBuilder extends FunctionBuilder {
 
   toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
     // PostgreSQL makes a name without quotes lower case: `"C"`, `"de-DE-x-icu"`.
-    const isQuoted = isPostgres(builder.unsafeKnex());
+    const isQuoted = isPostgres(builder.$$fields.knex());
     const name = isQuoted ? this._collation.replace(/[^.]+/g, '"$&"') : this._collation;
     this._sql = `(? COLLATE ${name})`;
     return super.toKnexRaw(builder);

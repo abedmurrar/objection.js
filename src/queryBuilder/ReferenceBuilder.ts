@@ -219,7 +219,7 @@ class ReferenceBuilder {
   }
 
   _createRawArgs(builder: ExpressionQueryBuilder): [string, Knex.RawBinding[]] {
-    const knex = builder.unsafeKnex();
+    const knex = builder.$$fields.knex();
     const mysql = isMySql(knex);
     const bindings: Knex.RawBinding[] = [];
     let sql = this._createReferenceSql(builder, bindings);
@@ -244,7 +244,7 @@ class ReferenceBuilder {
       return '??';
     }
 
-    const dialect = getJsonDialect(builder.unsafeKnex(), this._expr!);
+    const dialect = getJsonDialect(builder.$$fields.knex(), this._expr!);
 
     if (dialect === 'sqlite') {
       // The path syntax of SQLite is MySQL's. `json_extract()` returns SQL values
@@ -270,7 +270,7 @@ class ReferenceBuilder {
 
       // MariaDB's JSON_EXTRACT() returns the JSON with spaces, so it would never
       // be equal to a value like `val({ a: 1 })`, which is compact.
-      return isMariaDb(builder.unsafeKnex()) ? `JSON_COMPACT(${extract})` : extract;
+      return isMariaDb(builder.$$fields.knex()) ? `JSON_COMPACT(${extract})` : extract;
     }
 
     const extractor = this._cast ? '#>>' : '#>';

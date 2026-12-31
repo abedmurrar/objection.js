@@ -55,7 +55,7 @@ class InsertGraphOperation extends DelegateOperation {
   createUpsert(builder: QueryBuilder): void {
     this.upsert = new GraphUpsert({
       objects: this.models,
-      rootModelClass: builder.modelClass(),
+      rootModelClass: builder.$$fields.modelClass,
 
       // `GraphOptions` adds the options of an insert-only graph.
       upsertOptions: this.upsertOptions,

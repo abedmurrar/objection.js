@@ -23,7 +23,7 @@ class JoinEagerOperation extends EagerOperation {
     builder.findOptions({ callAfterFindDeeply: true });
 
     this.joiner = new RelationJoiner({
-      modelClass: builder.modelClass(),
+      modelClass: builder.$$fields.modelClass,
     });
 
     return true;
@@ -38,7 +38,7 @@ class JoinEagerOperation extends EagerOperation {
     const joiner = this.configureJoiner(builder);
     const fetched = waitBeforeQuery(builder, joiner.fetchColumnInfo(builder));
 
-    warnOnSideBySideToMany(joiner.tableTree!, builder.modelClass().name);
+    warnOnSideBySideToMany(joiner.tableTree!, builder.$$fields.modelClass.name);
     return fetched;
   }
 
@@ -49,7 +49,7 @@ class JoinEagerOperation extends EagerOperation {
   }
 
   configureJoiner(builder: QueryBuilder) {
-    return this.joiner!.setExpression(this.buildFinalExpression(builder.modelClass()))
+    return this.joiner!.setExpression(this.buildFinalExpression(builder.$$fields.modelClass))
       .setModifiers(this.buildFinalModifiers(builder))
       .setOptions(this.graphOptions)
       .setJoinOperations(this.joinOperations);
@@ -65,7 +65,7 @@ class JoinEagerOperation extends EagerOperation {
   }
 
   onRawResult(builder: QueryBuilder, rows: unknown): unknown {
-    warnOnSkippedCalls(this.joiner!, builder.modelClass().name);
+    warnOnSkippedCalls(this.joiner!, builder.$$fields.modelClass.name);
     this.models = this.joiner!.parseResult(builder, rows);
     return this.models;
   }

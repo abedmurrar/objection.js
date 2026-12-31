@@ -104,7 +104,7 @@ class GraphDeleteAction extends GraphAction {
   _delete(builder: QueryBuilder, nodesTodelete: GraphNode[]): PromiseLike<unknown> {
     const series: QueryBuilder[][] = [];
 
-    if (isMySql(builder.unsafeKnex())) {
+    if (isMySql(builder.$$fields.knex())) {
       // On MySQL and MariaDB, two deletes of one join table at once, of the
       // join rows of different parents, deadlocked with each other on MariaDB
       // 10.6 (in a third of the calls that unrelated one row from two parents):

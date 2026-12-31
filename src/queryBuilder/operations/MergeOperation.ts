@@ -32,7 +32,7 @@ class MergeOperation extends QueryBuilderOperation {
 
     if (!isEmpty(args) && isObject(args[0]) && !Array.isArray(args[0])) {
       const json = args[0];
-      const modelClass = builder.modelClass();
+      const modelClass = builder.$$fields.modelClass;
 
       this.model = modelClass.ensureModel(json, { patch: true });
     }
@@ -65,7 +65,7 @@ class MergeOperation extends QueryBuilderOperation {
       return this.model.$hasId();
     }
 
-    return !Array.isArray(updates) || updates.includes(builder.modelClass().getIdColumn());
+    return !Array.isArray(updates) || updates.includes(builder.$$fields.modelClass.getIdColumn());
   }
 
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {

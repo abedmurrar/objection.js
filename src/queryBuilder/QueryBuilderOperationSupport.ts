@@ -1,11 +1,10 @@
-import { isString, isFunction, isRegExp, mergeMaps } from '../utils/objectUtils';
+import { isString, mergeMaps } from '../utils/objectUtils';
 import { QueryBuilderContextBase } from './QueryBuilderContextBase';
 import type { QueryBuilderContext } from './QueryBuilderContext';
-import { QueryFields } from './QueryFields';
+import { QueryFields, getTableName } from './QueryFields';
+import type { OperationsSummary } from './QueryFields';
 import { QueryBuilderUserContext } from './QueryBuilderUserContext';
-import { isPromise } from '../utils/promiseUtils/isPromise';
-import { effectiveWhereScope, createWhereGrouping, WhereSelector } from './whereScopes';
-import { HookBits } from './operations/QueryBuilderOperation';
+import { effectiveWhereScope, WhereSelector } from './whereScopes';
 import type { QueryBuilderOperation, HookName } from './operations/QueryBuilderOperation';
 import type { QueryBuilder } from './QueryBuilder';
 import type {
@@ -71,15 +70,6 @@ const KnexStatementSelectors = new Map<string, RegExp>([
   ['order', OrderBySelector],
   ['having', HavingSelector],
 ]);
-
-// What a walk of the operations found, for the version of the operations it
-// was made for. Queries ask the same questions about their operations many
-// times while they are built and executed, see `operationsSummary()`.
-interface OperationsSummary {
-  version: number;
-  // The `HookBits` of the hooks that any of the operations has.
-  hooks: number;
-}
 
 class QueryBuilderOperationSupport {
   declare $$fields: QueryFields;
@@ -198,16 +188,15 @@ class QueryBuilderOperationSupport {
   tableNameFor(modelClassOrTableName: TableSource, newTableName: string): this;
   tableNameFor(modelClassOrTableName: TableSource, newTableName?: string): string | this;
   tableNameFor(modelClassOrTableName: TableSource, newTableName?: string): string | this {
-    const tableName = getTableName(modelClassOrTableName);
-    const ctx = this.internalContext();
-    const tableMap = ctx.tableMap;
+    const fields = this.$$fields;
 
     if (isString(newTableName)) {
+      const ctx = fields.context;
       // A copy, as the clones of the query share the map.
-      ctx.tableMap = new Map(tableMap).set(tableName, newTableName!);
+      ctx.tableMap = new Map(ctx.tableMap).set(getTableName(modelClassOrTableName), newTableName!);
       return this;
     } else {
-      return (tableMap && tableMap.get(tableName)) || tableName;
+      return fields.tableNameFor(modelClassOrTableName);
     }
   }
 
@@ -215,15 +204,14 @@ class QueryBuilderOperationSupport {
   aliasFor(modelClassOrTableName: TableSource, alias: string): this;
   aliasFor(modelClassOrTableName: TableSource, alias?: string): string | null | this;
   aliasFor(modelClassOrTableName: TableSource, alias?: string): string | null | this {
-    const tableName = getTableName(modelClassOrTableName);
-    const ctx = this.internalContext();
-    const aliasMap = ctx.aliasMap;
+    const fields = this.$$fields;
 
     if (isString(alias)) {
-      ctx.aliasMap = new Map(aliasMap).set(tableName, alias!);
+      const ctx = fields.context;
+      ctx.aliasMap = new Map(ctx.aliasMap).set(getTableName(modelClassOrTableName), alias!);
       return this;
     } else {
-      return (aliasMap && aliasMap.get(tableName)) || null;
+      return fields.aliasFor(modelClassOrTableName);
     }
   }
 
@@ -323,8 +311,7 @@ class QueryBuilderOperationSupport {
   }
 
   unsafeKnex(): KnexInstance | null {
-    const fields = this.$$fields;
-    return fields.context.knex || fields.replicaKnex || fields.modelClass.knex() || null;
+    return this.$$fields.knex();
   }
 
   clear(operationSelector: OperationSelector): this {
@@ -443,13 +430,7 @@ class QueryBuilderOperationSupport {
     callback: OperationCallback,
     match = true,
   ): this {
-    visitOperations(
-      this.$$fields.operations,
-      selectorKind(operationSelector),
-      operationSelector,
-      callback,
-      match,
-    );
+    this.$$fields.forEachOperation(operationSelector, callback, match);
 
     return this;
   }
@@ -484,121 +465,24 @@ class QueryBuilderOperationSupport {
     return every;
   }
 
-  // The child operations that an earlier call of the hook added are removed
-  // before it's called again.
   removeChildOperationsByHookName(operation: Operation, hookName: HookName): void {
-    const count = operation.childOperations.length;
-
-    if (count !== 0) {
-      operation.removeChildOperationsByHookName(hookName);
-
-      if (operation.childOperations.length !== count) {
-        this.$$fields.operationsVersion++;
-      }
-    }
+    this.$$fields.removeChildOperationsByHookName(operation, hookName);
   }
 
-  // The summary of the operations, made by one walk of them whenever they
-  // have changed.
   operationsSummary(): OperationsSummary {
-    const fields = this.$$fields;
-    const summary = fields.operationsSummary;
-
-    if (summary !== null && summary.version === fields.operationsVersion) {
-      return summary;
-    }
-
-    return this.summarizeOperations();
+    return this.$$fields.summary();
   }
 
-  summarizeOperations(): OperationsSummary {
-    const summary = this.createOperationsSummary();
-
-    this.forEachOperation(true, (op) => {
-      this.summarizeOperation(summary, op, false);
-    });
-
-    this.$$fields.operationsSummary = summary;
-    return summary;
-  }
-
-  createOperationsSummary(): OperationsSummary {
-    return { version: this.$$fields.operationsVersion, hooks: 0 };
-  }
-
-  // Whether the where clauses may have to be grouped by their where scopes.
-  needsWhereGrouping(): boolean {
-    return true;
-  }
-
-  // Takes one operation in, without its child operations. A walk takes them in
-  // in order. `isAdded` is for an operation added to a current summary, which
-  // may come before others in the order: returns false if the summary has to
-  // be made again by a walk instead.
-  summarizeOperation(summary: OperationsSummary, op: Operation, isAdded: boolean): boolean {
-    summary.hooks |= op.hookMask();
-    return true;
-  }
-
-  // Returns whatever the hook returns.
   callOperationMethod(operation: Operation, hookName: HookName, args: unknown[]): unknown {
-    const { activeOperations } = this.$$fields;
-
-    try {
-      this.removeChildOperationsByHookName(operation, hookName);
-
-      activeOperations.push({
-        operation,
-        hookName,
-      });
-
-      return (operation[hookName] as HookMethod)(...args);
-    } finally {
-      activeOperations.pop();
-    }
+    return this.$$fields.callOperationMethod(operation, hookName, args);
   }
 
-  // Calls a hook that may or may not be async. Returns the hook's value as is
-  // when it isn't a promise, so sync hooks cost no promise or microtask. The
-  // operation stays active until a returned promise settles, as with
-  // `callAsyncOperationMethod()`.
   callMaybeAsyncOperationMethod(
     operation: Operation,
     hookName: HookName,
     args: unknown[],
   ): unknown {
-    this.removeChildOperationsByHookName(operation, hookName);
-
-    const activeOperations = this.$$fields.activeOperations;
-    activeOperations.push({
-      operation,
-      hookName,
-    });
-
-    let result: unknown;
-
-    try {
-      result = (operation[hookName] as HookMethod)(...args);
-    } catch (err) {
-      activeOperations.pop();
-      throw err;
-    }
-
-    if (isPromise(result)) {
-      return Promise.resolve(result).then(
-        (value) => {
-          activeOperations.pop();
-          return value;
-        },
-        (err: unknown) => {
-          activeOperations.pop();
-          throw err;
-        },
-      );
-    }
-
-    activeOperations.pop();
-    return result;
+    return this.$$fields.callMaybeAsyncOperationMethod(operation, hookName, args);
   }
 
   // Returns whatever the hook returns.
@@ -622,47 +506,12 @@ class QueryBuilderOperationSupport {
   }
 
   addOperation(operation: Operation, args?: unknown[]): this {
-    const ret = this.addOperationUsingMethod('push', operation, args);
-    return ret;
+    this.$$fields.addOperation(this, 'push', operation, args);
+    return this;
   }
 
   addOperationToFront(operation: Operation, args?: unknown[]): this {
-    return this.addOperationUsingMethod('unshift', operation, args);
-  }
-
-  addOperationUsingMethod(
-    arrayMethod: 'push' | 'unshift',
-    operation: Operation,
-    args?: unknown[],
-  ): this {
-    const shouldAdd = this.callOperationMethod(operation, 'onAdd', [this, args]);
-
-    if (shouldAdd) {
-      const fields = this.$$fields;
-
-      if (fields.whereScope !== null && operation.whereScope === null) {
-        operation.whereScope = fields.whereScope;
-      }
-
-      if (fields.activeOperations.length) {
-        const { operation: parentOperation, hookName } = fields.activeOperations.at(-1)!;
-        parentOperation.addChildOperation(hookName, operation);
-      } else {
-        fields.operations[arrayMethod](operation);
-      }
-
-      // A new operation has no child operations yet, so a current summary
-      // only needs to take it in.
-      const summary = fields.operationsSummary;
-      const isCurrent = summary !== null && summary.version === fields.operationsVersion;
-
-      fields.operationsVersion++;
-
-      if (isCurrent && this.summarizeOperation(summary, operation, true)) {
-        summary.version = fields.operationsVersion;
-      }
-    }
-
+    this.$$fields.addOperation(this, 'unshift', operation, args);
     return this;
   }
 
@@ -729,165 +578,15 @@ class QueryBuilderOperationSupport {
   }
 
   executeOnBuild(): void {
-    if ((this.operationsSummary().hooks & HookBits.onBuild) === 0) {
-      return;
-    }
-
-    this.executeOnBuildOf(this.$$fields.operations);
-  }
-
-  // Calls the `onBuild()` hooks of `operations` and their children. A hook can
-  // remove operations, like one calling `clearSelect()`, also the current one
-  // or the ones before it, and going on by index would then skip the next
-  // operation, like the one of `findById()`, whose where clause a patch lost.
-  // After a hook, the walk continues after the current operation's new
-  // position, or at the operation that took its place. Operations that a hook
-  // adds after the current one are called too, as before.
-  executeOnBuildOf(operations: Operation[]): void {
-    for (let i = 0; i < operations.length; ++i) {
-      const op = operations[i];
-
-      if ((op.hookMask() & HookBits.onBuild) !== 0) {
-        this.callOperationMethod(op, 'onBuild', [this]);
-
-        if (operations[i] !== op) {
-          const index = operations.indexOf(op);
-
-          if (index === -1) {
-            // Removed, with its children: call the operation in its place next.
-            --i;
-            continue;
-          }
-
-          i = index;
-        }
-      }
-
-      if (op.childOperations.length !== 0) {
-        this.executeOnBuildOf(op.childOperations);
-      }
-    }
+    this.$$fields.executeOnBuild(this);
   }
 
   executeOnBuildKnex(knexBuilder: KnexLike): KnexLike {
-    const whereGrouping = this.needsWhereGrouping() ? createWhereGrouping(this) : null;
-
-    this.forEachOperation(true, (op) => {
-      if (whereGrouping !== null && whereGrouping.isGrouped(op)) {
-        knexBuilder = whereGrouping.build(op, knexBuilder);
-      } else if ((op.hookMask() & HookBits.onBuildKnex) !== 0) {
-        const newKnexBuilder = this.callOperationMethod(op, 'onBuildKnex', [knexBuilder, this]);
-        // Default to the input knex builder for backwards compatibility
-        // with QueryBuilder.onBuildKnex hooks.
-        knexBuilder = newKnexBuilder || knexBuilder;
-      }
-    });
-
-    return knexBuilder;
+    return this.$$fields.executeOnBuildKnex(this, knexBuilder);
   }
 
   toString(): string {
     return this.toKnexQuery().toString();
-  }
-}
-
-// Operation selectors are `true` (every operation), a regex or a string that
-// is matched against the operation name, an operation class, or a predicate.
-// Queries walk their operations many times, so the selector is classified
-// once per walk instead of being wrapped in a new function.
-const SELECT_ALL = 0;
-const SELECT_REGEX = 1;
-const SELECT_NAME = 2;
-const SELECT_CLASS = 3;
-const SELECT_PREDICATE = 4;
-const SELECT_NONE = 5;
-
-type SelectorKind =
-  | typeof SELECT_ALL
-  | typeof SELECT_REGEX
-  | typeof SELECT_NAME
-  | typeof SELECT_CLASS
-  | typeof SELECT_PREDICATE
-  | typeof SELECT_NONE;
-
-function selectorKind(operationSelector: OperationSelector): SelectorKind {
-  if (operationSelector === true) {
-    return SELECT_ALL;
-  } else if (isRegExp(operationSelector)) {
-    return SELECT_REGEX;
-  } else if (isString(operationSelector)) {
-    return SELECT_NAME;
-  } else if (
-    isFunction(operationSelector) &&
-    (operationSelector as { isObjectionQueryBuilderOperationClass?: unknown })
-      .isObjectionQueryBuilderOperationClass
-  ) {
-    return SELECT_CLASS;
-  } else if (isFunction(operationSelector)) {
-    return SELECT_PREDICATE;
-  } else {
-    return SELECT_NONE;
-  }
-}
-
-function matchesSelector(
-  op: Operation,
-  kind: SelectorKind,
-  operationSelector: OperationSelector,
-): unknown {
-  switch (kind) {
-    case SELECT_ALL:
-      return true;
-    case SELECT_REGEX:
-      // A null name is tested as 'null', as `test()` converts it to a string.
-      return (operationSelector as RegExp).test(op.name as string);
-    case SELECT_NAME:
-      return op.name === operationSelector;
-    case SELECT_CLASS:
-      return op.is(operationSelector as OperationClass);
-    case SELECT_PREDICATE:
-      return (operationSelector as (op: Operation) => unknown)(op);
-    default:
-      return false;
-  }
-}
-
-// Visits the operations and their descendants depth first, each operation
-// before its children. Returns false if the callback stopped the walk by
-// returning false. The arrays are read as the walk goes, so operations that
-// the callback adds are visited too, as before. The `onBuild()` hooks, which can
-// remove operations, are called by `executeOnBuildOf()`.
-function visitOperations(
-  operations: Operation[],
-  kind: SelectorKind,
-  operationSelector: OperationSelector,
-  callback: OperationCallback,
-  match: boolean,
-): boolean {
-  // A plain loop: every query comes here several times.
-  for (let i = 0; i < operations.length; ++i) {
-    const op = operations[i];
-
-    if (matchesSelector(op, kind, operationSelector) === match && callback(op) === false) {
-      return false;
-    }
-
-    if (
-      op.childOperations.length !== 0 &&
-      visitOperations(op.childOperations, kind, operationSelector, callback, match) === false
-    ) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
-function getTableName(modelClassOrTableName: TableSource): string {
-  if (isString(modelClassOrTableName)) {
-    return modelClassOrTableName as string;
-  } else {
-    return (modelClassOrTableName as ModelClass).getTableName();
   }
 }
 
@@ -907,7 +606,7 @@ for (const name of Object.keys(new QueryFields(null!)) as (keyof QueryFields)[])
 export { QueryBuilderOperationSupport, HavingSelector, GroupBySelector };
 export type {
   ActiveOperation,
-  OperationsSummary,
+  HookMethod,
   TableSource,
   KnexLike,
   ModelClass,

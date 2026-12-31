@@ -124,16 +124,15 @@ So there is no hot spot of our own left in small queries. The large gain that re
 
 Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sql-cache) and [Prepared statements](doc/fork/performance.md#prepared-statements). Optimizations 6 to 10 shipped in 5.13.0 and 5.14.0, and Optimization 12, the copies of a graph write that nothing used, in 5.16.1 (#382). Optimization 17, one-row inserts in the SQL cache, saves 7 µs of an insert on MySQL. Optimization 20 does the same for inserts through a relation, and optimization 19 caches the loads of many-to-many relations.
 
-Planned:
-
-- **Optimization 34, the methods of a builder that only objection calls.** A query calls about 40 methods of its builder, and V8 looks up each of them again when an app has many builder classes. The ones that only objection calls, like `operationsSummary()` and `internalContext()`, can be functions of the object with the fields.
-- **Optimization 35, inserts in an app with many models.** With 60 models and the plain query builder, an insert takes 18 µs, and 9.8 with two. A find goes from 9.6 to 10.6 µs. First find out which lookups on the model classes and the models an insert repeats.
-
 Optimization 16, the comparison with the other ORMs in the benchmark workflow, shipped on 2026-12-27.
 
 Optimizations 21 to 23 are done (#443, #444, #445): the common where clauses in the SQL cache, `page()` without a count when the page tells the total, and the count of `resultSize()` in the cache.
 
 Optimization 33, the fields of a query builder in one object, is done: a find with 60 builder classes takes 15.8 instead of 24.1 µs without the database. With one class it takes 7.2 µs, so there is more to win.
+
+Optimization 34, the methods of a builder that only objection calls, is done: they are methods of the object with the fields now, or functions. With 60 builder classes, a find takes 16.9 instead of 42.4 µs with both, on another machine than the numbers of optimization 33, a patch 21.2 instead of 43.7 µs and an insert 25.6 instead of 49.0 µs. With one class, a find takes 12.2 µs there. A class with its own version of a public method like `tableName()` still gets that one called.
+
+Optimization 35, inserts in an app with many models, was measured on 2026-12-31 and dropped. With the plain query builder and 1, 8 and 60 models, an insert takes 7.4, 8.4 and 14.2 µs without the database, a patch 7.1, 8.0 and 11.5 µs, a find by id 7.7, 8.0 and 9.0 µs, and a find with `withGraphFetched()` 21.9, 23 and 29 µs. The extra time is spread over the static and instance methods of the model classes, which V8 looks up again for each class. The largest of them takes 5% of it, and apps can override them all, so they can't be functions like those of the builder.
 
 Optimization 29, the count of `withGraphJoined()` without the joins that nothing else in the query uses, is done: 2.2 instead of 24 ms on MySQL for 20,000 movies with two reviews each. Optimization 30, updates and deletes with subqueries on MariaDB as statements of several tables, is done: 0.8 instead of 59 ms for a many-to-many delete on 10.6. Optimization 31, picking the rows of updates and deletes with a subquery and a limit first, is done: 0.7 instead of 38 ms on MySQL for a delete that finds fewer rows than its limit.
 
@@ -289,6 +288,6 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-The sixteenth roadmap: optimizations 34 and 35.
+Nothing is planned: the items of the sixteenth roadmap are done or dropped.
 
 The check of the issues of knex, mysql2 and objection on 2026-12-27 found nothing new: the knex issues since 2026-12-18 are the fork's own or fixed here already, and [mysql2 #4830](https://github.com/sidorares/node-mysql2/issues/4830), a callback of `execute()` that runs twice, doesn't reach objection, which settles a promise in it.

@@ -88,7 +88,7 @@ const ManyToManyModifyMixin = <T extends ManyToManyModifyOperationClass>(Operati
     // A subquery that joins the join table deadlocks concurrent updates on
     // MySQL (#135).
     onAdd(builder: RelationQueryBuilder, args: unknown[]): boolean {
-      this.skipRelationFilter = builder.internalOptions().skipRelationFilter;
+      this.skipRelationFilter = builder.$$fields.context.options.skipRelationFilter;
       return super.onAdd(builder, args);
     }
 
@@ -494,7 +494,7 @@ function isSimpleFilterArg(arg: unknown): boolean {
 // rows both got the shared locks, and then waited for each other: a deadlock. So the
 // subquery takes the exclusive ones.
 function picksRowsFirst(builder: RelationQueryBuilder, subquery: RelationQueryBuilder): boolean {
-  const knex = builder.unsafeKnex();
+  const knex = builder.$$fields.knex();
 
   return (
     isMySql(knex) &&

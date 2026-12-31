@@ -146,7 +146,7 @@ function buildCachedKnexQuery(
 // the shape would have them, or not, for every query of the shape. Its own
 // `timeout()` and `options()` make a shape that isn't cached.
 function inheritsKnexSettings(builder: QueryBuilder): boolean {
-  if (!builder.internalContext().knexSettings) {
+  if (!builder.$$fields.context.knexSettings) {
     return false;
   }
 

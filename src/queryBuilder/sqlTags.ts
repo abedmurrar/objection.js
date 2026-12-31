@@ -13,7 +13,7 @@ import type { KnexLike } from './QueryBuilderOperationSupport';
 type SqlTags = Readonly<Record<string, string>>;
 
 interface TaggedBuilder {
-  internalContext(): { sqlTags: SqlTags | null };
+  $$fields: { context: { sqlTags: SqlTags | null } };
 }
 
 // The tags of `withSqlTags()`. Created by its first call, so that the queries
@@ -95,7 +95,7 @@ function isQuery(value: unknown): value is { execute(): unknown } {
 // The tags of the queries of `builder`: those of `withSqlTags()` and those of
 // `sqlTags()`, which win.
 function sqlTagsOf(builder: TaggedBuilder): SqlTags | null {
-  const own = builder.internalContext().sqlTags;
+  const own = builder.$$fields.context.sqlTags;
   const outer = storage === null ? undefined : storage.getStore();
 
   if (outer === undefined) {

@@ -141,7 +141,8 @@ describe('operations summary', () => {
   it('should group where clauses only when they have a where scope', async () => {
     const person = Person.fromJson({ id: 1 });
 
-    expect(Person.query(mockKnex).where('a', 1).orWhere('b', 2).needsWhereGrouping()).to.be(false);
+    const query = Person.query(mockKnex).where('a', 1).orWhere('b', 2);
+    expect(query.$$fields.needsWhereGrouping()).to.be(false);
     expect(person.$query(mockKnex).where('a', 1).orWhere('b', 2).toKnexQuery().toString()).to.equal(
       'select "person".* from "person" where "person"."id" = 1 and ("a" = 1 or "b" = 2)',
     );
@@ -153,7 +154,7 @@ describe('operations summary', () => {
 
     // `findById` adds a `whereComposite` child when it is built. It is inside
     // `findById`, so it doesn't count as a second where operation.
-    expect(byId.needsWhereGrouping()).to.be(false);
+    expect(byId.$$fields.needsWhereGrouping()).to.be(false);
     expect(sql).to.equal('delete from "person" where "person"."id" = 1');
 
     const withOr = Person.query(mockKnex).deleteById(1).where('a', 1).orWhere('b', 2);

@@ -47,7 +47,7 @@ async function splitBatch(
   modelClass: ModelClass,
   nodes: GraphNode[],
 ): Promise<GraphNode[][]> {
-  if (nodes.length === 1 || !isMySql(builder.unsafeKnex())) {
+  if (nodes.length === 1 || !isMySql(builder.$$fields.knex())) {
     return [nodes];
   }
 
@@ -396,7 +396,7 @@ class GraphInsertAction extends GraphAction {
       // The rows are split by whether they have an id, which the
       // `$beforeInsert()` hooks can set. So on MySQL the hooks run before the
       // split, and not again in the inserts.
-      const splits = nodes.length > 1 && isMySql(parentBuilder.unsafeKnex());
+      const splits = nodes.length > 1 && isMySql(parentBuilder.$$fields.knex());
 
       if (splits) {
         const context = parentBuilder.context();

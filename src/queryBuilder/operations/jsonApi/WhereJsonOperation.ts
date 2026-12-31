@@ -9,7 +9,7 @@ import type { KnexBuilder, QueryBuilder } from '../types';
 // `whereJsonSupersetOf`, `whereJsonSubsetOf` and their variants.
 class WhereJsonOperation extends JsonFieldOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
-    const dialect = getJsonDialect(builder.unsafeKnex(), this.name as string);
+    const dialect = getJsonDialect(builder.$$fields.knex(), this.name as string);
     const args = this.getKnexArgs(builder);
 
     if (dialect === 'sqlite') {
@@ -38,7 +38,7 @@ class WhereJsonOperation extends JsonFieldOperation {
     );
 
     if (dialect === 'mysql') {
-      rawArgs[0] = jsonCastsForDialect(rawArgs[0], builder.unsafeKnex());
+      rawArgs[0] = jsonCastsForDialect(rawArgs[0], builder.$$fields.knex());
     }
 
     if (this.opt.bool === 'or') {

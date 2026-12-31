@@ -147,7 +147,7 @@ class LimitPerParentOperation extends QueryBuilderOperation {
       this.buildingFilter = false;
     }
 
-    if (builder.operationsSummary().lastFromOperation === null) {
+    if (builder.$$fields.summary().lastFromOperation === null) {
       const table = builder.tableName();
       const tableRef = builder.tableRef();
       numbered.table(table === tableRef ? table : `${table} as ${tableRef}`);

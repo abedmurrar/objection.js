@@ -26,7 +26,7 @@ type StaticHook = (this: ModelClass, args: StaticHookArguments) => unknown;
 // query's model class, if the class overrides it. Returns what the hook
 // returns: a promise to wait for, or anything else, which is ignored.
 function callStaticBeforeHook(builder: QueryBuilder, hookName: string): unknown {
-  const modelClass = builder.modelClass();
+  const { modelClass } = builder.$$fields;
 
   if (!hasStaticHook(modelClass, hookName)) {
     return undefined;
@@ -42,7 +42,7 @@ function callStaticBeforeHook(builder: QueryBuilder, hookName: string): unknown 
 // model class, if the class overrides it. Returns the result, or what the hook
 // returns instead of `undefined`, and only a promise when the hook returns one.
 function callStaticAfterHook(builder: QueryBuilder, hookName: string, result: unknown): unknown {
-  const modelClass = builder.modelClass();
+  const { modelClass } = builder.$$fields;
 
   if (!hasStaticHook(modelClass, hookName)) {
     return result;

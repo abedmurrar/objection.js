@@ -77,7 +77,7 @@ function readNumberColumns(
   const table = builder.has(TableMethods)
     ? query().toSQL().sql
     : JSON.stringify([
-        builder.internalOptions().schema,
+        builder.$$fields.context.options.schema,
         builder.tableName(),
         keys.map((key) => key.name),
       ]);
