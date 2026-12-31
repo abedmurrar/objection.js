@@ -248,6 +248,21 @@ module.exports = (session) => {
         expect(sql({ a: 1 })).to.not.contain('[object');
       });
 
+      it('in the results of fn.case() too', () => {
+        const sql = (a, b) =>
+          fn.case().when(ref('id').gt(1), a).else(b).toKnexRaw(Sale.query()).toString();
+
+        expect(sql({ a: 1 }, { b: 2 })).to.equal(sql(val({ a: 1 }), val({ b: 2 })));
+      });
+
+      it('but not in comparisons, where a cast would keep an index from being used', () => {
+        const { sql } = Sale.query()
+          .where(ref('sku').eq({ a: 1 }))
+          .toKnexQuery()
+          .toSQL();
+        expect(sql).to.not.match(/cast|json/i);
+      });
+
       it('works with filter() and over()', () => {
         const filtered = (arg) =>
           fn.max(arg).filter(ref('id').gt(1)).over({ partitionBy: 'sku' }).as('m');

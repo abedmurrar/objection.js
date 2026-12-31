@@ -126,18 +126,11 @@ class FunctionBuilder extends RawBuilder {
       throw new Error(`fn.${this._windowFunction}() is a window function and needs over().`);
     }
 
-    const hasObjects = this._args.some(isPlainObject);
-
-    if (this._filters.length === 0 && !this._over && !hasObjects) {
+    if (this._filters.length === 0 && !this._over) {
       return super.toKnexRaw(builder);
     }
 
-    const [sql, args] = this._buildFilterAndOver();
-    // An object is a JSON value, as it is for `val()`. A `RawBuilder` takes one alone
-    // for named bindings, and the driver would get the others.
-    const values = hasObjects ? args.map((arg) => (isPlainObject(arg) ? val(arg) : arg)) : args;
-
-    return new RawBuilder(sql, values).as(this._as).toKnexRaw(builder);
+    return new RawBuilder(...this._buildFilterAndOver()).as(this._as).toKnexRaw(builder);
   }
 
   _buildFilterAndOver(): [string, unknown[]] {
@@ -223,12 +216,12 @@ class CaseBuilder extends FunctionBuilder {
 
     for (const [condition, result] of this._whens) {
       sql += ' WHEN ? THEN ?';
-      args.push(condition, result);
+      args.push(condition, objectToJson(result));
     }
 
     if (this._hasElse) {
       sql += ' ELSE ?';
-      args.push(this._else);
+      args.push(objectToJson(this._else));
     }
 
     this._sql = `${sql} END)`;
@@ -375,7 +368,16 @@ type FnWithHelpers = typeof fn & Record<string, (...args: never[]) => FunctionBu
 
 function fn(...argsIn: unknown[]): FunctionBuilder {
   const { sql, args } = normalizeRawArgs(argsIn);
-  return new FunctionBuilder(`${sql}(${args.map(() => '?').join(', ')})`, args);
+  return new FunctionBuilder(`${sql}(${args.map(() => '?').join(', ')})`, args.map(objectToJson));
+}
+
+// An object as an argument of a function is a JSON value, as it is for `val()`. A
+// `RawBuilder` takes one alone for named bindings, and the driver would get the
+// others. The objects of comparisons, like `ref('a').eq(value)`, stay as they are: a
+// column that is compared with JSON can't use its index, and a value of a request
+// can be an object.
+function objectToJson(arg: unknown): unknown {
+  return isPlainObject(arg) ? val(arg) : arg;
 }
 
 for (const func of ['coalesce', 'concat', 'upper', 'lower']) {
@@ -482,7 +484,7 @@ function createWithJsonArgs(
   let i = 0;
 
   text = text.replace(/\?/g, () => (casts[i++] ? 'CAST(? AS JSON)' : '?'));
-  values = values.map((value, i) => (casts[i] ? JSON.stringify(value) : value));
+  values = values.map((value, i) => (casts[i] ? JSON.stringify(value) : objectToJson(value)));
 
   return new FunctionBuilder(text, values);
 }

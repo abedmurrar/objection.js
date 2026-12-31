@@ -97,10 +97,11 @@ describe('hostile values', () => {
   };
 
   // The SQL of these depends on the type of the value, or on the keys and the
-  // items of an object: `val({})` is JSON, and SQLite compares JSON key by key.
-  // None of the texts in the value may be in their SQL.
+  // items of an object: `val({})` and `fn.coalesce(a, {})` are JSON, and SQLite
+  // compares JSON key by key. None of the texts in the value may be in their SQL.
   const BY_TYPE = new Set([
     'val(v)',
+    'fn.coalesce(ref(a), v)',
     'whereLike(a, v)',
     'whereILike(a, v)',
     'whereJsonSupersetOf(data, v)',
