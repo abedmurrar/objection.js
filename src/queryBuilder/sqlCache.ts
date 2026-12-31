@@ -76,6 +76,9 @@ const WHERE_OPERATORS = new Set(['=', '<', '>', '<=', '>=', '<>', '!=', 'like', 
 
 const SEPARATOR = '\u0001';
 
+// The start of the `__knexQueryUid` of the queries whose SQL comes from the cache.
+const CACHED_UID = 'objection-sql-cache-';
+
 let uid = 0;
 
 // The shape of a query and the values in the order knex binds them.
@@ -251,7 +254,7 @@ function cachedKnexQuery(
       ...compiled,
       options: { ...(compiled.options as object) },
       bindings: values.slice(),
-      __knexQueryUid: `objection-sql-cache-${++uid}`,
+      __knexQueryUid: `${CACHED_UID}${++uid}`,
     };
 
     if (types !== null) {
@@ -1051,4 +1054,9 @@ function isColumn(value: unknown): boolean {
   return typeof value === 'string' && /^[\w$.*:]+$/.test(value);
 }
 
-export { buildCachedKnexQuery };
+// Whether `compiled`, what knex's `toSQL()` returned, comes from the cache.
+function isFromSqlCache(compiled: { __knexQueryUid?: unknown }): boolean {
+  return String(compiled.__knexQueryUid).startsWith(CACHED_UID);
+}
+
+export { buildCachedKnexQuery, isFromSqlCache };

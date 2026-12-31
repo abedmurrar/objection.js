@@ -37,6 +37,7 @@ Each query publishes `start` before it runs, `end` when the call that started it
 | `relation`   | `{ name, ownerModelClass }` or `null`        | The relation of `$relatedQuery()`, `relatedQuery()` and eager loading, like `{ name: 'actors', ownerModelClass: Movie }`.                    |
 | `eager`      | `boolean`                                    | `true` for the queries of `withGraphFetched()`.                                                                                              |
 | `sql`        | `string`                                     | The SQL, with placeholders.                                                                                                                  |
+| `sqlFromCache` | `boolean`                                  | `true` when the SQL came from the [SQL cache](/recipes/sql-cache.md), so that knex didn't build it. Since 5.24.0.                            |
 | `error`      | `Error`                                      | On `error`: the error of the database driver.                                                                                                |
 
 The values of the query and the rows it returns are never in the message: they are your users' data, and tracing tools send what they record to other services. The `sql` has a `?` where each value goes, on every database, postgres too (knex's own form, before the driver's `$1`). A query text with placeholders is also what [OpenTelemetry](https://opentelemetry.io/docs/specs/semconv/database/database-spans/) expects as the query text.
