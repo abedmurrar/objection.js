@@ -204,17 +204,24 @@ module.exports = (session) => {
       expect(error.message).to.match(
         /^limitPerParent\(\) can only be used in a find query of a relation/,
       );
+      expect(error.message).not.to.contain('withGraphJoined');
     });
 
-    it('should throw in a modifier of withGraphJoined()', async () => {
-      const error = await Owner.query()
-        .withGraphJoined('items(first)')
-        .modifiers({ first: (query) => query.limitPerParent(1) })
-        .catch((err) => err);
+    it('should throw in a query with withGraphJoined(), which joins all its relations', async () => {
+      const first = (query) => query.limitPerParent(1);
 
-      expect(error.message).to.match(
-        /^limitPerParent\(\) can only be used in a find query of a relation/,
-      );
+      for (const query of [
+        Owner.query().withGraphJoined('items(first)'),
+        Owner.query().withGraphJoined('tags').withGraphFetched('items(first)'),
+        Owner.query().withGraphFetched('items(first)').withGraphJoined('tags'),
+      ]) {
+        const error = await query.modifiers({ first }).catch((err) => err);
+
+        expect(error.message).to.match(
+          /^limitPerParent\(\) can only be used in a find query of a relation/,
+        );
+        expect(error.message).to.contain('This query has withGraphJoined()');
+      }
     });
 
     it('should throw for a limit that is not a non-negative integer', () => {

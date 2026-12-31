@@ -16,10 +16,15 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [modifyGraph()](/api/query-builder/eager-methods.md#modifygraph) warns, once, when a name in its path is neither a relation of the model nor an alias in the graph, like `modifyGraph('reveiws', onlyPublic)`: the modifier is skipped, so the graph loads the rows that it would have left out. The warning has the code `OBJECTION_MODIFY_GRAPH_PATH`
 - Types: `select('id', all ? 'name' : undefined)` is a type error. It compiled, and the query threw when it was built. The same for `columns()`, `column()`, `distinct()` and `distinctOn()`
+- The error of [limitPerParent()](/api/query-builder/find-methods.md#limitperparent) in a modifier of `withGraphFetched()` says when the query has `withGraphJoined()` too, which joins all its relations
 
 ### Performance
 
 - Queries in an app with a [query builder class](/recipes/custom-query-builder.md) for each model take less time: with 60 classes, a find takes 16.9 instead of 42.4 µs without the database, a patch 21.2 instead of 43.7 µs and an insert 25.6 instead of 49.0 µs. V8 looks up each field and method of an object again when it meets more than four classes of them, and a find uses about 70 of its builder. Those that objection uses are in one object of the same class now. With one builder class, nothing changes
+
+### Docs
+
+- The recipe for the [latest rows of each parent](/recipes/latest-rows-per-parent.md#with-columns-of-another-table) shows how to load columns of another table with them, without a join that reads the other table for every row
 
 ### Internal
 
