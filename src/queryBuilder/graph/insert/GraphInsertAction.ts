@@ -12,6 +12,8 @@ import {
   InsertOperation,
   canReturnIds,
   findMySqlInsertIdProperty,
+  hasSqlId,
+  isAutoIncrementId,
 } from '../../operations/InsertOperation';
 import { assertReturnedId } from '../../../relations/RelationOwner';
 
@@ -34,6 +36,9 @@ type Dependencies = Map<GraphNode, GraphEdge[]>;
 // same id columns. The rows with an id stay in their own insert there too: in
 // one insert, knex writes DEFAULT for the missing ids, which is 0 and not the
 // next id in the NO_AUTO_VALUE_ON_ZERO sql_mode.
+// MySQL returns the value of an `AUTO_INCREMENT` id that the app gave as SQL, like
+// `raw('? + 1', 100)`, for one row only, so those are inserted one at a time too. An
+// id of another kind is a UUID that the insert reads first, or isn't known either way.
 async function splitBatch(
   builder: QueryBuilder,
   modelClass: ModelClass,
@@ -44,16 +49,28 @@ async function splitBatch(
   }
 
   const withId: GraphNode[] = [];
+  const withSqlId: GraphNode[] = [];
   const withoutId: GraphNode[] = [];
 
   for (const node of nodes) {
-    (node.obj.$hasId() ? withId : withoutId).push(node);
+    (node.obj.$hasId() ? withId : hasSqlId(node.obj) ? withSqlId : withoutId).push(node);
   }
 
   const batches: GraphNode[][] = [];
 
   if (withId.length !== 0) {
     batches.push(withId);
+  }
+
+  if (withSqlId.length !== 0) {
+    const query = modelClass.query().childQueryOf(builder);
+    const isOneId = !Array.isArray(modelClass.getIdColumn());
+
+    if ((await canReturnIds(query)) || (isOneId && !(await isAutoIncrementId(query)))) {
+      batches.push(withSqlId);
+    } else {
+      batches.push(...withSqlId.map((node) => [node]));
+    }
   }
 
   if (withoutId.length !== 0) {

@@ -13,6 +13,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- **`insertGraph()` and `upsertGraph()` on MySQL and MariaDB relate the rows to the right ones when their `AUTO_INCREMENT` ids are SQL**, like `{ id: raw('? + 1', 100), children: [...] }` for several rows. Since 4.1.2, the ids were counted on from one of them, so children were related to another parent. An `insert([...])` gave its models such ids too
+- `insertGraph({ id: raw('uuid()'), children: [...] })` works on MySQL, also with `uuid_to_bin(uuid(), 1)` and `fn.uuid()`: the UUID is read before the insert, as for a [default](/fork/mysql.md#ids-that-aren-t-auto-increment). It threw `can't relate the new row`, and the model of an `insert()` had no id
 - **`onConflict('id').merge('title')` updates that column alone**, like `merge(['title'])`. It updated every column of the insert, as knex does for a string
 - [whereInComposite()](/api/query-builder/find-methods.md#whereincomposite) takes a `ref()` or a `raw()` in its values, like `whereInComposite(['a', 'b'], [[ref('c'), 1]])`. The driver got the builder itself as the value
 - Types: the functions of `$modify` in `movie.$fetchGraph({ actors: { $modify: (query) => ... } })` get the query builder of the related model, as in `withGraphFetched()`. `query` was an implicit `any`

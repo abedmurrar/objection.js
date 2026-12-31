@@ -83,7 +83,7 @@ if (typeof festival !== 'undefined') {
 }
 -->
 
-MySQL doesn't return such an id, so objection reads the UUID before the insert, with a query of its own. See [Ids that aren't AUTO_INCREMENT](/fork/mysql.md#ids-that-aren-t-auto-increment) for the other defaults. `$beforeInsert()` needs no such query, and works the same on every database.
+MySQL doesn't return such an id, so objection reads the UUID before the insert, with a query of its own. See [Ids that aren't AUTO_INCREMENT](/fork/mysql.md#ids-that-aren-t-auto-increment) for the other defaults. The app can write the SQL itself too, like `insertGraph({ id: raw('uuid()'), ... })`. `$beforeInsert()` needs no such query, and works the same on every database.
 
 ### BINARY(16) on MySQL and MariaDB
 

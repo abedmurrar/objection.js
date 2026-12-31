@@ -8,13 +8,25 @@ import { getConflictColumns, mergeMatchingRows } from './conflictRows';
 import {
   driverParsesJson,
   getDialect,
+  isKnexRaw,
   isSqlite,
   isMySql,
   mariaDbReturnsInsertedRows,
 } from '../../utils/knexUtils';
-import { asArray, chunk, isEmpty, isObject } from '../../utils/objectUtils';
-import type { KnexBuilder, Model, ModelOptions, OperationOptions, QueryBuilder } from './types';
-import { getQueryProps, removeOverriddenValues } from '../../model/modelQueryProps';
+import { asArray, chunk, isEmpty, isFunction, isObject } from '../../utils/objectUtils';
+import type {
+  KnexBuilder,
+  Model,
+  ModelClass,
+  ModelOptions,
+  OperationOptions,
+  QueryBuilder,
+} from './types';
+import {
+  getQueryProps,
+  removeOverriddenQueryProps,
+  removeOverriddenValues,
+} from '../../model/modelQueryProps';
 import { createWriteInput, renewModels } from './writeInput';
 import type { WriteInput } from './writeInput';
 import {
@@ -61,7 +73,7 @@ const UNKNOWN_COLUMN: MySqlColumn = {
 
 // `uuid()`, MariaDB's `uuid_v4()` and `uuid_v7()`, and `uuid_to_bin(uuid(), 1)` for a
 // `BINARY(16)`. Other defaults aren't run, as they can depend on the row.
-const UUID_DEFAULT = /^(uuid(_v[47])?\(\)|uuid_to_bin\(uuid\(\)(, ?(0|1|true|false))?\))$/i;
+const UUID_SQL = /^(uuid(_v[47])?\(\)|uuid_to_bin\(uuid\(\)(, ?(0|1|true|false))?\))$/i;
 
 // The most UUIDs that one query reads. A MySQL query can have 4096 columns.
 const UUIDS_PER_QUERY = 1000;
@@ -270,7 +282,7 @@ class InsertOperation extends QueryBuilderOperation {
           return;
         }
 
-        return after(missesIds ? this.setDefaultUuids(builder) : undefined, () =>
+        return after(missesIds ? this.setUuids(builder) : undefined, () =>
           this.models.length > 1 ? this.prepareMySqlBatchInsert(builder) : undefined,
         );
       });
@@ -281,7 +293,7 @@ class InsertOperation extends QueryBuilderOperation {
   // tell which one a row got: its insert id is 0. As the id, that would relate the
   // rows of a graph to no row, and MySQL finds any text that starts with a letter
   // with `id = 0`. MariaDB can return the id to a user who may read it, and otherwise the
-  // row gets its UUID before the insert, see `setDefaultUuids()`. Another id isn't known
+  // row gets its UUID before the insert, see `setUuids()`. Another id isn't known
   // after the insert.
   // With `onConflict()`, only MariaDB can return it: with a UUID from before the insert,
   // `merge()` would give the existing row a new id.
@@ -310,43 +322,48 @@ class InsertOperation extends QueryBuilderOperation {
         return;
       }
 
-      return this.setDefaultUuids(builder);
+      return this.setUuids(builder);
     });
   }
 
-  // Gives the models the UUIDs that the defaults of their id columns would give their
-  // rows, for the ones that they have no value for.
-  setDefaultUuids(builder: QueryBuilder): void | Promise<void> {
+  // Gives the models the UUIDs that their rows would get: from SQL like `raw('uuid()')`,
+  // or from the defaults of the id columns that they have no value for.
+  setUuids(builder: QueryBuilder): void | Promise<void> {
     if (this.models.every((model) => model.$hasId()) || builder.has(/onConflict/)) {
       return;
     }
 
-    return this.readDefaultUuids(builder);
+    return this.readUuids(builder);
   }
 
-  async readDefaultUuids(builder: QueryBuilder): Promise<void> {
+  async readUuids(builder: QueryBuilder): Promise<void> {
     const modelClass = builder.modelClass();
     const props = modelClass.getIdPropertyArray();
 
     for (const [i, column] of modelClass.getIdColumnArray().entries()) {
       const { uuidDefault } = await readMySqlColumn(builder, column);
+      const uuids: { model: Model; sql: string }[] = [];
 
-      if (uuidDefault === null) {
-        continue;
+      for (const model of this.models) {
+        if (model[props[i]] !== undefined && model[props[i]] !== null) {
+          continue;
+        }
+
+        const given = getQueryProps(model)?.[props[i]];
+        const sql = given === undefined ? uuidDefault : uuidSqlOf(given, builder);
+
+        if (sql !== null) {
+          uuids.push({ model, sql });
+        }
       }
 
-      const models = this.models.filter(
-        (model) =>
-          (model[props[i]] === undefined || model[props[i]] === null) &&
-          getQueryProps(model)?.[props[i]] === undefined,
-      );
-
-      for (const batch of chunk(models, UUIDS_PER_QUERY)) {
-        const selects = batch.map((_, j) => `${uuidDefault} as id${j}`);
+      for (const batch of chunk(uuids, UUIDS_PER_QUERY)) {
+        const selects = batch.map(({ sql }, j) => `${sql} as id${j}`);
         const [[row]] = await builder.knex().raw(`select ${selects.join(', ')}`);
 
         Object.values(row).forEach((uuid, j) => {
-          batch[j].$setDatabaseJson({ [column]: uuid });
+          batch[j].model.$setDatabaseJson({ [column]: uuid });
+          removeOverriddenQueryProps(batch[j].model);
         });
       }
     }
@@ -381,7 +398,16 @@ class InsertOperation extends QueryBuilderOperation {
   // queries it for every insert, or lets MariaDB return the ids. On a member of a
   // MySQL group, it queries it once per connection.
   prepareMySqlBatchInsert(builder: QueryBuilder): void | PromiseLike<void> {
-    const withId = this.models.filter((model) => model.$hasId()).length;
+    let withId = 0;
+    let withSqlId = 0;
+
+    for (const model of this.models) {
+      if (model.$hasId()) {
+        ++withId;
+      } else if (hasSqlId(model)) {
+        ++withSqlId;
+      }
+    }
 
     if (withId === this.models.length) {
       return;
@@ -390,9 +416,10 @@ class InsertOperation extends QueryBuilderOperation {
     const knex = builder.knex();
     const increment = autoIncrementIncrements.get(knex.client.config);
 
-    // The ids can't be computed when only some rows have one, `onConflict()` may skip
-    // or update rows, and the increment of a Galera cluster can change.
-    const needsRows = withId > 0 || builder.has(/onConflict/) || increment === CHANGES;
+    // The ids can't be computed when only some rows have one, or when the app gave them as
+    // SQL. `onConflict()` may skip or update rows, and the increment of a Galera cluster
+    // can change.
+    const needsRows = withId + withSqlId > 0 || builder.has(/onConflict/) || increment === CHANGES;
 
     return after(needsRows && canReturnIds(builder), (returnsRows) => {
       if (returnsRows) {
@@ -400,10 +427,15 @@ class InsertOperation extends QueryBuilderOperation {
         return;
       }
 
-      if (withId > 0) {
+      if (withId > 0 && withId + withSqlId < this.models.length) {
         throw new Error(
           `batch insert on MySQL can't return ids when only some rows have an id. Set the id on all rows or none.`,
         );
+      }
+
+      if (withSqlId > 0) {
+        this.takesInsertId = false;
+        return;
       }
 
       if (Array.isArray(builder.modelClass().getIdColumn()) && this.insertIdProperty === null) {
@@ -879,6 +911,40 @@ function readMySqlColumn(builder: QueryBuilder, name: string): MySqlColumn | Pro
     });
 }
 
+// Whether the app gave an id of the model as SQL, like `raw('uuid()')`, whose value only the
+// database knows.
+function hasSqlId(model: Model): boolean {
+  const queryProps = getQueryProps(model);
+
+  return (
+    queryProps !== undefined &&
+    (model.constructor as ModelClass)
+      .getIdPropertyArray()
+      .some((prop) => queryProps[prop] !== undefined)
+  );
+}
+
+// The SQL of a value that the app gave, when that's a new UUID, like `raw('uuid()')` and
+// `fn.uuid()`.
+function uuidSqlOf(value: unknown, builder: QueryBuilder): string | null {
+  const convertable = value as { toKnexRaw(builder: QueryBuilder): unknown };
+  const raw = isFunction(convertable.toKnexRaw) ? convertable.toKnexRaw(builder) : value;
+  const sql = isKnexRaw(raw) ? String(raw) : '';
+
+  return UUID_SQL.test(sql) ? sql : null;
+}
+
+// Whether the id is one column, which is `AUTO_INCREMENT`. Reads the column once per knex
+// instance, and returns synchronously after that.
+function isAutoIncrementId(builder: QueryBuilder): boolean | PromiseLike<boolean> {
+  const idColumn = builder.modelClass().getIdColumn();
+
+  return (
+    typeof idColumn === 'string' &&
+    after(readMySqlColumn(builder, idColumn), ({ isAutoIncrement }) => isAutoIncrement !== false)
+  );
+}
+
 // Whether an insert can return the ids of its rows: on MariaDB, for a user who may read
 // them, see `mariaDbReturnsInsertedRows()`. Reads the id columns of each table once per
 // knex instance, and returns synchronously after that.
@@ -914,7 +980,7 @@ function toMySqlColumn(row: object): MySqlColumn {
 
   return {
     isAutoIncrement: isAutoIncrement || (canBeOfView ? null : false),
-    uuidDefault: UUID_DEFAULT.test(String(value)) ? String(value) : null,
+    uuidDefault: UUID_SQL.test(String(value)) ? String(value) : null,
     isReadable: /select/i.test(String(privileges)),
   };
 }
@@ -1000,7 +1066,8 @@ function mergesRowsById(builder: QueryBuilder): boolean {
 // and the rows without an id get increasing ids. So the rows of the models with
 // an id are matched by that id, and the other rows, ordered by their ids, are
 // merged into the models without an id in their order. Without a single numeric
-// id column, the rows are merged by position.
+// id column, or with ids that the app gave as SQL, which can be in any order, the rows
+// are merged by position: a server does return the rows of `values` in their order.
 function mergeRowsById(
   builder: QueryBuilder,
   models: Model[],
@@ -1011,7 +1078,12 @@ function mergeRowsById(
   const isNumericId = (row: Record<string, unknown>): boolean =>
     typeof row[idColumn!] === 'number' || typeof row[idColumn!] === 'bigint';
 
-  if (idColumn === null || rows.length !== models.length || !rows.every(isNumericId)) {
+  if (
+    idColumn === null ||
+    rows.length !== models.length ||
+    models.some(hasSqlId) ||
+    !rows.every(isNumericId)
+  ) {
     for (let i = 0, l = models.length; i < l; ++i) {
       models[i].$setDatabaseJson(rows[i]);
     }
@@ -1111,4 +1183,4 @@ function valuesOf(rows: object[], builder: QueryBuilder): unknown {
   return idColumn ? rows.map(() => ({ [idColumn]: knex.raw('default') })) : rows;
 }
 
-export { InsertOperation, canReturnIds, findMySqlInsertIdProperty };
+export { InsertOperation, canReturnIds, findMySqlInsertIdProperty, hasSqlId, isAutoIncrementId };
