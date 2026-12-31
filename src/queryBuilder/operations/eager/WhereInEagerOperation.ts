@@ -75,7 +75,7 @@ class WhereInEagerOperation extends EagerOperation {
   onBuild(builder: QueryBuilder): void {
     const relationsToFetch = findRelationsToFetch(
       builder.modelClass(),
-      this.buildFinalExpression(),
+      this.buildFinalExpression(builder.modelClass()),
     );
 
     const { selectionsToAdd, selectedProps } = findRelationPropsToSelect(builder, relationsToFetch);

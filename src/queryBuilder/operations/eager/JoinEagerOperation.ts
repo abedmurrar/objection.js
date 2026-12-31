@@ -49,7 +49,7 @@ class JoinEagerOperation extends EagerOperation {
   }
 
   configureJoiner(builder: QueryBuilder) {
-    return this.joiner!.setExpression(this.buildFinalExpression())
+    return this.joiner!.setExpression(this.buildFinalExpression(builder.modelClass()))
       .setModifiers(this.buildFinalModifiers(builder))
       .setOptions(this.graphOptions)
       .setJoinOperations(this.joinOperations);
