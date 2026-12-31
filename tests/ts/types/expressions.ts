@@ -92,6 +92,17 @@ expectType<FunctionBuilder<number>>()(
 );
 fn.sum(Lesson.ref('order')).over({ partitionBy: [Lesson.ref('moduleId')] });
 fn.lag(Lesson.ref('order'), 1, 0).over({ orderBy: [['order', 'asc'], 'id'] });
+fn.rowNumber().over({ orderBy: [{ column: 'order', order: 'desc' }, { column: 'id' }] });
+// @ts-expect-error a direction that doesn't exist
+fn.rowNumber().over({ orderBy: { column: 'order', order: 'up' } });
+
+// The casts are methods of ref() and val(), and `fn.cast()` is one for the rest.
+Lesson.ref('order').castTo('text');
+val([1, 2]).asArray().castTo('integer[]');
+// @ts-expect-error the results of functions have no cast methods
+fn.now().castText();
+// @ts-expect-error neither does this method exist
+val(1).castType('text');
 fn.sum(Lesson.ref('order')).over({ orderBy: 'id', rows: [-2, 0] });
 fn.sum(Lesson.ref('order')).over({ partitionBy: 'moduleId', rows: [null, null] });
 fn.avg(Lesson.ref('order')).over({ orderBy: 'order', range: [-5, 5] });

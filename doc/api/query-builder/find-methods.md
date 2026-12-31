@@ -1076,6 +1076,17 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#except)
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#having)
 
+Since 5.24.0, it takes the forms of [where()](/api/query-builder/find-methods.md#where) that knex's `having()` doesn't have: a column and a value, an object, and `having()` conditions in a callback. `orHaving()` and `andHaving()` take them too.
+
+```js
+await Review.query()
+  .select('movieId')
+  .groupBy('movieId')
+  .having((group) => group.having(fn.count(), 1).orHaving(fn.avg(ref('score')), '>=', 8));
+```
+
+Before, a `having()` in a callback was left out of the query without an error, as in knex.
+
 ##### Return value
 
 | Type                                | Description                        |
@@ -1713,6 +1724,8 @@ queryBuilder = queryBuilder.whereJsonSupersetOf(
 ```
 
 Where left hand json field reference is a superset of the right hand json value or reference.
+
+Since 5.24.0, a [ref](/api/objection/#ref) works as either argument, here and in the other `whereJson*` methods. `Movie.ref('metadata:genres')` is the field of the table, or of its alias in the query.
 
 Works on postgres (`@>`), MySQL (`JSON_CONTAINS()`) and [SQLite](/api/types/#on-sqlite), where the right side is a JSON value, and throws on other databases. Like on postgres, an object is only contained in an object on MySQL too: `whereJsonSupersetOf('arrayColumn', { a: 1 })` doesn't find `[{ "a": 1 }]`. Below the top level MySQL's rules apply, which also find objects inside arrays. See [MySQL](/fork/mysql.md#the-wherejson-methods).
 

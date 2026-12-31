@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import { RawBuilder, normalizeRawArgs } from './RawBuilder';
 import { ref, type ReferenceBuilder } from './ReferenceBuilder';
+import { val } from './ValueBuilder';
 import { expression, type ExpressionQueryBuilder } from './expressions';
 import { asArray, asSingle, isNumber, isObject, isPlainObject } from '../utils/objectUtils';
 import { getDialect, isMySql, isMariaDb, isSqlite } from '../utils/knexUtils';
@@ -125,11 +126,18 @@ class FunctionBuilder extends RawBuilder {
       throw new Error(`fn.${this._windowFunction}() is a window function and needs over().`);
     }
 
-    if (this._filters.length === 0 && !this._over) {
+    const hasObjects = this._args.some(isPlainObject);
+
+    if (this._filters.length === 0 && !this._over && !hasObjects) {
       return super.toKnexRaw(builder);
     }
 
-    return new RawBuilder(...this._buildFilterAndOver()).as(this._as).toKnexRaw(builder);
+    const [sql, args] = this._buildFilterAndOver();
+    // An object is a JSON value, as it is for `val()`. A `RawBuilder` takes one alone
+    // for named bindings, and the driver would get the others.
+    const values = hasObjects ? args.map((arg) => (isPlainObject(arg) ? val(arg) : arg)) : args;
+
+    return new RawBuilder(sql, values).as(this._as).toKnexRaw(builder);
   }
 
   _buildFilterAndOver(): [string, unknown[]] {

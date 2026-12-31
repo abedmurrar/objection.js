@@ -28,6 +28,13 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - MariaDB with the `mariadb` driver: `insert().onConflict().merge()` of one row [returns its id](/fork/mysql.md#ids-that-aren-t-auto-increment) when it isn't `AUTO_INCREMENT`, like a UUID, and so does `ignore()` when it inserted the row. They only did for several rows
 - `withGraphJoined()` and [fetchTableMetadata()](/api/model/static-methods.md#static-fetchtablemetadata) look for the columns again when the table didn't exist the first time, like before its migration ran. The empty list was kept, so `withGraphJoined()` failed with "the id column(s) are missing from the result" until the process restarted
 - [castTo(Object)](/api/query-builder/other-methods.md#castto) works with `withGraphFetched()`, in a modifier of a graph, and with `cursorPage()`, which failed with `modelClass.getConcurrency is not a function` and similar errors. It also works in Jest with the `sqlite3` driver, whose rows aren't instances of the `Object` that Jest gives an app
+- **[having()](/api/query-builder/find-methods.md#having) with a callback keeps the `having()` conditions in it.** knex leaves them out without an error, so `having((group) => group.having('n', '>', 1).orHaving('n', '=', 0))` returned every group. `orHaving({ n: 1 })` lost its condition the same way. knex's own query builder still does this
+- `having(column, value)` and `having({ column: value })` work, like in `where()`, with a `null` too. They threw `(value || "").toLowerCase is not a function` or `The operator "undefined" is not permitted`
+- `groupBy()` groups by every argument when the first one is a `ref()`, a `raw()` or an `fn`. It left out the others, without an error
+- A `ref()` works in the `whereJson*` methods, like `whereJsonSupersetOf(Movie.ref('metadata:genres'), ['drama'])`, and uses the alias of the table. As the first argument it threw `input.charAt is not a function`, and as the second it was compared as JSON text of the builder
+- An object as an argument of [fn](/api/objection/#fn) and of the [expression methods](/fork/expressions.md) is a JSON value, as in `val()`: `fn.coalesce(ref('metadata'), {})`. Alone it threw `Expected 0 bindings, saw 1`, and with others the driver got the object, which mysql2 writes as `[object Object]`
+- The `orderBy` of [over()](/fork/expressions.md#window-functions) and `fn.groupConcat()` takes `{ column, order }`, like a query's `orderBy()`
+- Types: the results of `fn` no longer have `castText()`, `castTo()` and the other cast methods, and `val()` no longer has `castType()` and `castArray()`. They didn't exist, so calling them failed. `fn.cast()` casts any expression
 
 ### Performance
 

@@ -3,11 +3,11 @@ import * as mysqlJsonApi from './mysqlJsonApi';
 import * as sqliteJsonApi from './sqliteJsonApi';
 import { getJsonDialect } from '../../../utils/postgresJsonPath';
 import { jsonCastsForDialect } from '../../../utils/mysqlJsonPath';
-import { ObjectionToKnexConvertingOperation } from '../ObjectionToKnexConvertingOperation';
+import { JsonFieldOperation } from './JsonFieldOperation';
 import type { KnexBuilder, QueryBuilder } from '../types';
 
 // `whereJsonHasAny` and `whereJsonHasAll`.
-class WhereJsonHasOperation extends ObjectionToKnexConvertingOperation {
+class WhereJsonHasOperation extends JsonFieldOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     const dialect = getJsonDialect(builder.unsafeKnex(), this.name as string);
     const args = this.getKnexArgs(builder);

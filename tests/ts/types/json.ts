@@ -19,4 +19,10 @@ async () => {
   );
 
   await Notification.query().whereIn(ref('payload:courseId').castInt(), [1, 2]);
+
+  await Notification.query()
+    .whereJsonSupersetOf(Notification.ref('payload:tags'), ['a'])
+    .whereJsonSupersetOf('payload:tags', ref('payload:others'))
+    .whereJsonIsArray(ref('payload:tags'))
+    .whereJsonHasAny(Notification.ref('payload'), ['courseId']);
 };

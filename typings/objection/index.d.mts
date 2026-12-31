@@ -66,6 +66,7 @@ export import FnNumeric = objection.FnNumeric;
 export import FnArg = objection.FnArg;
 export import FnJsonArg = objection.FnJsonArg;
 export import FnExpression = objection.FnExpression;
+export import FnOrderDirection = objection.FnOrderDirection;
 export import FnOrderBy = objection.FnOrderBy;
 export import FnIntervalUnit = objection.FnIntervalUnit;
 export import FnTimestampUnit = objection.FnTimestampUnit;

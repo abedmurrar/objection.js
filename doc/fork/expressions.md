@@ -283,7 +283,7 @@ Movie 3 has no good reviews, so `having()` leaves it out. The rows are `Review` 
 
 ## Window functions
 
-`over({ partitionBy, orderBy })` turns an aggregate or a window function into a window function call. Strings in `partitionBy` and `orderBy` are column names. `orderBy` takes a column, `[column, 'desc']`, or a list of them.
+`over({ partitionBy, orderBy })` turns an aggregate or a window function into a window function call. Strings in `partitionBy` and `orderBy` are column names. `orderBy` takes a column, `[column, 'desc']`, `{ column, order: 'desc' }` (since 5.24.0), or a list of them.
 
 `rows: [start, end]` or `range: [start, end]` sets the frame, the rows of the partition that the function sees. A negative number is that many rows before the current one (for `range`, that much less in the value of `orderBy`), 0 is the current row, a positive number is after it, and `null` is unbounded. They work on postgres, MySQL 8, MariaDB and SQLite. Only integers and `null` are accepted, because the bounds are written into the SQL.
 

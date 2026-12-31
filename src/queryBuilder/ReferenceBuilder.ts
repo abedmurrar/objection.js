@@ -116,6 +116,14 @@ class ReferenceBuilder {
     }
   }
 
+  // The reference as the text that the `whereJson*` methods take, like
+  // `movies.metadata:genres[0]`.
+  fieldExpression(builder: ExpressionQueryBuilder): string {
+    const expr = this.expression;
+    const path = expr.indexOf(':');
+    return this.fullColumn(builder) + (path === -1 ? '' : expr.slice(path));
+  }
+
   castText() {
     return this.castTo('text');
   }
