@@ -256,11 +256,18 @@ module.exports = (session) => {
       });
 
       it('but not in comparisons, where a cast would keep an index from being used', () => {
-        const { sql } = Sale.query()
-          .where(ref('sku').eq({ a: 1 }))
-          .toKnexQuery()
-          .toSQL();
-        expect(sql).to.not.match(/cast|json/i);
+        const compare = () =>
+          Sale.query()
+            .where(ref('sku').eq({ a: 1 }))
+            .toKnexQuery()
+            .toSQL().sql;
+
+        // knex refuses objects in the conditions of its MySQL dialects.
+        if (session.isMySql()) {
+          expect(compare).to.throwException(/must not be object or array/);
+        } else {
+          expect(compare()).to.not.match(/cast|json/i);
+        }
       });
 
       it('works with filter() and over()', () => {
