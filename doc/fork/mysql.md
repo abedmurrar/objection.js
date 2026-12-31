@@ -845,7 +845,7 @@ alter table people add passwordHash varchar(100) invisible;
 
 ## MariaDB
 
-The MySQL features work on MariaDB too. They are tested on MariaDB 10.6, 11.4 and 13.1.
+The MySQL features work on MariaDB too. They are tested on MariaDB 10.6, 11.4, 11.8, 12.3 and 13.1.
 
 ### Connecting
 
