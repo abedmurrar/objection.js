@@ -2139,11 +2139,11 @@ declare namespace Objection {
         : never;
   }[keyof M];
 
-  // What the types ask for a model class or a model. TypeScript compares the members of a
-  // model with these four, and the types of all methods of `Model` with those of the model
-  // otherwise. For the models of an app with its own query builder class, that compares all
-  // the methods of the class with those of `QueryBuilder`, for each model and each kind of
-  // result: 380 instead of 92 MB for 100 models.
+  // What the types ask for a model or, as `ModelLikeConstructor`, for a model class.
+  // TypeScript compares these four members, instead of all methods of `Model`. For a model
+  // with its own query builder class, that compared all methods of the class with those of
+  // `QueryBuilder` too, for each kind of result: it took half of the time and memory to
+  // check an app with 200 such models.
   type ModelLike = {
     QueryBuilderType: any;
     $modelClass: unknown;
@@ -2215,7 +2215,7 @@ declare namespace Objection {
   //
   // It's a type of its own because TypeScript makes a copy of all members of the type that
   // `'~args'` is added to. That's cheap here, and not for a query builder: with its 300
-  // members, it took a third of the memory to check an app with 200 models.
+  // members, it took a third of the time and memory to check an app with 200 models.
   type QueryBuilderFactory<Rebound> = [Rebound] extends [{ '~rebind': any }]
     ? CustomQueryBuilderFactory<Rebound>
     : PlainQueryBuilderFactory;
@@ -3325,7 +3325,7 @@ declare namespace Objection {
   // `out` lets TypeScript compare two query builder types by their type arguments: the
   // builder of a `Dog` query is one of an `Animal` query when `Dog` is an `Animal`.
   // Without it, TypeScript compares the 300 members one by one, for each pair of types,
-  // which took a third of the time to check an app with 200 models.
+  // which took more than half of the time and memory to check an app with 200 models.
   //
   // It can't confirm `M` and `R` itself. `M` is also in the arguments of methods, like
   // the object of `where()`. TypeScript allows that for `Dog[]` and `Animal[]` too, whose

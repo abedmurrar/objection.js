@@ -4,10 +4,18 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- Types: a query of a model can be used as a query of its base class, like `Dog.query()` for a parameter of the type `QueryBuilder<Animal>`
+
 ### Fixes
 
 - `insertGraphAndFetch()` and `upsertGraphAndFetch()` of an array return the models in the order of the array, as `insertAndFetch()` does. It was the order in which the database found the rows, which is random for UUIDs
 - [upsertGraph()](/api/query-builder/mutate-methods.md#upsertgraph) of a graph with one row in two places, when all foreign keys share a column like `tenantId`: the second place gets the key of the new row that the first one relates. The rows below it that are related by that key, like the movies of the same studio, stayed with the old one. A `#ref{}` in such a graph could fail with "the object graph contains cyclic references"
+
+### Performance
+
+- Types: `tsc` checks an app in less time and memory. A generated app with 200 models took 2.1 instead of 8.3 s and 1.0 instead of 3.5 GB, and with a [custom query builder class](/fork/typescript.md#custom-query-builders-need-one-declaration) 5.2 instead of 11.6 s and 2.1 instead of 4.3 GB. See [How long the type check takes](/fork/typescript.md#how-long-the-type-check-takes)
 
 ## 5.23.0 (2026-12-30)
 
