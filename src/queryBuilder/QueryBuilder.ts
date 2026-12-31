@@ -2724,6 +2724,14 @@ function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
   return builder;
 }
 
+// Whether the query has conditions or joins, of its own or added by its hooks and filters.
+function hasConditions(query: QueryBuilder): boolean {
+  const { JoinSelector, WhereSelector } = QueryBuilderBase;
+  const built = prebuiltCopy(query);
+
+  return built.has(WhereSelector) || built.has(JoinSelector);
+}
+
 // Copies the conditions that the `onBuild` hooks add to `write`, which isn't
 // built yet, to `findQuery`, which finds the rows that it changes. The hooks run
 // for the find query too, but one that only adds its conditions to writes, like
@@ -3148,4 +3156,4 @@ function deleteOperationFactory(): Operation {
   return new DeleteOperation('delete');
 }
 
-export { QueryBuilder, copyHookConditions };
+export { QueryBuilder, copyHookConditions, hasConditions };

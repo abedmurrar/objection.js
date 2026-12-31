@@ -548,6 +548,44 @@ module.exports = (session) => {
         expect((await petRow(11)).ownerId).to.equal(2);
       });
 
+      it('relate() with a hook that only joins', async () => {
+        const context = {
+          onBuild: (query) => {
+            if (query.modelClass() === Person) {
+              query.innerJoin('nf_pets as other', 'other.ownerId', 'nf_people.id');
+            }
+          },
+        };
+        const relate = (id) => Pet.relatedQuery('owner').for(11).context(context).relate(id);
+        const petOwners = await knex('nf_pets').distinct('ownerId').pluck('ownerId');
+        const [withoutPets] = await knex('nf_people').whereNotIn('id', petOwners).orderBy('id');
+
+        expect(await relate(withoutPets.id)).to.equal(0);
+        expect((await petRow(11)).ownerId).to.equal(1);
+      });
+
+      it('relate() should not look up the rows for a hook without conditions', async () => {
+        const context = { onBuild: () => {} };
+        const sql = [];
+        const listener = (query) => sql.push(query.sql);
+        knex.on('query', listener);
+
+        try {
+          expect(await Pet.relatedQuery('owner').for(11).context(context).relate(3)).to.equal(1);
+          expect(
+            await Pet.relatedQuery('owner')
+              .for(11)
+              .relate(2)
+              .onBuild(() => {}),
+          ).to.equal(1);
+        } finally {
+          knex.removeListener('query', listener);
+        }
+
+        expect(sql).to.have.length(2);
+        expect((await petRow(11)).ownerId).to.equal(2);
+      });
+
       it('merge() only updates the rows of the filters', async () => {
         const upsert = (id) =>
           Person.query()
