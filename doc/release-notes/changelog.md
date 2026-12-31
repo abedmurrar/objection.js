@@ -20,7 +20,15 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Performance
 
-- Types: `tsc` checks an app in less time and memory. A generated app with 200 models took 2.1 instead of 8.3 s and 1.0 instead of 3.5 GB, and with a [custom query builder class](/fork/typescript.md#custom-query-builders-need-one-declaration) 5.2 instead of 11.6 s and 2.1 instead of 4.3 GB. See [How long the type check takes](/fork/typescript.md#how-long-the-type-check-takes)
+- Types: `tsc` checks an app in less time and memory. For a generated app with 200 models, it takes 4.2 instead of 8.1 s and 0.9 instead of 1.7 GB with TypeScript 5.9, and 0.7 instead of 1.8 s with 7.1. With a [custom query builder class](/fork/typescript.md#custom-query-builders-need-one-declaration), 5.7 instead of 8.7 s and 0.8 instead of 1.7 s. See [How long the type check takes](/fork/typescript.md#how-long-the-type-check-takes)
+
+### Docs
+
+- The [requirements](/fork/#requirements) say which TypeScript versions the types work with: 5.4 and newer. They needed 5.4 before too
+
+### Internal
+
+- CI checks the types with TypeScript 5.4, 5.9, 6.0 and 7.1 too
 
 ## 5.23.0 (2026-12-30)
 

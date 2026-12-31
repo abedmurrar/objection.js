@@ -906,12 +906,29 @@ Set custom query builders in a shared base class rather than in a mixin. TypeScr
 
 ## How long the type check takes
 
-The types do more than those of objection.js 3.1.5, and before 5.24.0 `tsc` needed much more time and memory for them. The check of a generated app with 200 models and 400 services, which use 20 kinds of queries, with TypeScript 7.0.2 on a GitHub runner:
+The types do more than those of objection.js 3.1.5, and before 5.24.0 `tsc` needed much more time and memory for them. The check of a generated app with 200 models and 400 services, which use 20 kinds of queries, on a GitHub runner:
 
-| Query builder of the models        | 5.23.0          | 5.24.0          | objection.js 3.1.5 |
-| ---------------------------------- | --------------: | --------------: | -----------------: |
-| `QueryBuilder`                     | 8.3 s, 3.5 GB   | 2.1 s, 1.0 GB   |      1.6 s, 0.8 GB |
-| A [custom class](#custom-query-builders-need-one-declaration) of a base model | 11.6 s, 4.3 GB  | 5.2 s, 2.1 GB   |      4.5 s, 1.4 GB |
+| TypeScript | 5.23.0        | 5.24.0        | objection.js 3.1.5 |
+| ---------- | ------------: | ------------: | -----------------: |
+| 5.4        | 8.3 s, 1.7 GB | 3.9 s, 0.8 GB |      2.7 s, 0.6 GB |
+| 5.9        | 8.1 s, 1.7 GB | 4.2 s, 0.9 GB |      2.8 s, 0.7 GB |
+| 6.0        | 8.4 s, 1.7 GB | 4.3 s, 0.9 GB |      2.8 s, 0.6 GB |
+| 7.0        | 8.0 s, 3.5 GB | 2.2 s, 1.0 GB |      1.7 s, 0.8 GB |
+| 7.1        | 1.8 s, 0.5 GB | 0.7 s, 0.3 GB |      0.7 s, 0.3 GB |
+
+The same app when all models use a [custom query builder class](#custom-query-builders-need-one-declaration) of a base model:
+
+| TypeScript | 5.23.0        | 5.24.0        | objection.js 3.1.5 |
+| ---------- | ------------: | ------------: | -----------------: |
+| 5.4        | 8.9 s, 2.1 GB | 5.6 s, 1.4 GB |      4.9 s, 0.8 GB |
+| 5.9        | 8.7 s, 2.1 GB | 5.7 s, 1.4 GB |      5.1 s, 1.0 GB |
+| 6.0        | 9.1 s, 2.1 GB | 5.7 s, 1.4 GB |      5.1 s, 0.9 GB |
+| 7.0        | 9.1 s, 4.3 GB | 3.9 s, 2.1 GB |      3.6 s, 1.4 GB |
+| 7.1        | 1.7 s, 0.6 GB | 0.8 s, 0.3 GB |      1.4 s, 0.5 GB |
+
+If the type check of an app is slow, update TypeScript first: 7.1 needs a third of the time and memory of 7.0, or less.
+
+The types work with TypeScript 5.4 and newer. Older versions don't have `NoInfer`, which the types use.
 
 TypeScript also accepts a query of a model as a query of its base class since then, like it accepts a `Dog[]` as an `Animal[]`:
 
