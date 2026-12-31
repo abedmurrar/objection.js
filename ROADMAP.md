@@ -30,6 +30,8 @@ The items of the thirteenth roadmap come from the tests of the twelfth one. Rand
 
 The fourteenth roadmap starts with tests 17: random filters were only tested on finds. The first runs of random writes through relations found fixes 53 to 56. Tests 18 page by a column of every type, as `cursorPage()` was only tested by integers, short texts and dates, and found fix 57. Timing the fixed pages gave optimization 26. Tests 19 do the same for the ids and values of `patchMany()`, and found fixes 58 to 60. Tests 20 do it for the keys of `onConflict()`, and found fix 61. Tests 21 read random finds in pages, as a stream and as a count, and found nothing. Tests 22 are random finds with `limitPerParent()`, and found fix 62. Tests 23 are random filters with the `whereJson*` methods, and found fixes 63 to 65. Tests 24 copy the rows of random queries with `insertSelect()`, and found nothing. Tests 25 patch random fields of JSON columns, and found fixes 66 to 68. Tests 26 are random subqueries of `joinLateral()`, and found nothing. Tests 27 relate and insert random rows through relations, and found fixes 69 to 71. Tests 28 are random expressions, and tests 29 are random aggregates and window functions. They found no bug of ours.
 
+The items of the fifteenth roadmap come from setups that no test ran in: a database user without the `SELECT` right, other settings of the servers, tables without an id, bundled apps, Jest and Vitest, worker threads, Bun and Deno, and a large app that moves from objection.js 3.1.5. Comparing the SQL of 1,034 calls with knex on MySQL, PostgreSQL and SQLite gave the last ones. Their fixes are in the changelog of 5.24.0, and most of them were wrong rows without an error.
+
 ## Rules for every item
 
 - **One item, one pull request.** A change to `src/` gets a release when it merges: a patch for a fix or a speed-up, a minor for a feature.
@@ -84,7 +86,7 @@ Nothing now.
 
 ## Features
 
-Features 1 to 19 shipped; see the changelog. Feature 19 is the warning for a query that waits for a `stream()` of its transaction, whose loop waits for the query.
+Features 1 to 20 shipped; see the changelog. Feature 20 is `fn.jsonTable()` with `collate()`. Feature 19 is the warning for a query that waits for a `stream()` of its transaction, whose loop waits for the query.
 
 Looked at on 2026-12-25 and left out, so they aren't looked at again:
 
@@ -274,12 +276,14 @@ The public types are hand-written in `typings/`, with a check that fails when th
 
 The type of `toJSON()` became recursive in 5.0.0.
 
+The type check of an app takes about half the time and memory since 5.24.0 (#530). It was measured with generated apps: one without query builder classes, one with a class that all models share, and one with a class for each model.
+
 ## Examples
 
 The projects in [`examples/`](examples) look like real projects that someone could copy as a start, and CI runs each of them against every change. Items 1 to 5 shipped from 5.2.5 to 2026-12-24. Nothing is planned here now.
 
 ## Order of work
 
-Nothing is planned. Every item of the thirteenth roadmap is done.
+Nothing is planned. Every item of the fifteenth roadmap is done.
 
 The check of the issues of knex, mysql2 and objection on 2026-12-27 found nothing new: the knex issues since 2026-12-18 are the fork's own or fixed here already, and [mysql2 #4830](https://github.com/sidorares/node-mysql2/issues/4830), a callback of `execute()` that runs twice, doesn't reach objection, which settles a promise in it.
