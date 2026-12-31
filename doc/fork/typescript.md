@@ -780,6 +780,60 @@ class Movie extends BaseModel {
 
 `select()` doesn't narrow the row type in builder methods either: a method that selects a few columns still returns rows typed with all of them, and the columns it didn't select are `undefined` at runtime. Use [`castTo<T>()`](#runafter-and-castto-t-set-the-result-type) to type rows with only some columns.
 
+### A query builder class for each model
+
+When many models have a class of their own, `tsc` compares each of them with the class it extends. Write `any` in the base classes, and it has less to compare:
+
+```ts
+abstract class BaseQueryBuilder<
+  M extends Model,
+  R = M[],
+  S extends QueryBuilderState = DefaultQueryBuilderState<M, R>,
+> extends QueryBuilder<M, R, S> {
+  abstract '~rebind': any;
+
+  active(): this {
+    return this.whereNull('deletedAt');
+  }
+}
+
+abstract class BaseModel extends Model {
+  abstract QueryBuilderType: any;
+}
+
+class ReviewQueryBuilder<
+  M extends Model,
+  R = M[],
+  S extends QueryBuilderState = DefaultQueryBuilderState<M, R>,
+> extends BaseQueryBuilder<M, R, S> {
+  declare '~rebind': ReviewQueryBuilder<this['~M'], this['~R'], this['~S']>;
+
+  good(): this {
+    return this.where('score', '>=', 4);
+  }
+}
+
+class Review extends BaseModel {
+  static tableName = 'reviews';
+  static QueryBuilder = ReviewQueryBuilder;
+  declare QueryBuilderType: ReviewQueryBuilder<this>;
+
+  id!: number;
+  score!: number;
+}
+
+const review = await Review.query().active().good().first(); // ModelRow<Review> | undefined
+```
+
+The queries are typed as before. Each model then needs a class of its own: `abstract` makes TypeScript report a class that forgets its `'~rebind'` or `QueryBuilderType`, which would be `any`.
+
+For a generated app of 100 models that each have a class, `tsc` needs this much memory on a GitHub runner:
+
+| TypeScript | Base classes as [above](#custom-query-builders-need-one-declaration) | Base classes with `any` |
+| ---------- | -----: | -----: |
+| 7.0        | 3.1 GB | 1.6 GB |
+| 7.1        | 0.6 GB | 0.3 GB |
+
 ## `runAfter()` and `castTo<T>()` set the result type
 
 ```ts

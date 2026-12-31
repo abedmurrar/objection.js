@@ -44,3 +44,59 @@ export async function customQueryBuilder() {
   const numDeleted = await Person.query().where('id', 1).softDelete();
   expectType<number>()(numDeleted);
 }
+
+// A query builder class for each model.
+abstract class SharedQueryBuilder<
+  M extends Model,
+  R = M[],
+  S extends QueryBuilderState = DefaultQueryBuilderState<M, R>,
+> extends QueryBuilder<M, R, S> {
+  abstract '~rebind': any;
+
+  active(): this {
+    return this.whereNull('deletedAt');
+  }
+}
+
+abstract class SharedModel extends Model {
+  abstract QueryBuilderType: any;
+}
+
+class ReviewQueryBuilder<
+  M extends Model,
+  R = M[],
+  S extends QueryBuilderState = DefaultQueryBuilderState<M, R>,
+> extends SharedQueryBuilder<M, R, S> {
+  declare '~rebind': ReviewQueryBuilder<this['~M'], this['~R'], this['~S']>;
+
+  good(): this {
+    return this.where('score', '>=', 4);
+  }
+}
+
+class Review extends SharedModel {
+  static tableName = 'reviews';
+  static QueryBuilder = ReviewQueryBuilder;
+  declare QueryBuilderType: ReviewQueryBuilder<this>;
+
+  id!: number;
+  score!: number;
+  author?: Person;
+}
+
+// @ts-expect-error
+export class ForgotTheType extends SharedModel {}
+
+// @ts-expect-error
+export class ForgotRebind<M extends Model> extends SharedQueryBuilder<M> {}
+
+export async function queryBuilderForEachModel() {
+  const review = await Review.query().active().good().first();
+  expectType<ModelRow<Review> | undefined>()(review);
+
+  const withAuthor = await Review.query().withGraphFetched('author').good();
+  expectType<ModelRow<Person> | undefined>()(withAuthor[0].author);
+
+  // @ts-expect-error
+  Review.query().good().noSuchMethod();
+}

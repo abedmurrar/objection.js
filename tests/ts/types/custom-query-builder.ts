@@ -208,3 +208,38 @@ async () => {
   // @ts-expect-error
   Note.query().findById(1).delete({ hard: 1 });
 };
+
+// `ReturnType` of `query()` is a query of any model, not `any`.
+function firstHundred(query: ReturnType<typeof Note.query>) {
+  // @ts-expect-error
+  query.noSuchMethod();
+  return query.where((builder) => {
+    builder.where('id', '<', 100);
+    // @ts-expect-error
+    builder.noSuchMethod();
+  });
+}
+
+firstHundred(Note.query());
+firstHundred(Person.query());
+
+function saveNote(note: ReturnType<typeof Note.fromJson>) {
+  // @ts-expect-error
+  note.noSuchMethod();
+  return note.$query().patch();
+}
+
+saveNote(Note.fromJson({}));
+
+// The same for the other methods that return a query.
+[
+  {} as ReturnType<typeof Note.relatedQuery>,
+  {} as ReturnType<typeof Note.fetchGraph>,
+  {} as ReturnType<Note['$relatedQuery']>,
+  {} as ReturnType<Note['$fetchGraph']>,
+  {} as ReturnType<ReturnType<typeof Note.query>['insertGraph']>,
+  {} as ReturnType<ReturnType<typeof Note.query>['upsertGraph']>,
+].map((query) => {
+  // @ts-expect-error
+  query.noSuchMethod();
+});

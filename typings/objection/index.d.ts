@@ -2160,6 +2160,9 @@ declare namespace Objection {
   // with its own query builder class, that compared all methods of the class with those of
   // `QueryBuilder` too, for each kind of result: it took half of the time and memory to
   // check an app with 200 such models.
+  //
+  // `ReturnType` of a generic method uses the constraint, so the methods that return a
+  // `Model` or a query of one take `extends Model`.
   type ModelLike = {
     QueryBuilderType: any;
     $modelClass: unknown;
@@ -3061,15 +3064,15 @@ declare namespace Objection {
   }
 
   // The result of a graph insert or upsert has the relations of the input graph.
-  interface InsertGraphMethod<M extends Model> {
-    <QB extends AnyQueryBuilder>(
-      this: QB,
+  // `QB` is a parameter of the type and not of the calls: `this: QB` compared the whole
+  // query builder class with `QueryBuilder` in each model that writes a graph.
+  interface InsertGraphMethod<QB extends AnyQueryBuilder, M extends Model> {
+    (
       graph: PartialModelGraph<M>,
       options?: InsertGraphOptions,
     ): SingleQueryBuilder<OpaqueQueryBuilder<QB>>;
 
-    <QB extends AnyQueryBuilder>(
-      this: QB,
+    (
       graph: PartialModelGraph<M>[],
       options?: InsertGraphOptions,
     ): ArrayQueryBuilder<OpaqueQueryBuilder<QB>>;
@@ -3114,15 +3117,13 @@ declare namespace Objection {
     fetchStrategy?: 'OnlyNeeded' | 'OnlyIdentifiers' | 'Everything';
   }
 
-  interface UpsertGraphMethod<M extends Model> {
-    <QB extends AnyQueryBuilder>(
-      this: QB,
+  interface UpsertGraphMethod<QB extends AnyQueryBuilder, M extends Model> {
+    (
       graph: PartialModelGraph<M>[],
       options?: UpsertGraphOptions,
     ): ArrayQueryBuilder<OpaqueQueryBuilder<QB>>;
 
-    <QB extends AnyQueryBuilder>(
-      this: QB,
+    (
       graph: PartialModelGraph<M>,
       options?: UpsertGraphOptions,
     ): SingleQueryBuilder<OpaqueQueryBuilder<QB>>;
@@ -4155,8 +4156,8 @@ declare namespace Objection {
      *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/large-graph-inserts | Inserting large graphs}
      */
-    insertGraph: InsertGraphMethod<M>;
-    insertGraphAndFetch: InsertGraphMethod<M>;
+    insertGraph: InsertGraphMethod<this, M>;
+    insertGraphAndFetch: InsertGraphMethod<this, M>;
 
     /**
      * Makes the rows of the graph's relations match the graph. Related rows that the
@@ -4164,8 +4165,8 @@ declare namespace Objection {
      *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/syncing-a-relation | Syncing a relation with upsertGraph()}
      */
-    upsertGraph: UpsertGraphMethod<M>;
-    upsertGraphAndFetch: UpsertGraphMethod<M>;
+    upsertGraph: UpsertGraphMethod<this, M>;
+    upsertGraphAndFetch: UpsertGraphMethod<this, M>;
 
     graphExpressionObject: GraphExpressionObjectMethod<this>;
 
@@ -4543,12 +4544,17 @@ declare namespace Objection {
   export type ModelInstance<MC> = MC extends abstract new (
     ...args: any[]
   ) => infer I
-    ? WithModelModifiers<
-        MC,
-        [Exclude<keyof RelationMappingsOf<MC>, keyof I>] extends [never]
-          ? I
-          : I & InferredRelationProps<MC, I>
-      >
+    ? // `ReturnType<typeof Person.query>` asks with the constraint of `query()` as the class.
+      ModelLikeConstructor extends MC
+      ? IsAnyType<MC> extends true
+        ? any
+        : Model
+      : WithModelModifiers<
+          MC,
+          [Exclude<keyof RelationMappingsOf<MC>, keyof I>] extends [never]
+            ? I
+            : I & InferredRelationProps<MC, I>
+        >
     : never;
 
   // Named modifiers are static, so the types of the instances carry them for the
@@ -4995,7 +5001,7 @@ declare namespace Objection {
 
     // For relation names that can't be checked. The model type of the
     // relation must be given explicitly: `relatedQuery<Movie>(relationName)`.
-    relatedQuery<RM extends ModelLike = never>(
+    relatedQuery<RM extends Model = never>(
       relationName: [RM] extends [never] ? UnknownRelationName : string,
       trxOrKnex?: TransactionOrKnex,
     ): RowQueryBuilder<QueryBuilderType<RM>, RM>;
@@ -5250,7 +5256,7 @@ declare namespace Objection {
 
     // For relation names that can't be checked. The model type of the
     // relation must be given explicitly: `relatedQuery<Movie>(relationName)`.
-    static relatedQuery<RM extends ModelLike = never>(
+    static relatedQuery<RM extends Model = never>(
       relationName: [RM] extends [never] ? UnknownRelationName : string,
       trxOrKnex?: TransactionOrKnex,
     ): RowQueryBuilder<QueryBuilderType<RM>, RM>;
@@ -5260,12 +5266,12 @@ declare namespace Objection {
       json: object,
       opt?: ModelOptions,
     ): ModelInstance<MC>;
-    static fromJson<M extends ModelLike>(this: Constructor<M>, json: object, opt?: ModelOptions): M;
+    static fromJson<M extends Model>(this: Constructor<M>, json: object, opt?: ModelOptions): M;
     static fromDatabaseJson<MC extends AbstractModelLikeConstructor>(
       this: MC,
       json: object,
     ): ModelInstance<MC>;
-    static fromDatabaseJson<M extends ModelLike>(this: Constructor<M>, json: object): M;
+    static fromDatabaseJson<M extends Model>(this: Constructor<M>, json: object): M;
 
     static columnNameToPropertyName(columnName: string): string;
     static propertyNameToColumnName(propertyName: string): string;
@@ -5383,7 +5389,7 @@ declare namespace Objection {
 
     // For relation names that can't be checked. The model type of the
     // relation must be given explicitly: `$relatedQuery<Movie>(relationName)`.
-    $relatedQuery<RM extends ModelLike = never>(
+    $relatedQuery<RM extends Model = never>(
       relationName: [RM] extends [never] ? UnknownRelationName : string,
       trxOrKnex?: TransactionOrKnex,
     ): RowQueryBuilder<QueryBuilderType<RM>, RM>;
@@ -5395,7 +5401,7 @@ declare namespace Objection {
 
     // `this` is a type parameter so that the signature is the same for every model,
     // which makes comparing models much faster.
-    $fetchGraph<T extends ModelLike, const E extends RelationExpressionOf<Model>>(
+    $fetchGraph<T extends Model, const E extends RelationExpressionOf<Model>>(
       this: T,
       expression: CheckedRelationExpression<ModelOfRow<T>, E>,
       options?: FetchGraphOptions,

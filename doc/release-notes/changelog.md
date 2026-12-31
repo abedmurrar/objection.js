@@ -47,6 +47,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Performance
 
 - Types: `tsc` checks an app in less time and memory. For a generated app with 200 models, it takes 4.2 instead of 8.1 s and 0.9 instead of 1.7 GB with TypeScript 5.9, and 0.7 instead of 1.8 s with 7.1. With a [custom query builder class](/fork/typescript.md#custom-query-builders-need-one-declaration), 5.7 instead of 8.7 s and 0.8 instead of 1.7 s. See [How long the type check takes](/fork/typescript.md#how-long-the-type-check-takes)
+- Types: calls of `insertGraph()` and `upsertGraph()` take less memory to check when each model has a query builder class of its own. For a generated app with 100 of them that all write graphs, `tsc` needs 3.1 instead of 4.3 GB with TypeScript 7.0, and 1.6 instead of 2.8 GB with [base classes for that](/fork/typescript.md#a-query-builder-class-for-each-model)
 
 ### Docs
 
