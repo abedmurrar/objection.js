@@ -1,9 +1,10 @@
 import { isString, isFunction, isRegExp, mergeMaps } from '../utils/objectUtils';
 import { QueryBuilderContextBase } from './QueryBuilderContextBase';
+import type { QueryBuilderContext } from './QueryBuilderContext';
+import { QueryFields } from './QueryFields';
 import { QueryBuilderUserContext } from './QueryBuilderUserContext';
 import { isPromise } from '../utils/promiseUtils/isPromise';
 import { effectiveWhereScope, createWhereGrouping, WhereSelector } from './whereScopes';
-import type { WhereScope } from './whereScopes';
 import { HookBits } from './operations/QueryBuilderOperation';
 import type { QueryBuilderOperation, HookName } from './operations/QueryBuilderOperation';
 import type { QueryBuilder } from './QueryBuilder';
@@ -81,21 +82,7 @@ interface OperationsSummary {
 }
 
 class QueryBuilderOperationSupport {
-  declare _modelClass: ModelClass;
-  declare _operations: Operation[];
-  // Goes up on every change of the operations or their child operations.
-  declare _operationsVersion: number;
-  declare _operationsSummary: OperationsSummary | null;
-  declare _context: QueryBuilderContextBase;
-  declare _parentQuery: QueryBuilderOperationSupport | null;
-  declare _isPartialQuery: boolean;
-  // The read replica that `execute()` chose for this query, see `replicas.ts`.
-  declare _replicaKnex: KnexInstance | null;
-  declare _activeOperations: ActiveOperation[];
-  declare _whereScope: WhereScope | null;
-  // The operations that the `onBuild` hooks of the context added when the
-  // query was built, which `toFindQuery()` leaves out, or `null`.
-  declare _contextOperations: Set<Operation> | null;
+  declare $$fields: QueryFields;
 
   constructor(...args: [modelClass: ModelClass]) {
     (this.constructor as typeof QueryBuilderOperationSupport).init(this, ...args);
@@ -107,17 +94,11 @@ class QueryBuilderOperationSupport {
     modelClass: ModelClass,
     skipContext = false,
   ): void {
-    self._modelClass = modelClass;
-    self._operations = [];
-    self._contextOperations = null;
-    self._operationsVersion = 0;
-    self._operationsSummary = null;
-    self._context = skipContext ? null! : new this.QueryBuilderContext(self);
-    self._parentQuery = null;
-    self._isPartialQuery = false;
-    self._replicaKnex = null;
-    self._activeOperations = [];
-    self._whereScope = null;
+    self.$$fields = new QueryFields(modelClass);
+
+    if (!skipContext) {
+      self.$$fields.context = new this.QueryBuilderContext(self) as QueryBuilderContext;
+    }
   }
 
   static forClass<T>(this: new (modelClass: ModelClass) => T, modelClass: ModelClass): T {
@@ -149,13 +130,13 @@ class QueryBuilderOperationSupport {
   }
 
   modelClass(): ModelClass {
-    return this._modelClass;
+    return this.$$fields.modelClass;
   }
 
   context(): QueryBuilderUserContext;
   context(obj: object): this;
   context(obj?: object): QueryBuilderUserContext | this {
-    const ctx = this._context;
+    const ctx = this.$$fields.context;
 
     if (arguments.length === 0) {
       return ctx.userContext;
@@ -166,34 +147,34 @@ class QueryBuilderOperationSupport {
   }
 
   clearContext(): this {
-    const ctx = this._context;
+    const ctx = this.$$fields.context;
     ctx.userContext = new (
       this.constructor as typeof QueryBuilderOperationSupport
     ).QueryBuilderUserContext(this);
     return this;
   }
 
-  internalContext(): this['_context'];
-  internalContext(ctx: QueryBuilderContextBase): this;
-  internalContext(ctx?: QueryBuilderContextBase): QueryBuilderContextBase | this {
+  internalContext(): QueryBuilderContext;
+  internalContext(ctx: QueryBuilderContext): this;
+  internalContext(ctx?: QueryBuilderContext): QueryBuilderContext | this {
     if (arguments.length === 0) {
-      return this._context;
+      return this.$$fields.context;
     } else {
-      this._context = ctx!;
+      this.$$fields.context = ctx!;
       return this;
     }
   }
 
-  internalOptions(): this['_context']['options'];
-  internalOptions(opt: Partial<QueryBuilderContextBase['options']>): this;
+  internalOptions(): QueryBuilderContext['options'];
+  internalOptions(opt: Partial<QueryBuilderContext['options']>): this;
   internalOptions(
-    opt?: Partial<QueryBuilderContextBase['options']>,
-  ): QueryBuilderContextBase['options'] | this {
+    opt?: Partial<QueryBuilderContext['options']>,
+  ): QueryBuilderContext['options'] | this {
     if (arguments.length === 0) {
-      return this._context.options;
+      return this.$$fields.context.options;
     } else {
-      const oldOpt = this._context.options;
-      this._context.options = Object.assign(oldOpt, opt);
+      const oldOpt = this.$$fields.context.options;
+      this.$$fields.context.options = Object.assign(oldOpt, opt);
       return this;
     }
   }
@@ -202,9 +183,9 @@ class QueryBuilderOperationSupport {
   isPartial(isPartial: boolean): this;
   isPartial(isPartial?: boolean): boolean | this {
     if (arguments.length === 0) {
-      return this._isPartialQuery;
+      return this.$$fields.isPartialQuery;
     } else {
-      this._isPartialQuery = isPartial!;
+      this.$$fields.isPartialQuery = isPartial!;
       return this;
     }
   }
@@ -274,7 +255,7 @@ class QueryBuilderOperationSupport {
         ctx.knexSettings = true;
       }
 
-      this._parentQuery = query;
+      this.$$fields.parentQuery = query;
       this.internalContext(ctx);
 
       // The queries share the object of the user context, unless this one has values
@@ -297,7 +278,7 @@ class QueryBuilderOperationSupport {
 
   subqueryOf(query: QueryBuilderOperationSupport | null | undefined): this {
     if (query) {
-      if (this._isPartialQuery) {
+      if (this.$$fields.isPartialQuery) {
         // Merge alias and table name maps for "partial" subqueries.
         const ctx = this.internalContext();
 
@@ -308,7 +289,7 @@ class QueryBuilderOperationSupport {
         ctx.userContext = query.internalContext().userContext;
       }
 
-      this._parentQuery = query;
+      this.$$fields.parentQuery = query;
 
       if (this.unsafeKnex() === null) {
         this.knex(query.unsafeKnex());
@@ -319,7 +300,7 @@ class QueryBuilderOperationSupport {
   }
 
   parentQuery(): QueryBuilderOperationSupport | null {
-    return this._parentQuery;
+    return this.$$fields.parentQuery;
   }
 
   knex(): KnexInstance;
@@ -336,13 +317,14 @@ class QueryBuilderOperationSupport {
 
       return knex;
     } else {
-      this._context.setKnex(this, args[0]);
+      this.$$fields.context.setKnex(this, args[0]);
       return this;
     }
   }
 
   unsafeKnex(): KnexInstance | null {
-    return this._context.knex || this._replicaKnex || this._modelClass.knex() || null;
+    const fields = this.$$fields;
+    return fields.context.knex || fields.replicaKnex || fields.modelClass.knex() || null;
   }
 
   clear(operationSelector: OperationSelector): this {
@@ -369,14 +351,14 @@ class QueryBuilderOperationSupport {
 
   toFindQuery(): this {
     const findQuery = this.clone();
-    const contextOperations = this._contextOperations;
+    const contextOperations = this.$$fields.contextOperations;
 
     if (contextOperations !== null) {
       // The `onBuild` hooks of the context add their operations again when
       // the find query is built, so they'd be there twice, like a join. The
       // clone has the operations in the same order.
-      findQuery._operations = findQuery._operations.filter(
-        (_, index) => !contextOperations.has(this._operations[index]),
+      findQuery.$$fields.operations = findQuery.$$fields.operations.filter(
+        (_, index) => !contextOperations.has(this.$$fields.operations[index]),
       );
     }
 
@@ -444,10 +426,10 @@ class QueryBuilderOperationSupport {
 
       // We don't use `addOperation` here because we don't what to
       // call `onAdd` or add these operations as child operations.
-      this._operations.push(opClone);
+      this.$$fields.operations.push(opClone);
     }
 
-    this._operationsVersion++;
+    this.$$fields.operationsVersion++;
 
     return this;
   }
@@ -462,7 +444,7 @@ class QueryBuilderOperationSupport {
     match = true,
   ): this {
     visitOperations(
-      this._operations,
+      this.$$fields.operations,
       selectorKind(operationSelector),
       operationSelector,
       callback,
@@ -511,7 +493,7 @@ class QueryBuilderOperationSupport {
       operation.removeChildOperationsByHookName(hookName);
 
       if (operation.childOperations.length !== count) {
-        this._operationsVersion++;
+        this.$$fields.operationsVersion++;
       }
     }
   }
@@ -519,9 +501,10 @@ class QueryBuilderOperationSupport {
   // The summary of the operations, made by one walk of them whenever they
   // have changed.
   operationsSummary(): OperationsSummary {
-    const summary = this._operationsSummary;
+    const fields = this.$$fields;
+    const summary = fields.operationsSummary;
 
-    if (summary !== null && summary.version === this._operationsVersion) {
+    if (summary !== null && summary.version === fields.operationsVersion) {
       return summary;
     }
 
@@ -535,12 +518,12 @@ class QueryBuilderOperationSupport {
       this.summarizeOperation(summary, op, false);
     });
 
-    this._operationsSummary = summary;
+    this.$$fields.operationsSummary = summary;
     return summary;
   }
 
   createOperationsSummary(): OperationsSummary {
-    return { version: this._operationsVersion, hooks: 0 };
+    return { version: this.$$fields.operationsVersion, hooks: 0 };
   }
 
   // Whether the where clauses may have to be grouped by their where scopes.
@@ -559,17 +542,19 @@ class QueryBuilderOperationSupport {
 
   // Returns whatever the hook returns.
   callOperationMethod(operation: Operation, hookName: HookName, args: unknown[]): unknown {
+    const { activeOperations } = this.$$fields;
+
     try {
       this.removeChildOperationsByHookName(operation, hookName);
 
-      this._activeOperations.push({
+      activeOperations.push({
         operation,
         hookName,
       });
 
       return (operation[hookName] as HookMethod)(...args);
     } finally {
-      this._activeOperations.pop();
+      activeOperations.pop();
     }
   }
 
@@ -584,7 +569,7 @@ class QueryBuilderOperationSupport {
   ): unknown {
     this.removeChildOperationsByHookName(operation, hookName);
 
-    const activeOperations = this._activeOperations;
+    const activeOperations = this.$$fields.activeOperations;
     activeOperations.push({
       operation,
       hookName,
@@ -624,7 +609,7 @@ class QueryBuilderOperationSupport {
   ): Promise<unknown> {
     this.removeChildOperationsByHookName(operation, hookName);
 
-    this._activeOperations.push({
+    this.$$fields.activeOperations.push({
       operation,
       hookName,
     });
@@ -632,7 +617,7 @@ class QueryBuilderOperationSupport {
     try {
       return await (operation[hookName] as HookMethod)(...args);
     } finally {
-      this._activeOperations.pop();
+      this.$$fields.activeOperations.pop();
     }
   }
 
@@ -653,26 +638,28 @@ class QueryBuilderOperationSupport {
     const shouldAdd = this.callOperationMethod(operation, 'onAdd', [this, args]);
 
     if (shouldAdd) {
-      if (this._whereScope !== null && operation.whereScope === null) {
-        operation.whereScope = this._whereScope;
+      const fields = this.$$fields;
+
+      if (fields.whereScope !== null && operation.whereScope === null) {
+        operation.whereScope = fields.whereScope;
       }
 
-      if (this._activeOperations.length) {
-        const { operation: parentOperation, hookName } = this._activeOperations.at(-1)!;
+      if (fields.activeOperations.length) {
+        const { operation: parentOperation, hookName } = fields.activeOperations.at(-1)!;
         parentOperation.addChildOperation(hookName, operation);
       } else {
-        this._operations[arrayMethod](operation);
+        fields.operations[arrayMethod](operation);
       }
 
       // A new operation has no child operations yet, so a current summary
       // only needs to take it in.
-      const summary = this._operationsSummary;
-      const isCurrent = summary !== null && summary.version === this._operationsVersion;
+      const summary = fields.operationsSummary;
+      const isCurrent = summary !== null && summary.version === fields.operationsVersion;
 
-      this._operationsVersion++;
+      fields.operationsVersion++;
 
       if (isCurrent && this.summarizeOperation(summary, operation, true)) {
-        summary.version = this._operationsVersion;
+        summary.version = fields.operationsVersion;
       }
     }
 
@@ -680,15 +667,15 @@ class QueryBuilderOperationSupport {
   }
 
   removeOperation(operation: Operation): this {
-    this._operationsVersion++;
+    this.$$fields.operationsVersion++;
 
     if (operation.parentOperation) {
       operation.parentOperation.removeChildOperation(operation);
     } else {
-      const index = this._operations.indexOf(operation);
+      const index = this.$$fields.operations.indexOf(operation);
 
       if (index !== -1) {
-        this._operations.splice(index, 1);
+        this.$$fields.operations.splice(index, 1);
       }
     }
 
@@ -696,15 +683,15 @@ class QueryBuilderOperationSupport {
   }
 
   replaceOperation(operation: Operation, newOperation: Operation): this {
-    this._operationsVersion++;
+    this.$$fields.operationsVersion++;
 
     if (operation.parentOperation) {
       operation.parentOperation.replaceChildOperation(operation, newOperation);
     } else {
-      const index = this._operations.indexOf(operation);
+      const index = this.$$fields.operations.indexOf(operation);
 
       if (index !== -1) {
-        this._operations[index] = newOperation;
+        this.$$fields.operations[index] = newOperation;
       }
     }
 
@@ -718,17 +705,20 @@ class QueryBuilderOperationSupport {
   }
 
   baseCloneInto<T extends QueryBuilderOperationSupport>(builder: T): T {
-    builder._modelClass = this._modelClass;
-    builder._operations = this._operations.map((it) => it.clone());
-    builder._operationsVersion++;
-    builder._context = this._context.clone();
-    builder._parentQuery = this._parentQuery;
-    builder._isPartialQuery = this._isPartialQuery;
-    builder._replicaKnex = this._replicaKnex;
+    const from = this.$$fields;
+    const to = builder.$$fields;
+
+    to.modelClass = from.modelClass;
+    to.operations = from.operations.map((it) => it.clone());
+    to.operationsVersion++;
+    to.context = from.context.clone();
+    to.parentQuery = from.parentQuery;
+    to.isPartialQuery = from.isPartialQuery;
+    to.replicaKnex = from.replicaKnex;
 
     // Don't copy the active operation stack. We never continue (nor can we)
     // a query from the exact mid-hook-call state.
-    builder._activeOperations = [];
+    to.activeOperations = [];
 
     return builder;
   }
@@ -743,7 +733,7 @@ class QueryBuilderOperationSupport {
       return;
     }
 
-    this.executeOnBuildOf(this._operations);
+    this.executeOnBuildOf(this.$$fields.operations);
   }
 
   // Calls the `onBuild()` hooks of `operations` and their children. A hook can
@@ -901,8 +891,22 @@ function getTableName(modelClassOrTableName: TableSource): string {
   }
 }
 
+// Plugins of objection 3 can read the fields where they were, like `builder._context`.
+for (const name of Object.keys(new QueryFields(null!)) as (keyof QueryFields)[]) {
+  Object.defineProperty(QueryBuilderOperationSupport.prototype, `_${name}`, {
+    configurable: true,
+    get(this: QueryBuilderOperationSupport) {
+      return this.$$fields[name];
+    },
+    set(this: QueryBuilderOperationSupport, value: never) {
+      this.$$fields[name] = value;
+    },
+  });
+}
+
 export { QueryBuilderOperationSupport, HavingSelector, GroupBySelector };
 export type {
+  ActiveOperation,
   OperationsSummary,
   TableSource,
   KnexLike,

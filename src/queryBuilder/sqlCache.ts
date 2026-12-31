@@ -150,7 +150,11 @@ function inheritsKnexSettings(builder: QueryBuilder): boolean {
     return false;
   }
 
-  for (let query = builder._parentQuery; query !== null; query = query._parentQuery) {
+  for (
+    let query = builder.$$fields.parentQuery;
+    query !== null;
+    query = query.$$fields.parentQuery
+  ) {
     if (query.has('timeout') || query.has('options')) {
       return true;
     }

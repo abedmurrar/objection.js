@@ -13,6 +13,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - [modifyGraph()](/api/query-builder/eager-methods.md#modifygraph) warns, once, when a name in its path is neither a relation of the model nor an alias in the graph, like `modifyGraph('reveiws', onlyPublic)`: the modifier is skipped, so the graph loads the rows that it would have left out. The warning has the code `OBJECTION_MODIFY_GRAPH_PATH`
 - Types: `select('id', all ? 'name' : undefined)` is a type error. It compiled, and the query threw when it was built. The same for `columns()`, `column()`, `distinct()` and `distinctOn()`
 
+### Performance
+
+- Queries in an app with a [query builder class](/recipes/custom-query-builder.md) for each model take less time: with 60 classes, a find takes 15.8 instead of 24.1 µs without the database, and an insert 21.3 instead of 29.2 µs. V8 looks up each field of an object again when it meets more than four classes of them, and a builder had 29 fields. They are in one object of the same class now. With up to four builder classes, nothing changes
+
 ### Internal
 
 - The package is built in a job without any rights, and published by another one that runs no development packages. The actions of the workflows are pinned to commits

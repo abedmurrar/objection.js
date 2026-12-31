@@ -287,7 +287,9 @@ function canHaveConditions(query: QueryBuilder, parentBuilder: QueryBuilder): bo
   query.childQueryOf(parentBuilder);
 
   return (
-    query._operations.length !== 0 || hasHooks(query.context().onBuild) || hasFiltersToApply(query)
+    query.$$fields.operations.length !== 0 ||
+    hasHooks(query.context().onBuild) ||
+    hasFiltersToApply(query)
   );
 }
 

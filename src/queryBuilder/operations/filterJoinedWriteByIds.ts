@@ -190,7 +190,7 @@ function findUpdate(builder: QueryBuilder): UpdateOperation | null {
 // `filters()`, added the operation, also inside another one, like the joins of
 // `joinRelated()`.
 function isFromContext(builder: QueryBuilder, op: Operation): boolean {
-  const contextOperations = builder._contextOperations;
+  const contextOperations = builder.$$fields.contextOperations;
   return (
     contextOperations !== null &&
     (contextOperations.has(op) || op.isAncestorInSet(contextOperations))
@@ -200,7 +200,7 @@ function isFromContext(builder: QueryBuilder, op: Operation): boolean {
 // Selects the operations of `builder` to copy to a subquery that is built with
 // its context, like a child query: the hooks of the context run for it again.
 function notFromContext(builder: QueryBuilder, selector: RegExp) {
-  return builder._contextOperations === null
+  return builder.$$fields.contextOperations === null
     ? selector
     : (op: Operation) => selector.test(op.name as string) && !isFromContext(builder, op);
 }
@@ -216,7 +216,7 @@ function copyJoins(subquery: QueryBuilder, builder: QueryBuilder): void {
   const isContextJoin = (op: Operation) =>
     JoinSelector.test(op.name as string) && isFromContext(builder, op);
 
-  if (builder._contextOperations === null || !builder.has(isContextJoin)) {
+  if (builder.$$fields.contextOperations === null || !builder.has(isContextJoin)) {
     return;
   }
 
@@ -224,7 +224,7 @@ function copyJoins(subquery: QueryBuilder, builder: QueryBuilder): void {
   const contextJoins = builder.modelClass().query().copyFrom(builder, isContextJoin);
 
   subquery.onBuild((subquery: QueryBuilder) => {
-    const added = subquery._contextOperations;
+    const added = subquery.$$fields.contextOperations;
 
     // `joinRelated()` has its joins later.
     if (added === null || ![...added].some((op) => /join/i.test(op.name as string))) {

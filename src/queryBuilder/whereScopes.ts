@@ -69,14 +69,14 @@ const AND_ONLY_OPERATIONS = new Set([
 ]);
 
 function withWhereScope<T>(builder: QueryBuilderOperationSupport, callback: () => T): T {
-  const previous = builder._whereScope;
+  const previous = builder.$$fields.whereScope;
   // A fresh object works as a unique token.
-  builder._whereScope = {};
+  builder.$$fields.whereScope = {};
 
   try {
     return callback();
   } finally {
-    builder._whereScope = previous;
+    builder.$$fields.whereScope = previous;
   }
 }
 
@@ -86,13 +86,13 @@ function withWhereScope<T>(builder: QueryBuilderOperationSupport, callback: () =
 function closeWhereScope(builder: QueryBuilderOperationSupport): void {
   const scope = {};
 
-  for (const op of builder._operations) {
+  for (const op of builder.$$fields.operations) {
     if (op.whereScope === null) {
       op.whereScope = scope;
     }
   }
 
-  builder._operationsVersion++;
+  builder.$$fields.operationsVersion++;
 }
 
 // Returns the where scope token, or null.

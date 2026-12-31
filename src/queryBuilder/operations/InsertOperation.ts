@@ -523,7 +523,7 @@ class InsertOperation extends QueryBuilderOperation {
   readIncrementOfConnection(builder: QueryBuilder): void {
     const knex = builder.knex();
 
-    builder._onConnection = async (connection) => {
+    builder.$$fields.onConnection = async (connection) => {
       let increment = connectionIncrements.get(connection);
 
       if (increment === undefined) {

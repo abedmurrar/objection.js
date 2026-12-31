@@ -136,7 +136,7 @@ class QueryBuilderBase extends QueryBuilderOperationSupport {
   }
 
   transacting(trx: KnexInstance | null | undefined): this {
-    this._context.setKnex(this, trx || null);
+    this.$$fields.context.setKnex(this, trx || null);
     return this;
   }
 

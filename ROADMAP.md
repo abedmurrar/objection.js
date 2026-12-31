@@ -32,6 +32,8 @@ The fourteenth roadmap starts with tests 17: random filters were only tested on 
 
 The items of the fifteenth roadmap come from setups that no test ran in: a database user without the `SELECT` right, other settings of the servers, tables without an id, bundled apps, Jest and Vitest, worker threads, Bun and Deno, and a large app that moves from objection.js 3.1.5. Comparing the SQL of 1,034 calls with knex on MySQL, PostgreSQL and SQLite gave the last ones. Their fixes are in the changelog of 5.24.0, and most of them were wrong rows without an error.
 
+The items of the sixteenth roadmap come from measurements with 60 models, each with a query builder class of its own (optimizations 33 to 35), and from calls that ignored a mistake, like an option with a typing mistake, without an error. The fixes of the second kind are in the changelog.
+
 ## Rules for every item
 
 - **One item, one pull request.** A change to `src/` gets a release when it merges: a patch for a fix or a speed-up, a minor for a feature.
@@ -124,11 +126,14 @@ Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sq
 
 Planned:
 
-Nothing now.
+- **Optimization 34, the methods of a builder that only objection calls.** A query calls about 40 methods of its builder, and V8 looks up each of them again when an app has many builder classes. The ones that only objection calls, like `operationsSummary()` and `internalContext()`, can be functions of the object with the fields.
+- **Optimization 35, inserts in an app with many models.** With 60 models and the plain query builder, an insert takes 18 µs, and 9.8 with two. A find goes from 9.6 to 10.6 µs. First find out which lookups on the model classes and the models an insert repeats.
 
 Optimization 16, the comparison with the other ORMs in the benchmark workflow, shipped on 2026-12-27.
 
 Optimizations 21 to 23 are done (#443, #444, #445): the common where clauses in the SQL cache, `page()` without a count when the page tells the total, and the count of `resultSize()` in the cache.
+
+Optimization 33, the fields of a query builder in one object, is done: a find with 60 builder classes takes 15.8 instead of 24.1 µs without the database. With one class it takes 7.2 µs, so there is more to win.
 
 Optimization 29, the count of `withGraphJoined()` without the joins that nothing else in the query uses, is done: 2.2 instead of 24 ms on MySQL for 20,000 movies with two reviews each. Optimization 30, updates and deletes with subqueries on MariaDB as statements of several tables, is done: 0.8 instead of 59 ms for a many-to-many delete on 10.6. Optimization 31, picking the rows of updates and deletes with a subquery and a limit first, is done: 0.7 instead of 38 ms on MySQL for a delete that finds fewer rows than its limit.
 
@@ -284,6 +289,6 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-Nothing is planned. Every item of the fifteenth roadmap is done.
+The sixteenth roadmap: optimizations 34 and 35.
 
 The check of the issues of knex, mysql2 and objection on 2026-12-27 found nothing new: the knex issues since 2026-12-18 are the fork's own or fixed here already, and [mysql2 #4830](https://github.com/sidorares/node-mysql2/issues/4830), a callback of `execute()` that runs twice, doesn't reach objection, which settles a promise in it.
