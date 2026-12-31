@@ -1,4 +1,4 @@
-import { isFunction, isEmpty, isObject, isPlainObject } from '../../utils/objectUtils';
+import { isFunction, isEmpty, isObject, isPlainObject, isString } from '../../utils/objectUtils';
 import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { convertFieldExpressionsToRaw } from './UpdateOperation';
 import { InsertOperation } from './InsertOperation';
@@ -19,7 +19,9 @@ class MergeOperation extends QueryBuilderOperation {
   }
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
-    this.args = args;
+    // `merge('title')`, as `onConflict('id')` takes one column too. knex took a string for
+    // no argument, and updated all the columns of the insert.
+    this.args = isString(args[0]) ? [[args[0]]] : args;
 
     if (!isEmpty(args) && isObject(args[0]) && !Array.isArray(args[0])) {
       const json = args[0];

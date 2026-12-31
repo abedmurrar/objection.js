@@ -984,6 +984,8 @@ The array form takes [ref](/api/objection/#ref) and [raw](/api/objection/#raw) t
 await Person.query().orderBy([ref('name'), { column: ref('birthDate'), order: 'desc' }]);
 ```
 
+An object needs a `column`: `orderBy([{ name: 'desc' }])` throws. knex leaves such an item out without an error, so the rows came in any order.
+
 The third argument, or the `nulls` of an object, puts the nulls first or last, on every database:
 
 ```js
@@ -1583,6 +1585,12 @@ builder.whereInComposite('a', [[1], [3], [1]]);
 
 ```js
 builder.whereInComposite('a', [1, 3, 1]);
+```
+
+The values can have a [ref](/api/objection/#ref) or a [raw](/api/objection/#raw) in them:
+
+```js
+builder.whereInComposite(['a', 'b'], [[ref('c'), 1]]);
 ```
 
 ```js

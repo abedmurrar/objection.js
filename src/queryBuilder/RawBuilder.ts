@@ -1,12 +1,14 @@
 import type { Knex } from 'knex';
 import { isPlainObject } from '../utils/objectUtils';
 import { buildArg } from '../utils/buildUtils';
+import { copyBuilder } from '../utils/copyBuilder';
 import { toPositionalBindings } from '../utils/namedBindings';
 import {
   addExpressionMethods,
   type ExpressionMethods,
   type ExpressionQueryBuilder,
 } from './expressions';
+import { builderToJson } from '../utils/jsonText';
 
 // The expression methods are added to the prototype by `addExpressionMethods()`.
 interface RawBuilder extends ExpressionMethods {}
@@ -28,8 +30,13 @@ class RawBuilder {
   }
 
   as(as: string | null): this {
-    this._as = as;
-    return this;
+    const copy = copyBuilder(this);
+    copy._as = as;
+    return copy;
+  }
+
+  toJSON(): this {
+    return builderToJson(this);
   }
 
   toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {

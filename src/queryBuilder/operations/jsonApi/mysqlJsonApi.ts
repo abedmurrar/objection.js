@@ -3,6 +3,7 @@ import { asArray, isObject, isPlainObject, isString } from '../../../utils/objec
 import { mySqlJsonPathSql, toMySqlJsonPath } from '../../../utils/mysqlJsonPath';
 import { isMariaDb } from '../../../utils/knexUtils';
 import type { KnexInstance } from '../types';
+import { toJsonText } from '../../../utils/jsonText';
 
 // The MySQL versions of the `whereJson*` methods. They mirror the postgres
 // operators (`@>`, `<@`, `?|`, `?&`) so that the methods find the same rows on
@@ -56,7 +57,7 @@ function field(expression: string): SqlPart {
 function jsonValue(value: unknown): SqlPart {
   return {
     sql: 'CAST(? AS JSON)',
-    bindings: [JSON.stringify(value)],
+    bindings: [toJsonText(value)],
     type: isPlainObject(value) ? 'object' : 'nonObject',
   };
 }

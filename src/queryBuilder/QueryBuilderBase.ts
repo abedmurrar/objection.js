@@ -39,6 +39,7 @@ import { whereJsonPathOperation } from './operations/jsonApi/WhereJsonPathNullOp
 import { WhereJsonNotObjectOperation } from './operations/jsonApi/WhereJsonNotObjectOperation';
 import { WhereJsonObjectOperation } from './operations/jsonApi/WhereJsonObjectOperation';
 import type { KnexInstance } from './operations/types';
+import { builderToJson } from '../utils/jsonText';
 
 // The tables of a lock as separate arguments. knex 3.3 takes an array only in
 // `forUpdate()`: the others compiled `forShare(['movies'])` to
@@ -128,6 +129,10 @@ function addHavingIn<T extends QueryBuilderBase>(builder: T, name: string, args:
 class QueryBuilderBase extends QueryBuilderOperationSupport {
   // Defined on the prototype below.
   declare readonly isObjectionQueryBuilderBase: true;
+
+  toJSON(): this {
+    return builderToJson(this);
+  }
 
   transacting(trx: KnexInstance | null | undefined): this {
     this._context.setKnex(this, trx || null);

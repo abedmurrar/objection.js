@@ -3935,7 +3935,7 @@ declare namespace Objection {
      *
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/upserts-and-bulk-writes#insert-or-update | Insert or update}
      */
-    merge(merge?: PartialModelObject<M> | string[]): this;
+    merge(merge?: PartialModelObject<M> | string | string[]): this;
 
     insertAndFetch(insert: PartialModelObject<M>): this['~one'];
     insertAndFetch(insert: PartialModelObject<M>[]): this['~many'];

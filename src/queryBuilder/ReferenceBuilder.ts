@@ -16,6 +16,7 @@ import {
   type ExpressionQueryBuilder,
   type ModelClass,
 } from './expressions';
+import { builderToJson } from '../utils/jsonText';
 
 // The expression methods are added to the prototype by `addExpressionMethods()`.
 interface ReferenceBuilder extends ExpressionMethods {}
@@ -152,34 +153,40 @@ class ReferenceBuilder {
     return this.castTo('boolean');
   }
 
-  castJson() {
-    this._toJson = true;
-    return this;
+  castJson(): this {
+    const copy = this.clone();
+    copy._toJson = true;
+    return copy;
   }
 
   castTo(sqlType: string): this {
-    this._cast = checkCastType(sqlType);
-    return this;
+    const copy = this.clone();
+    copy._cast = checkCastType(sqlType);
+    return copy;
   }
 
   from(table: string): this {
-    this._table = table;
-    return this;
+    const copy = this.clone();
+    copy._table = table;
+    return copy;
   }
 
   table(table: string): this {
-    this._table = table;
-    return this;
+    const copy = this.clone();
+    copy._table = table;
+    return copy;
   }
 
   model(modelClass: ModelClass): this {
-    this._modelClass = modelClass;
-    return this;
+    const copy = this.clone();
+    copy._modelClass = modelClass;
+    return copy;
   }
 
   as(alias: string): this {
-    this._alias = alias;
-    return this;
+    const copy = this.clone();
+    copy._alias = alias;
+    return copy;
   }
 
   clone() {
@@ -195,6 +202,10 @@ class ReferenceBuilder {
     clone._modelClass = this._modelClass;
 
     return clone;
+  }
+
+  toJSON(): this {
+    return builderToJson(this);
   }
 
   toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {

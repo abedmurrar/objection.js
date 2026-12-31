@@ -2,6 +2,7 @@ import * as parser from '../../../utils/parseFieldExpression';
 import { asArray, isObject, isString } from '../../../utils/objectUtils';
 import { toPgJsonPathLiteral } from '../../../utils/postgresJsonPath';
 import type { KnexBuilder, KnexInstance } from '../types';
+import { toJsonText } from '../../../utils/jsonText';
 
 // The arguments of a knex `whereRaw()` call.
 type RawQueryParams = [sql: string, bindings: string[]];
@@ -99,7 +100,7 @@ function whereJsonbRefOnLeftJsonbValOrRefOnRightRawQueryParams(
     if (queryPrefix) {
       refValQuery.unshift(queryPrefix);
     }
-    return [refValQuery.join(' '), [...fieldBindings, JSON.stringify(jsonObjectOrFieldExpression)]];
+    return [refValQuery.join(' '), [...fieldBindings, toJsonText(jsonObjectOrFieldExpression)]];
   }
 
   throw new Error('Invalid right hand expression.');

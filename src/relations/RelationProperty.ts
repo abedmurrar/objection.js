@@ -183,9 +183,7 @@ class RelationProperty {
   // Returns an instance of ReferenceBuilder that points to the index:th
   // value of a row.
   ref(builder: RelationQueryBuilder, index: number): ReferenceBuilder {
-    const table = builder.tableRefFor(this.modelClass);
-
-    return this._refs[index].clone().table(table);
+    return this._refs[index].table(builder.tableRefFor(this.modelClass));
   }
 
   // Whether the query selects the columns because it has no selects, and so
@@ -200,8 +198,7 @@ class RelationProperty {
     const refs = new Array<ReferenceBuilder>(this.size);
 
     for (let i = 0, l = refs.length; i < l; ++i) {
-      const ref = this.ref(builder, i);
-      refs[i] = tableRef === undefined ? ref : ref.table(tableRef);
+      refs[i] = tableRef === undefined ? this.ref(builder, i) : this._refs[i].table(tableRef);
     }
 
     return refs;

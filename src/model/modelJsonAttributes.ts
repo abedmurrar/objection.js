@@ -3,6 +3,7 @@ import { driverParsesJson } from '../utils/knexUtils';
 import { isQueryProp } from './modelQueryProps';
 import { defineNonEnumerableProperty } from './modelUtils';
 import type { JsonSchema, ModelClass, ModelJson } from './Model';
+import { toJsonText } from '../utils/jsonText';
 
 // Whether the rows being read come from a driver that returns JSON columns
 // parsed, see `driverParsesJson()`. A string from such a column is the string
@@ -108,7 +109,7 @@ function formatJsonAttributes(json: ModelJson, modelClass: ModelClass): ModelJso
       const value = json[attr];
 
       if (value != null && !isQueryProp(value)) {
-        json[attr] = JSON.stringify(value);
+        json[attr] = toJsonText(value);
       }
     }
   }

@@ -208,13 +208,27 @@ function functionBuilderModule(): typeof FunctionBuilderModule {
   return loadedFunctionBuilder;
 }
 
+// `plus(a, b)` left out `b` without an error, as `and(a, b)` takes both.
+function takeOneValue(name: string, method: ExpressionMethod): ExpressionMethod {
+  return function (this: ExpressionMethods, ...args: unknown[]) {
+    if (args.length > 1) {
+      throw new Error(`${name}() takes one value, not ${args.length}.`);
+    }
+
+    return (method as (this: ExpressionMethods, value: unknown) => FunctionBuilder).call(
+      this,
+      args[0],
+    );
+  };
+}
+
 function addExpressionMethods(prototype: object): void {
-  for (const [name, method] of Object.entries(methods)) {
+  for (const [name, method] of Object.entries(methods) as [string, ExpressionMethod][]) {
     Object.defineProperty(prototype, name, {
       configurable: true,
       enumerable: false,
       writable: true,
-      value: method,
+      value: method.length === 1 ? takeOneValue(name, method) : method,
     });
   }
 }

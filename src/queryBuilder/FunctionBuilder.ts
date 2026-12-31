@@ -9,6 +9,7 @@ import { hasQueryBuilderMarker } from '../utils/markers';
 import { limitedInSubquery } from './transformations/derivedTable';
 import type { QueryBuilder } from './QueryBuilder';
 import { checkCastType } from '../utils/castType';
+import { copyBuilder } from '../utils/copyBuilder';
 import { jsonCastsForDialect, JSON_CAST } from '../utils/mysqlJsonPath';
 import {
   FUNCTIONS,
@@ -71,8 +72,9 @@ class FunctionBuilder extends RawBuilder {
       );
     }
 
-    this._filters.push(condition);
-    return this;
+    const copy = copyBuilder(this);
+    copy._filters = [...this._filters, condition];
+    return copy;
   }
 
   // `fn.rowNumber().over({ partitionBy: 'ownerId', orderBy: ['createdAt', 'desc'] })`.
@@ -95,8 +97,9 @@ class FunctionBuilder extends RawBuilder {
       checkFrame('range', window.range);
     }
 
-    this._over = window;
-    return this;
+    const copy = copyBuilder(this);
+    copy._over = window;
+    return copy;
   }
 
   toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
@@ -110,7 +113,7 @@ class FunctionBuilder extends RawBuilder {
 
     // The SQL of the helpers is created before the database is known.
     if (knex && isMariaDb(knex) && this._sql.includes(JSON_CAST)) {
-      const copy: this = Object.assign(Object.create(Object.getPrototypeOf(this)), this);
+      const copy = copyBuilder(this);
       copy._sql = jsonCastsForDialect(this._sql, knex);
       return copy.toKnexRaw(builder);
     }
@@ -197,14 +200,16 @@ class CaseBuilder extends FunctionBuilder {
   }
 
   when(condition: unknown, result: unknown): this {
-    this._whens.push([condition, result]);
-    return this;
+    const copy = copyBuilder(this);
+    copy._whens = [...this._whens, [condition, result]];
+    return copy;
   }
 
   else(result: unknown): this {
-    this._hasElse = true;
-    this._else = result;
-    return this;
+    const copy = copyBuilder(this);
+    copy._hasElse = true;
+    copy._else = result;
+    return copy;
   }
 
   toKnexRaw(builder: ExpressionQueryBuilder): Knex.Raw {
