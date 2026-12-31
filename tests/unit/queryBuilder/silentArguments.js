@@ -124,6 +124,51 @@ describe('arguments that were left out without an error', () => {
         });
       });
 
+      describe('ref(), raw(), val() and fn() used twice', () => {
+        const sqlOf = (...columns) => compile(Movie.query(knex).select(...columns)).sql;
+
+        for (const [name, make] of Object.entries({
+          'raw()': () => raw('1'),
+          'ref()': () => ref('title'),
+          'val()': () => val(1),
+          'fn()': () => fn.count('id'),
+          'an expression': () => ref('year').plus(1),
+        })) {
+          it(`as() of ${name} changes only its result`, () => {
+            const one = make();
+
+            expect(sqlOf(one.as('a'), one.as('b'), one)).to.equal(
+              sqlOf(make().as('a'), make().as('b'), make()),
+            );
+          });
+        }
+
+        it('casts, from(), filter(), over(), when() and else() change only their result', () => {
+          for (const [make, change] of [
+            [() => ref('title'), (it) => it.castText()],
+            [() => ref('title'), (it) => it.castJson()],
+            [() => ref('title'), (it) => it.from('m')],
+            [() => ref('title'), (it) => it.table('m')],
+            [() => ref('title'), (it) => it.model(Movie)],
+            [() => val(1), (it) => it.castText()],
+            [() => val([1]), (it) => it.castJson()],
+            [() => val([1]), (it) => it.asArray()],
+            [() => fn.count('id'), (it) => it.filter(ref('year').eq(2000))],
+            [() => fn.count('id'), (it) => it.over({ partitionBy: 'year' })],
+            [() => fn.case().when(ref('a').eq(1), 2), (it) => it.when(ref('a').eq(3), 4)],
+            [() => fn.case().when(ref('a').eq(1), 2), (it) => it.else(5)],
+          ]) {
+            const one = make();
+            const before = sqlOf(one);
+            const changed = sqlOf(change(one));
+
+            expect(sqlOf(one)).to.equal(before);
+            expect(changed).to.equal(sqlOf(change(make())));
+            expect(sqlOf(change(one))).to.equal(changed);
+          }
+        });
+      });
+
       describe('SQL in a JSON value', () => {
         const text = 'are not run as SQL inside a JSON value';
 

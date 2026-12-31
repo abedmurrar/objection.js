@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import { isPlainObject } from '../utils/objectUtils';
 import { buildArg } from '../utils/buildUtils';
+import { copyBuilder } from '../utils/copyBuilder';
 import { toPositionalBindings } from '../utils/namedBindings';
 import {
   addExpressionMethods,
@@ -29,8 +30,9 @@ class RawBuilder {
   }
 
   as(as: string | null): this {
-    this._as = as;
-    return this;
+    const copy = copyBuilder(this);
+    copy._as = as;
+    return copy;
   }
 
   toJSON(): this {

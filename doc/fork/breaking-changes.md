@@ -230,6 +230,32 @@ Write `orderBy([{ column: 'title', order: 'desc' }])`, and for the JSON value `f
 
 `onConflict('id').merge('title')` now updates the `title` alone, like `merge(['title'])`. It updated every column of the insert, as knex does for a string.
 
+## `ref()`, `raw()`, `val()` and `fn()` can be used twice
+
+Since 5.25.0, their methods, like `as()`, `castText()`, `filter()`, `over()` and `when()`, return a copy and leave the object as it is. They changed the object and returned it, so a second use got what the first one had set:
+
+```js
+const reviews = fn.count();
+
+// Before: both columns were named "bad", and counted the reviews with a score over 8 and under 3: none.
+// Now: each column has its own condition and name.
+await Review.query().select(
+  reviews.filter(ref('score').gt(8)).as('good'),
+  reviews.filter(ref('score').lt(3)).as('bad'),
+);
+```
+
+Code that calls such a method and doesn't use what it returns needs the result now:
+
+```js
+let genre = fn.case('genre').else('Other');
+
+for (const [id, name] of Object.entries(names)) {
+  // Before: genre.when(id, name);
+  genre = genre.when(id, name);
+}
+```
+
 ## `orWhere` no longer escapes the conditions objection adds
 
 Objection adds where clauses of its own: relation owner conditions, relation `filter`/`modify`, id conditions. Before, these were flattened into the same list as your own clauses. Since `and` binds tighter than `or`, an `orWhere` could match the rows of other owners ([#2191](https://github.com/Vincit/objection.js/issues/2191), [#1909](https://github.com/Vincit/objection.js/issues/1909)):

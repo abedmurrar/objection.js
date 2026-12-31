@@ -832,7 +832,8 @@ const insertConfclitMergeQb = Person.query()
   .insert({})
   .onConflict('id')
   .merge({ firstName: 'foo' })
-  .merge(['foo']);
+  .merge(['foo'])
+  .merge('firstName');
 let insertConflictMergePromise: PromiseLike<Person> = insertConfclitMergeQb;
 insertConflictMergePromise = insertConfclitMergeQb.execute();
 

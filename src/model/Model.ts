@@ -779,7 +779,9 @@ class Model {
 
   static get ref(): (...args: Parameters<typeof ref>) => ReturnType<typeof ref> {
     return (...args) => {
-      return ref(...args).model(this);
+      const reference = ref(...args);
+      reference.modelClass = this;
+      return reference;
     };
   }
 

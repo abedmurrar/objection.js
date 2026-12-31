@@ -213,7 +213,7 @@ function queryPropToKnexRaw(
   } else if (isKnexRawConvertable(queryProp as object)) {
     return buildKnexRawConvertable(
       key.indexOf(':') > -1 && isSqliteJsonFieldRef(queryProp, builder)
-        ? queryProp.clone().castJson()
+        ? queryProp.castJson()
         : (queryProp as KnexRawConvertable),
       builder,
     );

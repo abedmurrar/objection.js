@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import { asArray, isObject } from '../utils/objectUtils';
 import { buildArg } from '../utils/buildUtils';
+import { copyBuilder } from '../utils/copyBuilder';
 import { isMySql, isSqlite } from '../utils/knexUtils';
 import { toMySqlCastType, isBooleanType, toJsonSql } from '../utils/mysqlJsonPath';
 import { checkCastType, isJsonType } from '../utils/castType';
@@ -62,27 +63,31 @@ class ValueBuilder {
     return this.castTo('boolean');
   }
 
-  castJson() {
-    this._toArray = false;
-    this._toJson = true;
-    this._cast = 'jsonb';
-    return this;
+  castJson(): this {
+    const copy = copyBuilder(this);
+    copy._toArray = false;
+    copy._toJson = true;
+    copy._cast = 'jsonb';
+    return copy;
   }
 
   castTo(sqlType: string): this {
-    this._cast = checkCastType(sqlType);
-    return this;
+    const copy = copyBuilder(this);
+    copy._cast = checkCastType(sqlType);
+    return copy;
   }
 
-  asArray() {
-    this._toJson = false;
-    this._toArray = true;
-    return this;
+  asArray(): this {
+    const copy = copyBuilder(this);
+    copy._toJson = false;
+    copy._toArray = true;
+    return copy;
   }
 
   as(alias: string): this {
-    this._alias = alias;
-    return this;
+    const copy = copyBuilder(this);
+    copy._alias = alias;
+    return copy;
   }
 
   toJSON(): this {

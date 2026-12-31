@@ -153,34 +153,40 @@ class ReferenceBuilder {
     return this.castTo('boolean');
   }
 
-  castJson() {
-    this._toJson = true;
-    return this;
+  castJson(): this {
+    const copy = this.clone();
+    copy._toJson = true;
+    return copy;
   }
 
   castTo(sqlType: string): this {
-    this._cast = checkCastType(sqlType);
-    return this;
+    const copy = this.clone();
+    copy._cast = checkCastType(sqlType);
+    return copy;
   }
 
   from(table: string): this {
-    this._table = table;
-    return this;
+    const copy = this.clone();
+    copy._table = table;
+    return copy;
   }
 
   table(table: string): this {
-    this._table = table;
-    return this;
+    const copy = this.clone();
+    copy._table = table;
+    return copy;
   }
 
   model(modelClass: ModelClass): this {
-    this._modelClass = modelClass;
-    return this;
+    const copy = this.clone();
+    copy._modelClass = modelClass;
+    return copy;
   }
 
   as(alias: string): this {
-    this._alias = alias;
-    return this;
+    const copy = this.clone();
+    copy._alias = alias;
+    return copy;
   }
 
   clone() {
