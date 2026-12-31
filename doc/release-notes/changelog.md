@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- **[Named filters](/recipes/named-filters.md) reach the subqueries in a callback**, like `where((group) => group.whereExists(Movie.relatedQuery('reviews')))`, also in `orWhere()`, `whereNot()` and the callback of a join. Those subqueries read the rows that the filters leave out, so with a filter by tenant, a condition could match by a row of another tenant. The rows of the query itself were always filtered
+
 ### Behaviour changes
 
 - MySQL and MariaDB: the first insert into a table without an id runs one more query, `show full columns from ... where Field = 'id'`, once for each table and knex config. See [The first insert into a table reads its id column](/fork/breaking-changes.md#the-first-insert-into-a-table-reads-its-id-column-on-mysql)
@@ -34,6 +38,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - The [requirements](/fork/#requirements) say which TypeScript versions the types work with: 5.4 and newer. They needed 5.4 before too
 - [The rights of the database user](/fork/mysql.md#the-rights-of-the-database-user) on MySQL and MariaDB: which queries objection runs on its own, and what a user who may only insert can use
 - Recipe: [Bundling an app](/recipes/bundling.md) with esbuild and in Next.js
+- [Testing in Jest](/recipes/testing-sql.md#in-jest): the `sqlite3` driver stores a `Date` as `[object Object]` there, and which drivers don't
 
 ### Internal
 

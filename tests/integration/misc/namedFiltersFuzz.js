@@ -68,11 +68,17 @@ const dataArb = fc.record({
 });
 
 // A condition is a list: the first one is a `where`, and the others are joined
-// with `or` or `and`.
+// with `or` or `and`. It can be in a callback, like `where((group) => ...)`, or in
+// one in another one.
 const conditionsArb = (table, depth = 1) =>
-  fc.array(fc.record({ isOr: fc.boolean(), condition: conditionArb(table, depth) }), {
-    maxLength: 2,
-  });
+  fc.array(
+    fc.record({
+      isOr: fc.boolean(),
+      condition: conditionArb(table, depth),
+      callbacks: fc.constantFrom(0, 0, 1, 2),
+    }),
+    { maxLength: 2 },
+  );
 
 const conditionArb = (table, depth) => {
   const compare = fc.record({
@@ -126,7 +132,9 @@ const graphArb = (table, depth) =>
 // Two conditions joined with `or`, which most of the rows meet.
 const eitherArb = fc
   .tuple(conditionArb(null, 0), conditionArb(null, 0))
-  .map((conditions) => conditions.map((condition, i) => ({ isOr: i === 1, condition })));
+  .map((conditions) =>
+    conditions.map((condition, i) => ({ isOr: i === 1, condition, callbacks: 0 })),
+  );
 
 // The owners of a `relatedQuery()`: ids, of rows of both tenants, or a query.
 const ownersArb = (table) =>
@@ -447,7 +455,15 @@ module.exports = (session) => {
     // A condition at the root names the table, as a joined graph has more of
     // them. In a subquery, a column is one of the innermost table.
     const addConditions = (models, table, query, conditions, prefix) => {
-      for (const { isOr, condition } of conditions) {
+      for (const { isOr, condition, callbacks } of conditions) {
+        if (callbacks !== 0) {
+          const inner = [{ isOr: false, condition, callbacks: callbacks - 1 }];
+          query[isOr ? 'orWhere' : 'where']((group) => {
+            addConditions(models, table, group, inner, prefix);
+          });
+          continue;
+        }
+
         const { kind, relation, where, min } = condition;
         const and = (method) => (isOr ? `or${method[0].toUpperCase()}${method.slice(1)}` : method);
         const related = () => {

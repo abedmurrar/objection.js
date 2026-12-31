@@ -118,7 +118,7 @@ assert.deepStrictEqual(ada.directedMovies.map((movie) => movie.title), ['The Lon
 assert.deepStrictEqual(ada.directedMovies[0].reviews.map((review) => review.score), [9]);
 -->
 
-The same with `withGraphJoined()`, `joinRelated()` and the `relatedQuery()` subqueries of a query:
+The same with `withGraphJoined()`, `joinRelated()` and the subqueries of a query, like `relatedQuery()`. Since 5.24.0, that includes a subquery in a callback, like `where((group) => group.whereExists(Person.relatedQuery('directedMovies')))`. A table that a query names itself isn't filtered, as in `join('movies', ...)` or `whereExists((query) => query.from('movies'))`.
 
 ```js
 const [joined] = await Person.query()

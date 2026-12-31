@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model, NotFoundError } = require('../../');
+const { Model, NotFoundError, fn } = require('../../');
 
 // Named filters: `static filters` and `filters()`.
 module.exports = (session) => {
@@ -324,6 +324,68 @@ module.exports = (session) => {
           .filters(acme)
           .whereExists(Person.relatedQuery('pets'));
         expect(ids(withPets)).to.eql([1]);
+      });
+
+      // Spy is a pet of Alice, and belongs to globex.
+      it('subqueries in callbacks', async () => {
+        const spies = () => Person.relatedQuery('pets').where('name', 'Spy');
+        const spyOwners = () => Pet.query().select('ownerId').where('name', 'Spy');
+        const conditions = {
+          where: (query) => query.where((group) => group.whereExists(spies())),
+          'a callback in a callback': (query) =>
+            query.where((group) => group.where((inner) => inner.whereExists(spies()))),
+          orWhere: (query) =>
+            query.where((group) =>
+              group.where('nf_people.id', 99).orWhere((inner) => inner.whereExists(spies())),
+            ),
+          whereIn: (query) => query.where((group) => group.whereIn('nf_people.id', spyOwners())),
+          'a count': (query) => query.where((group) => group.where(spies().count(), '>', 0)),
+          'an expression': (query) => query.where((group) => group.where(fn.exists(spies()))),
+          'the callback of a join': (query) =>
+            query.join('nf_movies', (join) => join.onExists(spies())),
+          'a subquery in the subquery': (query) =>
+            query.where((group) =>
+              group.whereExists(
+                Person.relatedQuery('pets').where((inner) => inner.whereIn('ownerId', spyOwners())),
+              ),
+            ),
+        };
+
+        // One movie, so that the join doesn't repeat rows.
+        await knex('nf_movies').where('id', '<>', 21).delete();
+
+        for (const [name, addCondition] of Object.entries(conditions)) {
+          const query = () => addCondition(Person.query().select('nf_people.*'));
+
+          expect([name, ids(await query())]).to.eql([name, [1]]);
+          expect([name, ids(await query().filters(acme))]).to.eql([name, []]);
+          expect([name, await query().filters(acme).resultSize()]).to.eql([name, 0]);
+        }
+
+        // The filters of the subquery itself win.
+        const own = await Person.query()
+          .filters(acme)
+          .where((group) => group.whereExists(spies().filters({ tenant: 'globex' })));
+        expect(ids(own)).to.eql([1]);
+
+        const notSpied = await Person.query()
+          .filters(acme)
+          .whereNot((group) => group.whereExists(spies()))
+          .orderBy('id');
+        expect(ids(notSpied)).to.eql([1, 2]);
+      });
+
+      it('subqueries in callbacks of writes', async () => {
+        const owned = (query) =>
+          query
+            .filters(acme)
+            .where((group) =>
+              group.whereExists(Person.relatedQuery('pets').where('name', 'Spy')).orWhere('id', 99),
+            );
+
+        expect(await owned(Person.query().patch({ name: 'New' }))).to.equal(0);
+        expect(await owned(Person.query().delete())).to.equal(0);
+        expect((await personRow(1)).name).to.equal('Alice');
       });
 
       it('upsertGraph(), its reads and its writes', async () => {

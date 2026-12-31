@@ -193,9 +193,26 @@ function addFilters(builder: QueryBuilder, filterArgs: unknown): void {
   setFilters(builder, { ...getFilters(builder), ...filterArgs });
 }
 
+interface ParentQuery {
+  _context: unknown;
+  _parentQuery: ParentQuery | null;
+  _isPartialQuery: boolean;
+}
+
 // Gives a subquery, a clone that's about to be built, the filters of the query
-// it's in. Filters that the subquery has itself win.
-function inheritFilters(subquery: QueryBuilder, parent: { _context: unknown }): void {
+// it's in. Filters that the subquery has itself win. A subquery in a callback, like
+// in `where((group) => ...)`, is in the builder of the callback, which has a context
+// of its own: the query is the first one above that isn't partial.
+function inheritFilters(subquery: QueryBuilder, parent: ParentQuery): void {
+  addFiltersOf(subquery, parent);
+
+  while (parent._isPartialQuery && parent._parentQuery !== null) {
+    parent = parent._parentQuery;
+    addFiltersOf(subquery, parent);
+  }
+}
+
+function addFiltersOf(subquery: QueryBuilder, parent: ParentQuery): void {
   const parentHook = findFiltersHook(parent);
 
   if (parentHook === null) {
