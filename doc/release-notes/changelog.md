@@ -30,6 +30,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - CI checks the types with TypeScript 5.4, 5.9, 6.0 and 7.0 too, next to 7.1, which compiles the source now. The compiled code is the same
 - The tests run with `ajv` 8.21, which new installs get
+- CI runs the integration tests on MariaDB 11.8 and 12.3 too
 
 ## 5.23.0 (2026-12-30)
 

@@ -83,8 +83,8 @@ jobs:
   other-versions:
     # The integration tests on what `run-tests` doesn't have: MySQL 8.0, which
     # many apps still run, and after 8.4 the LTS release and the newest
-    # innovation release, the oldest PostgreSQL that is still maintained, and
-    # the other SQLite driver of knex.
+    # innovation release, the LTS releases of MariaDB after 11.4, the oldest
+    # PostgreSQL that is still maintained, and the other SQLite driver of knex.
     runs-on: ubuntu-latest
 
     strategy:
@@ -93,12 +93,15 @@ jobs:
           - { database: mysql, version: '8.0' }
           - { database: mysql, version: '9.7' }
           - { database: mysql, version: '26.10' }
+          - { database: mariadb11, version: '11.8' }
+          - { database: mariadb11, version: '12.3' }
           # Without the code of the recipes, which has SQL of PostgreSQL 17 and 18.
           - { database: postgres, version: '15', args: --invert --grep "the code of the recipes" }
           - { database: better-sqlite3, version: '13' }
 
     env:
       MYSQL_VERSION: ${{ matrix.database == 'mysql' && matrix.version || '' }}
+      MARIADB_VERSION: ${{ matrix.database == 'mariadb11' && matrix.version || '' }}
       POSTGRES_VERSION: ${{ matrix.database == 'postgres' && matrix.version || '' }}
       DATABASES: ${{ matrix.database }}
 
