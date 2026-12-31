@@ -17,6 +17,7 @@ channel.subscribe({
     expectType<string>()(query.sql);
     expectType<string>()(query.tableName);
     expectType<boolean>()(query.eager);
+    expectType<boolean>()(query.sqlFromCache);
     expectType<string | undefined>()(query.relation?.name);
 
     if (query.operation === 'patch' && query.modelClass === Person) {

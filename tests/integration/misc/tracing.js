@@ -169,6 +169,59 @@ module.exports = (session) => {
       expect(trace.sql).to.match(/limit/i);
     });
 
+    it('should publish whether the SQL came from the SQL cache', async () => {
+      class Cached extends Model1 {
+        static useSqlCache = true;
+      }
+
+      class NotCached extends Model1 {
+        static useSqlCache = false;
+      }
+
+      const fromCache = () => {
+        const result = traces().map((it) => it.sqlFromCache);
+        events.length = 0;
+        return result;
+      };
+
+      await Cached.query().findById(1);
+      await Cached.query().findById(2);
+      expect(fromCache()).to.eql([false, true]);
+
+      // Another shape, and then an id that finds nothing.
+      await Cached.query().findById(1).select('id');
+      await Cached.query().findById(3);
+      expect(fromCache()).to.eql([false, true]);
+
+      await Cached.query().patch({ model1Prop1: 'a' }).where('id', 1);
+      await Cached.query().patch({ model1Prop1: 'b' }).where('id', 2);
+      expect(fromCache()).to.eql([false, true]);
+
+      // A callback isn't cached.
+      for (const id of [1, 2]) {
+        await Cached.query().where((query) => {
+          query.where('id', id).orWhere('model1Prop1', 'a');
+        });
+      }
+
+      expect(fromCache()).to.eql([false, false]);
+
+      await NotCached.query().findById(1);
+      await NotCached.query().findById(2);
+      expect(fromCache()).to.eql([false, false]);
+
+      // The cache has the SQL of this one, but not for `stream()`.
+      await Cached.query().orderBy('id');
+      const ids = [];
+
+      for await (const model of Cached.query().orderBy('id').stream()) {
+        ids.push(model.id);
+      }
+
+      expect(ids).to.eql([1, 2]);
+      expect(fromCache()).to.eql([false, false]);
+    });
+
     it('should publish the error of a failing query', async () => {
       let error = null;
 

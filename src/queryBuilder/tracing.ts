@@ -1,5 +1,6 @@
 import diagnosticsChannel from 'node:diagnostics_channel';
 import { UpdateOperation } from './operations/UpdateOperation';
+import { isFromSqlCache } from './sqlCache';
 import type { KnexLike, ModelClass, Operation } from './QueryBuilderOperationSupport';
 import type { QueryBuilder } from './QueryBuilder';
 
@@ -32,7 +33,15 @@ interface QueryTraceContext {
   relation: { name: string; ownerModelClass: ModelClass } | null;
   eager: boolean;
   sql: string;
+  // Whether `useSqlCache` had the SQL, so that knex didn't build it.
+  sqlFromCache: boolean;
   error?: unknown;
+}
+
+// What knex's `toSQL()` returns.
+interface CompiledQuery {
+  sql: string;
+  __knexQueryUid?: string;
 }
 
 interface RelationOperation {
@@ -104,6 +113,7 @@ function createContext(
   const relationOp = builder.findOperation(
     (op: Operation) => 'relation' in op && 'owner' in op,
   ) as unknown as RelationOperation | null;
+  const compiled = knexQuery.toSQL() as CompiledQuery | CompiledQuery[];
 
   return {
     modelClass: builder.modelClass(),
@@ -116,7 +126,8 @@ function createContext(
     // Only the queries that load the relations. Other child queries of a query
     // with a graph, like the fetch of `insertAndFetch()`, aren't eager.
     eager: relationOp !== null && relationOp.eager === true,
-    sql: sqlOf(knexQuery),
+    sql: sqlOf(compiled),
+    sqlFromCache: !Array.isArray(compiled) && isFromSqlCache(compiled),
   };
 }
 
@@ -139,14 +150,8 @@ function queryOperation(builder: QueryBuilder): QueryTraceOperation {
 
 // The SQL with placeholders. knex compiles some queries to more than one
 // statement.
-function sqlOf(knexQuery: KnexLike): string {
-  const compiled = knexQuery.toSQL();
-
-  if (Array.isArray(compiled)) {
-    return compiled.map((it: { sql: string }) => it.sql).join('; ');
-  }
-
-  return compiled.sql;
+function sqlOf(compiled: CompiledQuery | CompiledQuery[]): string {
+  return Array.isArray(compiled) ? compiled.map((it) => it.sql).join('; ') : compiled.sql;
 }
 
 export { isTracing, traceQuery, startStreamTrace, finishStreamTrace };

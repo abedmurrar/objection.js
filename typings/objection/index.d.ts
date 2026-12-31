@@ -2940,6 +2940,8 @@ declare namespace Objection {
     /** `true` for the queries of `withGraphFetched()`. */
     eager: boolean;
     sql: string;
+    /** Whether the SQL cache of `useSqlCache` had the SQL. */
+    sqlFromCache: boolean;
     /**
      * The error of the database driver, on the `error` event. knex writes the
      * values of the query into its messages.

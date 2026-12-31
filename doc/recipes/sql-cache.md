@@ -71,6 +71,40 @@ await CachedMovie.query().insert({ releaseYear: 1999, title: 'The Insider' });
 
 The full list is in the [useSqlCache](/api/model/static-properties.html#static-usesqlcache) reference.
 
+### Finding the queries that aren't cached
+
+Each query is published on the [tracing channel](/recipes/tracing.md), and since 5.24.0 `sqlFromCache` says whether its SQL came from the cache. This counts the runs of each query, and how many of them the cache served:
+
+```js
+const diagnosticsChannel = require('node:diagnostics_channel');
+
+const queries = new Map();
+
+diagnosticsChannel.subscribe('tracing:objection:query:start', ({ modelClass, sql, sqlFromCache }) => {
+  if (modelClass.useSqlCache) {
+    const query = queries.get(sql) ?? { runs: 0, fromCache: 0 };
+    query.runs += 1;
+    query.fromCache += sqlFromCache ? 1 : 0;
+    queries.set(sql, query);
+  }
+});
+
+for (const id of [1, 2, 3]) {
+  await CachedMovie.query().findById(id);
+  await CachedMovie.query().where((query) => query.where('id', id).orWhere('title', 'Heat'));
+}
+
+for (const [sql, { runs, fromCache }] of queries) {
+  if (runs > 1 && fromCache === 0) {
+    console.log(`built ${runs} times: ${sql}`);
+  }
+}
+
+// built 3 times: select `movies`.* from `movies` where (`id` = ? or `title` = ?)
+```
+
+The first run of a query is never from the cache, so look at the ones that ran more than once.
+
 ## Prepared statements
 
 On MySQL and MariaDB, [usePreparedStatements](/api/model/static-properties.html#static-usepreparedstatements) runs the queries that the cache runs again as prepared statements, with the driver's `execute()`. The server then parses and plans each shape once for each connection, and later runs only get the values:
