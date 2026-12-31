@@ -225,7 +225,7 @@ function createMockKnex(
     // A query of the SQL cache has only its SQL, not the fields of the builder.
     const compiled = compiles || builder._single.table === undefined ? builder.toSQL() : null;
     const { method, table, returning } =
-      compiled === null ? builtQuery(builder) : compiledQuery(compiled);
+      compiled === null ? builtQuery(builder) : compiledQuery(compiled, builder);
     const dialect = knex.client.dialect;
 
     if (method === 'insert') {
@@ -315,8 +315,12 @@ function builtQuery(builder) {
   return { method: builder._method, table, returning: returning !== undefined };
 }
 
-function compiledQuery({ method, sql, returning }) {
-  const table = /\b(?:from|into|update) [`"]?(\w+)/.exec(sql)?.[1];
+function compiledQuery({ method, sql, returning }, builder) {
+  // The SQL of `columnInfo()` reads a table of the database that lists the columns.
+  const table =
+    method === 'columnInfo'
+      ? builder._single.table
+      : /\b(?:from|into|update) [`"]?(\w+)/.exec(sql)?.[1];
   return { method, table, returning: returning !== undefined };
 }
 
