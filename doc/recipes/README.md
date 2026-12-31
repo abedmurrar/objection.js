@@ -89,6 +89,7 @@ New to objection? Start with [getting started](/guide/getting-started.md), and t
 | test a query without a database | [The SQL of a query](/recipes/testing-sql.md#the-sql-of-a-query) |
 | test against a real database, and roll each test back | [Testing against a real database](/recipes/testing-sql.md#against-a-real-database) |
 | know which database and driver settings change what a query returns | [Settings that change results](/recipes/database-settings.md) |
+| put the app into one file with esbuild, or run it in Next.js | [Bundling an app](/recipes/bundling.md) |
 
 ## Speed and monitoring
 

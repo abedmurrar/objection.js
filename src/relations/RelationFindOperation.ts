@@ -2,6 +2,7 @@ import { FindOperation } from '../queryBuilder/operations/FindOperation';
 import { RangeOperation } from '../queryBuilder/operations/RangeOperation';
 import { asArray } from '../utils/objectUtils';
 import { deprecate } from '../utils/deprecate';
+import { hasModelMarker } from '../utils/markers';
 import { after } from '../utils/promiseUtils';
 import { propKey, valueKey, valuesKey } from '../model/modelValues';
 import { createModelsFromDatabaseRowsWithout } from '../model/modelDatabaseRows';
@@ -130,7 +131,8 @@ class RelationFindOperation extends FindOperation {
 
     for (let c = 0, lc = ownerProp.size; c < lc; ++c) {
       if (ownerProp.getProp(owner, c) === undefined) {
-        deprecate(
+        warnOrThrow(
+          owner,
           `Fetching relation "${this.relation.name}" of ${this.relation.ownerModelClass.name}: ` +
             `some owner models are missing the join property "${ownerProp.propDescription(c)}", ` +
             'so nothing is fetched for them. Check that the relation mapping names a column of ' +
@@ -321,7 +323,8 @@ class RelationFindOperation extends FindOperation {
 
     for (let c = 0, lc = relatedProp.size; c < lc; ++c) {
       if (relatedProp.getProp(related, c) === undefined) {
-        deprecate(
+        warnOrThrow(
+          related,
           `Fetching relation "${this.relation.name}" of ${this.relation.ownerModelClass.name}: ` +
             `the related rows have no "${relatedProp.propDescription(c)}", so no owner gets ` +
             'them. Check that the relation mapping names the column as the rows have it, also ' +
@@ -557,6 +560,19 @@ function groupByKey(related: RelationModel[], keyOf: (rel: RelationModel) => Key
   }
 
   return { groups, hasTextKeys };
+}
+
+// A model without its join property gives a warning, once. The rows of `castTo(Object)`
+// have the names of the columns, so they never have the property when the class maps
+// the names: that's an error.
+function warnOrThrow(model: RelationModel, message: string): void {
+  if (!hasModelMarker(model)) {
+    throw new Error(
+      `${message} The rows of castTo(Object) have the columns, not the properties of the class.`,
+    );
+  }
+
+  deprecate(message);
 }
 
 // How the rows write the dates of their keys, see `dateFormOf()`. It's empty when

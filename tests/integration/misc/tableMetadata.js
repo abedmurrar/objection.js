@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model } = require('../../../');
+const { Model, DBError } = require('../../../');
 const mockKnexFactory = require('../../../testUtils/mockKnex');
 
 module.exports = (session) => {
@@ -215,6 +215,45 @@ module.exports = (session) => {
         // The columns of the one table, and the query.
         expect(queries).to.have.length(perFetch + 1);
       });
+    });
+
+    it('should look again for a table that a migration creates later', async () => {
+      class Shelf extends Model {
+        static tableName = 'metadata_shelf';
+        static relationMappings = {
+          inner: {
+            relation: Model.HasManyRelation,
+            modelClass: Shelf,
+            join: { from: 'metadata_shelf.id', to: 'metadata_shelf.outer_id' },
+          },
+        };
+      }
+
+      const shelves = () =>
+        Shelf.query(knex).withGraphJoined('inner').where('metadata_shelf.id', 1);
+
+      await session.knex.schema.dropTableIfExists('metadata_shelf');
+
+      try {
+        // The error of the database.
+        const [{ reason }] = await Promise.allSettled([shelves()]);
+        expect(reason).to.be.a(DBError);
+        expect(reason.nativeError.message).to.match(/no such table|doesn't exist|does not exist/);
+
+        await session.knex.schema.createTable('metadata_shelf', (table) => {
+          table.integer('id').primary();
+          table.integer('outer_id');
+        });
+        await session.knex('metadata_shelf').insert({ id: 1 });
+        await session.knex('metadata_shelf').insert({ id: 2, outer_id: 1 });
+
+        expect((await shelves()).map((it) => it.toJSON())).to.eql([
+          { id: 1, outer_id: null, inner: [{ id: 2, outer_id: 1 }] },
+        ]);
+        expect(Shelf.tableMetadata().columns).to.eql(['id', 'outer_id']);
+      } finally {
+        await session.knex.schema.dropTableIfExists('metadata_shelf');
+      }
     });
 
     it('should share the metadata of a class with the classes bound from it', async () => {

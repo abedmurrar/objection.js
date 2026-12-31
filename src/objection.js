@@ -41,6 +41,26 @@ const { fn } = require('./queryBuilder/FunctionBuilder');
 const { withSqlTags } = require('./queryBuilder/sqlTags');
 const { withPrimary } = require('./queryBuilder/replicas');
 
+// The `name` of an error is the name of its class. A bundler renames classes: of two
+// classes with the same name in one file, one gets a number, like `ValidationError2`,
+// as ajv has one too, and a minified name is a letter or two. Code that compares or
+// logs `err.name` then didn't know the errors.
+const errorClasses = {
+  ValidationError,
+  NotFoundError,
+  DBError,
+  UniqueViolationError,
+  NotNullViolationError,
+  ForeignKeyViolationError,
+  ConstraintViolationError,
+  CheckViolationError,
+  DataError,
+};
+
+for (const [name, errorClass] of Object.entries(errorClasses)) {
+  Object.defineProperty(errorClass, 'name', { value: name, configurable: true });
+}
+
 // Returns the relation mappings as is. This only exists for typescript: it
 // preserves the exact types of the mappings (like the names of `extra`
 // columns) so that the relation types can be inferred from them.

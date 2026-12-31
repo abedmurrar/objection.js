@@ -21,13 +21,19 @@ class RelationOwner {
   declare owner: unknown;
   declare type: OwnerType;
 
-  constructor(owner: unknown) {
+  constructor(owner: unknown, type = detectType(owner)) {
     this.owner = owner;
-    this.type = detectType(owner);
+    this.type = type;
   }
 
   static create(owner: unknown): RelationOwner {
     return new RelationOwner(owner);
+  }
+
+  // For the results of a query, which are plain rows after `castTo(Object)`. Without
+  // the type, they were taken for ids.
+  static ofModels(models: RelationModel[]): RelationOwner {
+    return new RelationOwner(models, Type.Models);
   }
 
   static createParentReference(builder: RelationQueryBuilder, relation: Relation): RelationOwner {

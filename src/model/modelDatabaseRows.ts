@@ -389,6 +389,11 @@ function createModelsFromDatabaseRowsWithout(
   let writer = cachedDatabaseRowWriter(modelClass);
 
   if (writer === undefined) {
+    // `castTo(Object)` keeps the rows.
+    if (!modelClass.isObjectionModelClass) {
+      return false;
+    }
+
     // The first query of the class. A new model shows whether an instance
     // overrides one of the methods, e.g. with a class field.
     writer = findDatabaseRowWriter(

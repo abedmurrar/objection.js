@@ -283,7 +283,8 @@ class InsertOperation extends QueryBuilderOperation {
   // with `id = 0`. MariaDB can return the id to a user who may read it, and otherwise the
   // row gets its UUID before the insert, see `setDefaultUuids()`. Another id isn't known
   // after the insert.
-  // Not with `onConflict()`: `merge()` would give the existing row the new id.
+  // With `onConflict()`, only MariaDB can return it: with a UUID from before the insert,
+  // `merge()` would give the existing row a new id.
   // Reads the column of each table once per knex instance, and returns synchronously
   // after that for an `AUTO_INCREMENT` id.
   prepareMySqlDefaultId(builder: QueryBuilder): void | PromiseLike<void> {
@@ -292,7 +293,7 @@ class InsertOperation extends QueryBuilderOperation {
     if (
       idColumn === null ||
       this.models.every((model) => model.$hasId()) ||
-      builder.has(/onConflict/)
+      (builder.has(/onConflict/) && !mariaDbReturnsInsertedRows(builder.knex()))
     ) {
       return;
     }
@@ -467,7 +468,7 @@ class InsertOperation extends QueryBuilderOperation {
   // change the row. It's only added to an `AUTO_INCREMENT` id column:
   // `LAST_INSERT_ID()` converts its argument to an integer, so it would
   // overwrite other ids, like a `uuid()` default. And only for a single model:
-  // the ids of a multi-row merge can't be told apart. MariaDB can return them.
+  // the ids of a multi-row merge can't be told apart. MariaDB can return both.
   //
   // A model with an id needs it too when its row can conflict with an existing
   // one by another key, and `updatesId` is false: the row keeps its own id.
@@ -502,9 +503,11 @@ class InsertOperation extends QueryBuilderOperation {
       return;
     }
 
-    return after(readMySqlColumn(builder, idColumn), ({ isAutoIncrement }) => {
+    return after(readMySqlColumn(builder, idColumn), ({ isAutoIncrement, isReadable }) => {
       this.mergeIdColumn = isAutoIncrement ? idColumn : null;
       this.takesInsertId = isAutoIncrement !== false;
+      this.returnsRows =
+        !this.takesInsertId && isReadable && mariaDbReturnsInsertedRows(builder.knex());
     });
   }
 

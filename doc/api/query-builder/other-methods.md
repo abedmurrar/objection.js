@@ -889,6 +889,15 @@ const movies = await Person.query()
 
 :::
 
+`castTo(Object)` returns the rows as they are, without making models. They have the names of the columns. Since 5.24.0, it also works with `withGraphFetched()` and in a modifier of a graph, for a class whose properties have the names of the columns:
+
+```js
+const movies = await Movie.query()
+  .withGraphFetched('actors(asRows)')
+  .modifiers({ asRows: (query) => query.select('name').castTo(Object) });
+// The movies are models, and their actors are plain rows.
+```
+
 If you don't provide any arguments for the method, but provide a generic type argument, the
 result is not changed but its typescript type is cast to the given generic type.
 

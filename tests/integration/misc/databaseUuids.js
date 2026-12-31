@@ -76,6 +76,10 @@ module.exports = (session) => {
           table.string('id', 36).primary().defaultTo(knex.raw(UUID));
           table.string('name').unique();
 
+          if (name === 'dbUuidStudios') {
+            table.string('city');
+          }
+
           if (name === 'dbUuidMovies') {
             table.string('studioId', 36);
           }
@@ -188,9 +192,46 @@ module.exports = (session) => {
       expect(await knex('dbUuidCasts')).to.eql([{ movieId: movie.id, actorId: actor.id }]);
     });
 
-    it('merge() should leave the id of the existing row', async () => {
-      await Studio.query(knex).insert({ name: 'another' }).onConflict('name').merge();
-      expect(await idOf(Studio, 'another')).to.equal('another');
+    describe('with onConflict()', () => {
+      // MySQL, and MariaDB with the mysql2 driver, can't return them.
+      const returnsIds = !session.isMySql() || knex.client.driverName === 'mariadb';
+
+      it('merge() should return the id of the existing row and leave it', async () => {
+        for (const row of [{ name: 'another' }, { name: 'another', city: 'Oslo' }]) {
+          const studio = await Studio.query(knex).insert(row).onConflict('name').merge();
+
+          expect(studio.id).to.equal(returnsIds ? 'another' : undefined);
+          expect(await idOf(Studio, 'another')).to.equal('another');
+        }
+
+        expect((await Studio.query(knex).findById('another')).city).to.equal('Oslo');
+      });
+
+      it('should return the id of a new row', async () => {
+        const merged = await Studio.query(knex).insert({ name: 'a' }).onConflict('name').merge();
+        const added = await Studio.query(knex).insert({ name: 'b' }).onConflict('name').ignore();
+
+        for (const { id, name } of [merged, added]) {
+          expect(id).to.equal(returnsIds ? await idOf(Studio, name) : undefined);
+        }
+      });
+
+      it('ignore() should return no id for a row that is there', async () => {
+        const studio = await Studio.query(knex).insert({ name: 'another' }).onConflict().ignore();
+
+        expect(studio.id).to.equal(undefined);
+        expect(await knex(Studio.tableName)).to.have.length(1);
+      });
+
+      it('a given id should win', async () => {
+        const studio = await Studio.query(knex)
+          .insert({ id: 'given', name: 'a' })
+          .onConflict('id')
+          .merge();
+
+        expect(studio.id).to.equal('given');
+        expect(await idOf(Studio, 'a')).to.equal('given');
+      });
     });
 
     it('should work in a transaction and with a schema', async () => {
@@ -445,6 +486,21 @@ module.exports = (session) => {
               [2, 1],
               [3, 2],
             ]);
+          });
+
+          it('should insert a row with a UUID and onConflict().ignore()', async () => {
+            const Screen = await createWritable('WriterIgnoreUuid', (table) => {
+              table.string('id', 36).primary().defaultTo(knex.raw('(uuid())'));
+              table.integer('number').unique();
+            });
+
+            for (const seats of [1, 2]) {
+              const query = Screen.query(writer).insert({ number: 1, seats });
+              expect((await query.onConflict('number').ignore()).id).to.equal(undefined);
+            }
+
+            const rows = await knex(Screen.tableName);
+            expect(rows.map((it) => [it.number, it.seats])).to.eql([[1, 1]]);
           });
         });
 

@@ -20,6 +20,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - MariaDB with the `mariadb` driver: a database user without the `SELECT` right can insert rows with a [composite id](/fork/mysql.md#ids-that-aren-t-auto-increment) that the database completes, and batches with `onConflict().ignore()`. They failed with `SELECT command denied`, as objection read the ids back with `returning`
 - **MySQL and MariaDB: a row whose id is a UUID from the database, like `DEFAULT (uuid())`, has that id in its model**. It was `0`, so `insertGraph()`, `upsertGraph()`, and `insert()` through a belongs-to-one or many-to-many relation wrote `0` as the foreign key, without an error, and `insertAndFetch()` could return another row. The first insert without an id reads the id column of the table, one query per table and knex config. An id that a trigger or another default sets isn't known on MySQL: the model has no id, and relating a row by it throws. See [Ids that aren't AUTO_INCREMENT](/fork/mysql.md#ids-that-aren-t-auto-increment)
 - MySQL, and MariaDB with the `mysql2` driver: a batch insert into a table with a composite id returns the ids too when the `postProcessResponse` of the knex config renames the columns of every result, like the `humps` package does
+- **The errors keep their names in a bundled app**: `err.name` is `ValidationError`. A bundler renames classes, so it was `ValidationError2` with esbuild, or a letter or two in a minified file, and code that compares or logs `err.name` didn't know the errors. `instanceof` always worked. See [Bundling an app](/recipes/bundling.md)
+- MariaDB with the `mariadb` driver: `insert().onConflict().merge()` of one row [returns its id](/fork/mysql.md#ids-that-aren-t-auto-increment) when it isn't `AUTO_INCREMENT`, like a UUID, and so does `ignore()` when it inserted the row. They only did for several rows
+- `withGraphJoined()` and [fetchTableMetadata()](/api/model/static-methods.md#static-fetchtablemetadata) look for the columns again when the table didn't exist the first time, like before its migration ran. The empty list was kept, so `withGraphJoined()` failed with "the id column(s) are missing from the result" until the process restarted
+- [castTo(Object)](/api/query-builder/other-methods.md#castto) works with `withGraphFetched()`, in a modifier of a graph, and with `cursorPage()`, which failed with `modelClass.getConcurrency is not a function` and similar errors. It also works in Jest with the `sqlite3` driver, whose rows aren't instances of the `Object` that Jest gives an app
 
 ### Performance
 
@@ -29,6 +33,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - The [requirements](/fork/#requirements) say which TypeScript versions the types work with: 5.4 and newer. They needed 5.4 before too
 - [The rights of the database user](/fork/mysql.md#the-rights-of-the-database-user) on MySQL and MariaDB: which queries objection runs on its own, and what a user who may only insert can use
+- Recipe: [Bundling an app](/recipes/bundling.md) with esbuild and in Next.js
 
 ### Internal
 
