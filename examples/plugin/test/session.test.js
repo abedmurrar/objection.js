@@ -104,6 +104,20 @@ describe('session()', () => {
     assert.ok(isRecent(patched.modifiedAt));
   });
 
+  test('a patch from a client cannot change who created the row', async () => {
+    const movie = await Movie.query().session({ userId: 'ada' }).insert({ title: 'Paper Boats' });
+    await Movie.query()
+      .session({ userId: 'grace' })
+      .findById(movie.id)
+      .patch({ title: 'Paper Ships', createdBy: 'mallory', createdAt: new Date(0) });
+
+    const row = await knex('movies').first();
+    assert.equal(row.title, 'Paper Ships');
+    assert.equal(row.createdBy, 'ada');
+    assert.ok(isRecent(row.createdAt));
+    assert.equal(row.modifiedBy, 'grace');
+  });
+
   test('a patch of many rows records the session in each', async () => {
     await knex('movies').insert([{ title: 'A' }, { title: 'B' }]);
 

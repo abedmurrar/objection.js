@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- The [plugin example](https://github.com/abedmurrar/objection.js/tree/main/examples/plugin) is safer to copy: with a session, a patch can't change who created a row
+
 ### Internal
 
 - The package is built in a job without any rights, and published by another one that runs no development packages. The actions of the workflows are pinned to commits

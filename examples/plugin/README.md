@@ -42,7 +42,7 @@ npm run typecheck    # the typings, with test/types.check.ts
 | `index.js` | The returned class has no name, so it keeps the name of the class it extends |
 | `index.js` | The hooks are async and call the super method first: the model or another plugin may have its own |
 | `index.js` | The session goes into the query context with `context()`, which merges. The context is shared by the queries a builder starts, so the related rows of `insertGraph()` get the session too |
-| `index.js` | The session wins over what the client sent: `{ createdBy: 'someone else' }` in a request body is overwritten |
+| `index.js` | The session wins over what the client sent: `{ createdBy: 'someone else' }` in a request body is overwritten by an insert, and left out of a patch |
 | `index.d.ts` | The typings: the plugin returns the model class with its query builder, whose `'~rebind'` keeps `.session()` after `findById()`, `first()` and the rest. See [TypeScript](https://abedmurrar.github.io/objection.js/fork/typescript#custom-query-builders-need-one-declaration) |
 | `package.json` | objection is a peer dependency: the app installs it, and the plugin uses the app's copy |
 
