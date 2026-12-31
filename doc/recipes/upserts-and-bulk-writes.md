@@ -41,6 +41,8 @@ const movie = await Movie.query().findById(1);
 console.log(movie.title, movie.runtimeMinutes); // The Long Night 141
 ```
 
+`merge()` without arguments also updates an id that your app makes, like a UUID in `$beforeInsert()`: the existing row would get the new id, and the rows that relate to it would lose it. List the columns there, without the id. An id that the database gives isn't written to an existing row.
+
 An upsert is an insert for objection: `$beforeInsert()` runs, also when the row ends up updated, and `$beforeUpdate()` doesn't.
 
 ## Insert unless it's there

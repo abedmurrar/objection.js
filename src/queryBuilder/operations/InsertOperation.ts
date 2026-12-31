@@ -429,9 +429,8 @@ class InsertOperation extends QueryBuilderOperation {
       }
     }
 
-    // `onConflict()` can look for the row with the id 0.
-    if (withZeroId === 0 || builder.has(/onConflict/)) {
-      return this.prepareBatchIds(builder, withId + withZeroId, withSqlId, 0);
+    if (withZeroId === 0) {
+      return this.prepareBatchIds(builder, withId, withSqlId, 0);
     }
 
     const idProps = builder.$$fields.modelClass.getIdPropertyArray();
@@ -476,7 +475,7 @@ class InsertOperation extends QueryBuilderOperation {
         );
       }
 
-      if (withId + withSqlId > 0) {
+      if (withId + withSqlId > 0 || (withZeroId > 0 && builder.has(/onConflict/))) {
         this.takesInsertId = false;
         this.zeroIdModels = withZeroId > 0 ? this.models.filter(isZeroId) : null;
         return;
@@ -621,12 +620,16 @@ class InsertOperation extends QueryBuilderOperation {
       }
     }
 
-    const rows =
+    return knexBuilder.insert(valuesOf(this.rowsToInsert(builder), builder));
+  }
+
+  // The rows of the statement that is being built.
+  rowsToInsert(builder: QueryBuilder): Record<string, unknown>[] {
+    return (
       this.columnGroup?.rows ??
       this.databaseRows ??
-      this.models.map((model) => model.$toDatabaseJson(builder));
-
-    return knexBuilder.insert(valuesOf(rows, builder));
+      this.models.map((model) => model.$toDatabaseJson(builder))
+    );
   }
 
   // SQLite has no `DEFAULT` in the values of an insert, so knex writes `NULL`
@@ -827,13 +830,13 @@ class InsertOperation extends QueryBuilderOperation {
   // The ids of the models with 0 in a batch in which others have ids of the app. MySQL
   // returns the first id that it gave to a row, or the last one of the app when it gave none,
   // as with `NO_AUTO_VALUE_ON_ZERO`. That's enough for one such model. The ids of more depend
-  // on the ids of the app, and on the inserts of others, so those models get none. As 0, it
-  // would relate rows to no row.
+  // on the ids of the app, and on the inserts of others, so those models get none, and neither
+  // does one that `onConflict()` may skip or update. As 0, it would relate rows to no row.
   setZeroIds(builder: QueryBuilder, models: Model[], insertId: InsertedId): void {
     const [idProp] = builder.$$fields.modelClass.getIdPropertyArray();
     const isOfApp = this.models.some((model) => String(model.$id()) === String(insertId));
 
-    if (models.length > 1 || this.models.some(hasSqlId)) {
+    if (models.length > 1 || this.models.some(hasSqlId) || builder.has(/onConflict/)) {
       for (const model of models) {
         model[idProp] = undefined;
       }

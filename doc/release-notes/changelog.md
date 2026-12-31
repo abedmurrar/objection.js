@@ -19,6 +19,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - The error of [limitPerParent()](/api/query-builder/find-methods.md#limitperparent) in a modifier of `withGraphFetched()` says when the query has `withGraphJoined()` too, which joins all its relations
 - [patchMany()](/api/query-builder/mutate-methods.md#patchmany), `updateMany()` and `upsertGraph()` update rows of a model whose `jsonSchema` has `additionalProperties: false` and doesn't list the id. They rejected with `id: must NOT have additional properties`, although the id only finds the row
 - [page()](/api/query-builder/other-methods.md#page), `range()` and `resultSize()` count a query on MySQL and MariaDB that selects columns with the same name from joined tables, like `select('movies.id', 'director.id')`. The count rejected with `Duplicate column name 'id'`
+- **`onConflict('email').merge()` leaves an existing row its id** when the row of the insert has `id: null`, or `id: 0` on MySQL and MariaDB, or no id next to rows that have one. The existing row got a new id, and the rows that relate to it lost it. An id that the app gives is still written. See [merge()](/api/query-builder/mutate-methods.md#merge)
 
 ### Performance
 

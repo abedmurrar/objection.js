@@ -1203,6 +1203,8 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#merge)
 
 `merge()` updates all the columns of the insert, `merge('name')` one of them, and `merge(['name', 'birthDate'])` some of them. `merge({ name: 'x' })` writes other values than the insert.
 
+`merge()` leaves an existing row its id when the database gives the id of the insert: with `id: null`, `id: 0` on MySQL and MariaDB, or a list in which only some rows have an id. An id that your app gives is a column like the others, so `insert({ id: 7, email }).onConflict('email').merge()` changes the id of the existing row to 7. Name the columns to keep it: `merge(['name'])`.
+
 The keys of the merge object can be [field expressions](/api/types/#type-fieldexpression), like `merge({ 'metadata:boxOffice': 98000000 })`, which keeps the other fields of the column. Use [fn.excluded()](/fork/expressions.md#fn-excluded) for the value the upsert tried to insert. See [Upserts](/fork/knex.md#upserts).
 
 A `where()` after `merge()` chooses the rows that it updates. The other rows that exist stay as they are, and their models get no id. [filters()](/api/query-builder/other-methods.md#filters) do the same. Name the table in the condition: on PostgreSQL, a column alone is ambiguous.

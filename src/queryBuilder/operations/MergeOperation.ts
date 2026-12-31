@@ -1,7 +1,7 @@
 import { isFunction, isEmpty, isObject, isPlainObject, isString } from '../../utils/objectUtils';
 import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { convertFieldExpressionsToRaw } from './UpdateOperation';
-import { InsertOperation } from './InsertOperation';
+import { InsertOperation, findAutoIncrementProperty, isZero } from './InsertOperation';
 import { DelegateOperation } from './DelegateOperation';
 import {
   isMySql,
@@ -10,6 +10,7 @@ import {
   mySqlHasRowAlias,
 } from '../../utils/knexUtils';
 import { after } from '../../utils/promiseUtils';
+import { getQueryProps } from '../../model/modelQueryProps';
 import { patchCompiler, type KnexCompiler } from '../compilerPatches';
 import { hasFiltersToApply } from '../filters';
 import { WhereSelector } from '../whereScopes';
@@ -18,11 +19,15 @@ import type { KnexBuilder, Model, OperationOptions, QueryBuilder } from './types
 class MergeOperation extends QueryBuilderOperation {
   declare model: Model | null;
   declare args: unknown[] | null;
+  // The `AUTO_INCREMENT` id property on MySQL, which gives an id to the rows with 0 in it,
+  // see `isZero()`. Only looked up when a row has 0 in its id.
+  declare numberedProp: string | null;
 
   constructor(name: string | null, opt?: OperationOptions) {
     super(name, opt);
     this.model = null;
     this.args = null;
+    this.numberedProp = null;
   }
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
@@ -54,17 +59,80 @@ class MergeOperation extends QueryBuilderOperation {
       return result;
     }
 
-    return after(insertOp.prepareMySqlMerge(builder, this.updatesId(builder)), () => result);
+    return after(this.findNumberedProp(builder, insertOp), () =>
+      after(insertOp.prepareMySqlMerge(builder, this.updatesId(builder, insertOp)), () => result),
+    );
+  }
+
+  // Reads the id columns once per knex instance, and only when a row has 0 in one.
+  findNumberedProp(builder: QueryBuilder, { models }: InsertOperation): void | PromiseLike<void> {
+    this.numberedProp = null;
+    const idProps = builder.$$fields.modelClass.getIdPropertyArray();
+    const zeroProps = idProps.filter((prop) => models.some((model) => isZero(model[prop])));
+
+    if (this.updatesAll && zeroProps.length !== 0) {
+      return after(findAutoIncrementProperty(builder, zeroProps), (prop) => {
+        this.numberedProp = prop;
+      });
+    }
+  }
+
+  // `merge()`, which updates the columns of the insert.
+  get updatesAll(): boolean {
+    return this.model === null && (this.args as unknown[])[0] === undefined;
+  }
+
+  // The arguments for knex's `merge()`. Without arguments, it updates the columns of the
+  // insert. This leaves out an id that the database gives to one of the rows, because it has
+  // none, null, or 0 on MySQL: an existing row would get that id, and the rows that relate
+  // to it would lose it.
+  mergeArgs(builder: QueryBuilder, insertOp: InsertOperation | null): unknown[] {
+    const args = this.args as unknown[];
+
+    if (!this.updatesAll || insertOp === null) {
+      return args;
+    }
+
+    const modelClass = builder.$$fields.modelClass;
+    const idProps = modelClass.getIdPropertyArray();
+    const idColumns = modelClass.getIdColumnArray();
+    const isGenerated = (id: unknown, prop: string): boolean =>
+      id === undefined || id === null || (prop === this.numberedProp && isZero(id));
+    const idOf = (model: Model, prop: string): unknown =>
+      model[prop] === undefined ? getQueryProps(model)?.[prop] : model[prop];
+    const { models } = insertOp;
+
+    // Most upserts have no id at all, or one in every row.
+    if (
+      !idProps.some(
+        (prop) =>
+          models.some((model) => isGenerated(idOf(model, prop), prop)) &&
+          models.some((model) => idOf(model, prop) !== undefined),
+      )
+    ) {
+      return args;
+    }
+
+    const rows = insertOp.rowsToInsert(builder);
+    const columns = new Set(
+      rows.flatMap((row) => Object.keys(row).filter((column) => row[column] !== undefined)),
+    );
+    const updated = [...columns].filter((column) => {
+      const prop = idProps[idColumns.indexOf(column)];
+      return prop === undefined || !rows.some((row) => isGenerated(row[column], prop));
+    });
+
+    // An update needs a column.
+    return updated.length === 0 ? args : [updated];
   }
 
   // Whether an existing row gets the id of the inserted one.
-  updatesId(builder: QueryBuilder): boolean {
-    const updates = (this.args as unknown[])[0];
-
+  updatesId(builder: QueryBuilder, insertOp: InsertOperation): boolean {
     if (this.model !== null) {
       return this.model.$hasId();
     }
 
+    const [updates] = this.mergeArgs(builder, insertOp);
     return !Array.isArray(updates) || updates.includes(builder.$$fields.modelClass.getIdColumn());
   }
 
@@ -76,21 +144,22 @@ class MergeOperation extends QueryBuilderOperation {
     const insertOp = findInsertOperation(builder);
     // An `AUTO_INCREMENT` id column on MySQL. See `prepareMySqlMerge()`.
     const idColumn = insertOp !== null ? insertOp.mergeIdColumn : null;
+    const args = this.mergeArgs(builder, insertOp);
 
     if (builder.has(WhereSelector)) {
-      return this.buildMergeWhere(knexBuilder, builder, insertOp, idColumn);
+      return this.buildMergeWhere(knexBuilder, builder, insertOp, idColumn, args);
     }
 
     if (this.usesRowAlias(builder)) {
       // knex's `onConflict()` returns a builder of its own, whose `merge()`
       // returns the query.
-      const query = knexBuilder.merge(...(this.args as unknown[]));
+      const query = knexBuilder.merge(...args);
       const id = idColumn !== null ? { column: idColumn, table: builder.tableName() } : null;
       patchCompiler(query, (compiler) => mergeFromRowAlias(compiler, id));
       return query;
     }
 
-    return this.buildMerge(knexBuilder, builder, insertOp, idColumn);
+    return this.buildMerge(knexBuilder, builder, insertOp, idColumn, args);
   }
 
   // `merge()` and `merge([columns])` on MySQL 8.0.19+, whose updates the fork
@@ -114,8 +183,9 @@ class MergeOperation extends QueryBuilderOperation {
     builder: QueryBuilder,
     insertOp: InsertOperation | null,
     idColumn: string | null,
+    args: unknown[],
   ): KnexBuilder {
-    const query = this.buildMerge(knexBuilder, builder, insertOp, idColumn);
+    const query = this.buildMerge(knexBuilder, builder, insertOp, idColumn, args);
     const knex = builder.knex();
 
     if (isMySql(knex)) {
@@ -138,6 +208,7 @@ class MergeOperation extends QueryBuilderOperation {
     builder: QueryBuilder,
     insertOp: InsertOperation | null,
     idColumn: string | null,
+    args: unknown[],
   ): KnexBuilder {
     if (this.model) {
       const json = this.model.$toDatabaseJson(builder);
@@ -154,7 +225,7 @@ class MergeOperation extends QueryBuilderOperation {
     }
 
     if (idColumn !== null) {
-      const updates = (this.args as unknown[])[0];
+      const [updates] = args;
       // The columns that knex updates with `merge([columns])`, or with `merge()`
       // all the inserted ones, as `col = values(col)` or `col = excluded.col`.
       const columns = Array.isArray(updates)
@@ -175,7 +246,7 @@ class MergeOperation extends QueryBuilderOperation {
       }
     }
 
-    return knexBuilder.merge(...(this.args as unknown[]));
+    return knexBuilder.merge(...args);
   }
 
   toFindOperation(): QueryBuilderOperation | null {
@@ -186,6 +257,7 @@ class MergeOperation extends QueryBuilderOperation {
     const clone = super.clone();
     clone.model = this.model;
     clone.args = this.args;
+    clone.numberedProp = this.numberedProp;
     return clone;
   }
 }
