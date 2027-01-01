@@ -11,6 +11,7 @@ interface MySqlDriver {
 
 interface MySqlClientLike {
   dialect?: string;
+  driverName?: string;
   driver?: MySqlDriver;
   connectionSettings?: { stringifyObjects?: unknown };
 }
@@ -65,6 +66,11 @@ function tryFormat(driver: MySqlDriver, sql: string, value: unknown): string | n
 //   `` set `name` = `name` = 1, `isAdmin` = 1 ``. knex checks the values of
 //   `where()` and `whereRaw()`, and writes the objects of inserts and `IN` lists
 //   as JSON, but passes on the others.
+// - The mariadb driver writes an invalid `Date` as 'NaN-NaN-NaN NaN:NaN:NaN.NaN'.
+//   An insert or an update with it fails in strict mode, but in a find or a
+//   delete every date is later than it, so
+//   `delete().where('createdAt', '>=', new Date('oops'))` deleted every row. The
+//   other MySQL drivers write NULL, which no condition matches.
 function guardPlaceholders(knexQuery: KnexLike): void {
   const client = (knexQuery as { client?: MySqlClientLike }).client;
 
@@ -75,8 +81,9 @@ function guardPlaceholders(knexQuery: KnexLike): void {
   const { acrossNames, objectsAsSql } = formatOf(client.driver);
   // With this setting of the connection, the driver writes objects as strings.
   const checksObjects = objectsAsSql && !client.connectionSettings?.stringifyObjects;
+  const checksDates = client.driverName === 'mariadb';
 
-  if (!acrossNames && !checksObjects) {
+  if (!acrossNames && !checksObjects && !checksDates) {
     return;
   }
 
@@ -93,6 +100,10 @@ function guardPlaceholders(knexQuery: KnexLike): void {
 
       if (checksObjects) {
         assertNoObjects(statement);
+      }
+
+      if (checksDates) {
+        assertNoInvalidDates(statement);
       }
     }
 
@@ -119,6 +130,26 @@ function isWrittenAsSql(value: unknown): boolean {
     Object.prototype.toString.call(value) !== '[object Date]' &&
     typeof (value as { toSqlString?: unknown }).toSqlString !== 'function'
   );
+}
+
+function assertNoInvalidDates({ bindings }: CompiledSql): void {
+  if (bindings?.some(isInvalidDate)) {
+    throw new Error(
+      "A value of the query is an invalid Date, like new Date('oops'). The mariadb driver would send it as 'NaN-NaN-NaN', and every date is later than that in a condition, so the query could find or delete every row. Check the date with Number.isNaN(date.getTime()) before the query.",
+    );
+  }
+}
+
+// The driver writes the items of an array as values too.
+function isInvalidDate(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  return Array.isArray(value)
+    ? value.some(isInvalidDate)
+    : Object.prototype.toString.call(value) === '[object Date]' &&
+        Number.isNaN((value as Date).getTime());
 }
 
 const QUESTION_MARK = 63;
