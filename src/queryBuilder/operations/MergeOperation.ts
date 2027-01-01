@@ -409,15 +409,36 @@ function identifierOf(compiler: MySqlCompiler, column: string): string {
   return String(compiler.client.raw('??', [column]));
 }
 
-// Whether the SQL has the column, and not only a table with its name.
+// The names and the strings of a condition: `a`, 'a', "a" and a.
+const SQL_TOKENS = /`(?:[^`]|``)*`|'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"|[\w$\u0080-\uffff]+/g;
+
+// Whether the SQL of a condition reads the column `name`, a quoted one. The SQL of a
+// `whereRaw()` can have it without quotes, and MySQL ignores the case of a column. A name
+// before a `.` is a table, and one before a `(` a function. With `ANSI_QUOTES`, a name can be
+// in double quotes.
 function readsColumn(sql: string, name: string): boolean {
-  for (let i = sql.indexOf(name); i !== -1; i = sql.indexOf(name, i + 1)) {
-    if (sql[i + name.length] !== '.') {
+  const column = unquoted(name);
+
+  for (const { 0: token, index } of sql.matchAll(SQL_TOKENS)) {
+    if (token[0] === "'" || unquoted(token) !== column) {
+      continue;
+    }
+
+    const next = sql.slice(index + token.length).trimStart()[0];
+
+    if (next !== '.' && (next !== '(' || token[0] === '`')) {
       return true;
     }
   }
 
   return false;
+}
+
+function unquoted(name: string): string {
+  const quote = name[0];
+  const text =
+    quote === '`' || quote === '"' ? name.slice(1, -1).replaceAll(quote + quote, quote) : name;
+  return text.toLowerCase();
 }
 
 // On postgres, a column alone is ambiguous in the `where` of a conflict: the table has it,

@@ -14,6 +14,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- **An upsert with a raw condition updates every column on MySQL and MariaDB**, like `merge({ n: 60, name: 'x' }).whereRaw('n < 2')`. MySQL sets the columns from left to right, and the condition of the next ones read the new `n`, so they kept their values. objection puts such a column last, and now also finds it without quotes or in another case. See [merge()](/api/query-builder/mutate-methods.md#merge)
 - **A condition with an invalid `Date` throws with the `mariadb` driver**, like `delete().where('createdAt', '>=', new Date('oops'))`. Every date was later than it, so the query found or deleted every row. See [an invalid date as a value](/fork/mysql.md#an-invalid-date-as-a-value), also for what the other drivers do
 - [modifyGraph()](/api/query-builder/eager-methods.md#modifygraph) warns, once, when a name in its path is neither a relation of the model nor an alias in the graph, like `modifyGraph('reveiws', onlyPublic)`: the modifier is skipped, so the graph loads the rows that it would have left out. The warning has the code `OBJECTION_MODIFY_GRAPH_PATH`
 - Types: `select('id', all ? 'name' : undefined)` is a type error. It compiled, and the query threw when it was built. The same for `columns()`, `column()`, `distinct()` and `distinctOn()`
