@@ -14,6 +14,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Fixes
 
+- **A condition with an invalid `Date` throws with the `mariadb` driver**, like `delete().where('createdAt', '>=', new Date('oops'))`. Every date was later than it, so the query found or deleted every row. See [an invalid date as a value](/fork/mysql.md#an-invalid-date-as-a-value), also for what the other drivers do
 - [modifyGraph()](/api/query-builder/eager-methods.md#modifygraph) warns, once, when a name in its path is neither a relation of the model nor an alias in the graph, like `modifyGraph('reveiws', onlyPublic)`: the modifier is skipped, so the graph loads the rows that it would have left out. The warning has the code `OBJECTION_MODIFY_GRAPH_PATH`
 - Types: `select('id', all ? 'name' : undefined)` is a type error. It compiled, and the query threw when it was built. The same for `columns()`, `column()`, `distinct()` and `distinctOn()`
 - The error of [limitPerParent()](/api/query-builder/find-methods.md#limitperparent) in a modifier of `withGraphFetched()` says when the query has `withGraphJoined()` too, which joins all its relations

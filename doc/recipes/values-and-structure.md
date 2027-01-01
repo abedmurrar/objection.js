@@ -59,6 +59,8 @@ for (const query of queries) {
 
 **A request can send an object where you expect a string**, as its body is JSON: `{ "title": { "title": 1, "studioId": 2 } }`. The `mysql` driver and mysql2 before 3.17.0 write an object into the SQL as `` `key` = value ``, so objection throws for it with those drivers. See [an object as a value, with older drivers](/fork/mysql.md#an-object-as-a-value-with-older-drivers). A [jsonSchema](/guide/validation.md) with `title: { type: 'string' }` rejects it on every database, before the query is built.
 
+**A date of a request can be invalid.** `new Date('oops')` doesn't throw. In a patch, MySQL with `mysql2` and SQLite store it as `null`, without an error. PostgreSQL and the `mariadb` driver throw. Check it with `Number.isNaN(date.getTime())` before the query. See [an invalid date as a value](/fork/mysql.md#an-invalid-date-as-a-value).
+
 **The driver has to escape right.** `mysql2` and `mariadb` write the bindings into the SQL on the client, and older versions do it wrong for some connections, like those in `latin1`. See [driver versions with security fixes](/fork/mysql.md#driver-versions-with-security-fixes).
 
 ## A number matches text on MySQL

@@ -55,6 +55,10 @@ await Person.query().deleteById(null);
 
 Code that relied on `undefined` for a `null` id checks the id first. `findByIds()` still leaves out a `null` of its list, as it can't match a row.
 
+## An invalid date is an error with the mariadb driver
+
+Since 5.26.0, a query with an invalid `Date` as a value, like `where('createdAt', '>=', new Date('oops'))`, throws before it is sent when knex uses the `mariadb` driver. Every date was later than it, so a find found every row and a delete deleted them all. An insert or an update with one already failed, in strict mode. Nothing changes with `mysql2`, PostgreSQL and SQLite. See [an invalid date as a value](./mysql.md#an-invalid-date-as-a-value).
+
 ## whereLike() is case-sensitive on SQLite
 
 Since 5.16.0, [whereLike()](/api/query-builder/find-methods.md#wherelike) is case-sensitive on SQLite, as on the other databases and as knex documents it. knex wrote it as a `LIKE`, which ignores the case of ASCII letters on SQLite, so `whereLike('name', 'alice%')` also found `Alice`. objection writes a `GLOB` with the same pattern there now. To find a value in any case, use [whereILike()](/api/query-builder/find-methods.md#whereilike):

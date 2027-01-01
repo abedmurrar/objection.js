@@ -857,6 +857,34 @@ knex checks the values of `where()` and `whereRaw()`, and writes an object in an
 - mysql2 3.17.0 and newer, the mariadb driver, postgres and SQLite don't write objects as SQL, and aren't checked. mysql2 stores the text `[object Object]` instead, so check the types of a request's values with a [jsonSchema](/guide/validation.md) on every database.
 - **Queries that you run with knex itself aren't checked.** Set `stringifyObjects: true` in the `connection` of the knex config, and the older drivers write objects as strings there too.
 
+## An invalid date as a value
+
+`new Date('oops')` doesn't throw: it gives a `Date` without a time, an invalid one. The drivers send it in different ways:
+
+| Driver | In an insert or a patch | In a condition |
+| --- | --- | --- |
+| `mysql2` | Writes `NULL`, so a patch clears the column | `NULL`, which no row matches |
+| `mariadb` | Throws | Throws since 5.26.0. Until then, every date was later than it |
+
+MariaDB took the text of the `mariadb` driver, `'NaN-NaN-NaN NaN:NaN:NaN.NaN'`, for a date before every other one. So a mistake in a date found or deleted every row. An update with such a condition failed already, in strict mode, which is the default:
+
+```js
+const since = new Date(request.query.since); // Invalid Date
+
+await Review.query().delete().where('createdAt', '>=', since);
+// delete from `reviews` where `createdAt` >= 'NaN-NaN-NaN NaN:NaN:NaN.NaN'
+```
+
+objection checks the values of each query of that driver, and throws before it is sent: `A value of the query is an invalid Date`. PostgreSQL rejects an invalid date everywhere, and SQLite stores `NULL`, like `mysql2`. So check a date of a request on every database:
+
+```js
+if (Number.isNaN(since.getTime())) {
+  throw new Error('since is not a date');
+}
+```
+
+Inside a JSON column, an invalid date is `null` on every database, as in `JSON.stringify()`. **Queries that you run with knex itself aren't checked.**
+
 ## INVISIBLE columns
 
 MySQL 8.0.23+ and MariaDB 10.3+ have `INVISIBLE` columns, which `select *` leaves out. A column is often made invisible to keep it out of the rows, like a password hash:
