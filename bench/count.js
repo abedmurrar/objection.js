@@ -9,10 +9,10 @@
 //
 // With `--max-change`, it exits with 1 when a scenario executes more than that
 // many percent more instructions than in the baseline. A scenario over the
-// limit is measured again with ten times the target, and that count decides:
-// when V8 compiled a function in the measured iterations of one checkout, and in
-// the warmup of the other, that is a tenth of the difference then, and the work
-// that each operation does counts as much as before.
+// limit is measured again with ten times the iterations, and that count decides:
+// when V8 compiled a function, or collected garbage once more, in the measured
+// iterations of one checkout only, that is a tenth of the difference then, and the
+// work that each operation does counts as much as before.
 //
 // `--counter valgrind` counts with valgrind's cachegrind instead of perf, for
 // machines without hardware counters, like GitHub's runners. Counts of the
@@ -137,15 +137,16 @@ function count(testCase, lib, warmup, iterations) {
   });
 }
 
+const MAX_ITERATIONS = 20000;
+
 // The iterations for about `target` instructions, from a short run.
-async function iterationsFor(testCase, lib, target) {
+async function iterationsFor(testCase, lib) {
   const estimate =
     ((await count(testCase, lib, 100, 200)) - (await count(testCase, lib, 100, 0))) / 200;
-  return Math.min(20000, Math.max(300, Math.round(target / Math.max(estimate, 1))));
+  return Math.min(MAX_ITERATIONS, Math.max(300, Math.round(opt.target / Math.max(estimate, 1))));
 }
 
-async function perOp(testCase, lib, iterations) {
-  const warmup = Math.round(iterations / 2);
+async function perOp(testCase, lib, warmup, iterations) {
   const values = [];
 
   for (let run = 0; run < opt.runs; ++run) {
@@ -192,15 +193,19 @@ async function withCheckout(slot, side, fn) {
   }
 }
 
-async function measure(testCase, slot, target) {
-  // The same number of iterations for both, so that they do the same work.
-  const [iterations, before] = await withCheckout(slot, 'baseline', async (lib) => {
-    const iterations = await iterationsFor(testCase, lib, target);
-    return [iterations, await perOp(testCase, lib, iterations)];
-  });
-  const after = await withCheckout(slot, 'lib', (lib) => perOp(testCase, lib, iterations));
+async function measure(testCase, slot) {
+  const iterations = await withCheckout(slot, 'baseline', (lib) => iterationsFor(testCase, lib));
+  return measureFor(testCase, slot, Math.round(iterations / 2), iterations);
+}
+
+// The same number of iterations for both checkouts, so that they do the same work.
+async function measureFor(testCase, slot, warmup, iterations) {
+  const before = await withCheckout(slot, 'baseline', (lib) =>
+    perOp(testCase, lib, warmup, iterations),
+  );
+  const after = await withCheckout(slot, 'lib', (lib) => perOp(testCase, lib, warmup, iterations));
   console.error(`${testCase.name}: ${format(before)} -> ${format(after)} instructions/op`);
-  return { testCase, name: testCase.name, before, after };
+  return { testCase, name: testCase.name, before, after, warmup, iterations };
 }
 
 function changeOf({ before, after }) {
@@ -230,17 +235,19 @@ async function main() {
   const slots = Array.from({ length: Math.max(1, opt.jobs) }, (_, i) =>
     createSlot(path.join(dir, String(i))),
   );
-  const results = await mapInSlots(cases, slots, (testCase, slot) =>
-    measure(testCase, slot, opt.target),
-  );
+  const results = await mapInSlots(cases, slots, (testCase, slot) => measure(testCase, slot));
 
   if (opt.maxChange !== '') {
     const overLimit = results.filter((result) => changeOf(result) > Number(opt.maxChange));
 
     await mapInSlots(overLimit, slots, async (result, slot) => {
       const change = `+${changeOf(result).toFixed(1)}%`;
+      const { testCase, warmup } = result;
+      // Ten times the iterations, and not ten times the target, which a scenario of many
+      // instructions reaches with the fewest iterations, so it ran as many again.
+      const iterations = Math.min(MAX_ITERATIONS, result.iterations * 10);
       console.error(`${result.name}: ${change} is over the limit, measuring for longer`);
-      Object.assign(result, await measure(result.testCase, slot, opt.target * 10));
+      Object.assign(result, await measureFor(testCase, slot, warmup, iterations));
     });
   }
 
