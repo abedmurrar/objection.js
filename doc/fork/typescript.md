@@ -778,7 +778,7 @@ class Movie extends BaseModel {
 
 `Movie.query()` is typed as a `MovieQueryBuilder` with the getter too.
 
-`select()` doesn't narrow the row type in builder methods either: a method that selects a few columns still returns rows typed with all of them, and the columns it didn't select are `undefined` at runtime. Use [`castTo<T>()`](#runafter-and-castto-t-set-the-result-type) to type rows with only some columns.
+`select()` doesn't narrow the row type in builder methods either: a method that selects a few columns still returns rows typed with all of them, and the columns it didn't select are `undefined` at runtime. Use [`castTo<T>()`](#runafter-and-castto-t-set-the-result-type) to type rows with only some columns. In development, [`warnAboutUnloadedProperties`](../api/model/static-properties.md#static-warnaboutunloadedproperties) warns when code reads one that wasn't selected.
 
 ### A query builder class for each model
 
