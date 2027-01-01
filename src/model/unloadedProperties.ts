@@ -25,6 +25,9 @@ interface Warning {
 
 const watchedClasses = new WeakMap<ModelClass, WatchedClass>();
 
+// The warnings of the virtual attribute that is being read, see `readVirtualAttribute()`.
+let heldWarnings: string[] | null = null;
+
 // Watches the models of `result`, the result of `builder`. The queries that another query
 // starts are left to that one: it can still add relations to their models.
 function watchUnloadedProperties(builder: QueryBuilder, result: unknown): void {
@@ -134,7 +137,7 @@ function addRelations(
 ): void {
   for (const name of names) {
     warnings.set(name, {
-      problem: `The query didn't fetch the relation "${name}" of this ${modelClass.name}`,
+      problem: `The query didn't fetch the relation "${name}" of this ${describeClass(modelClass)}`,
       advice: `Add it to the query, like withGraphFetched('${name}')`,
     });
   }
@@ -148,11 +151,54 @@ function addColumns(
   for (const name of names) {
     if (!warnings.has(name)) {
       warnings.set(name, {
-        problem: `The query didn't load "${name}" of this ${modelClass.name}`,
+        problem: `The query didn't load "${name}" of this ${describeClass(modelClass)}`,
         advice: 'Add it to the select() of the query',
       });
     }
   }
+}
+
+// Calls `read`, which reads a virtual attribute for the JSON of a model. An attribute that
+// is `undefined` without the columns it needs is left out of the JSON, so its getter
+// handles them, and there is no warning. One like `${this.firstName} ${this.lastName}`
+// would be wrong in the JSON.
+function readVirtualAttribute(read: () => unknown): unknown {
+  const outerWarnings = heldWarnings;
+  const warnings: string[] = [];
+  heldWarnings = warnings;
+  let value: unknown;
+  let isHandled = false;
+
+  try {
+    value = read();
+    isHandled = value === undefined;
+  } finally {
+    heldWarnings = outerWarnings;
+
+    if (!isHandled) {
+      warnings.forEach(warn);
+    }
+  }
+
+  return value;
+}
+
+function warn(message: string): void {
+  if (heldWarnings === null) {
+    warnOnce(message, 'OBJECTION_UNLOADED_PROPERTY');
+  } else {
+    heldWarnings.push(message);
+  }
+}
+
+// The class of a model for a warning. A build tool can make classes without a name.
+function describeClass(modelClass: ModelClass): string {
+  if (modelClass.name) {
+    return modelClass.name;
+  }
+
+  const table = unlessItThrows(() => modelClass.getTableName());
+  return table ? `row of "${table}"` : 'model';
 }
 
 function createPrototype(modelClass: ModelClass, warnings: WatchedClass['warnings']): object {
@@ -167,10 +213,7 @@ function createPrototype(modelClass: ModelClass, warnings: WatchedClass['warning
         const reader = findReader();
 
         if (reader !== null) {
-          warnOnce(
-            `${warning.problem}, and ${reader} reads it. ${warning.advice}.`,
-            'OBJECTION_UNLOADED_PROPERTY',
-          );
+          warn(`${warning.problem}, and ${reader} reads it. ${warning.advice}.`);
         }
       }
 
@@ -215,4 +258,4 @@ function isModel(value: unknown): value is Model {
   return isObject(value) && !!(value as Model).$isObjectionModel;
 }
 
-export { watchUnloadedProperties };
+export { readVirtualAttribute, watchUnloadedProperties };

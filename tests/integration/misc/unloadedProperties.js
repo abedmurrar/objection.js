@@ -222,6 +222,59 @@ module.exports = (session) => {
       expect(names()).to.eql(['year']);
     });
 
+    it('should not warn about a virtual attribute that is undefined without it', async () => {
+      class Guarded extends Movie {
+        static virtualAttributes = ['age', 'label', 'studioName'];
+
+        get age() {
+          return this.year === undefined ? undefined : 2026 - this.year;
+        }
+
+        studioName() {
+          return this.studio?.name;
+        }
+      }
+
+      const movie = await Guarded.query(knex).findById(1).select('title');
+      expect(movie.toJSON()).to.eql({ title: 'One', label: 'One (undefined)' });
+      // Of `label`, which has a wrong text without it.
+      expect(names()).to.eql(['year']);
+
+      // Code that reads the getter itself still gets the warning.
+      resetWarnings();
+      expect(movie.age).to.equal(undefined);
+      expect(names()).to.eql(['year', 'year']);
+    });
+
+    it('should warn when a virtual attribute throws without it', async () => {
+      class Throwing extends Movie {
+        static virtualAttributes = ['decade'];
+
+        get decade() {
+          return this.year.toString().slice(0, 3);
+        }
+      }
+
+      const movie = await Throwing.query(knex).findById(1).select('title');
+      expect(() => movie.toJSON()).to.throwException();
+      expect(names()).to.eql(['year']);
+    });
+
+    it('should name the table of a class without a name', async () => {
+      const [Nameless] = [
+        class extends Movie {
+          static jsonSchema = Movie.jsonSchema;
+        },
+      ];
+      expect(Nameless.name).to.equal('');
+
+      const movie = await Nameless.query(knex).findById(1).select('title');
+      movie.year;
+      movie.studio;
+      expect(warnings[0].message).to.contain('"year" of this row of "ulp_movie", and');
+      expect(warnings[1].message).to.contain('"studio" of this row of "ulp_movie", and');
+    });
+
     it('should know the columns without a JSON schema after fetchTableMetadata()', async () => {
       class Plain extends Base {
         static tableName = 'ulp_movie';

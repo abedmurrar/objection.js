@@ -833,7 +833,7 @@ There is one warning for each place that reads a property. It's for development 
 It knows the relations, the id and the properties of the [jsonSchema](/api/model/static-properties.md#static-jsonschema). For a class without a schema, call [fetchTableMetadata()](/api/model/static-methods.md#static-fetchtablemetadata) when the app starts, and it knows the columns of the table too.
 
 - Only the models that a find returns are checked, with the models of their relations, also those of `page()`, `range()`, `cursorPage()` and `stream()`. The model of an `insert()` or a `patchAndFetch()` is not.
-- Only your own code gets a warning. `toJSON()`, `{ ...person }` and packages like a logger or a serializer read what's there. A getter of yours that `toJSON()` calls for a [virtual attribute](/api/model/static-properties.md#static-virtualattributes) is your own code.
+- Only your own code gets a warning. `toJSON()`, `{ ...person }` and packages like a logger or a serializer read what's there. A getter of yours that `toJSON()` calls for a [virtual attribute](/api/model/static-properties.md#static-virtualattributes) is your own code. When the attribute is `undefined` without the column, it's left out of the JSON and there is no warning, so a getter can say that it handles a missing column: `return this.birthDate === undefined ? undefined : ageOf(this.birthDate)`.
 - The hooks of the query, like `$afterFind()`, run before the check.
 - When a property can be missing on purpose, ask with `'deletedAt' in person`, which gets no warning.
 - A class field without `declare`, like `deletedAt;`, makes the property the model's own, so it isn't noticed.

@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Features
+
+- [warnAboutUnloadedProperties](/api/model/static-properties.md#static-warnaboutunloadedproperties) doesn't warn about a virtual attribute that is `undefined` without a column that the query didn't select: its getter handles the missing column, and the JSON leaves the attribute out. An attribute with another value still gets the warning. For a class without a name, as some build tools make them, the warning names the table
+
 ### Fixes
 
 - [withGraphFetched()](/api/query-builder/eager-methods.md#withgraphfetched) in a query with a join loads the relations of the right rows when the select has a joined table's column with the name of a key, like `select('movies.*', 'studio.id')` or `select('movies.*', 'studio.*')`. The studio's id replaced the movie's in the rows, and the movie silently got the reviews of another movie, or none. The same happened in a `modifyGraph()` with a join. The query now selects the key once more under a name of its own, and the rows keep the values that they had. `select('movies.title', 'studio.id')` also keeps the studio's id, which was removed from the result
