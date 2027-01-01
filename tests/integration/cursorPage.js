@@ -192,6 +192,21 @@ module.exports = (session) => {
       });
     }
 
+    it('should have the same pages when it is called before orderBy()', async () => {
+      for (const order of ['asc', 'desc']) {
+        const { keys: wanted } = await walk(() => BoundItem.query().orderBy('score', order), 5);
+        const keys = [];
+
+        for (let after; after !== null && keys.length <= ROWS; ) {
+          const page = await BoundItem.query().cursorPage(5, after).orderBy('score', order);
+          keys.push(...page.results.map(key));
+          after = page.next;
+        }
+
+        expect(keys).to.eql(wanted);
+      }
+    });
+
     it('should return next: null on the last page, also when it is full', async () => {
       const page = await BoundItem.query().cursorPage(ROWS);
       expect(page.results).to.have.length(ROWS);

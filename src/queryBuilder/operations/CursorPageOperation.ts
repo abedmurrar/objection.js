@@ -385,7 +385,7 @@ function cursorKeys(
 
   for (const idColumn of idColumns) {
     const column = `${tableRef}.${idColumn}`;
-    builder.orderBy(column, order);
+    builder.$$fields.addLast(() => builder.orderBy(column, order));
     keys.push(createKey(builder, modelClass, column, order, undefined));
   }
 
