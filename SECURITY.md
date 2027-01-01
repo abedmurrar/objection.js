@@ -14,6 +14,8 @@ It helps to have:
 
 Fixes are released for the newest version only, `npm install @abedmurrar/objection@latest`. The [changelog](https://abedmurrar.github.io/objection.js/release-notes/changelog) lists them under "Security".
 
+The [published advisories](https://github.com/abedmurrar/objection.js/security/advisories) say which versions have a problem, and what to do when you can't update yet. 5.25.0 and newer versions have none of them.
+
 The original `objection` package is another project, at [Vincit/objection.js](https://github.com/Vincit/objection.js). A problem that it has too should be reported there as well.
 
 ## What counts

@@ -131,7 +131,7 @@ Then read the [breaking changes](https://abedmurrar.github.io/objection.js/fork/
 
 ## Security
 
-Report a vulnerability [privately](https://github.com/abedmurrar/objection.js/security/advisories/new), not in an issue. [SECURITY.md](SECURITY.md) says what helps, and what is for the app to check.
+Report a vulnerability [privately](https://github.com/abedmurrar/objection.js/security/advisories/new), not in an issue. The [published advisories](https://github.com/abedmurrar/objection.js/security/advisories) say which versions have a problem. [SECURITY.md](SECURITY.md) says what helps, and what is for the app to check.
 
 ## The approach
 
