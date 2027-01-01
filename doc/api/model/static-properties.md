@@ -800,7 +800,7 @@ It knows the relations, the id and the properties of the [jsonSchema](/api/model
 - Only the models that a find returns are checked, with the models of their relations, also those of `page()`, `range()`, `cursorPage()` and `stream()`. The model of an `insert()` or a `patchAndFetch()` is not.
 - Only your own code gets a warning. `toJSON()`, `{ ...person }` and packages like a logger or a serializer read what's there. A getter of yours that `toJSON()` calls for a [virtual attribute](/api/model/static-properties.md#static-virtualattributes) is your own code.
 - The hooks of the query, like `$afterFind()`, run before the check.
-- When a property can be missing on purpose, ask with `Object.hasOwn(person, 'deletedAt')`. `'deletedAt' in person` is always `true` for a checked model.
+- When a property can be missing on purpose, ask with `'deletedAt' in person`, which gets no warning.
 - A class field without `declare`, like `deletedAt;`, makes the property the model's own, so it isn't noticed.
 - The models have another prototype than `new Person()`, still with `person instanceof Person`. `assert.deepStrictEqual()` of Node.js compares prototypes, so a found model isn't equal to one that you made there.
 - In an app that is bundled into one file with objection, there are no warnings.

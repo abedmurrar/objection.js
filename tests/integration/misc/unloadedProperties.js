@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { inspect } = require('node:util');
 const expect = require('expect.js');
 const { Model } = require('../../../');
 const { resetWarnings } = require('../../../lib/utils/warning');
@@ -196,7 +197,7 @@ module.exports = (session) => {
       const models = [
         (await query().page(0, 1)).results[0],
         (await query().range(0, 0)).results[0],
-        (await query().limit(1).cursorPage()).results[0],
+        (await query().cursorPage(1)).results[0],
       ];
 
       for await (const movie of query().stream()) {
@@ -248,7 +249,12 @@ module.exports = (session) => {
       expect(Object.getOwnPropertyNames(movie)).to.eql(Object.getOwnPropertyNames(quiet));
       expect({ ...movie }).to.eql({ ...quiet });
       expect(movie).to.eql(quiet);
-      expect(Object.hasOwn(movie, 'title')).to.equal(false);
+      expect('title' in movie).to.equal(false);
+      expect('id' in movie && 'label' in movie && '$query' in movie).to.equal(true);
+      expect(movie.label).to.equal('undefined (undefined)');
+      expect(names()).to.eql(['title', 'year']);
+      warnings = [];
+      expect(inspect(movie)).to.equal(inspect(quiet));
       expect(movie instanceof Movie).to.equal(true);
       expect(movie.constructor).to.equal(Movie);
       assert.deepEqual(movie, same);
@@ -272,8 +278,9 @@ module.exports = (session) => {
       await movie.$query(knex).patch({ title: 'One' });
       await movie.$fetchGraph('actors', { transaction: knex });
       await Label.query(knex).upsertGraph(movie, { noDelete: true });
-      // Reads the property in node_modules.
+      // In node_modules.
       expect(movie).not.to.have.property('year');
+      expect(movie).to.only.have.keys('id', 'title', 'actors');
       expect(warnings).to.eql([]);
       expect(movie.actors.length).to.equal(1);
       expect(warnings).to.eql([]);

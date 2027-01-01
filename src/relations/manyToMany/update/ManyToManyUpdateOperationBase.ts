@@ -113,7 +113,7 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
 
     // Copy all extra properties to the `joinTablePatch` object.
     for (const extra of this.relation.joinTableExtras) {
-      if (Object.hasOwn(obj, extra.aliasProp)) {
+      if (extra.aliasProp in obj) {
         this.hasExtraProps = true;
         this.joinTablePatch[extra.joinTableProp] = obj[extra.aliasProp];
       }

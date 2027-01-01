@@ -6,13 +6,20 @@ import type { Model, ModelClass } from './Model';
 // `static warnAboutUnloadedProperties`: a warning for code that reads a column or a relation
 // that the query of the model didn't load, which is `undefined` without an error.
 //
-// The models that a find returns get a prototype between them and their class, with a getter
-// for each column and relation that objection knows. What the query loaded are properties of
-// the model itself, which hide the getters, so only a missing one is called. Nothing is
-// added to the models: their keys, their JSON and copies like `{ ...model }` are the same.
+// The models that a find returns get a prototype between them and their class, a `Proxy`. A
+// property that the query loaded is the model's own, so reading it doesn't get there. The
+// models have nothing else: their keys, their JSON, `'name' in model` and copies like
+// `{ ...model }` are the same.
 interface WatchedClass {
   prototype: object;
+  // The warning for each column and relation that objection knows.
+  warnings: Map<string | symbol, Warning>;
   hasColumns: boolean;
+}
+
+interface Warning {
+  problem: string;
+  advice: string;
 }
 
 const watchedClasses = new WeakMap<ModelClass, WatchedClass>();
@@ -65,23 +72,27 @@ function watchedPrototypeOf(modelClass: ModelClass): object {
   let watched = watchedClasses.get(modelClass);
 
   if (watched === undefined) {
-    watched = { prototype: Object.create(modelClass.prototype) as object, hasColumns: false };
-    watchedClasses.set(modelClass, watched);
+    const warnings: WatchedClass['warnings'] = new Map();
 
-    // First, as the JSON schema can have the relations too.
-    for (const name of modelClass.getRelationNames()) {
-      addGetter(
-        watched.prototype,
-        name,
-        `The query didn't fetch the relation "${name}" of this ${modelClass.name}`,
-        `Add it to the query, like withGraphFetched('${name}')`,
-      );
-    }
-
-    addColumnGetters(watched.prototype, modelClass, [
+    addColumns(warnings, modelClass, [
       ...modelClass.getIdPropertyArray(),
       ...Object.keys(modelClass.getJsonSchema()?.properties ?? {}),
     ]);
+
+    // After the columns, as the JSON schema can have the relations too.
+    for (const name of modelClass.getRelationNames()) {
+      warnings.set(name, {
+        problem: `The query didn't fetch the relation "${name}" of this ${modelClass.name}`,
+        advice: `Add it to the query, like withGraphFetched('${name}')`,
+      });
+    }
+
+    watched = {
+      prototype: createPrototype(modelClass, warnings),
+      warnings,
+      hasColumns: false,
+    };
+    watchedClasses.set(modelClass, watched);
   }
 
   // The columns are known once something has looked them up, like `fetchTableMetadata()`.
@@ -89,8 +100,8 @@ function watchedPrototypeOf(modelClass: ModelClass): object {
 
   if (columns !== undefined) {
     watched.hasColumns = true;
-    addColumnGetters(
-      watched.prototype,
+    addColumns(
+      watched.warnings,
       modelClass,
       columns.map((column) => modelClass.columnNameToPropertyName(column)),
     );
@@ -99,50 +110,51 @@ function watchedPrototypeOf(modelClass: ModelClass): object {
   return watched.prototype;
 }
 
-function addColumnGetters(prototype: object, modelClass: ModelClass, names: string[]): void {
+function addColumns(
+  warnings: WatchedClass['warnings'],
+  modelClass: ModelClass,
+  names: string[],
+): void {
   for (const name of names) {
-    addGetter(
-      prototype,
-      name,
-      `The query didn't load "${name}" of this ${modelClass.name}`,
-      'Add it to the select() of the query',
-    );
+    if (!warnings.has(name)) {
+      warnings.set(name, {
+        problem: `The query didn't load "${name}" of this ${modelClass.name}`,
+        advice: 'Add it to the select() of the query',
+      });
+    }
   }
 }
 
-function addGetter(prototype: object, name: string, problem: string, advice: string): void {
-  // The class has a getter or a method with the name, or it has been added already.
-  if (name in prototype) {
-    return;
-  }
+function createPrototype(modelClass: ModelClass, warnings: WatchedClass['warnings']): object {
+  // Inherits from the prototype of the class instead of being a proxy of it, which
+  // `model instanceof modelClass` would skip.
+  return new Proxy(Object.create(modelClass.prototype) as object, {
+    get(target: object, name: string | symbol, model: unknown): unknown {
+      const warning = warnings.get(name);
 
-  Object.defineProperty(prototype, name, {
-    configurable: true,
-    get(): undefined {
-      const reader = findReader();
+      // The class can have a getter or a method with the name.
+      if (warning !== undefined && !(name in target)) {
+        const reader = findReader();
 
-      if (reader !== null) {
-        warnOnce(`${problem}, and ${reader} reads it. ${advice}.`, 'OBJECTION_UNLOADED_PROPERTY');
+        if (reader !== null) {
+          warnOnce(
+            `${warning.problem}, and ${reader} reads it. ${warning.advice}.`,
+            'OBJECTION_UNLOADED_PROPERTY',
+          );
+        }
       }
-    },
-    // As without the getter, `model.name = value` makes it a property of the model.
-    set(this: object, value: unknown) {
-      Object.defineProperty(this, name, {
-        configurable: true,
-        enumerable: true,
-        writable: true,
-        value,
-      });
+
+      return Reflect.get(target, name, model);
     },
   });
 }
 
-// The place in the app that reads the property whose getter calls this, like
+// The place in the app that reads the property of the proxy that calls this, like
 // `/app/movies.js:12:20`. Null when objection, another package or Node.js reads it, like a
 // logger or a serializer, which reads what's there.
 function findReader(): string | null {
   const { stackTraceLimit } = Error;
-  // This function, the getter and its reader.
+  // This function, the `get()` of the proxy and the reader.
   Error.stackTraceLimit = 3;
   const { stack } = new Error();
   Error.stackTraceLimit = stackTraceLimit;
