@@ -261,12 +261,17 @@ async function createGraphData(
   markedNodes: GraphNode[] | null,
 ): Promise<GraphData> {
   const currentGraph = await fetchCurrentGraph(builder, graphOptions, graph);
+  const rows = currentGraph.nodes.map((node) => node.obj);
+  const outerNodes = graphOptions.outerGraphData?.similarNodes(rows) ?? [];
 
   await takeStoredIds(
     builder,
-    markedNodes === null ? graph.nodes : [...graph.nodes, ...markedNodes],
-    currentGraph.nodes.map((node) => node.obj),
+    markedNodes === null && outerNodes.length === 0
+      ? graph.nodes
+      : [...graph.nodes, ...(markedNodes ?? []), ...outerNodes],
+    rows,
   );
+  graphOptions.outerGraphData?.indexPlacedNodes(outerNodes);
 
   const nodeDbExistence = await GraphNodeDbExistence.create({
     builder,

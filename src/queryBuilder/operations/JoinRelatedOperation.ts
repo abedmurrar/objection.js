@@ -35,7 +35,7 @@ class JoinRelatedOperation extends QueryBuilderOperation {
   }
 
   onBuild(builder: QueryBuilder): void {
-    const modelClass = builder.modelClass();
+    const modelClass = builder.$$fields.modelClass;
     const joinOperation = this.joinOperation;
     let mergedExpr = RelationExpression.create();
     const joinConditions = new Map<string, JoinCondition[]>();

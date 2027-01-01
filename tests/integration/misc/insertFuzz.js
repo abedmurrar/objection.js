@@ -110,7 +110,11 @@ module.exports = (session) => {
 
               const result = await query;
               const models = isOne ? [result] : result;
-              const ownColumns = conflict in OWN_COLUMNS ? ['id', ...OWN_COLUMNS[conflict]] : [];
+              // A merge of all columns writes the ids when every row of the insert has one.
+              const keepsId =
+                conflict in OWN_COLUMNS ||
+                (conflict === 'merge' && wanted.some((it) => !('id' in it)));
+              const ownColumns = [...(keepsId ? ['id'] : []), ...(OWN_COLUMNS[conflict] ?? [])];
               const after = await readRows();
 
               expect(models).to.have.length(wanted.length);

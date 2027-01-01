@@ -29,7 +29,11 @@ class WhereInCompositeSqliteOperation extends ObjectionToKnexConvertingOperation
       return this.prefix === 'not' ? knexBuilder.whereNotIn(...args) : knexBuilder.whereIn(...args);
     }
 
-    const { method, args } = buildWhereArgs(columns, values, builder.modelClass().useSqlCache);
+    const { method, args } = buildWhereArgs(
+      columns,
+      values,
+      builder.$$fields.modelClass.useSqlCache,
+    );
 
     if (method === 'where') {
       if (this.prefix === 'not') {

@@ -102,6 +102,8 @@ import { expectType } from './_utils/expect';
   const isSub: boolean = expr.isSubExpression('pets');
 
   const relation = Person.getRelation('pets');
+  const relationNames: readonly string[] = Person.getRelationNames();
+  void relationNames;
   const isRelation: boolean = relation instanceof Relation;
   const isBase: boolean = (query as unknown) instanceof QueryBuilderBase;
 })(Person.knex());

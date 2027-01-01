@@ -1141,6 +1141,8 @@ console.log(result.total); // --> 3341
 
 Two queries are performed by this method: the actual query and a query to get the `total` count. The second one is left out when the page has the answer: a page with fewer rows than `pageSize` is the last one, so the total is the rows before it plus its own. It still runs for a full page, for an empty page after the first one, with [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined), and in a query builder class with a `resultSize()` of its own.
 
+With [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched), the count of a full page runs at the same time as the queries that load the relations. In a transaction, which has one connection, it runs after them. To run it at the same time as the query of the page too, see [Counting at the same time](/recipes/paging.md#counting-at-the-same-time).
+
 `page` and `pageSize` must be numbers that aren't negative, or strings of them, like the `'2'` of a query string. Anything else, like `page('abc', 20)` or `page(undefined, 20)`, throws, where it used to leave the limit out and read every row.
 
 `page()` throws in an update or a delete, as it counts the rows that the query finds. Use `limit()` and `offset()` there. See [Updates and deletes with a limit or an offset](/fork/knex.md#updates-and-deletes-with-a-limit-or-an-offset).

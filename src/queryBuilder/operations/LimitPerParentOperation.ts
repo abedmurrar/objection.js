@@ -1,6 +1,7 @@
 import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { RelationFindOperation } from '../../relations/RelationFindOperation';
 import { getWindowOrder, rowNumberColumn } from './windowOrder';
+import { JoinEagerOperation } from './eager/JoinEagerOperation';
 import type { KnexBuilder, OperationOptions, QueryBuilder } from './types';
 import type { Relation } from '../../relations/Relation';
 import type { RelationProperty } from '../../relations/RelationProperty';
@@ -68,7 +69,11 @@ class LimitPerParentOperation extends QueryBuilderOperation {
     if (!builder.isFind() || builder.findOperation(RelationFindOperation) === null) {
       throw new Error(
         'limitPerParent() can only be used in a find query of a relation, like in a modifier of ' +
-          'withGraphFetched() or in $relatedQuery() and relatedQuery().for().',
+          'withGraphFetched() or in $relatedQuery() and relatedQuery().for().' +
+          (isInJoinedGraph(builder)
+            ? ' This query has withGraphJoined(), which joins all the relations of its graph, ' +
+              'also those of withGraphFetched().'
+            : ''),
       );
     }
   }
@@ -147,7 +152,7 @@ class LimitPerParentOperation extends QueryBuilderOperation {
       this.buildingFilter = false;
     }
 
-    if (builder.operationsSummary().lastFromOperation === null) {
+    if (builder.$$fields.summary().lastFromOperation === null) {
       const table = builder.tableName();
       const tableRef = builder.tableRef();
       numbered.table(table === tableRef ? table : `${table} as ${tableRef}`);
@@ -175,6 +180,12 @@ class LimitPerParentOperation extends QueryBuilderOperation {
     clone.joinTableIsNumbered = this.joinTableIsNumbered;
     return clone;
   }
+}
+
+// Whether the query is the one of a relation that `withGraphJoined()` joins.
+function isInJoinedGraph(builder: QueryBuilder): boolean {
+  const { parentQuery } = builder.$$fields;
+  return parentQuery !== null && parentQuery.has(JoinEagerOperation);
 }
 
 // Whether the query can join the numbered rows of its join table. Not with more

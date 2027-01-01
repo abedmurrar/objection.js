@@ -284,7 +284,7 @@ function assertCursorPageable(builder: QueryBuilder): void {
       "it can't be used with union(), unionAll(), intersect() or except(). Page a query that has the union in its from(), with the name of the table as its alias";
   } else if (
     builder.hasWithGraph() &&
-    builder.operationsSummary().eagerOperation instanceof JoinEagerOperation
+    builder.$$fields.summary().eagerOperation instanceof JoinEagerOperation
   ) {
     reason =
       "it can't be used with withGraphJoined(), whose rows aren't one per model. Use withGraphFetched()";
@@ -678,7 +678,7 @@ function isCursorScalar(value: unknown): boolean {
 }
 
 function invalidCursor(builder: QueryBuilder): Error {
-  return builder.modelClass().createValidationError({
+  return builder.$$fields.modelClass.createValidationError({
     type: ValidationErrorType.InvalidCursor,
     message: 'cursorPage(): invalid cursor.',
     data: {},

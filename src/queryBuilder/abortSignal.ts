@@ -11,8 +11,7 @@ interface CancellingClient {
 }
 
 interface SignalledBuilder {
-  internalContext(): { signal: AbortSignal | null };
-  unsafeKnex(): unknown;
+  $$fields: { context: { signal: AbortSignal | null }; knex(): unknown };
 }
 
 // What a query does with its connection just before it runs on it.
@@ -78,13 +77,13 @@ function eitherSignal(a: AbortSignal | null, b: AbortSignal | null): AbortSignal
 
 // The signal of a query: the one of `signal()`, of its transaction, or of both.
 function signalOf(builder: SignalledBuilder): AbortSignal | null {
-  const { signal } = builder.internalContext();
+  const { signal } = builder.$$fields.context;
 
   if (!hasTransactionSignals) {
     return signal;
   }
 
-  const knex = builder.unsafeKnex() as TransactionLike | null;
+  const knex = builder.$$fields.knex() as TransactionLike | null;
   return knex?.isTransaction ? eitherSignal(signal, transactionSignal(knex)) : signal;
 }
 
@@ -132,8 +131,8 @@ function unlessAborted<T>(promise: PromiseLike<T>, signal: AbortSignal): Promise
 // search, only the wait of this query. In a transaction it still waits: the
 // transaction may end as soon as this query rejects, and the search with it.
 function waitBeforeQuery<T>(builder: SignalledBuilder, promise: PromiseLike<T>): PromiseLike<T> {
-  const signal = builder.internalContext().signal;
-  const knex = builder.unsafeKnex() as { isTransaction?: boolean } | null;
+  const signal = builder.$$fields.context.signal;
+  const knex = builder.$$fields.knex() as { isTransaction?: boolean } | null;
 
   return signal === null || knex?.isTransaction ? promise : unlessAborted(promise, signal);
 }
@@ -244,10 +243,10 @@ interface Turn {
 // How a query with a signal takes its turn among the queries of its transaction, or
 // null when it isn't in one, or its database can't cancel.
 function turnInTransaction(builder: SignalledBuilder): Turn | null {
-  const knex = builder.unsafeKnex() as Knex.Transaction;
+  const knex = builder.$$fields.knex() as Knex.Transaction;
 
   return knex.isTransaction && canCancel(knex.client)
-    ? { trx: knex, isAlone: builder.internalContext().signal !== null }
+    ? { trx: knex, isAlone: builder.$$fields.context.signal !== null }
     : null;
 }
 

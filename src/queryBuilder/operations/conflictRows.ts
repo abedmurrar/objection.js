@@ -38,7 +38,7 @@ function mergeMatchingRows(
   // its rows leaves the models without ids, as before it read them.
   const skipUnmatched = isMySql(builder.knex()) && !builder.has(/returning/);
   const jsons = models.map((model) => model.$toDatabaseJson(builder) as DatabaseRow);
-  const idColumns = builder.modelClass().getIdColumnArray();
+  const idColumns = builder.$$fields.modelClass.getIdColumnArray();
 
   // Use the conflict columns, or else the identifiers, to match the rows to
   // the models. The columns must be present in the input and the result.
@@ -137,7 +137,7 @@ async function mergeRowsByQuery(
   for (const batch of chunk(models, MODELS_PER_QUERY)) {
     const cases = batch.map((_, index) => `when ${condition} then ${index}`);
     const bindings = batch.flatMap(({ json }) => keyColumns.flatMap((col) => [col, json[col]]));
-    const query = (builder.modelClass().query() as QueryBuilder)
+    const query = (builder.$$fields.modelClass.query() as QueryBuilder)
       .childQueryOf(builder)
       .table(builder.tableName())
       .select(
@@ -156,7 +156,7 @@ async function mergeRowsByQuery(
       if (row !== undefined && modelindex !== null) {
         const { model } = batch[Number(modelindex)];
         rowsByKey.delete(createKey(key, keyColumns));
-        readDatabaseRows(builder.unsafeKnex(), setDatabaseRow, model, row);
+        readDatabaseRows(builder.$$fields.knex(), setDatabaseRow, model, row);
       }
     }
 

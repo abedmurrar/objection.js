@@ -152,6 +152,29 @@ module.exports = {
     return () => Person.query().findById(1).patch({ age: 41 });
   },
 
+  // An app with a query builder class for each model. With more than four, V8's
+  // property lookups on the builders are megamorphic.
+  'execute: findById and patch by id, 60 query builder classes': async (objection) => {
+    const { Person } = defineModels(objection);
+    const models = {};
+
+    for (let i = 0; i < 60; ++i) {
+      models[`Person${i}`] = class extends Person {
+        static QueryBuilder = class extends objection.QueryBuilder {};
+      };
+    }
+
+    bind(objection, models, { personCount: 1 });
+    const classes = Object.values(models);
+    let i = 0;
+
+    return async () => {
+      const Model = classes[i++ % classes.length];
+      await Model.query().findById(1).select('id', 'firstName');
+      await Model.query().findById(1).patch({ age: 41 });
+    };
+  },
+
   // Queries whose SQL comes from the cache of `useSqlCache`, after the first run.
   // `compiles` counts what the cache saves: knex compiling the query.
   'sql cache: findById': async (objection) => {

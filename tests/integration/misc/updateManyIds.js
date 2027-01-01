@@ -32,6 +32,8 @@ module.exports = (session) => {
   }
 
   let hookCalls = 0;
+  // Whether the id has the type `uuid`, which takes a UUID without its dashes.
+  let hasUuidType = false;
 
   async function dropTables() {
     await knex.schema.dropTableIfExists(Code.tableName);
@@ -49,11 +51,20 @@ module.exports = (session) => {
 
   describe('patchMany() and updateMany() with one id in two spellings', () => {
     before(async () => {
+      if (session.isMySql()) {
+        const { version } = await knex.first(knex.raw('version() as version'));
+        const [major, minor] = version.split('.').map(Number);
+        // MariaDB has it since 10.7.
+        hasUuidType = /mariadb/i.test(version) && (major > 10 || (major === 10 && minor >= 7));
+      } else {
+        hasUuidType = session.isPostgres();
+      }
+
       await dropTables();
       await knex.schema
         .createTable(Code.tableName, (table) => {
-          if (session.isPostgres()) {
-            table.uuid('id').primary();
+          if (hasUuidType) {
+            table.specificType('id', 'uuid').primary();
           } else if (session.isSqlite()) {
             table.specificType('id', 'varchar(36) collate nocase').primary();
           } else {
@@ -133,6 +144,35 @@ module.exports = (session) => {
         }
       });
     }
+
+    it('should reject a UUID with and without its dashes, and take different ones', async function () {
+      if (!hasUuidType) {
+        this.skip();
+      }
+
+      const plain = (id) => id.replaceAll('-', '');
+      const rows = [
+        { id: lower, name: 'first' },
+        { id: plain(lower), score: 5 },
+      ];
+      let error;
+
+      try {
+        await Code.query(knex).patchMany(rows);
+      } catch (err) {
+        error = err;
+      }
+
+      expect(error).to.be.a(ValidationError);
+      expect(error.message).to.contain('the rows at index 0 and 1 have the same id');
+
+      const patched = [
+        { id: lower, name: 'new' },
+        { id: plain(other), name: 'new' },
+      ];
+      expect(await Code.query(knex).patchMany(patched)).to.equal(2);
+      expect(await knex(Code.tableName).pluck('name')).to.eql(['new', 'new']);
+    });
 
     // SQLite has no dates: its driver writes a `Date` as a number, which is another id.
     if (!session.isSqlite()) {

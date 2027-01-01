@@ -83,7 +83,7 @@ class ManyToManyFindOperation extends RelationFindOperation {
       !this.owner.isModels ||
       !Array.isArray(rows) ||
       rows.length === 0 ||
-      builder.internalOptions().keepImplicitJoinProps ||
+      builder.$$fields.context.options.keepImplicitJoinProps ||
       builder.findOperation(
         (op: QueryBuilderOperation) => op !== this && (op.hookMask() & HookBits.onRawResult) !== 0,
       ) !== null

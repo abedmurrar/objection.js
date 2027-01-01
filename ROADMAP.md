@@ -32,6 +32,8 @@ The fourteenth roadmap starts with tests 17: random filters were only tested on 
 
 The items of the fifteenth roadmap come from setups that no test ran in: a database user without the `SELECT` right, other settings of the servers, tables without an id, bundled apps, Jest and Vitest, worker threads, Bun and Deno, and a large app that moves from objection.js 3.1.5. Comparing the SQL of 1,034 calls with knex on MySQL, PostgreSQL and SQLite gave the last ones. Their fixes are in the changelog of 5.24.0, and most of them were wrong rows without an error.
 
+The items of the sixteenth roadmap come from measurements with 60 models, each with a query builder class of its own (optimizations 33 to 35), and from calls that ignored a mistake, like an option with a typing mistake, without an error. The fixes of the second kind are in the changelog.
+
 ## Rules for every item
 
 - **One item, one pull request.** A change to `src/` gets a release when it merges: a patch for a fix or a speed-up, a minor for a feature.
@@ -122,13 +124,15 @@ So there is no hot spot of our own left in small queries. The large gain that re
 
 Optimizations 1 to 5 shipped; see [the SQL cache](doc/fork/performance.md#the-sql-cache) and [Prepared statements](doc/fork/performance.md#prepared-statements). Optimizations 6 to 10 shipped in 5.13.0 and 5.14.0, and Optimization 12, the copies of a graph write that nothing used, in 5.16.1 (#382). Optimization 17, one-row inserts in the SQL cache, saves 7 µs of an insert on MySQL. Optimization 20 does the same for inserts through a relation, and optimization 19 caches the loads of many-to-many relations.
 
-Planned:
-
-Nothing now.
-
 Optimization 16, the comparison with the other ORMs in the benchmark workflow, shipped on 2026-12-27.
 
 Optimizations 21 to 23 are done (#443, #444, #445): the common where clauses in the SQL cache, `page()` without a count when the page tells the total, and the count of `resultSize()` in the cache.
+
+Optimization 33, the fields of a query builder in one object, is done: a find with 60 builder classes takes 15.8 instead of 24.1 µs without the database. With one class it takes 7.2 µs, so there is more to win.
+
+Optimization 34, the methods of a builder that only objection calls, is done: they are methods of the object with the fields now, or functions. With 60 builder classes, a find takes 16.9 instead of 42.4 µs with both, on another machine than the numbers of optimization 33, a patch 21.2 instead of 43.7 µs and an insert 25.6 instead of 49.0 µs. With one class, a find takes 12.2 µs there. A class with its own version of a public method like `tableName()` still gets that one called.
+
+Optimization 35, inserts in an app with many models, was measured on 2026-12-31 and dropped. With the plain query builder and 1, 8 and 60 models, an insert takes 7.4, 8.4 and 14.2 µs without the database, a patch 7.1, 8.0 and 11.5 µs, a find by id 7.7, 8.0 and 9.0 µs, and a find with `withGraphFetched()` 21.9, 23 and 29 µs. The extra time is spread over the static and instance methods of the model classes, which V8 looks up again for each class. The largest of them takes 5% of it, and apps can override them all, so they can't be functions like those of the builder.
 
 Optimization 29, the count of `withGraphJoined()` without the joins that nothing else in the query uses, is done: 2.2 instead of 24 ms on MySQL for 20,000 movies with two reviews each. Optimization 30, updates and deletes with subqueries on MariaDB as statements of several tables, is done: 0.8 instead of 59 ms for a many-to-many delete on 10.6. Optimization 31, picking the rows of updates and deletes with a subquery and a limit first, is done: 0.7 instead of 38 ms on MySQL for a delete that finds fewer rows than its limit.
 
@@ -260,6 +264,8 @@ Tests 47, random transactions, is in `tests/integration/misc/transactionFuzz.js`
 
 Tests 48, random writes of rows whose ids have the tenant, is in `tests/integration/misc/tenantKeysFuzz.js`. With ids like `['tenantId', 'id']`, all keys share the `tenantId`, which no other random test has. Each write through a relation and each graph of one tenant also runs on tables without tenants, and must give the same rows, results and errors there, and leave the rows of the other tenant as they are. The ones that name rows of both tenants must only change the rows they name. Its first run found that a new movie in a graph, below a studio of its tenant, was saved for the tenant of another studio that the graph gave the movie. With the relations of a movie to its prequel and sequels, it found that a second place of a row in a graph didn't get the key of a new row that the first one relates.
 
+Tests 49, random kinds of ids, is in `tests/integration/misc/idKindsFuzz.js`: graphs and batches whose rows have no id, null, 0, a number, a text or SQL as their id. It compares the relations and the ids of the returned models with the tables, on connections with the `sql_mode` of the server. The connections of the other tests have `NO_AUTO_VALUE_ON_ZERO`, which hid that MySQL and MariaDB replace an id of 0. Its first run found that several rows with SQL as their id got each other's ids on MariaDB.
+
 Planned:
 
 Nothing now.
@@ -284,6 +290,6 @@ The projects in [`examples/`](examples) look like real projects that someone cou
 
 ## Order of work
 
-Nothing is planned. Every item of the fifteenth roadmap is done.
+Nothing is planned: the items of the sixteenth roadmap are done or dropped.
 
 The check of the issues of knex, mysql2 and objection on 2026-12-27 found nothing new: the knex issues since 2026-12-18 are the fork's own or fixed here already, and [mysql2 #4830](https://github.com/sidorares/node-mysql2/issues/4830), a callback of `execute()` that runs twice, doesn't reach objection, which settles a promise in it.

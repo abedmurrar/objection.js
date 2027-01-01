@@ -446,7 +446,7 @@ Postgres and SQLite get the same statement, with their quotes. A column that a r
 What it does with the rows:
 
 - Each row needs its id, all the columns of a composite id, and no two rows may have the same id. Otherwise the query rejects with a [ValidationError](/api/types/#class-validationerror) before any hook runs. Two ids that the database takes as equal are the same id, like `us` and `US` with the default collations of MySQL and MariaDB, a UUID in upper and lower case on PostgreSQL, or `'2026-01-02'` and the `Date` of that day in a composite id. When a list has ids that could be equal, one more query asks the database.
-- Each row is validated like the object of `patch()`: against the [jsonSchema](/api/model/static-properties.html#static-jsonschema), without its `required` properties. [updateMany()](#updatemany) validates them with the `required` properties, like `update()`. If a row fails, nothing is written.
+- Each row is validated like the object of `patch()`: against the [jsonSchema](/api/model/static-properties.html#static-jsonschema), without its `required` properties. [updateMany()](#updatemany) validates them with the `required` properties, like `update()`. The id only finds the row, so a schema with `additionalProperties: false` doesn't have to list it. If a row fails, nothing is written.
 - `$beforeUpdate()` and `$afterUpdate()` run for every row, with `opt.patch` set, as for `patch()`. What `$beforeUpdate()` sets, like an `updatedAt`, is written too. The static `beforeUpdate()` and `afterUpdate()` hooks run once, with the rows in `inputItems`, and `asFindQuery()` finds the rows of the list.
 - The values can be [raw](/api/objection/#raw), [ref](/api/objection/#ref) and other query properties, and the keys [FieldExpressions](/api/types/#type-fieldexpression) on postgres, MySQL and MariaDB, all per row. JSON columns take objects and arrays.
 - The id filter is a where clause of its own, so the query's other where clauses still apply: `Movie.query().where('studioId', studioId).patchMany(rows)` only updates the rows of that studio, also when the query has an `orWhere()`.
@@ -1202,6 +1202,8 @@ console.log(posters[1].id); // the id of the inserted row (postgres and SQLite)
 See [knex documentation](https://knexjs.org/guide/query-builder.html#merge)
 
 `merge()` updates all the columns of the insert, `merge('name')` one of them, and `merge(['name', 'birthDate'])` some of them. `merge({ name: 'x' })` writes other values than the insert.
+
+`merge()` leaves an existing row its id when the database gives the id of the insert: with `id: null`, `id: 0` on MySQL and MariaDB, or a list in which only some rows have an id. An id that your app gives is a column like the others, so `insert({ id: 7, email }).onConflict('email').merge()` changes the id of the existing row to 7. Name the columns to keep it: `merge(['name'])`.
 
 The keys of the merge object can be [field expressions](/api/types/#type-fieldexpression), like `merge({ 'metadata:boxOffice': 98000000 })`, which keeps the other fields of the column. Use [fn.excluded()](/fork/expressions.md#fn-excluded) for the value the upsert tried to insert. See [Upserts](/fork/knex.md#upserts).
 

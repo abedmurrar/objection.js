@@ -74,8 +74,8 @@ class WhereInEagerOperation extends EagerOperation {
 
   onBuild(builder: QueryBuilder): void {
     const relationsToFetch = findRelationsToFetch(
-      builder.modelClass(),
-      this.buildFinalExpression(),
+      builder.$$fields.modelClass,
+      this.buildFinalExpression(builder.$$fields.modelClass),
     );
 
     const { selectionsToAdd, selectedProps } = findRelationPropsToSelect(builder, relationsToFetch);
@@ -107,10 +107,10 @@ class WhereInEagerOperation extends EagerOperation {
     await promiseUtils.map(
       this.relationsToFetch,
       (it: RelationToFetch) => this.fetchRelation(builder, models, it.relation, it.childExpression),
-      { concurrency: modelClass.getConcurrency(builder.unsafeKnex()) },
+      { concurrency: modelClass.getConcurrency(builder.$$fields.knex()) },
     );
 
-    const intOpt = builder.internalOptions();
+    const intOpt = builder.$$fields.context.options;
 
     if (!this.omitProps.length || intOpt.keepImplicitJoinProps) {
       return result;
@@ -155,7 +155,7 @@ class WhereInEagerOperation extends EagerOperation {
       modelBatches,
       (batch: Model[]) => this.fetchRelationBatch(builder, batch, relation, expr),
       {
-        concurrency: modelClass.getConcurrency(builder.unsafeKnex()),
+        concurrency: modelClass.getConcurrency(builder.$$fields.knex()),
       },
     );
   }
@@ -194,7 +194,7 @@ class WhereInEagerOperation extends EagerOperation {
       try {
         modifier(queryBuilder);
       } catch (err) {
-        const modelClass = builder.modelClass();
+        const modelClass = builder.$$fields.modelClass;
 
         if (err instanceof modelClass.ModifierNotFoundError) {
           throw modelClass.createValidationError({

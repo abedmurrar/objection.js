@@ -43,7 +43,7 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
     return;
   }
 
-  const modelClass = builder.modelClass();
+  const modelClass = builder.$$fields.modelClass;
 
   if (modelClass.getIdColumn() === null) {
     throw new Error(
@@ -62,7 +62,7 @@ function filterJoinedWriteByIds(builder: QueryBuilder, withRange = false): void 
   // subquery only picks the rows of the limit. Its values read the joined
   // tables as they do without a limit.
   const hasJoins = builder.has(builderClass.JoinSelector);
-  const keepsJoins = hasJoins && isMySql(builder.unsafeKnex()) && !isAliasedDelete(builder);
+  const keepsJoins = hasJoins && isMySql(builder.$$fields.knex()) && !isAliasedDelete(builder);
 
   // Elsewhere the values of an update read the joined row from a query of
   // their own, when there are joins: a write with only a limit has none.
@@ -101,7 +101,7 @@ function moveRangeToRowsQuery(builder: QueryBuilder, withRange: boolean): QueryB
 
   // Two writes of the same rows would both get a shared lock of them here, and wait for
   // each other to change them: a deadlock.
-  if (isMySql(builder.unsafeKnex())) {
+  if (isMySql(builder.$$fields.knex())) {
     rowsQuery.forUpdate(rowsQuery.tableRef());
   }
 
@@ -131,14 +131,14 @@ function clearFilters(builder: QueryBuilder): void {
 // not for the values of an update with an order and a limit. SQLite does for the
 // conditions, but not for the values, also when they are of a joined row.
 function pickRowsOfOwnTable(builder: QueryBuilder, summary: WriteSummary): boolean {
-  const knex = builder.unsafeKnex();
+  const knex = builder.$$fields.knex();
   const isMySqlServer = rejectsSameTableSubqueries(knex);
 
   if (!isMySqlServer && !isSqlite(knex) && !builder.has(OrderAndRangeSelector)) {
     return false;
   }
 
-  const modelClass = builder.modelClass();
+  const modelClass = builder.$$fields.modelClass;
   const tableName = builder.tableName();
   const update = findUpdate(builder);
   const values = update === null ? [] : update.sqlValues();
@@ -190,7 +190,7 @@ function findUpdate(builder: QueryBuilder): UpdateOperation | null {
 // `filters()`, added the operation, also inside another one, like the joins of
 // `joinRelated()`.
 function isFromContext(builder: QueryBuilder, op: Operation): boolean {
-  const contextOperations = builder._contextOperations;
+  const contextOperations = builder.$$fields.contextOperations;
   return (
     contextOperations !== null &&
     (contextOperations.has(op) || op.isAncestorInSet(contextOperations))
@@ -200,7 +200,7 @@ function isFromContext(builder: QueryBuilder, op: Operation): boolean {
 // Selects the operations of `builder` to copy to a subquery that is built with
 // its context, like a child query: the hooks of the context run for it again.
 function notFromContext(builder: QueryBuilder, selector: RegExp) {
-  return builder._contextOperations === null
+  return builder.$$fields.contextOperations === null
     ? selector
     : (op: Operation) => selector.test(op.name as string) && !isFromContext(builder, op);
 }
@@ -216,15 +216,15 @@ function copyJoins(subquery: QueryBuilder, builder: QueryBuilder): void {
   const isContextJoin = (op: Operation) =>
     JoinSelector.test(op.name as string) && isFromContext(builder, op);
 
-  if (builder._contextOperations === null || !builder.has(isContextJoin)) {
+  if (builder.$$fields.contextOperations === null || !builder.has(isContextJoin)) {
     return;
   }
 
   // The write removes its own ones after this.
-  const contextJoins = builder.modelClass().query().copyFrom(builder, isContextJoin);
+  const contextJoins = builder.$$fields.modelClass.query().copyFrom(builder, isContextJoin);
 
   subquery.onBuild((subquery: QueryBuilder) => {
-    const added = subquery._contextOperations;
+    const added = subquery.$$fields.contextOperations;
 
     // `joinRelated()` has its joins later.
     if (added === null || ![...added].some((op) => /join/i.test(op.name as string))) {
@@ -242,7 +242,7 @@ function setJoinedValueQuery(
   idProp: ReturnType<ReturnType<QueryBuilder['modelClass']>['getIdRelationProperty']>,
 ): void {
   const builderClass = builder.constructor as unknown as BuilderClass;
-  const modelClass = builder.modelClass();
+  const modelClass = builder.$$fields.modelClass;
   // Forked, so that the alias doesn't become the alias of the update too.
   const valueQuery = modelClass
     .query()
@@ -276,8 +276,8 @@ function hasLateralJoin(builder: QueryBuilder, knex: unknown): boolean {
 // Runs after the `onBuild()` hooks of a write. Those of the many-to-many writes
 // have moved their conditions, joins, order and limit to a subquery already.
 function filterJoinedWrite(builder: QueryBuilder): void {
-  const knex = builder.unsafeKnex();
-  const summary = builder.operationsSummary() as WriteSummary;
+  const knex = builder.$$fields.knex();
+  const summary = builder.$$fields.summary() as WriteSummary;
   const isUpdate = builder.isUpdate();
 
   if (!isUpdate && !builder.isDelete()) {
@@ -347,14 +347,14 @@ function rangeNeedsIds(builder: QueryBuilder, isUpdate: boolean, isMySqlKnex: bo
 // subquery, see `ReturningOperation`.
 function runsSubqueryPerRow(builder: QueryBuilder): boolean {
   if (
-    builder.modelClass().getIdColumn() === null ||
+    builder.$$fields.modelClass.getIdColumn() === null ||
     builder.has('returning') ||
     !conditionsReadTable(builder, null)
   ) {
     return false;
   }
 
-  const knex = builder.unsafeKnex();
+  const knex = builder.$$fields.knex();
 
   if (!isMariaDb(knex)) {
     return true;

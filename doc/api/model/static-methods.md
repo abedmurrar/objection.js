@@ -1061,7 +1061,7 @@ Calls the callback for each related model recursively. The callback is called al
 
 | Argument          | Type                                             | Description                                                                                                                                                                                                                                 |
 | ----------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| filterConstructor | function                                         | If this optional constructor is given, the `traverser` is only called for models for which `model instanceof filterConstructor` returns `true`.                                                                                               |
+| filterConstructor | function                                         | If this optional constructor is given, the `traverser` is only called for models for which `model instanceof filterConstructor` returns `true`. In TypeScript, the first argument of the `traverser` then has this type.                                                                                               |
 | models            | [Model](/api/model/)&#124;[Model](/api/model/)[] | The model(s) whose relation trees to traverse.                                                                                                                                                                                              |
 | traverser         | function([Model](/api/model/), string, string)   | The traverser function that is called for each model. The first argument is the model itself. If the model is in a relation of some other model the second argument is the parent model and the third argument is the name of the relation. |
 
@@ -1111,7 +1111,7 @@ The callbacks run at the same time, and the returned promise resolves when all o
 
 | Argument          | Type                                             | Description                                                                                                                                                                                                                                 |
 | ----------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| filterConstructor | function                                         | If this optional constructor is given, the `traverser` is only called for models for which `model instanceof filterConstructor` returns `true`.                                                                                               |
+| filterConstructor | function                                         | If this optional constructor is given, the `traverser` is only called for models for which `model instanceof filterConstructor` returns `true`. In TypeScript, the first argument of the `traverser` then has this type.                                                                                               |
 | models            | [Model](/api/model/)&#124;[Model](/api/model/)[] | The model(s) whose relation trees to traverse.                                                                                                                                                                                              |
 | traverser         | function([Model](/api/model/), string, string)   | The traverser function that is called for each model. The first argument is the model itself. If the model is in a relation of some other model the second argument is the parent model and the third argument is the name of the relation. |
 
@@ -1178,6 +1178,20 @@ This method is mainly useful for plugin developers and for other generic usages.
 | Type                                                              | Description                                                                                           |
 | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | Object&lt;string,&nbsp;[Relation](/api/types/#class-relation)&gt; | Object whose keys are relation names and values are [Relation](/api/types/#class-relation) instances. |
+
+## `static` getRelationNames()
+
+```js
+const relationNames = Person.getRelationNames();
+```
+
+Returns the names of the relations defined in [relationMappings](/api/model/static-properties.html#static-relationmappings). The array is the same one for each call, so copy it before you change it.
+
+##### Return value
+
+| Type     | Description                 |
+| -------- | --------------------------- |
+| string[] | The names of the relations. |
 
 ## `static` getRelation()
 

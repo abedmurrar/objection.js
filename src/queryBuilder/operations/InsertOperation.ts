@@ -1,5 +1,6 @@
 /* global BigInt */
 
+import { contextOf } from '../queryMethods';
 import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { callStaticBeforeHook, callStaticAfterHook, hasStaticHook } from '../StaticHookArguments';
 import { getModel } from '../../model/getModel';
@@ -96,9 +97,9 @@ const innoDbTables = new WeakMap<object, Map<string, boolean>>();
 // return rows, like postgres graph inserts, ran 1.2% more instructions.
 function mergesWhileReading(builder: QueryBuilder): boolean {
   return (
-    readsJsonStrings(builder.modelClass()) &&
+    readsJsonStrings(builder.$$fields.modelClass) &&
     !readsParsedJson() &&
-    driverParsesJson(builder.unsafeKnex())
+    driverParsesJson(builder.$$fields.knex())
   );
 }
 
@@ -175,7 +176,7 @@ class InsertOperation extends QueryBuilderOperation {
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
     const json = args[0];
-    const modelClass = builder.modelClass();
+    const modelClass = builder.$$fields.modelClass;
 
     this.input = createWriteInput(args);
     this.isArray = Array.isArray(json);
@@ -187,7 +188,7 @@ class InsertOperation extends QueryBuilderOperation {
     // the slower path of queries with `onAfterBuild` hooks: 20% more
     // instructions for an insert of one row on postgres.
     if (this.models.length > 1) {
-      const knex = builder.unsafeKnex();
+      const knex = builder.$$fields.knex();
 
       if (knex === null || isSqlite(knex)) {
         this.onAfterBuild = this.groupSqliteColumns;
@@ -234,7 +235,7 @@ class InsertOperation extends QueryBuilderOperation {
   // id that isn't given, or is 0, and may not be `AUTO_INCREMENT`.
   needsMySqlIds(builder: QueryBuilder): boolean {
     const { models } = this;
-    const idColumn = builder.modelClass().getIdColumn();
+    const idColumn = builder.$$fields.modelClass.getIdColumn();
 
     return (
       models.length > 1 ||
@@ -250,7 +251,7 @@ class InsertOperation extends QueryBuilderOperation {
       (this.callInstanceBeforeInsert &&
         !!model &&
         model.$beforeInsert !== getModel().prototype.$beforeInsert) ||
-      hasStaticHook(builder.modelClass(), 'beforeInsert')
+      hasStaticHook(builder.$$fields.modelClass, 'beforeInsert')
     );
   }
 
@@ -267,7 +268,7 @@ class InsertOperation extends QueryBuilderOperation {
     this.takesInsertId = true;
     this.zeroIdModels = null;
 
-    if (!Array.isArray(builder.modelClass().getIdColumn())) {
+    if (!Array.isArray(builder.$$fields.modelClass.getIdColumn())) {
       return after(this.prepareMySqlDefaultId(builder), () =>
         this.models.length > 1 && !this.returnsRows
           ? this.prepareMySqlBatchInsert(builder)
@@ -306,7 +307,7 @@ class InsertOperation extends QueryBuilderOperation {
   // Reads the column of each table once per knex instance, and returns synchronously
   // after that for an `AUTO_INCREMENT` id.
   prepareMySqlDefaultId(builder: QueryBuilder): void | PromiseLike<void> {
-    const idColumn = builder.modelClass().getIdColumn() as string | null;
+    const idColumn = builder.$$fields.modelClass.getIdColumn() as string | null;
     const haveIds = this.models.every((model) => model.$hasId());
 
     if (
@@ -348,7 +349,7 @@ class InsertOperation extends QueryBuilderOperation {
   }
 
   async readUuids(builder: QueryBuilder): Promise<void> {
-    const modelClass = builder.modelClass();
+    const modelClass = builder.$$fields.modelClass;
     const props = modelClass.getIdPropertyArray();
 
     for (const [i, column] of modelClass.getIdColumnArray().entries()) {
@@ -428,12 +429,11 @@ class InsertOperation extends QueryBuilderOperation {
       }
     }
 
-    // `onConflict()` can look for the row with the id 0.
-    if (withZeroId === 0 || builder.has(/onConflict/)) {
-      return this.prepareBatchIds(builder, withId + withZeroId, withSqlId, 0);
+    if (withZeroId === 0) {
+      return this.prepareBatchIds(builder, withId, withSqlId, 0);
     }
 
-    const idProps = builder.modelClass().getIdPropertyArray();
+    const idProps = builder.$$fields.modelClass.getIdPropertyArray();
 
     return after(findAutoIncrementProperty(builder, idProps), (autoIncrement) =>
       autoIncrement === null
@@ -475,13 +475,16 @@ class InsertOperation extends QueryBuilderOperation {
         );
       }
 
-      if (withId + withSqlId > 0) {
+      if (withId + withSqlId > 0 || (withZeroId > 0 && builder.has(/onConflict/))) {
         this.takesInsertId = false;
         this.zeroIdModels = withZeroId > 0 ? this.models.filter(isZeroId) : null;
         return;
       }
 
-      if (Array.isArray(builder.modelClass().getIdColumn()) && this.insertIdProperty === null) {
+      if (
+        Array.isArray(builder.$$fields.modelClass.getIdColumn()) &&
+        this.insertIdProperty === null
+      ) {
         return;
       }
 
@@ -523,7 +526,7 @@ class InsertOperation extends QueryBuilderOperation {
   readIncrementOfConnection(builder: QueryBuilder): void {
     const knex = builder.knex();
 
-    builder._onConnection = async (connection) => {
+    builder.$$fields.onConnection = async (connection) => {
       let increment = connectionIncrements.get(connection);
 
       if (increment === undefined) {
@@ -551,7 +554,7 @@ class InsertOperation extends QueryBuilderOperation {
   // synchronously after that. Called by `MergeOperation.onBefore2()`, after the
   // `$beforeInsert()` hooks, so that only upserts pay for it.
   prepareMySqlMerge(builder: QueryBuilder, updatesId: boolean): void | PromiseLike<void> {
-    const idColumn = builder.modelClass().getIdColumn();
+    const idColumn = builder.$$fields.modelClass.getIdColumn();
     this.mergeIdColumn = null;
 
     if (typeof idColumn !== 'string') {
@@ -617,12 +620,16 @@ class InsertOperation extends QueryBuilderOperation {
       }
     }
 
-    const rows =
+    return knexBuilder.insert(valuesOf(this.rowsToInsert(builder), builder));
+  }
+
+  // The rows of the statement that is being built.
+  rowsToInsert(builder: QueryBuilder): Record<string, unknown>[] {
+    return (
       this.columnGroup?.rows ??
       this.databaseRows ??
-      this.models.map((model) => model.$toDatabaseJson(builder));
-
-    return knexBuilder.insert(valuesOf(rows, builder));
+      this.models.map((model) => model.$toDatabaseJson(builder))
+    );
   }
 
   // SQLite has no `DEFAULT` in the values of an insert, so knex writes `NULL`
@@ -695,7 +702,7 @@ class InsertOperation extends QueryBuilderOperation {
     // The returned rows of a class whose JSON attributes allow strings are
     // merged while reading the rows of the driver, see `mergesWhileReading()`.
     if (isObject(ret[0]) && mergesWhileReading(builder)) {
-      return readDatabaseRows(builder.unsafeKnex(), mergeWhileReading, this, { builder, ret });
+      return readDatabaseRows(builder.$$fields.knex(), mergeWhileReading, this, { builder, ret });
     }
 
     const isOnConflict = builder.has('onConflict');
@@ -752,7 +759,7 @@ class InsertOperation extends QueryBuilderOperation {
   // This is kept out of `onAfter1()`: a larger `onAfter1()` made the inserts
   // that return rows, like postgres batch inserts, run 1% more instructions.
   setInsertIds(builder: QueryBuilder, ret: InsertedId[]): void {
-    if (builder.modelClass().getIdColumn() === null) {
+    if (builder.$$fields.modelClass.getIdColumn() === null) {
       // The insert ids that MySQL and SQLite return belong to no column of a
       // model without an `idColumn`, which `$id()` would set as a property
       // named "null" (#2305).
@@ -823,13 +830,13 @@ class InsertOperation extends QueryBuilderOperation {
   // The ids of the models with 0 in a batch in which others have ids of the app. MySQL
   // returns the first id that it gave to a row, or the last one of the app when it gave none,
   // as with `NO_AUTO_VALUE_ON_ZERO`. That's enough for one such model. The ids of more depend
-  // on the ids of the app, and on the inserts of others, so those models get none. As 0, it
-  // would relate rows to no row.
+  // on the ids of the app, and on the inserts of others, so those models get none, and neither
+  // does one that `onConflict()` may skip or update. As 0, it would relate rows to no row.
   setZeroIds(builder: QueryBuilder, models: Model[], insertId: InsertedId): void {
-    const [idProp] = builder.modelClass().getIdPropertyArray();
+    const [idProp] = builder.$$fields.modelClass.getIdPropertyArray();
     const isOfApp = this.models.some((model) => String(model.$id()) === String(insertId));
 
-    if (models.length > 1 || this.models.some(hasSqlId)) {
+    if (models.length > 1 || this.models.some(hasSqlId) || builder.has(/onConflict/)) {
       for (const model of models) {
         model[idProp] = undefined;
       }
@@ -902,7 +909,7 @@ function findMySqlInsertIdProperty(
     return null;
   }
 
-  const props = builder.modelClass().getIdPropertyArray();
+  const props = builder.$$fields.modelClass.getIdPropertyArray();
   const isGenerated = (value: unknown): boolean =>
     value === undefined || value === null || isZero(value);
   const candidates = props.filter((prop) => isGenerated(models[0][prop]));
@@ -934,7 +941,7 @@ function findAutoIncrementProperty(
   builder: QueryBuilder,
   props: string[],
 ): string | null | PromiseLike<string | null> {
-  const modelClass = builder.modelClass();
+  const modelClass = builder.$$fields.modelClass;
   const idProps = modelClass.getIdPropertyArray();
   const idColumns = modelClass.getIdColumnArray();
 
@@ -958,7 +965,7 @@ function findAutoIncrementProperty(
 function readMySqlColumn(builder: QueryBuilder, name: string): MySqlColumn | Promise<MySqlColumn> {
   const knex = builder.knex();
   // The table in the schema of `withSchema()`, as `columnInfo()` reads it.
-  const schema = (builder.internalOptions() as { schema?: string }).schema;
+  const schema = (builder.$$fields.context.options as { schema?: string }).schema;
   const table = schema ? `${schema}.${builder.tableName()}` : builder.tableName();
   const key = `${table}\n${name}`;
   let columns = mySqlColumns.get(knex.client.config);
@@ -1032,8 +1039,7 @@ function canReturnIds(builder: QueryBuilder): boolean | PromiseLike<boolean> {
     return false;
   }
 
-  return builder
-    .modelClass()
+  return builder.$$fields.modelClass
     .getIdColumnArray()
     .reduce<boolean | PromiseLike<boolean>>(
       (canReturn, column) =>
@@ -1081,7 +1087,7 @@ function nameInDatabase(builder: QueryBuilder, name: string): string {
 // and returns synchronously after that.
 function isMySqlInnoDb(builder: QueryBuilder): boolean | Promise<boolean> {
   const knex = builder.knex();
-  const schema = (builder.internalOptions() as { schema?: string }).schema;
+  const schema = (builder.$$fields.context.options as { schema?: string }).schema;
   const tableName = builder.tableName();
   const key = schema ? `${schema}.${tableName}` : tableName;
   let tables = innoDbTables.get(knex.client.config);
@@ -1152,7 +1158,7 @@ function mergeRowsById(
   models: Model[],
   rows: Record<string, unknown>[],
 ): void {
-  const idColumnOrColumns = builder.modelClass().getIdColumn();
+  const idColumnOrColumns = builder.$$fields.modelClass.getIdColumn();
   const idColumn = typeof idColumnOrColumns === 'string' ? idColumnOrColumns : null;
   const isNumericId = (row: Record<string, unknown>): boolean =>
     typeof row[idColumn!] === 'number' || typeof row[idColumn!] === 'bigint';
@@ -1214,10 +1220,10 @@ function getDefaultReturning(builder: QueryBuilder): string | string[] {
   if (conflictColumns.length === 0) {
     // As before `onConflict()` support: a model without an id column (`null`)
     // was passed to `returning()` as is.
-    return builder.modelClass().getIdColumn() as string | string[];
+    return builder.$$fields.modelClass.getIdColumn() as string | string[];
   }
 
-  const idColumns = builder.modelClass().getIdColumnArray();
+  const idColumns = builder.$$fields.modelClass.getIdColumnArray();
   const columns = Array.from(new Set(idColumns.concat(conflictColumns)));
 
   return columns.length === 1 ? columns[0] : columns;
@@ -1231,7 +1237,7 @@ function callBeforeInsert(builder: QueryBuilder, models: Model[]): unknown {
 function callInstanceBeforeInsert(builder: QueryBuilder, models: Model[]): unknown {
   return mapAfterAllReturn(
     models,
-    (model: Model) => model.$beforeInsert(builder.context()),
+    (model: Model) => model.$beforeInsert(contextOf(builder)),
     models,
   );
 }
@@ -1242,7 +1248,11 @@ function callAfterInsert(builder: QueryBuilder, models: Model[], result: unknown
 }
 
 function callInstanceAfterInsert(builder: QueryBuilder, models: Model[]): unknown {
-  return mapAfterAllReturn(models, (model: Model) => model.$afterInsert(builder.context()), models);
+  return mapAfterAllReturn(
+    models,
+    (model: Model) => model.$afterInsert(contextOf(builder)),
+    models,
+  );
 }
 
 // What knex inserts. It has no SQL for several rows without any column, like
@@ -1259,7 +1269,7 @@ function valuesOf(rows: object[], builder: QueryBuilder): unknown {
   }
 
   // Elsewhere an insert of several rows needs a column.
-  const [idColumn] = asArray(builder.modelClass().getIdColumn());
+  const [idColumn] = asArray(builder.$$fields.modelClass.getIdColumn());
   return idColumn ? rows.map(() => ({ [idColumn]: knex.raw('default') })) : rows;
 }
 

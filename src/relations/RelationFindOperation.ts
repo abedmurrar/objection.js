@@ -358,7 +358,7 @@ class RelationFindOperation extends FindOperation {
   // (or undefined) for one-to-one relations, after the hooks: a static
   // `afterFind()` gets an array, and can return a filtered one.
   onAfter3(builder: RelationQueryBuilder, related: any) {
-    const intOpt = builder.internalOptions();
+    const intOpt = builder.$$fields.context.options;
 
     if (!intOpt.keepImplicitJoinProps) {
       this.omitImplicitJoinProps(related);
@@ -435,7 +435,7 @@ class RelationFindOperation extends FindOperation {
   readsOwnerKeysFromRows(builder: RelationQueryBuilder, row: unknown): boolean {
     const { relatedProp, relatedModelClass } = this.relation;
 
-    if (!isRowObject(row) || builder.internalOptions().keepImplicitJoinProps) {
+    if (!isRowObject(row) || builder.$$fields.context.options.keepImplicitJoinProps) {
       return false;
     }
 

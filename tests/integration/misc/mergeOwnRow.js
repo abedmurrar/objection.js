@@ -36,6 +36,125 @@ module.exports = (session) => {
 
     const rows = () => knex(TABLE).orderBy('code');
 
+    // Rows that relate to an existing row by its id would lose it with a new one.
+    describe('merge() with an id that the database gives', () => {
+      const returnsIds = knex.client.driverName === 'mariadb' || !session.isMySql();
+
+      beforeEach(async () => {
+        await knex(TABLE).delete();
+        // Not the ids that the sequence of PostgreSQL gives.
+        await knex(TABLE).insert([
+          { id: 1001, code: 'a', name: 'one', n: 1 },
+          { id: 1002, code: 'b', name: 'two', n: 2 },
+        ]);
+      });
+
+      const idsByCode = async () =>
+        Object.fromEntries((await rows()).map(({ id, code, name }) => [code, `${id} ${name}`]));
+
+      it('should keep the id of the row for null', async function () {
+        if (session.isPostgres()) {
+          // It rejects null.
+          this.skip();
+        }
+
+        const item = await Item.query(knex)
+          .insert({ id: null, code: 'a', name: 'new' })
+          .onConflict('code')
+          .merge();
+
+        expect(await idsByCode()).to.eql({ a: '1001 new', b: '1002 two' });
+        expect(item.id).to.equal(1001);
+
+        const added = await Item.query(knex)
+          .insert({ id: null, code: 'c', name: 'new' })
+          .onConflict('code')
+          .merge();
+
+        expect(await idsByCode()).to.eql({ a: '1001 new', b: '1002 two', c: `${added.id} new` });
+      });
+
+      it('should keep the id of the row next to a row with an id', async function () {
+        if (!returnsIds) {
+          // MySQL needs the ids of all rows, or of none.
+          this.skip();
+        }
+
+        const items = await Item.query(knex)
+          .insert([
+            { id: 2000, code: 'c', name: 'new' },
+            { code: 'b', name: 'new' },
+          ])
+          .onConflict('code')
+          .merge();
+
+        expect(await idsByCode()).to.eql({ a: '1001 one', b: '1002 new', c: '2000 new' });
+        expect(items.map((item) => item.id)).to.eql([2000, 1002]);
+      });
+
+      if (session.isMySql()) {
+        it('should keep the id of the row for 0', async () => {
+          // The connections of the tests have NO_AUTO_VALUE_ON_ZERO.
+          const ownKnex = require('knex')({ ...session.opt.knexConfig, pool: { min: 0, max: 1 } });
+
+          try {
+            const item = await Item.query(ownKnex)
+              .insert({ id: 0, code: 'a', name: 'new' })
+              .onConflict('code')
+              .merge();
+
+            expect(await idsByCode()).to.eql({ a: '1001 new', b: '1002 two' });
+            expect(item.id).to.equal(1001);
+
+            const items = await Item.query(ownKnex)
+              .insert([
+                { id: 0, code: 'a', name: 'newer' },
+                { id: 0, code: 'b', name: 'newer' },
+              ])
+              .onConflict('code')
+              .merge();
+
+            expect(await idsByCode()).to.eql({ a: '1001 newer', b: '1002 newer' });
+            expect(items.map((item) => item.id)).to.eql(
+              returnsIds ? [1001, 1002] : [undefined, undefined],
+            );
+          } finally {
+            await ownKnex.destroy();
+          }
+        });
+
+        it('should write 0 in the part of a composite id that is not AUTO_INCREMENT', async () => {
+          const table = `${TABLE}_composite`;
+          const ownKnex = require('knex')({ ...session.opt.knexConfig, pool: { min: 0, max: 1 } });
+
+          class TenantItem extends Model {
+            static tableName = table;
+            static idColumn = ['tenant', 'id'];
+          }
+
+          try {
+            await ownKnex.schema.dropTableIfExists(table);
+            await ownKnex.raw(
+              'create table ?? (id int not null auto_increment, tenant int not null, code varchar(10) not null unique, name varchar(10), primary key (tenant, id), key (id))',
+              [table],
+            );
+            await ownKnex(table).insert({ tenant: 1, id: 1001, code: 'a', name: 'one' });
+            await TenantItem.query(ownKnex)
+              .insert({ tenant: 0, id: 0, code: 'a', name: 'new' })
+              .onConflict('code')
+              .merge();
+
+            expect(await ownKnex(table).select('tenant', 'id', 'code', 'name')).to.eql([
+              { tenant: 0, id: 1001, code: 'a', name: 'new' },
+            ]);
+          } finally {
+            await ownKnex.schema.dropTableIfExists(table);
+            await ownKnex.destroy();
+          }
+        });
+      }
+    });
+
     describe('a merged column that the insert leaves out', () => {
       it('should get its default', async () => {
         const item = await Item.query(knex)

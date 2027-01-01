@@ -139,7 +139,7 @@ class RelationJoiner {
       Array.from(allModelClasses),
       (modelClass: ModelClass) => modelClass.fetchTableMetadata({ parentBuilder: builder }),
       {
-        concurrency: this.rootModelClass.getConcurrency(builder.unsafeKnex()),
+        concurrency: this.rootModelClass.getConcurrency(builder.$$fields.knex()),
       },
     );
   }
@@ -178,7 +178,7 @@ class RelationJoiner {
       omitColumnAliases: this.internalSelections!.map((it) => it.alias),
     });
 
-    return readDatabaseRows(builder.unsafeKnex(), parseRows, parser, flatRows);
+    return readDatabaseRows(builder.$$fields.knex(), parseRows, parser, flatRows);
   }
 
   _getTableTree(builder: QueryBuilder): TableTree {

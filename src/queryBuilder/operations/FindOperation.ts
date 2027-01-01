@@ -1,3 +1,4 @@
+import { contextOf } from '../queryMethods';
 import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { callStaticBeforeHook, callStaticAfterHook } from '../StaticHookArguments';
 import {
@@ -17,7 +18,7 @@ class FindOperation extends QueryBuilderOperation {
   }
 
   onAfter3(builder: QueryBuilder, results: unknown): unknown {
-    const opt = builder.findOptions();
+    const opt = builder.$$fields.findOperationOptions;
 
     if (opt.dontCallFindHooks) {
       return results;
@@ -28,8 +29,8 @@ class FindOperation extends QueryBuilderOperation {
 }
 
 function callAfterFind(builder: QueryBuilder, result: unknown): unknown {
-  const opt = builder.findOptions();
-  const maybePromise = callInstanceAfterFind(builder.context(), result, opt.callAfterFindDeeply);
+  const opt = builder.$$fields.findOperationOptions;
+  const maybePromise = callInstanceAfterFind(contextOf(builder), result, opt.callAfterFindDeeply);
 
   return after(maybePromise, () => callStaticAfterHook(builder, 'afterFind', result));
 }

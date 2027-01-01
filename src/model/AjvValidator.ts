@@ -288,6 +288,15 @@ function parseValidationError(
       continue;
     }
 
+    // An id that only finds the row isn't written, so the schema doesn't have to allow it.
+    if (
+      options.idFindsRow &&
+      error.instancePath === '' &&
+      modelClass.getIdPropertyArray().includes(error.params?.additionalProperty)
+    ) {
+      continue;
+    }
+
     let path = error.instancePath.replace(/\//g, '.');
 
     if (error.params) {

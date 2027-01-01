@@ -105,6 +105,53 @@ module.exports = (session) => {
       expect(err).to.be.a(UniqueViolationError);
     });
 
+    it('should make a foreign key violation with long names a ForeignKeyViolationError', async () => {
+      // MySQL cuts the message off.
+      const nameOf = (start) => start.padEnd(60, 'x');
+      const parent = nameOf('dbe_parents_');
+      const child = nameOf('dbe_children_');
+      const column = nameOf('parent_id_');
+      const constraint = nameOf('dbe_children_parent_');
+
+      await knex.schema.dropTableIfExists(child);
+      await knex.schema.dropTableIfExists(parent);
+
+      try {
+        await knex.schema.createTable(parent, (table) => table.integer('id').primary());
+        await knex.schema.createTable(child, (table) => {
+          table.integer('id').primary();
+          table.integer(column);
+          table.foreign(column, constraint).references(`${parent}.id`);
+        });
+
+        class Child extends Model {
+          static tableName = child;
+        }
+
+        class Parent extends Model {
+          static tableName = parent;
+        }
+
+        await Parent.query(knex).insert({ id: 1 });
+        await Child.query(knex).insert({ id: 1, [column]: 1 });
+
+        for (const query of [
+          Child.query(knex).insert({ id: 2, [column]: 2 }),
+          Parent.query(knex).deleteById(1),
+        ]) {
+          const err = await errorOf(query);
+          expect(err).to.be.a(ForeignKeyViolationError);
+
+          if (!session.isSqlite()) {
+            expect(err.constraint).to.equal(constraint);
+          }
+        }
+      } finally {
+        await knex.schema.dropTableIfExists(child);
+        await knex.schema.dropTableIfExists(parent);
+      }
+    });
+
     it('should make a CHECK violation a CheckViolationError', async () => {
       const err = await errorOf(Owner.query().insert({ id: 2, name: 'b', age: -1 }));
 

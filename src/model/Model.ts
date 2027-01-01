@@ -6,6 +6,7 @@ import { rejectAfterAll, waitForAll } from '../utils/promiseUtils';
 import { GRAPH_OPTIONS, checkOptions } from '../utils/checkOptions';
 import { visitModels } from './modelVisitor';
 import { hasId, getSetId } from './modelId';
+import { warnAboutMistypedProperties } from './mistypedProperties';
 import { toJson, toDatabaseJson } from './modelToJson';
 import { values, propKey, hasProps } from './modelValues';
 import { defineNonEnumerableProperty } from './modelUtils';
@@ -75,6 +76,8 @@ interface ModelOptions {
   mutable?: boolean;
   skipValidation?: boolean;
   skipParseRelations?: boolean;
+  // The id of the json finds the row and isn't written, like in `patchMany()`.
+  idFindsRow?: boolean;
   dataPath?: string;
   cache?: Map<unknown, Model>;
   [option: string]: unknown;
@@ -1061,7 +1064,7 @@ function instanceQuery({
 
   // objection's own factories: their operations have no hooks assigned to
   // them, see `markCustomFactoryOperation()`.
-  query._customOperationFactories = false;
+  query.$$fields.customOperationFactories = false;
   return query;
 }
 
@@ -1129,19 +1132,21 @@ function relatedQuery(
 
   // objection's own factories: their operations have no hooks assigned to them,
   // see `markCustomFactoryOperation()`.
-  query._customOperationFactories = false;
-  query._isRelatedQuery = true;
+  query.$$fields.customOperationFactories = false;
+  query.$$fields.isRelatedQuery = true;
   return query;
 }
 
 function writeOperationOwner(builder: QueryBuilder, method: string): RelationOwner {
   const owner = builder.for();
 
-  if ((owner === null || owner === undefined) && builder._forError === null) {
+  if ((owner === null || owner === undefined) && builder.$$fields.forError === null) {
     // Without an owner the write would silently do nothing or, in the case
     // of inserts, create rows with null foreign keys. The error is thrown
     // when the query is built or executed.
-    builder._forError = new Error(`relatedQuery(): for() must be called before ${method}()`);
+    builder.$$fields.forError = new Error(
+      `relatedQuery(): for() must be called before ${method}()`,
+    );
   }
 
   return RelationOwner.create(owner);
@@ -1178,6 +1183,8 @@ function getValidator(modelClass: ModelClass): Validator {
 }
 
 function getJsonSchema(modelClass: ModelClass): JsonSchema | null {
+  // Reads and writes both ask each class once for its schema.
+  warnAboutMistypedProperties(modelClass, Model);
   return modelClass.jsonSchema;
 }
 

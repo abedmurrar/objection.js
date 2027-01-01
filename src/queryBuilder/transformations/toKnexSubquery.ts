@@ -53,7 +53,7 @@ function sameTableSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexB
 // In a where group or a join callback `builder` is a partial builder, which the
 // loop below walks past.
 function readsTableOfWrite(query: QueryBuilder, builder: QueryBuilder): boolean {
-  const knex = builder.unsafeKnex();
+  const knex = builder.$$fields.knex();
   const isRejected = rejectsSameTableSubqueries(knex);
 
   if (!isRejected && !isMariaDbBefore(knex, 11, 1)) {
@@ -109,7 +109,7 @@ function readsTableOfInsert(query: QueryBuilder, builder: QueryBuilder): boolean
     isFunction(builder.isInsert) &&
     builder.isInsert() &&
     builder.has(insertsOneRow) &&
-    rejectsSameTableSubqueries(builder.unsafeKnex()) &&
+    rejectsSameTableSubqueries(builder.$$fields.knex()) &&
     valueReadsTable(query, builder.tableName())
   );
 }
@@ -205,7 +205,7 @@ function ownTableOf(query: QueryBuilder): string | null {
 // Whether `query` reads the table `tableName` itself, or in a subquery that it has in
 // its `from()`.
 function fromReadsTable(query: QueryBuilder, tableName: string): boolean {
-  const from = query.operationsSummary().lastFromOperation;
+  const from = query.$$fields.summary().lastFromOperation;
 
   return (
     ownTableOf(query) === tableName ||

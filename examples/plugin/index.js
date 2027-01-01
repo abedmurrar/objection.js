@@ -71,6 +71,9 @@ function session(options = {}) {
         await super.$beforeUpdate(opt, context);
 
         if (context.session) {
+          // A patch from a client can't change who created the row.
+          remove(this, columns.createdAt);
+          remove(this, columns.createdBy);
           set(this, columns.modifiedAt, new Date());
           set(this, columns.modifiedBy, context.session.userId);
         }
@@ -82,6 +85,12 @@ function session(options = {}) {
 function set(model, column, value) {
   if (column !== false) {
     model[column] = value;
+  }
+}
+
+function remove(model, column) {
+  if (column !== false) {
+    delete model[column];
   }
 }
 

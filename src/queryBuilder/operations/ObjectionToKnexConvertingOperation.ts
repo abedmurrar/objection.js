@@ -239,7 +239,7 @@ function convertQueryBuilderFunction(
   func: ArgumentFunction,
   builder: QueryBuilder,
 ): void {
-  const modelClass = builder.modelClass();
+  const modelClass = builder.$$fields.modelClass;
   // knex calls the function of `join.onExists()` with a query builder.
   const isJoin = builder.constructor === getJoinBuilder();
   const QueryBuilderClass = isJoin ? modelClass.QueryBuilder : builder.constructor;
@@ -257,7 +257,7 @@ function convertJoinBuilderFunction(
   builder: QueryBuilder,
 ): void {
   const JoinBuilder = getJoinBuilder();
-  const joinClauseBuilder = JoinBuilder.forClass(builder.modelClass());
+  const joinClauseBuilder = JoinBuilder.forClass(builder.$$fields.modelClass);
 
   joinClauseBuilder.isPartial(true).subqueryOf(builder);
   func.call(joinClauseBuilder, joinClauseBuilder);

@@ -12,7 +12,7 @@
 
 import { WhereSelector, withWhereScope } from './whereScopes';
 import { isFunction, isPlainObject } from '../utils/objectUtils';
-import type { ModelClass } from './QueryBuilderOperationSupport';
+import type { ModelClass, QueryBuilderOperationSupport } from './QueryBuilderOperationSupport';
 import type { QueryBuilder } from './QueryBuilder';
 
 type FilterArgs = Readonly<Record<string, unknown>>;
@@ -105,8 +105,9 @@ function isFiltersHook(hook: unknown): hook is FiltersHook {
   return isFunction(hook) && (hook as Partial<FiltersHook>).filterArgs !== undefined;
 }
 
-function findFiltersHook(builder: { _context: unknown }): FiltersHook | null {
-  const onBuild = (builder._context as { onBuild?: unknown[] }).onBuild;
+function findFiltersHook(builder: QueryBuilderOperationSupport): FiltersHook | null {
+  // A join builder has no hooks.
+  const onBuild = (builder.$$fields.context as { onBuild?: unknown[] }).onBuild;
 
   if (onBuild !== undefined && onBuild.length !== 0) {
     for (const hook of onBuild) {
@@ -180,7 +181,7 @@ function getFilters(builder: QueryBuilder): Record<string, unknown> {
 // copied first: a child query shares the context of its parent, whose other
 // queries keep their filters.
 function setFilters(builder: QueryBuilder, filterArgs: FilterArgs): void {
-  const ctx = builder.internalContext().clone();
+  const ctx = builder.$$fields.context.clone();
   const onBuild = ctx.onBuild;
   const hook = createFiltersHook(Object.freeze(filterArgs));
   const index = onBuild.findIndex(isFiltersHook);
@@ -199,26 +200,20 @@ function addFilters(builder: QueryBuilder, filterArgs: unknown): void {
   setFilters(builder, { ...getFilters(builder), ...filterArgs });
 }
 
-interface ParentQuery {
-  _context: unknown;
-  _parentQuery: ParentQuery | null;
-  _isPartialQuery: boolean;
-}
-
 // Gives a subquery, a clone that's about to be built, the filters of the query
 // it's in. Filters that the subquery has itself win. A subquery in a callback, like
 // in `where((group) => ...)`, is in the builder of the callback, which has a context
 // of its own: the query is the first one above that isn't partial.
-function inheritFilters(subquery: QueryBuilder, parent: ParentQuery): void {
+function inheritFilters(subquery: QueryBuilder, parent: QueryBuilderOperationSupport): void {
   addFiltersOf(subquery, parent);
 
-  while (parent._isPartialQuery && parent._parentQuery !== null) {
-    parent = parent._parentQuery;
+  while (parent.$$fields.isPartialQuery && parent.$$fields.parentQuery !== null) {
+    parent = parent.$$fields.parentQuery;
     addFiltersOf(subquery, parent);
   }
 }
 
-function addFiltersOf(subquery: QueryBuilder, parent: ParentQuery): void {
+function addFiltersOf(subquery: QueryBuilder, parent: QueryBuilderOperationSupport): void {
   const parentHook = findFiltersHook(parent);
 
   if (parentHook === null) {

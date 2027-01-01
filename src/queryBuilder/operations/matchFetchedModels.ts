@@ -11,7 +11,7 @@ async function matchFetchedModels(
   fetched: Model[],
 ): Promise<(Model | undefined)[]> {
   // `castTo()` can give the fetched models another `idColumn`.
-  const modelClass = builder.modelClass();
+  const modelClass = builder.$$fields.modelClass;
   const idProps = modelClass.getIdPropertyArray();
   const idOf = (model: Model) => idProps.map((prop) => model[prop]);
   const fetchedByKey = new Map(fetched.map((model) => [valuesKey(idOf(model)), model]));

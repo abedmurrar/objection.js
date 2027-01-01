@@ -826,6 +826,8 @@ Can be used to modify `withGraphFetched` and `withGraphJoined` queries.
 
 The `pathExpression` is a relation expression that specifies the queries for which the modifier is given.
 
+A modifier for a relation that the graph doesn't load is skipped, so modifiers can be added to a graph that comes from a request. When a name in the path is neither a relation of the model nor an alias in the graph, like `'reveiws'`, a Node.js process warning with the code `OBJECTION_MODIFY_GRAPH_PATH` says so, once.
+
 In TypeScript, the `pathExpression` is checked. When it is a single relation path like `'directedMovies.reviews'`, the modifier function gets the query builder of the related model. See [Relation expressions are checked](/fork/typescript.md#relation-expressions-are-checked).
 
 ##### Arguments

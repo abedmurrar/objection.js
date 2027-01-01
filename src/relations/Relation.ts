@@ -621,7 +621,7 @@ function isWholeTable(query: RelationQueryBuilder, builder: RelationQueryBuilder
   return (
     query.isSelectAll() &&
     !hasFiltersToApply(query) &&
-    query.internalOptions().schema === builder.internalOptions().schema
+    query.$$fields.context.options.schema === builder.$$fields.context.options.schema
   );
 }
 

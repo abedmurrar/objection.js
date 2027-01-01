@@ -1,6 +1,7 @@
 import { getKeyMapper } from '../utils/identifierMapping';
 import { driverParsesJson } from '../utils/knexUtils';
 import { getParsedJsonAttributes, readsParsedJson, tryParseJson } from './modelJsonAttributes';
+import type { QueryBuilder } from '../queryBuilder/QueryBuilder';
 import type { Model, ModelClass } from './Model';
 
 // How the rows of a query become models of a class that keeps the default
@@ -347,11 +348,11 @@ function rowWriterOf(writer: DatabaseRowWriter, parsedJson: boolean): DatabaseRo
 // 150 eager queries instead of before (`bench/count-functions.js`).
 function queryRowWriterOf(
   writer: DatabaseRowWriter,
-  builder: { unsafeKnex(): unknown },
+  builder: Pick<QueryBuilder, '$$fields'>,
 ): DatabaseRowWriter {
   return writer.parsedJsonAttributeList === writer.jsonAttributeList
     ? writer
-    : rowWriterOf(writer, driverParsesJson(builder.unsafeKnex()));
+    : rowWriterOf(writer, driverParsesJson(builder.$$fields.knex()));
 }
 
 function parsedJsonWriterOf(writer: DatabaseRowWriter): DatabaseRowWriter {
@@ -384,7 +385,7 @@ function createModelsFromDatabaseRowsWithout(
   modelClass: ModelClass,
   rows: unknown[],
   skip: Set<string>,
-  builder: { unsafeKnex(): unknown },
+  builder: Pick<QueryBuilder, '$$fields'>,
 ): boolean {
   let writer = cachedDatabaseRowWriter(modelClass);
 

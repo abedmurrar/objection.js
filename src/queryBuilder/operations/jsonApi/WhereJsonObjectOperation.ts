@@ -8,7 +8,7 @@ import type { KnexBuilder, QueryBuilder } from '../types';
 // instead, as postgres does. The other databases get knex's SQL.
 class WhereJsonObjectOperation extends KnexOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
-    const dialect = getDialect(builder.unsafeKnex());
+    const dialect = getDialect(builder.$$fields.knex());
 
     if (dialect === 'sqlite3' || dialect === 'better-sqlite3') {
       const name = this.name as string;

@@ -114,7 +114,7 @@ class JoinRowGraphInsertAction extends GraphAction {
 function getJoinTableModel(builder: QueryBuilder, node: GraphNode): ModelClass {
   // A many to many relation always has a join model class. `getJoinModelClass()`
   // also gets the missing knex as null if the builder has none.
-  return node.parentEdge!.relation.getJoinModelClass(builder.unsafeKnex()!) as ModelClass;
+  return node.parentEdge!.relation.getJoinModelClass(builder.$$fields.knex()!) as ModelClass;
 }
 
 export { JoinRowGraphInsertAction };

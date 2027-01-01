@@ -49,7 +49,7 @@ class InsertSelectOperation extends ObjectionToKnexConvertingOperation {
     // table's columns instead.
     if (builder.has(FromMethods)) {
       throw new Error(
-        `insertSelect() inserts into the table of ${builder.modelClass().name}, and can't have from(), table() or into(). Use tableName() for another table.`,
+        `insertSelect() inserts into the table of ${builder.$$fields.modelClass.name}, and can't have from(), table() or into(). Use tableName() for another table.`,
       );
     }
 

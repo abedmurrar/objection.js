@@ -1241,7 +1241,7 @@ const people = await Person.query()
 
 Arbitrary relation graphs can be inserted using the [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) method. This is best explained using examples, so check them out.
 
-See the [allowGraph](/api/query-builder/eager-methods.html#allowgraph) method if you need to limit which relations can be inserted using [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) method to avoid security issues.
+See the [allowGraph](/api/query-builder/eager-methods.html#allowgraph) method if you need to limit which relations can be inserted using [insertGraph](/api/query-builder/mutate-methods.html#insertgraph) method to avoid security issues. The rows below can name relations that lead back up, and reach other rows through them, see [graphs from user input](/recipes/syncing-a-relation.html#graphs-from-user-input).
 
 On postgres and MySQL, the new rows of a table are inserted together, up to 100 in one query. On SQLite the rows are inserted one at a time. Without a transaction, up to 4 queries run at the same time, see [concurrency](/api/model/static-properties.html#static-concurrency).
 
@@ -1433,7 +1433,7 @@ By default [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) met
 
 An update only writes the columns that change, and a row without changes gets no update. A number counts as the same as its text, since the drivers read some numbers as strings, like a `DECIMAL`. A `Date` counts as the same as its JSON, so the unchanged dates of a graph that went to a client and came back aren't written either. A date that the client changed is written as it is, and MySQL and MariaDB reject a text like `2026-01-02T00:00:00.000Z`: make it a `Date` first, see [timestamps](/recipes/timestamps.html). In a JSON column, values of two types are never the same.
 
-An id can be written in another way than the stored one, when the database takes the two as equal, like a UUID in upper case, as iOS writes them, for a `uuid` column on PostgreSQL or a text id on MySQL. The model updates that row, and gets the id as it's stored. The same goes for a date in a composite id, like the day of `{ userId: 1, day: '2026-01-02', hours: 5 }`, which the drivers return as a `Date`: the text finds the row, and so does the JSON of the `Date`, `2026-01-02T00:00:00.000Z` in UTC. [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) asks the database with one more query when an id of the graph could be a stored one written in another way.
+An id can be written in another way than the stored one, when the database takes the two as equal, like a UUID in upper case, as iOS writes them, for a `uuid` column on PostgreSQL or a text id on MySQL, or one without its dashes for a `uuid` column on PostgreSQL and MariaDB. The model updates that row, and gets the id as it's stored. The same goes for a date in a composite id, like the day of `{ userId: 1, day: '2026-01-02', hours: 5 }`, which the drivers return as a `Date`: the text finds the row, and so does the JSON of the `Date`, `2026-01-02T00:00:00.000Z` in UTC. [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) asks the database with one more query when an id of the graph could be a stored one written in another way.
 
 The [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) method works a little different than the other update and patch methods. When using [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) any `where` or `having` methods are ignored. The models are updated based on the id properties in the graph. This is also clarified in the examples.
 
@@ -1443,7 +1443,7 @@ With `relate: true`, a related model that has relations of its own is upserted w
 
 [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) operation is **not** atomic by default! You need to start a transaction and pass it to the query using any of the supported ways. See the section about [transactions](/guide/transactions.html) for more information.
 
-See the [allowGraph](/api/query-builder/eager-methods.html#allowgraph) method if you need to limit which relations can be modified using [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) method to avoid security issues.
+See the [allowGraph](/api/query-builder/eager-methods.html#allowgraph) method if you need to limit which relations can be modified using [upsertGraph](/api/query-builder/mutate-methods.html#upsertgraph) method to avoid security issues. The rows below can name relations that lead back up, and reach other rows through them, see [graphs from user input](/recipes/syncing-a-relation.html#graphs-from-user-input).
 
 ::: warning
 WARNING!

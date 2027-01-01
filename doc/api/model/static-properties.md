@@ -1,5 +1,24 @@
 # Static Properties
 
+## Mistyped properties
+
+Since 5.26.0, a model class with a property that looks like one of objection's with a typing mistake emits a Node.js process warning, once. Without it, the property did nothing, so this model was never validated:
+
+```js
+class Person extends Model {
+  static tableName = 'people';
+  static jsonSchma = { type: 'object', required: ['firstName'] };
+}
+```
+
+```
+(node:4242) [OBJECTION_MODEL_PROPERTY] ObjectionWarning: The model class Person has a static property "jsonSchma", which objection doesn't use. Did you mean "jsonSchema"?
+```
+
+The same goes for the [static hooks](/api/model/static-methods.md#static-beforefind) and the [instance hooks](/api/model/instance-methods.md#beforeinsert), also for an instance hook without its `$`, like `beforeInsert()`. A class that has the right one too gets no warning, as the other one is its own.
+
+If your app has a property of its own with such a name, rename it, or turn the warning off with `node --disable-warning=OBJECTION_MODEL_PROPERTY`.
+
 ## `static` tableName
 
 ```js
@@ -144,7 +163,9 @@ The optional schema against which the model is validated.
 
 Must follow [JSON Schema](https://json-schema.org) specification. If unset, no validation is done.
 
-A schema only checks the properties that it names, and the other keys go to the database as columns. For JSON from a request, set `additionalProperties: false`, which rejects them. A column can have more names than the one with the rule:
+A schema only checks the properties that it names, and the other keys go to the database as columns. For JSON from a request, set `additionalProperties: false`, which rejects them. `insertGraph()` and `upsertGraph()` validate a row with the foreign keys that they set and the `extra` columns of its join table, so list those too.
+
+A column can have more names than the one with the rule:
 
 - `ROLE` for `role`: MySQL, MariaDB and SQLite ignore the case of a column's name.
 - `user_role` for `userRole`, with [columnNameMappers](/api/model/static-properties.md#static-columnnamemappers) or [snake case mappers](/recipes/snake-case-to-camel-case-conversion.md).

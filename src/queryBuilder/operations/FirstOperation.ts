@@ -3,7 +3,7 @@ import type { KnexBuilder, QueryBuilder } from './types';
 
 class FirstOperation extends QueryBuilderOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
-    const modelClass = builder.modelClass();
+    const modelClass = builder.$$fields.modelClass;
 
     if (modelClass.useLimitInFirst && builder.isFind()) {
       knexBuilder = knexBuilder.limit(1);

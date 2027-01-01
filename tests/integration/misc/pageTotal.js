@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model, QueryBuilder, raw } = require('../../../');
+const { Model, QueryBuilder, raw, ref } = require('../../../');
 
 // `page()` and `range()` count the rows with a second query, unless the page
 // has fewer rows than it asked for: then it's the last one, which tells the
@@ -162,6 +162,123 @@ module.exports = (session) => {
       expect((await joined().page(0, 10)).total).to.be(2);
       expect((await joined().page(0, 3)).total).to.be(2);
       expect((await joined().page(1, 5)).total).to.be(2);
+    });
+
+    describe('with relations to load', () => {
+      const sqls = [];
+      let onCount;
+
+      const onSql = ({ sql }) => {
+        sqls.push(
+          /count\(\*\)/i.test(sql) ? 'count' : /pageTotalItem/.test(sql) ? 'items' : 'page',
+        );
+
+        if (sqls.at(-1) === 'count') {
+          onCount();
+        }
+      };
+
+      beforeEach(() => {
+        sqls.length = 0;
+        onCount = () => {};
+      });
+
+      const pageOf = (queryable) =>
+        Owner.query(queryable).orderBy('id').withGraphFetched('items').page(0, 1);
+
+      it('the count should run at the same time as their queries', async () => {
+        const counts = new Promise((resolve) => {
+          onCount = resolve;
+        });
+        let timer;
+        const timeout = new Promise((resolve) => {
+          timer = setTimeout(resolve, 5000);
+        });
+
+        knex.on('query', onSql);
+
+        try {
+          // Loads the items after the count has started.
+          const page = await pageOf(knex).modifyGraph('items', (query) =>
+            query.runBefore(() => Promise.race([counts, timeout])),
+          );
+
+          expect(sqls).to.eql(['page', 'count', 'items']);
+          expect(page.total).to.be(2);
+          expect(page.results[0].items).to.have.length(5);
+        } finally {
+          clearTimeout(timer);
+          knex.off('query', onSql);
+        }
+      });
+
+      it('the count should wait for them in a transaction', async () => {
+        await knex.transaction(async (trx) => {
+          trx.on('query', onSql);
+          const page = await pageOf(trx);
+
+          expect(sqls).to.eql(['page', 'items', 'count']);
+          expect(page.total).to.be(2);
+        });
+      });
+
+      it('an error of either should reject', async () => {
+        const errorOf = (query) =>
+          query.then(
+            () => null,
+            (err) => err.message,
+          );
+
+        class Uncounted extends Owner {
+          static QueryBuilder = class extends QueryBuilder {
+            resultSize() {
+              throw new Error('no count');
+            }
+          };
+        }
+
+        const fail = () => {
+          throw new Error('no items');
+        };
+        const failing = (query) => query.runBefore(fail);
+        const page = Uncounted.query(knex).withGraphFetched('items').page(0, 1);
+
+        let running = 0;
+        const onStart = () => ++running;
+        const onEnd = () => --running;
+        knex.on('query', onStart).on('query-response', onEnd);
+
+        try {
+          expect(await errorOf(pageOf(knex).modifyGraph('items', failing))).to.be('no items');
+          // The count has ended too.
+          expect(running).to.be(0);
+        } finally {
+          knex.off('query', onStart).off('query-response', onEnd);
+        }
+
+        expect(await errorOf(page.clone())).to.be('no count');
+        expect(await errorOf(page.clone().modifyGraph('items', failing))).to.be('no items');
+      });
+    });
+
+    it('columns of joined tables with the same name should be counted', async () => {
+      const joined = () => Item.query(knex).joinRelated('owner').orderBy('pageTotalItem.id');
+      const selects = [
+        ['pageTotalItem.id', 'owner.id'],
+        ['pageTotalItem.*', 'owner.*'],
+        [ref('pageTotalItem.id'), 'owner.id'],
+        ['pageTotalItem.id as a', 'owner.id as a'],
+        ['pageTotalItem.id', 'owner.id', Owner.query(knex).count('id').as('owners')],
+        ['pageTotalItem.id', 'owner.id', raw('1 + 1').as('two')],
+      ];
+
+      for (const select of selects) {
+        const page = await joined().select(select).page(0, 2);
+
+        expect(page.results).to.have.length(2);
+        expect(page.total).to.be(5);
+        expect(await joined().select(select).resultSize()).to.be(5);
+      }
     });
 
     it('groups and distinct rows should be counted as rows', async () => {

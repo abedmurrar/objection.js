@@ -9,7 +9,7 @@ import type { KnexBuilder, QueryBuilder } from '../types';
 // `whereJsonHasAny` and `whereJsonHasAll`.
 class WhereJsonHasOperation extends JsonFieldOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
-    const dialect = getJsonDialect(builder.unsafeKnex(), this.name as string);
+    const dialect = getJsonDialect(builder.$$fields.knex(), this.name as string);
     const args = this.getKnexArgs(builder);
 
     if (dialect === 'sqlite') {
@@ -22,7 +22,7 @@ class WhereJsonHasOperation extends JsonFieldOperation {
 
     let [sql, bindings] =
       dialect === 'mysql'
-        ? mysqlJsonApi.whereJsonHas(args[0], this.opt.operator, args[1], builder.unsafeKnex())
+        ? mysqlJsonApi.whereJsonHas(args[0], this.opt.operator, args[1], builder.$$fields.knex())
         : postgresJsonApi.whereJsonFieldRightStringArrayOnLeftQuery(
             builder.knex(),
             args[0],
@@ -31,7 +31,7 @@ class WhereJsonHasOperation extends JsonFieldOperation {
           );
 
     if (dialect === 'mysql') {
-      sql = jsonCastsForDialect(sql, builder.unsafeKnex());
+      sql = jsonCastsForDialect(sql, builder.$$fields.knex());
     }
 
     if (this.opt.bool === 'or') {

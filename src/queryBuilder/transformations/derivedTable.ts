@@ -30,7 +30,7 @@ function derivedTable(subquery: QueryBuilder, alias: string, builder: QueryBuild
 //
 //   select * from foo where id in (select * from (select id from bar limit 1) as ids)
 function limitedInSubquery(subquery: QueryBuilder, builder: QueryBuilder): KnexBuilder | null {
-  return isMySql(builder.unsafeKnex()) && subquery.has(RangeSelector)
+  return isMySql(builder.$$fields.knex()) && subquery.has(RangeSelector)
     ? derivedTable(subquery, LIMITED_IDS_ALIAS, builder)
     : null;
 }

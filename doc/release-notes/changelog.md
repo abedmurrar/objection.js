@@ -4,10 +4,43 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Security
+
+- The [plugin example](https://github.com/abedmurrar/objection.js/tree/main/examples/plugin) is safer to copy: with a session, a patch can't change who created a row
+
+### Features
+
+- A model class with a [mistyped property](/api/model/static-properties.md#mistyped-properties), like `static jsonSchma` or a `beforeInsert()` without its `$`, emits a process warning, once, with the code `OBJECTION_MODEL_PROPERTY`. The model was never validated, and the hook never ran, without a word
+
+### Fixes
+
+- [modifyGraph()](/api/query-builder/eager-methods.md#modifygraph) warns, once, when a name in its path is neither a relation of the model nor an alias in the graph, like `modifyGraph('reveiws', onlyPublic)`: the modifier is skipped, so the graph loads the rows that it would have left out. The warning has the code `OBJECTION_MODIFY_GRAPH_PATH`
+- Types: `select('id', all ? 'name' : undefined)` is a type error. It compiled, and the query threw when it was built. The same for `columns()`, `column()`, `distinct()` and `distinctOn()`
+- The error of [limitPerParent()](/api/query-builder/find-methods.md#limitperparent) in a modifier of `withGraphFetched()` says when the query has `withGraphJoined()` too, which joins all its relations
+- [patchMany()](/api/query-builder/mutate-methods.md#patchmany), `updateMany()` and `upsertGraph()` update rows of a model whose `jsonSchema` has `additionalProperties: false` and doesn't list the id. They rejected with `id: must NOT have additional properties`, although the id only finds the row
+- [page()](/api/query-builder/other-methods.md#page), `range()` and `resultSize()` count a query on MySQL and MariaDB that selects columns with the same name from joined tables, like `select('movies.id', 'director.id')`. The count rejected with `Duplicate column name 'id'`
+- **`onConflict('email').merge()` leaves an existing row its id** when the row of the insert has `id: null`, or `id: 0` on MySQL and MariaDB, or no id next to rows that have one. The existing row got a new id, and the rows that relate to it lost it. An id that the app gives is still written. See [merge()](/api/query-builder/mutate-methods.md#merge)
+- **`upsertGraph()` finds the row of a UUID that is written without dashes**, in a `uuid` column on PostgreSQL and MariaDB. The database takes both forms, but the row counted as one that the graph leaves out. See [upsertGraph()](/guide/query-examples.md#graph-upserts)
+- **`upsertGraph()` keeps a row that one place of the graph relates and another one leaves out, also when they write its id in different ways**, like a UUID in upper case. It was deleted when the place that leaves it out was below a related row. With the id written as it's stored, it was kept already
+- Types: the callback of [Model.traverse(Review, movies, callback)](/api/model/static-methods.md#static-traverse) gets a `Review`, and so do those of `traverseAsync()`, `$traverse()` and `$traverseAsync()`. It was a `Model`, without the properties of the class
+- [patchMany()](/api/query-builder/mutate-methods.md#patchmany) and `updateMany()` throw for a UUID that is in the list with and without its dashes, in a `uuid` column on PostgreSQL and MariaDB, as for one in upper case. The values of the second one were left out without an error
+- A foreign key error of MySQL is a [ForeignKeyViolationError](/recipes/error-handling.md) when its message is cut off, as MySQL does for long names of tables and constraints. It was a `ConstraintViolationError`, so [constraintFields](/api/model/static-properties.md#static-constraintfields) missed it too. `constraint` is null if the message ends before the end of its name
+- Types: [getRelationNames()](/api/model/static-methods.md#static-getrelationnames), the names of a model's relations
+
+### Performance
+
+- Queries in an app with a [query builder class](/recipes/custom-query-builder.md) for each model take less time: with 60 classes, a find takes 16.9 instead of 42.4 µs without the database, a patch 21.2 instead of 43.7 µs and an insert 25.6 instead of 49.0 µs. V8 looks up each field and method of an object again when it meets more than four classes of them, and a find uses about 70 of its builder. Those that objection uses are in one object of the same class now. With one builder class, nothing changes
+- [page()](/api/query-builder/other-methods.md#page) and `range()` with `withGraphFetched()` count the rows of a full page while its relations load, not after that. A page of 20 movies with their reviews and a count of 200,000 rows takes 18.9 instead of 23.5 ms on MySQL 8.4, and 10.4 instead of 12.6 ms on PostgreSQL 19
+
+### Docs
+
+- The recipe for the [latest rows of each parent](/recipes/latest-rows-per-parent.md#with-columns-of-another-table) shows how to load columns of another table with them, without a join that reads the other table for every row
+
 ### Internal
 
 - The package is built in a job without any rights, and published by another one that runs no development packages. The actions of the workflows are pinned to commits
 - [SECURITY.md](https://github.com/abedmurrar/objection.js/blob/main/SECURITY.md) says how to report a vulnerability in private
+- The [speed check](/guide/contributing.md#checks-on-pull-requests) of pull requests measures a scenario over the limit ten times as long, also one of many instructions
 
 ## 5.25.0 (2026-12-31)
 

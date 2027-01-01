@@ -6,7 +6,8 @@ import type { GraphModel, GraphNode } from './GraphData';
 import type { QueryBuilder } from '../QueryBuilder';
 
 // An id of the graph can be written in another way than the stored one and be the
-// same id to the database: a UUID in upper case, see `equalTexts.ts`, `'01'`, or
+// same id to the database: a UUID in upper case, see `equalTexts.ts`, or without its
+// dashes, which the `uuid` type of PostgreSQL and MariaDB takes, `'01'`, or
 // `'2026-01-02'` for a date, which the drivers return as a `Date`. The graph is
 // compared with the stored rows by the text of the ids, so such a row would be
 // deleted, as one that the graph leaves out. Gives the models of `nodes` and
@@ -16,11 +17,7 @@ async function takeStoredIds(
   nodes: GraphNode[],
   rows: GraphModel[],
 ): Promise<void> {
-  // A number is written in one way only.
-  const nodesToCheck =
-    rows.length === 0
-      ? []
-      : nodes.filter((node) => node.hasId && typeof node.obj.$id() !== 'number');
+  const nodesToCheck = rows.length === 0 ? [] : nodes.filter(canHaveOtherSpellings);
 
   if (nodesToCheck.length === 0) {
     return;
@@ -73,6 +70,16 @@ async function takeStoredIds(
   }
 }
 
+// A number is written in one way only.
+function canHaveOtherSpellings(node: GraphNode): boolean {
+  return node.hasId && typeof node.obj.$id() !== 'number';
+}
+
+// The same text for the models whose ids can be the same to the database.
+function similarRowKey(obj: GraphModel): string {
+  return `${obj.constructor.getTableName()}:${simplifiedId(idOf(obj))}`;
+}
+
 // `id` with a `Date` for a text with a time zone, where the id of `row` has one.
 function withDates(id: unknown[], row: GraphModel): unknown[] {
   return idOf(row).map((stored, i) => {
@@ -88,6 +95,8 @@ function simplifiedId(id: unknown[]): string {
   return JSON.stringify(id.map(simplifiedValue));
 }
 
+const Uuid = /^[0-9a-f]{32}$/i;
+
 function simplifiedValue(value: unknown): string {
   if (value instanceof Date) {
     return 'date';
@@ -95,6 +104,13 @@ function simplifiedValue(value: unknown): string {
 
   if (typeof value !== 'string') {
     return typeof value === 'object' ? String(valuesKey([value])) : String(Number(value));
+  }
+
+  // Before the numbers, as it can have digits only.
+  const uuid = value.replace(/[-{}]/g, '');
+
+  if (Uuid.test(uuid)) {
+    return uuid.toUpperCase();
   }
 
   if (value.trim() !== '' && !Number.isNaN(Number(value))) {
@@ -116,4 +132,4 @@ function idKeyOf(obj: GraphModel): Key {
   return valuesKey(idOf(obj));
 }
 
-export { takeStoredIds };
+export { canHaveOtherSpellings, similarRowKey, takeStoredIds };

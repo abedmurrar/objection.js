@@ -127,6 +127,13 @@ async () => {
   const model: WithPrivate | undefined = withPets;
 };
 
+// Everything but `undefined`, which tests/ts-errors checks.
+(all: boolean, column: string, value: any) => {
+  Person.query().select('id', all ? 'name' : 'metadata');
+  Person.query().select(1, null, column, value, Person.ref('name').as('n'));
+  Person.query().select(['id', column]);
+};
+
 // Opaque query builders can be assigned to variables of the others.
 () => {
   let query = Person.query();

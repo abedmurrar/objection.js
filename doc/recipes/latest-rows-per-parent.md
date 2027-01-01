@@ -133,6 +133,54 @@ With an index on `movieId`, `createdAt` and `id` together, the database reads on
 
 Without that index, `limitPerParent(3)` is the safe one. When `movieId` and `createdAt` have an index each, the database can choose to read the reviews of all movies from the latest one on, until it has three of this movie. For a movie with the 5,000 oldest of 200,000 reviews, that took 132 instead of 4 ms on MySQL 8.4, 156 instead of 9 ms on MariaDB 10.6 and 18 instead of 2.4 ms on Postgres.
 
+## With columns of another table
+
+To show the director of each movie too, load it as a relation of the movies. Its query runs for the movies that are kept, so it reads at most two directors for each studio:
+
+::: code-group
+
+```js [String]
+const studios = await Studio.query()
+  .withGraphFetched('movies(latest).director')
+  .modifiers({
+    latest: (query) => query.orderBy('releaseYear', 'desc').orderBy('id').limitPerParent(2),
+  });
+
+for (const studio of studios) {
+  console.log(studio.name, studio.movies.map((movie) => `${movie.title} by ${movie.director?.name}`));
+}
+```
+
+```js [Object]
+const studios = await Studio.query()
+  .withGraphFetched({ movies: { $modify: 'latest', director: true } })
+  .modifiers({
+    latest: (query) => query.orderBy('releaseYear', 'desc').orderBy('id').limitPerParent(2),
+  });
+
+for (const studio of studios) {
+  console.log(studio.name, studio.movies.map((movie) => `${movie.title} by ${movie.director?.name}`));
+}
+```
+
+```js [Function]
+const latestTwo = (query) => query.orderBy('releaseYear', 'desc').orderBy('id').limitPerParent(2);
+
+const studios = await Studio.query().withGraphFetched({
+  movies: { $modify: latestTwo, director: true },
+});
+
+for (const studio of studios) {
+  console.log(studio.name, studio.movies.map((movie) => `${movie.title} by ${movie.director?.name}`));
+}
+```
+
+:::
+
+A join in the modifier can leave rows out, so it runs before the rows are numbered. `query.innerJoinRelated('director').where('director.name', 'like', 'A%')` finds the two latest movies whose director has a name with an A, and the database reads the director of every movie of the studio for it. Use a join for conditions like that, and not only to show a column.
+
+For 3 of the 5,000 rows of each of 10 owners, loading the other table as a relation took 26 ms on MySQL 8.4, and joining it in the modifier 101 ms. On MariaDB 10.6 it was 37 and 75 ms, and on Postgres 24 and 51 ms.
+
 ## Many-to-many relations
 
 In a many-to-many relation, the query can order by the extra columns of the join table. The two top-billed actors of each movie:

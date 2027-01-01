@@ -86,7 +86,7 @@ class UpdateManyOperation extends UpdateOperation {
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
     const rows = args[0];
-    const modelClass = builder.modelClass();
+    const modelClass = builder.$$fields.modelClass;
 
     if (!Array.isArray(rows)) {
       throw new Error(`${this.name}() takes an array of rows, each with its id.`);
@@ -99,7 +99,7 @@ class UpdateManyOperation extends UpdateOperation {
     }
 
     this.input = createWriteInput(args);
-    this.models = modelClass.ensureModelArray(rows, this.modelOptions);
+    this.models = modelClass.ensureModelArray(rows, { ...this.modelOptions, idFindsRow: true });
     this.assertIds(builder);
 
     return true;
@@ -108,7 +108,7 @@ class UpdateManyOperation extends UpdateOperation {
   // Every row needs its id, and only one row may have it: the `case` would use
   // the first row's value, and drop the others.
   assertIds(builder: QueryBuilder): void {
-    const modelClass = builder.modelClass();
+    const modelClass = builder.$$fields.modelClass;
     const idProps = modelClass.getIdPropertyArray();
     const seen = new Map<Key, number>();
 
@@ -152,7 +152,7 @@ class UpdateManyOperation extends UpdateOperation {
   // The ids with a date, when the list writes them in more than one way: as a `Date`
   // and a text, or as two forms of texts.
   idsWithDates(builder: QueryBuilder): unknown[][] {
-    const idProps = builder.modelClass().getIdPropertyArray();
+    const idProps = builder.$$fields.modelClass.getIdPropertyArray();
     const ids = this.models
       .filter((model) => idProps.some((prop) => isDate(model[prop])))
       .map((model) => idProps.map((prop) => model[prop]));
@@ -167,7 +167,7 @@ class UpdateManyOperation extends UpdateOperation {
     idsWithDates: unknown[][],
   ): Promise<void> {
     const indexes = this.indexesById;
-    const modelClass = builder.modelClass();
+    const modelClass = builder.$$fields.modelClass;
     const idColumns = {
       table: builder.tableNameFor(modelClass),
       columns: modelClass.getIdColumnArray(),
@@ -202,7 +202,7 @@ class UpdateManyOperation extends UpdateOperation {
   sameIdError(builder: QueryBuilder, first: number, second: number): Error {
     return idError(
       builder,
-      builder.modelClass().getIdPropertyArray()[0],
+      builder.$$fields.modelClass.getIdPropertyArray()[0],
       `must be unique in ${this.name}(): the rows at index ${first} and ${second} have the same id`,
     );
   }
@@ -263,7 +263,7 @@ class UpdateManyOperation extends UpdateOperation {
   }
 
   onBuild(builder: QueryBuilder): void {
-    const summary = builder.operationsSummary();
+    const summary = builder.$$fields.summary();
 
     if (summary.hasJoinOperation || summary.hasRangeOperation) {
       throw new Error(
@@ -281,7 +281,7 @@ class UpdateManyOperation extends UpdateOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
     const rows = this.batch ?? this.rows ?? this.rowsToWrite(builder);
     const knex = builder.knex();
-    const idColumns = builder.modelClass().getIdColumnArray();
+    const idColumns = builder.$$fields.modelClass.getIdColumnArray();
     const update: Record<string, unknown> = {};
     // MySQL and MariaDB compare a number column and a string as doubles, which
     // takes neighbours from 2^53 on for the same.
@@ -368,7 +368,7 @@ class UpdateManyOperation extends UpdateOperation {
   // The rows that set something. `$beforeUpdate()` can add values, so they are
   // read when the query is built.
   rowsToWrite(builder: QueryBuilder): UpdateRow[] {
-    const idColumns = builder.modelClass().getIdColumnArray();
+    const idColumns = builder.$$fields.modelClass.getIdColumnArray();
     const rows: UpdateRow[] = [];
 
     for (const model of this.models) {
@@ -568,7 +568,7 @@ function formOfDate(value: unknown): string {
 function idError(builder: QueryBuilder, property: string, message: string): Error {
   const item = { message, keyword: null, params: { property } };
 
-  return builder.modelClass().createValidationError({
+  return builder.$$fields.modelClass.createValidationError({
     type: ValidationErrorType.ModelValidation,
     data: { [property]: [item] },
   });

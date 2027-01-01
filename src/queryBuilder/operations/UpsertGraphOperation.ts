@@ -38,7 +38,7 @@ class UpsertGraphOperation extends QueryBuilderOperation {
     this.input = createWriteInput(args);
     this.upsert = new GraphUpsert({
       objects,
-      rootModelClass: builder.modelClass(),
+      rootModelClass: builder.$$fields.modelClass,
       upsertOptions: this.upsertOptions,
     });
 

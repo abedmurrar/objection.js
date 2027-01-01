@@ -43,7 +43,7 @@ class InsertAndFetchOperation extends DelegateOperation {
   }
 
   async onAfter2(builder: QueryBuilder, inserted: unknown): Promise<unknown> {
-    const modelClass = builder.modelClass();
+    const modelClass = builder.$$fields.modelClass;
     const insertedModels = await super.onAfter2(builder, inserted);
 
     if (this.returnsRows) {

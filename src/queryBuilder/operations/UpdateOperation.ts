@@ -1,3 +1,4 @@
+import { contextOf } from '../queryMethods';
 import { ref } from '../../queryBuilder/ReferenceBuilder';
 import { isEmpty } from '../../utils/objectUtils';
 import { isKnexRaw, isKnexQueryBuilder, isMySql, isSqlite } from '../../utils/knexUtils';
@@ -64,7 +65,7 @@ class UpdateOperation extends QueryBuilderOperation {
 
   onAdd(builder: QueryBuilder, args: unknown[]): boolean {
     const json = args[0];
-    const modelClass = builder.modelClass();
+    const modelClass = builder.$$fields.modelClass;
 
     this.input = createWriteInput(args);
     this.model = modelClass.ensureModel(json, this.modelOptions)!;
@@ -75,7 +76,7 @@ class UpdateOperation extends QueryBuilderOperation {
   onBefore2(builder: QueryBuilder, result: unknown): unknown {
     renewModels(this, builder);
 
-    const maybePromise = this.model.$beforeUpdate(this.modelOptions, builder.context());
+    const maybePromise = this.model.$beforeUpdate(this.modelOptions, contextOf(builder));
     const beforeHooks = after(maybePromise, () => callStaticBeforeHook(builder, 'beforeUpdate'));
     // The query properties are written over the values that the hooks set.
     const removed = after(beforeHooks, () => removeOverriddenValues(this.model));
@@ -111,7 +112,7 @@ class UpdateOperation extends QueryBuilderOperation {
       readSqlValuesFromJoinedRow(builder, json, convertedJson, this.joinedValueQuery);
     }
 
-    if (builder.operationsSummary().hasJoinOperation && isMySql(builder.unsafeKnex())) {
+    if (builder.$$fields.summary().hasJoinOperation && isMySql(builder.$$fields.knex())) {
       // A column of the same name in a joined table, like `name`, made the
       // column ambiguous.
       return knexBuilder.update(qualifyColumns(convertedJson, builder.tableRef()));
@@ -129,7 +130,7 @@ class UpdateOperation extends QueryBuilderOperation {
 
   // Only returns a promise when a hook does.
   onAfter2(builder: QueryBuilder, numUpdated: unknown): unknown {
-    const maybePromise = this.model.$afterUpdate(this.modelOptions, builder.context());
+    const maybePromise = this.model.$afterUpdate(this.modelOptions, contextOf(builder));
     const result = after(maybePromise, () =>
       callStaticAfterHook(builder, 'afterUpdate', numUpdated),
     );
@@ -209,7 +210,7 @@ function removeFieldExpressions(model: Model): void {
 }
 
 function createJsonColumnError(builder: QueryBuilder, key: string, column: string): Error {
-  const modelClass = builder.modelClass();
+  const modelClass = builder.$$fields.modelClass;
   const property = modelClass.columnNameToPropertyName(column);
 
   const item = {
@@ -314,7 +315,7 @@ function updatePickedRows(
 ): KnexBuilder {
   const knex = builder.knex();
   const tableRef = builder.tableRef();
-  const idColumns = builder.modelClass().getIdColumnArray();
+  const idColumns = builder.$$fields.modelClass.getIdColumnArray();
 
   idColumns.forEach((column, i) => {
     rowsQuery.select(knex.raw('?? as ??', [`${tableRef}.${column}`, `id${i}`]));

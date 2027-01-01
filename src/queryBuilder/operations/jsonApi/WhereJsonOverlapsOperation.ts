@@ -8,7 +8,7 @@ import type { KnexBuilder, QueryBuilder } from '../types';
 // `whereJsonOverlaps` and its variants. Postgres has no operator for this.
 class WhereJsonOverlapsOperation extends JsonFieldOperation {
   onBuildKnex(knexBuilder: KnexBuilder, builder: QueryBuilder): KnexBuilder {
-    const knex = builder.unsafeKnex();
+    const knex = builder.$$fields.knex();
 
     if (knex && getJsonDialect(knex, this.name as string) !== 'mysql') {
       throw new Error(`${this.name} is only supported on mysql.`);

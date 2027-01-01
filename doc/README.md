@@ -86,6 +86,9 @@ features:
   - title: Queries that stop when nobody waits
     details: "query.signal(controller.signal) stops a query and the queries it starts when the signal is aborted, like fetch(). A query that waits for a connection stops waiting, and a running one is cancelled in the database on MySQL, MariaDB and PostgreSQL."
     link: /recipes/cancelling-queries
+  - title: Typing mistakes that don't go unnoticed
+    details: "A model with static jsonSchma or a beforeInsert() without its $ emits a Node.js warning that names the property you may have meant. Unknown options and relation mapping keys, like fitler, throw."
+    link: /api/model/static-properties#mistyped-properties
   - title: A warning for joins that multiply rows
     details: "withGraphJoined('[directedMovies, actedIn]') returns a row for each pair of the two relations' rows, 100 rows for 10 of each. The query emits a Node.js warning, OBJECTION_JOINED_TO_MANY, once, that names them and says how to load them."
     link: /api/query-builder/eager-methods#withgraphjoined

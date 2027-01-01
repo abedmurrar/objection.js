@@ -1,12 +1,11 @@
 import { guardPlaceholders } from './placeholderGuard';
 import { escapeQuestionMarksOfNames } from './questionMarkNames';
 import type { Readable } from 'node:stream';
-import { effectiveWhereScope, hasWhereAncestor, withWhereScope } from './whereScopes';
+import { withWhereScope } from './whereScopes';
 import { wrapDbError } from '../utils/wrapDbError';
 import { toFieldError } from '../model/constraintFields';
 
 import { raw } from './RawBuilder';
-import { ReferenceBuilder } from './ReferenceBuilder';
 import { createModifier } from '../utils/createModifier';
 import { GRAPH_OPTIONS, checkOptions } from '../utils/checkOptions';
 import { addFilters, getFilters, inheritFilters } from './filters';
@@ -35,7 +34,7 @@ import {
   turnInTransaction,
   waitBeforeQuery,
 } from './abortSignal';
-import type { OnConnection } from './abortSignal';
+import type { OperationFactory } from './QueryFields';
 import { RowStream } from './rowStream';
 import { tagKnexQuery } from './sqlTags';
 import { queueInTransaction } from '../transactionQueue';
@@ -84,10 +83,20 @@ import type { KnexLike, ModelClass, Operation } from './QueryBuilderOperationSup
 import type { FindOptions } from './operations/types';
 import { HookBits, QueryBuilderOperation } from './operations/QueryBuilderOperation';
 import type { HookName, PhaseHookName } from './operations/QueryBuilderOperation';
-import type {
-  OperationsSummary,
-  QueryBuilderOperationSupport,
-} from './QueryBuilderOperationSupport';
+import type { QueryBuilderOperationSupport } from './QueryBuilderOperationSupport';
+import { mayFilterWrite, summarizeOperation } from './operationsSummary';
+import {
+  contextOf,
+  createOwnMethodsCheck,
+  isFindQuery,
+  isInsertQuery,
+  knexOf,
+  loadsGraph,
+  resultModelClassOf,
+  selectsColumns,
+  tableNameOf,
+  tableRefOf,
+} from './queryMethods';
 import type { InstanceUpdateOperation } from './operations/InstanceUpdateOperation';
 import type { RelationOperationOptions } from '../relations/Relation';
 import { filterJoinedWrite } from './operations/filterJoinedWriteByIds';
@@ -99,46 +108,14 @@ import type * as LimitPerParentModule from './operations/LimitPerParentOperation
 // of `modify()` as they are.
 type Modifier<B> = ((builder: B, ...args: any[]) => unknown) | string | object | null | undefined;
 
-// Creates the operation that a write method (or a find query) adds.
-type OperationFactory = (builder: QueryBuilder) => Operation;
-
-// The summary of a query's operations, see `summarizeOperations()`.
-interface QueryOperationsSummary extends OperationsSummary {
-  hasWriteOperation: boolean;
-  hasInsertOperation: boolean;
-  hasFindOperation: boolean;
-  eagerOperation: EagerOperation | null;
-  // The last operation that sets the table, see `buildKnexQuery()`.
-  lastFromOperation: Operation | null;
-  hasSelectOperation: boolean;
-  // Whether a join operation, like `join()` or `joinRelated()`, is there.
-  hasJoinOperation: boolean;
-  // Whether `limit()` or `offset()` is there.
-  hasRangeOperation: boolean;
-  // Whether a where operation has a where scope, see `whereScopes.ts`.
-  hasScopedWhereOperation: boolean;
-  // Whether a where operation could have a subquery, see `mayBeSubquery()`.
-  mayHaveSubquery: boolean;
-  updateOperation: Operation | null;
-  // The number of where operations that aren't inside another where
-  // operation. The where scopes are those of these operations.
-  whereOperationCount: number;
-}
-
-// The fields that a `QueryBuilder` itself has, found from the first builder.
-let baseFields: Set<string> | null = null;
-
 // Copies the fields that a subclass of `QueryBuilder` sets, like a flag of a
 // custom method, to a clone: a query runs as a clone, which the subclass's
 // constructor has given the initial values. The values are copied, so a clone
 // shares the objects and arrays of the original.
 function copySubclassFields(from: QueryBuilder, to: QueryBuilder): void {
-  if (baseFields === null) {
-    baseFields = new Set(Object.keys(new QueryBuilder(from.modelClass())));
-  }
-
   for (const key of Object.keys(from)) {
-    if (!baseFields.has(key)) {
+    // Those of `QueryBuilder` itself are all in `$$fields`.
+    if (key !== '$$fields') {
       (to as unknown as Record<string, unknown>)[key] = (
         from as unknown as Record<string, unknown>
       )[key];
@@ -167,59 +144,22 @@ class QueryBuilder extends QueryBuilderBase {
   // Types `this.constructor` (and `builder.constructor.forClass()` in the operations).
   // biome-ignore lint/complexity/useLiteralKeys: a field can't be named `constructor` without the brackets.
   declare ['constructor']: typeof QueryBuilder;
-  declare _context: QueryBuilderContext;
-
-  declare _resultModelClass: ModelClass | null;
-  declare _explicitRejectValue: unknown;
-  declare _explicitResolveValue: unknown;
-  // What an operation does on the connection of the query just before it runs.
-  // Set while the query executes, so clones don't get it.
-  declare _onConnection: OnConnection | null;
-  declare _modifiers: Record<string, unknown>;
-
-  declare _allowedGraphExpression: RelationExpression | null;
-  declare _findOperationOptions: FindOptions;
-  declare _relatedQueryFor: unknown;
-  declare _isRelatedQuery: boolean;
-  // An error in how the query was made, like `for()` on a query that isn't a
-  // static `relatedQuery()`, or `deleteById(undefined)`. Thrown when the query
-  // is executed or built, before any hook runs.
-  declare _forError: Error | null;
-
-  declare _findOperationFactory: OperationFactory;
-  declare _insertOperationFactory: OperationFactory;
-  declare _updateOperationFactory: OperationFactory;
-  declare _patchOperationFactory: OperationFactory;
-  declare _relateOperationFactory: OperationFactory;
-  declare _unrelateOperationFactory: OperationFactory;
-  declare _deleteOperationFactory: OperationFactory;
-  // Whether a factory was set with the public `*OperationFactory()` methods,
-  // see `markCustomFactoryOperation()`.
-  declare _customOperationFactories: boolean;
 
   static init(self: QueryBuilder, modelClass: ModelClass): void {
     super.init(self, modelClass, takeSkipNextContext());
 
-    self._resultModelClass = null;
-    self._explicitRejectValue = null;
-    self._explicitResolveValue = null;
-    self._onConnection = null;
-    self._modifiers = {};
+    const fields = self.$$fields;
+    fields.findOperationOptions = modelClass.defaultFindOptions;
+    fields.summarizeOperation = summarizeOperation;
+    fields.hasOwnMethods = hasOwnMethods(this);
 
-    self._allowedGraphExpression = null;
-    self._findOperationOptions = modelClass.defaultFindOptions;
-    self._relatedQueryFor = null;
-    self._isRelatedQuery = false;
-    self._forError = null;
-
-    self._findOperationFactory = findOperationFactory;
-    self._customOperationFactories = false;
-    self._insertOperationFactory = insertOperationFactory;
-    self._updateOperationFactory = updateOperationFactory;
-    self._patchOperationFactory = patchOperationFactory;
-    self._relateOperationFactory = relateOperationFactory;
-    self._unrelateOperationFactory = unrelateOperationFactory;
-    self._deleteOperationFactory = deleteOperationFactory;
+    fields.findOperationFactory = findOperationFactory;
+    fields.insertOperationFactory = insertOperationFactory;
+    fields.updateOperationFactory = updateOperationFactory;
+    fields.patchOperationFactory = patchOperationFactory;
+    fields.relateOperationFactory = relateOperationFactory;
+    fields.unrelateOperationFactory = unrelateOperationFactory;
+    fields.deleteOperationFactory = deleteOperationFactory;
   }
 
   static get QueryBuilderContext(): typeof QueryBuilderContext {
@@ -265,9 +205,9 @@ class QueryBuilder extends QueryBuilderBase {
   modifiers(modifiers: Record<string, unknown>): this;
   modifiers(modifiers?: Record<string, unknown>): Record<string, unknown> | this {
     if (arguments.length === 0) {
-      return { ...this._modifiers };
+      return { ...this.$$fields.modifiers };
     } else {
-      this._modifiers = { ...this._modifiers, ...modifiers };
+      this.$$fields.modifiers = { ...this.$$fields.modifiers, ...modifiers };
       return this;
     }
   }
@@ -291,7 +231,7 @@ class QueryBuilder extends QueryBuilderBase {
     modifier = createModifier({
       modifier,
       modelClass: this.modelClass(),
-      modifiers: this._modifiers,
+      modifiers: this.$$fields.modifiers,
     });
 
     (modifier as (builder: this, ...args: unknown[]) => void)(this, ...args);
@@ -299,18 +239,20 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   reject(error: unknown): this {
-    this._explicitRejectValue = error;
+    this.$$fields.explicitRejectValue = error;
     return this;
   }
 
   resolve(value: unknown): this {
-    this._explicitResolveValue = value;
+    this.$$fields.explicitResolveValue = value;
     return this;
   }
 
   isExplicitlyResolvedOrRejected(): boolean {
     // `resolve(0)` and `resolve(false)` resolve the query too.
-    return this._explicitRejectValue !== null || this._explicitResolveValue !== null;
+    return (
+      this.$$fields.explicitRejectValue !== null || this.$$fields.explicitResolveValue !== null
+    );
   }
 
   isExecutable(): boolean {
@@ -318,44 +260,44 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   findOperationFactory(factory: OperationFactory): this {
-    this._customOperationFactories = true;
-    this._findOperationFactory = factory;
+    this.$$fields.customOperationFactories = true;
+    this.$$fields.findOperationFactory = factory;
     return this;
   }
 
   insertOperationFactory(factory: OperationFactory): this {
-    this._customOperationFactories = true;
-    this._insertOperationFactory = factory;
+    this.$$fields.customOperationFactories = true;
+    this.$$fields.insertOperationFactory = factory;
     return this;
   }
 
   updateOperationFactory(factory: OperationFactory): this {
-    this._customOperationFactories = true;
-    this._updateOperationFactory = factory;
+    this.$$fields.customOperationFactories = true;
+    this.$$fields.updateOperationFactory = factory;
     return this;
   }
 
   patchOperationFactory(factory: OperationFactory): this {
-    this._customOperationFactories = true;
-    this._patchOperationFactory = factory;
+    this.$$fields.customOperationFactories = true;
+    this.$$fields.patchOperationFactory = factory;
     return this;
   }
 
   deleteOperationFactory(factory: OperationFactory): this {
-    this._customOperationFactories = true;
-    this._deleteOperationFactory = factory;
+    this.$$fields.customOperationFactories = true;
+    this.$$fields.deleteOperationFactory = factory;
     return this;
   }
 
   relateOperationFactory(factory: OperationFactory): this {
-    this._customOperationFactories = true;
-    this._relateOperationFactory = factory;
+    this.$$fields.customOperationFactories = true;
+    this.$$fields.relateOperationFactory = factory;
     return this;
   }
 
   unrelateOperationFactory(factory: OperationFactory): this {
-    this._customOperationFactories = true;
-    this._unrelateOperationFactory = factory;
+    this.$$fields.customOperationFactories = true;
+    this.$$fields.unrelateOperationFactory = factory;
     return this;
   }
 
@@ -389,9 +331,9 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   allowGraph(exp: unknown): this {
-    const currentExpr = this._allowedGraphExpression || RelationExpression.create();
+    const currentExpr = this.$$fields.allowedGraphExpression || RelationExpression.create();
 
-    this._allowedGraphExpression = currentExpr.merge(
+    this.$$fields.allowedGraphExpression = currentExpr.merge(
       parseRelationExpression(this.modelClass(), exp),
     );
 
@@ -400,7 +342,7 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   allowedGraphExpression(): RelationExpression | null {
-    return this._allowedGraphExpression;
+    return this.$$fields.allowedGraphExpression;
   }
 
   graphExpressionObject(): unknown {
@@ -423,27 +365,25 @@ class QueryBuilder extends QueryBuilderBase {
   findOptions(opt: FindOptions): this;
   findOptions(opt?: FindOptions): FindOptions | this {
     if (arguments.length !== 0) {
-      this._findOperationOptions = Object.assign({}, this._findOperationOptions, opt);
+      this.$$fields.findOperationOptions = Object.assign(
+        {},
+        this.$$fields.findOperationOptions,
+        opt,
+      );
       return this;
     } else {
-      return this._findOperationOptions;
+      return this.$$fields.findOperationOptions;
     }
   }
 
   resultModelClass(): ModelClass {
-    return this._resultModelClass || this.modelClass();
+    return this.$$fields.resultModelClass || this.modelClass();
   }
 
   isFind(): boolean {
-    if (
-      this.isInsert === QueryBuilder.prototype.isInsert &&
-      this.isUpdate === QueryBuilder.prototype.isUpdate &&
-      this.isDelete === QueryBuilder.prototype.isDelete &&
-      this.isRelate === QueryBuilder.prototype.isRelate &&
-      this.isUnrelate === QueryBuilder.prototype.isUnrelate
-    ) {
+    if (!this.$$fields.hasOwnMethods) {
       // The same as below without a walk of the operations.
-      return !this.operationsSummary().hasWriteOperation;
+      return !this.$$fields.summary().hasWriteOperation;
     }
 
     return !(
@@ -456,7 +396,7 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   isInsert(): boolean {
-    return this.operationsSummary().hasInsertOperation;
+    return this.$$fields.summary().hasInsertOperation;
   }
 
   isUpdate(): boolean {
@@ -481,116 +421,16 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   hasSelects(): boolean {
-    return this.operationsSummary().hasSelectOperation;
-  }
-
-  // Where clauses are only grouped when some have a where scope, and it takes
-  // two where operations to have two scopes.
-  needsWhereGrouping(): boolean {
-    const summary = this.operationsSummary();
-    return summary.hasScopedWhereOperation && summary.whereOperationCount > 1;
+    return this.$$fields.summary().hasSelectOperation;
   }
 
   hasWithGraph(): boolean {
-    const eagerOp = this.operationsSummary().eagerOperation;
+    const eagerOp = this.$$fields.summary().eagerOperation;
     return eagerOp !== null && !loadsNothing(eagerOp.expression);
   }
 
-  operationsSummary(): QueryOperationsSummary {
-    return super.operationsSummary() as QueryOperationsSummary;
-  }
-
-  createOperationsSummary(): QueryOperationsSummary {
-    return {
-      version: this._operationsVersion,
-      hooks: 0,
-      hasWriteOperation: false,
-      hasInsertOperation: false,
-      hasFindOperation: false,
-      eagerOperation: null,
-      lastFromOperation: null,
-      hasSelectOperation: false,
-      hasJoinOperation: false,
-      hasRangeOperation: false,
-      hasScopedWhereOperation: false,
-      mayHaveSubquery: false,
-      updateOperation: null,
-      whereOperationCount: 0,
-    };
-  }
-
-  // One walk answers what a query asks about its operations while it is
-  // built and executed.
-  summarizeOperation(summary: QueryOperationsSummary, op: Operation, isAdded: boolean): boolean {
-    const kind = operationKind(op);
-    summary.hooks |= op.hookMask();
-
-    if ((kind & KIND_WRITE) !== 0) {
-      summary.hasWriteOperation = true;
-    }
-
-    if ((kind & KIND_INSERT) !== 0) {
-      summary.hasInsertOperation = true;
-    }
-
-    if ((kind & KIND_FIND) !== 0) {
-      summary.hasFindOperation = true;
-    }
-
-    // The first eager operation and the last from operation count, so with
-    // more than one, it matters where an added one is.
-    if ((kind & KIND_EAGER) !== 0) {
-      if (summary.eagerOperation === null) {
-        summary.eagerOperation = op as EagerOperation;
-      } else if (isAdded) {
-        return false;
-      }
-    }
-
-    if ((kind & KIND_FROM) !== 0) {
-      if (isAdded && summary.lastFromOperation !== null) {
-        return false;
-      }
-
-      summary.lastFromOperation = op;
-    }
-
-    // `distinct()` without columns selects no columns.
-    if ((kind & KIND_SELECT) !== 0 && !(op as SelectOperation).isDistinctRows) {
-      summary.hasSelectOperation = true;
-    }
-
-    if ((kind & KIND_JOIN) !== 0) {
-      summary.hasJoinOperation = true;
-    }
-
-    if ((kind & KIND_RANGE) !== 0) {
-      summary.hasRangeOperation = true;
-    }
-
-    if ((kind & KIND_WHERE) !== 0) {
-      if (!hasWhereAncestor(op)) {
-        summary.whereOperationCount += 1;
-      }
-
-      if (effectiveWhereScope(op) !== null) {
-        summary.hasScopedWhereOperation = true;
-      }
-
-      if (!summary.mayHaveSubquery && mayBeSubquery(argsOf(op), MAX_LIST_LENGTH)) {
-        summary.mayHaveSubquery = true;
-      }
-    }
-
-    if ((kind & KIND_UPDATE) !== 0) {
-      summary.updateOperation = op;
-    }
-
-    return true;
-  }
-
   isSelectAll(): boolean {
-    if (this._operations.length === 0) {
+    if (this.$$fields.operations.length === 0) {
       return true;
     }
 
@@ -637,15 +477,18 @@ class QueryBuilder extends QueryBuilderBase {
     // Call the super class's clone implementation.
     this.baseCloneInto(builder);
 
-    builder._resultModelClass = this._resultModelClass;
+    const from = this.$$fields;
+    const to = builder.$$fields;
 
-    builder._explicitRejectValue = this._explicitRejectValue;
-    builder._explicitResolveValue = this._explicitResolveValue;
+    to.resultModelClass = from.resultModelClass;
+
+    to.explicitRejectValue = from.explicitRejectValue;
+    to.explicitResolveValue = from.explicitResolveValue;
     // Shared: `modifiers()` replaces the object instead of changing it.
-    builder._modifiers = this._modifiers;
+    to.modifiers = from.modifiers;
 
-    builder._allowedGraphExpression = this._allowedGraphExpression;
-    builder._findOperationOptions = this._findOperationOptions;
+    to.allowedGraphExpression = from.allowedGraphExpression;
+    to.findOperationOptions = from.findOperationOptions;
 
     if (this.constructor !== QueryBuilder) {
       copySubclassFields(this, builder);
@@ -666,19 +509,22 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   emptyInstance(): this {
-    const builder = new this.constructor(this.modelClass()) as this;
+    const builder = new this.constructor(this.$$fields.modelClass) as this;
 
-    builder._findOperationFactory = this._findOperationFactory;
-    builder._insertOperationFactory = this._insertOperationFactory;
-    builder._updateOperationFactory = this._updateOperationFactory;
-    builder._patchOperationFactory = this._patchOperationFactory;
-    builder._relateOperationFactory = this._relateOperationFactory;
-    builder._unrelateOperationFactory = this._unrelateOperationFactory;
-    builder._deleteOperationFactory = this._deleteOperationFactory;
-    builder._customOperationFactories = this._customOperationFactories;
-    builder._relatedQueryFor = this._relatedQueryFor;
-    builder._isRelatedQuery = this._isRelatedQuery;
-    builder._forError = this._forError;
+    const from = this.$$fields;
+    const to = builder.$$fields;
+
+    to.findOperationFactory = from.findOperationFactory;
+    to.insertOperationFactory = from.insertOperationFactory;
+    to.updateOperationFactory = from.updateOperationFactory;
+    to.patchOperationFactory = from.patchOperationFactory;
+    to.relateOperationFactory = from.relateOperationFactory;
+    to.unrelateOperationFactory = from.unrelateOperationFactory;
+    to.deleteOperationFactory = from.deleteOperationFactory;
+    to.customOperationFactories = from.customOperationFactories;
+    to.relatedQueryFor = from.relatedQueryFor;
+    to.isRelatedQuery = from.isRelatedQuery;
+    to.forError = from.forError;
 
     return builder;
   }
@@ -694,27 +540,27 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   clearAllowGraph(): this {
-    this._allowedGraphExpression = null;
+    this.$$fields.allowedGraphExpression = null;
     return this;
   }
 
   clearModifiers(): this {
-    this._modifiers = {};
+    this.$$fields.modifiers = {};
     return this;
   }
 
   clearReject(): this {
-    this._explicitRejectValue = null;
+    this.$$fields.explicitRejectValue = null;
     return this;
   }
 
   clearResolve(): this {
-    this._explicitResolveValue = null;
+    this.$$fields.explicitResolveValue = null;
     return this;
   }
 
   castTo(modelClass: ModelClass | null | undefined): this {
-    this._resultModelClass = modelClass || null;
+    this.$$fields.resultModelClass = modelClass || null;
     return this;
   }
 
@@ -740,8 +586,8 @@ class QueryBuilder extends QueryBuilderBase {
 
     if (joinEagerOp !== null) {
       // The count joins the relations too, so it needs `allowGraph()` as well.
-      if (builder._explicitRejectValue !== null) {
-        throw builder._explicitRejectValue;
+      if (builder.$$fields.explicitRejectValue !== null) {
+        throw builder.$$fields.explicitRejectValue;
       }
 
       // `withGraphJoined()` needs the columns of the tables for its selects.
@@ -770,7 +616,7 @@ class QueryBuilder extends QueryBuilderBase {
     const counted = (it: QueryBuilder): QueryBuilder =>
       joinEagerOp === null ? countedQuery(it) : countedGraph(it, toSql);
 
-    const debug = this.internalOptions().debug;
+    const debug = this.$$fields.context.options.debug;
     const countQuery =
       builder.modelClass().useSqlCache && !debug
         ? buildCachedKnexQuery(
@@ -786,7 +632,7 @@ class QueryBuilder extends QueryBuilderBase {
     }
 
     // The count is a query of its own, so it needs the settings of this query.
-    if (builder.internalContext().knexSettings) {
+    if (builder.$$fields.context.knexSettings) {
       applyKnexSettings(builder, countQuery, true, true);
     }
 
@@ -902,8 +748,8 @@ class QueryBuilder extends QueryBuilderBase {
       sendStartedQueriesToPrimary(builder);
 
       // The `runBefore` hooks are read before the hooks run.
-      const userRunBefore = builder.context().runBefore;
-      const internalRunBefore = builder.internalContext().runBefore;
+      const userRunBefore = contextOf(builder).runBefore;
+      const internalRunBefore = builder.$$fields.context.runBefore;
 
       // As before, no hook runs inside the caller's call to `execute()`.
       await undefined;
@@ -928,8 +774,8 @@ class QueryBuilder extends QueryBuilderBase {
       if (isPromise(result)) result = await result;
 
       // The `runAfter` hooks are read after `onAfter2`.
-      const userRunAfter = builder.context().runAfter;
-      const internalRunAfter = builder.internalContext().runAfter;
+      const userRunAfter = contextOf(builder).runAfter;
+      const internalRunAfter = builder.$$fields.context.runAfter;
 
       result = runHooks(builder, userRunAfter, result);
       if (isPromise(result)) result = await result;
@@ -1108,7 +954,7 @@ class QueryBuilder extends QueryBuilderBase {
       column === undefined
         ? knex(tableParts.at(-1)!).columnInfo()
         : knex(tableParts.at(-1)!).columnInfo(column);
-    const schema = this.internalOptions().schema;
+    const schema = this.$$fields.context.options.schema;
 
     if (schema) {
       columnInfoQuery.withSchema(schema);
@@ -1116,7 +962,7 @@ class QueryBuilder extends QueryBuilderBase {
       columnInfoQuery.withSchema(tableParts[0]);
     }
 
-    if (this.internalOptions().debug) {
+    if (this.$$fields.context.options.debug) {
       columnInfoQuery.debug();
     }
 
@@ -1124,13 +970,13 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   withSchema(schema: string): this {
-    this.internalOptions().schema = schema;
-    this.internalContext().onBuild.push((builder) => {
+    this.$$fields.context.options.schema = schema;
+    this.$$fields.context.onBuild.push((builder) => {
       if (!builder.has(/withSchema/)) {
         // Need to push this operation to the front because knex doesn't use the
         // schema for operations called before `withSchema`. Only the first hook
         // gets here, so it takes the last schema.
-        const { schema } = builder.internalOptions();
+        const { schema } = builder.$$fields.context.options;
         builder.addOperationToFront(new KnexOperation('withSchema'), [schema]);
       }
     });
@@ -1141,13 +987,13 @@ class QueryBuilder extends QueryBuilderBase {
   // Like knex's `debug(enabled)`: `debug(false)` turns it off again. It reaches
   // the queries that the query starts, which share its internal options.
   debug /* istanbul ignore next */(enabled: unknown = true): this {
-    const options = this.internalOptions();
+    const options = this.$$fields.context.options;
     const wasEnabled = options.debug;
     options.debug = !!enabled;
 
     if (options.debug && !wasEnabled) {
-      this.internalContext().onBuild.push((builder) => {
-        if (builder.internalOptions().debug) {
+      this.$$fields.context.onBuild.push((builder) => {
+        if (builder.$$fields.context.options.debug) {
           builder.addOperation(new KnexOperation('debug'), []);
         }
       });
@@ -1159,11 +1005,11 @@ class QueryBuilder extends QueryBuilderBase {
   // The columns to return can come second, as in knex: `insert(data, 'id')`.
   insert(modelsOrObjects: unknown, returning?: unknown, returningOptions?: object): this {
     return writeOperation(this, () => {
-      const insertOperation = this._insertOperationFactory(this);
+      const insertOperation = this.$$fields.insertOperationFactory.call(this, this);
       markCustomFactoryOperation(
         this,
         insertOperation,
-        this._insertOperationFactory,
+        this.$$fields.insertOperationFactory,
         insertOperationFactory,
       );
 
@@ -1174,11 +1020,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   insertAndFetch(modelsOrObjects: unknown): this {
     return writeOperation(this, () => {
-      const insertOperation = this._insertOperationFactory(this);
+      const insertOperation = this.$$fields.insertOperationFactory.call(this, this);
       markCustomFactoryOperation(
         this,
         insertOperation,
-        this._insertOperationFactory,
+        this.$$fields.insertOperationFactory,
         insertOperationFactory,
       );
 
@@ -1192,11 +1038,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   insertGraph(modelsOrObjects: unknown, opt?: Record<string, unknown>): this {
     return writeOperation(this, () => {
-      const insertOperation = this._insertOperationFactory(this);
+      const insertOperation = this.$$fields.insertOperationFactory.call(this, this);
       markCustomFactoryOperation(
         this,
         insertOperation,
-        this._insertOperationFactory,
+        this.$$fields.insertOperationFactory,
         insertOperationFactory,
       );
 
@@ -1211,11 +1057,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   insertGraphAndFetch(modelsOrObjects: unknown, opt?: Record<string, unknown>): this {
     return writeOperation(this, () => {
-      const insertOperation = this._insertOperationFactory(this);
+      const insertOperation = this.$$fields.insertOperationFactory.call(this, this);
       markCustomFactoryOperation(
         this,
         insertOperation,
-        this._insertOperationFactory,
+        this.$$fields.insertOperationFactory,
         insertOperationFactory,
       );
 
@@ -1235,11 +1081,11 @@ class QueryBuilder extends QueryBuilderBase {
   // The columns to return can come second, as in knex: `update(data, 'id')`.
   update(modelOrObject: unknown, returning?: unknown, returningOptions?: object): this {
     return writeOperation(this, () => {
-      const updateOperation = this._updateOperationFactory(this);
+      const updateOperation = this.$$fields.updateOperationFactory.call(this, this);
       markCustomFactoryOperation(
         this,
         updateOperation,
-        this._updateOperationFactory,
+        this.$$fields.updateOperationFactory,
         updateOperationFactory,
       );
 
@@ -1250,11 +1096,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   updateAndFetch(modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const updateOperation = this._updateOperationFactory(this);
+      const updateOperation = this.$$fields.updateOperationFactory.call(this, this);
       markCustomFactoryOperation(
         this,
         updateOperation,
-        this._updateOperationFactory,
+        this.$$fields.updateOperationFactory,
         updateOperationFactory,
       );
 
@@ -1280,11 +1126,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   updateAndFetchById(id: unknown, modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const updateOperation = this._updateOperationFactory(this);
+      const updateOperation = this.$$fields.updateOperationFactory.call(this, this);
       markCustomFactoryOperation(
         this,
         updateOperation,
-        this._updateOperationFactory,
+        this.$$fields.updateOperationFactory,
         updateOperationFactory,
       );
 
@@ -1323,11 +1169,11 @@ class QueryBuilder extends QueryBuilderBase {
   // The columns to return can come second, as in knex: `patch(data, 'id')`.
   patch(modelOrObject: unknown, returning?: unknown, returningOptions?: object): this {
     return writeOperation(this, () => {
-      const patchOperation = this._patchOperationFactory(this);
+      const patchOperation = this.$$fields.patchOperationFactory.call(this, this);
       markCustomFactoryOperation(
         this,
         patchOperation,
-        this._patchOperationFactory,
+        this.$$fields.patchOperationFactory,
         patchOperationFactory,
       );
 
@@ -1338,11 +1184,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   patchAndFetch(modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const patchOperation = this._patchOperationFactory(this);
+      const patchOperation = this.$$fields.patchOperationFactory.call(this, this);
       markCustomFactoryOperation(
         this,
         patchOperation,
-        this._patchOperationFactory,
+        this.$$fields.patchOperationFactory,
         patchOperationFactory,
       );
 
@@ -1368,11 +1214,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   patchAndFetchById(id: unknown, modelOrObject: unknown): this {
     return writeOperation(this, () => {
-      const patchOperation = this._patchOperationFactory(this);
+      const patchOperation = this.$$fields.patchOperationFactory.call(this, this);
       markCustomFactoryOperation(
         this,
         patchOperation,
-        this._patchOperationFactory,
+        this.$$fields.patchOperationFactory,
         patchOperationFactory,
       );
 
@@ -1401,7 +1247,7 @@ class QueryBuilder extends QueryBuilderBase {
   // one statement, and resolves to their number.
   insertSelect(columns: unknown, query: unknown): this {
     return writeOperation(this, () => {
-      if (this._insertOperationFactory !== insertOperationFactory) {
+      if (this.$$fields.insertOperationFactory !== insertOperationFactory) {
         throw new Error(
           `insertSelect() only works on a query of the table, like ${this.modelClass().name}.query(), not on $query() or relation queries, whose inserts set the keys of the relation.`,
         );
@@ -1431,11 +1277,11 @@ class QueryBuilder extends QueryBuilderBase {
         );
       }
 
-      const deleteOperation = this._deleteOperationFactory(this);
+      const deleteOperation = this.$$fields.deleteOperationFactory.call(this, this);
       markCustomFactoryOperation(
         this,
         deleteOperation,
-        this._deleteOperationFactory,
+        this.$$fields.deleteOperationFactory,
         deleteOperationFactory,
       );
       this.addOperation(deleteOperation, args);
@@ -1448,11 +1294,11 @@ class QueryBuilder extends QueryBuilderBase {
 
   relate(...args: unknown[]): this {
     return writeOperation(this, () => {
-      const relateOperation = this._relateOperationFactory(this);
+      const relateOperation = this.$$fields.relateOperationFactory.call(this, this);
       markCustomFactoryOperation(
         this,
         relateOperation,
-        this._relateOperationFactory,
+        this.$$fields.relateOperationFactory,
         relateOperationFactory,
       );
 
@@ -1468,11 +1314,11 @@ class QueryBuilder extends QueryBuilderBase {
         );
       }
 
-      const unrelateOperation = this._unrelateOperationFactory(this);
+      const unrelateOperation = this.$$fields.unrelateOperationFactory.call(this, this);
       markCustomFactoryOperation(
         this,
         unrelateOperation,
-        this._unrelateOperationFactory,
+        this.$$fields.unrelateOperationFactory,
         unrelateOperationFactory,
       );
       this.addOperation(unrelateOperation, args);
@@ -1545,11 +1391,11 @@ class QueryBuilder extends QueryBuilderBase {
     // The error is kept and thrown when the query is executed or built, before
     // any hook, like the errors of `for()`. A `runBefore()` that checked it was
     // a fifth operation class in the query, which made it twice as slow.
-    if (this._forError === null) {
+    if (this.$$fields.forError === null) {
       const missing = missingIdValue(id);
 
       if (missing !== null) {
-        this._forError = new Error(`${missing} was passed to deleteById`);
+        this.$$fields.forError = new Error(`${missing} was passed to deleteById`);
       }
     }
 
@@ -1603,28 +1449,30 @@ class QueryBuilder extends QueryBuilderBase {
   for(relatedQueryFor: unknown): this;
   for(relatedQueryFor?: unknown): unknown {
     if (arguments.length === 0) {
-      return this._relatedQueryFor;
+      return this.$$fields.relatedQueryFor;
     }
 
-    if (this._forError !== null) {
+    if (this.$$fields.forError !== null) {
       // Keep the first error.
-    } else if (!this._isRelatedQuery) {
+    } else if (!this.$$fields.isRelatedQuery) {
       // Without this check `Model.query().for(1).delete()` would delete all rows.
-      this._forError = new Error(
+      this.$$fields.forError = new Error(
         'for() can only be used with queries created using the static relatedQuery() method',
       );
     } else if (!this.isFind()) {
       // The owner has already been passed to the write operation.
-      this._forError = new Error(
+      this.$$fields.forError = new Error(
         'for() must be called before the write methods ' +
           '(insert, update, patch, delete, relate, unrelate, increment, decrement)',
       );
     }
 
-    this._relatedQueryFor = relatedQueryFor;
+    this.$$fields.relatedQueryFor = relatedQueryFor;
     return this;
   }
 }
+
+const hasOwnMethods = createOwnMethodsCheck(QueryBuilder);
 
 Object.defineProperties(QueryBuilder.prototype, {
   isObjectionQueryBuilder: {
@@ -1634,151 +1482,9 @@ Object.defineProperties(QueryBuilder.prototype, {
   },
 });
 
-const KIND_WRITE = 1;
-const KIND_INSERT = 2;
-const KIND_FIND = 4;
-const KIND_EAGER = 8;
-const KIND_FROM = 16;
-const KIND_SELECT = 32;
-const KIND_WHERE = 64;
-const KIND_JOIN = 128;
-const KIND_RANGE = 256;
-const KIND_UPDATE = 512;
-const RangeSelector = /^(limit|offset)$/;
-const baseIs = QueryBuilderOperation.prototype.is;
-
-// The kinds of an operation that the summary of a query needs, worked out
-// once for an operation and its clones.
-function operationKind(op: Operation): number {
-  let kind = op._kindMask;
-
-  if (kind === -1) {
-    // Each class is only asked for once, which is most of the cost.
-    if (op.is === baseIs) {
-      kind =
-        (op instanceof InsertOperation ? KIND_WRITE | KIND_INSERT : 0) |
-        // `insertSelect()` sets the table of the query itself.
-        (op instanceof InsertSelectOperation ? KIND_WRITE | KIND_INSERT | KIND_FROM : 0) |
-        (op instanceof UpdateOperation ? KIND_WRITE | KIND_UPDATE : 0) |
-        (op instanceof DeleteOperation ||
-        op instanceof RelateOperation ||
-        op instanceof UnrelateOperation
-          ? KIND_WRITE
-          : 0) |
-        (op instanceof FindOperation ? KIND_FIND : 0) |
-        (op instanceof EagerOperation ? KIND_EAGER : 0) |
-        nameKind(op);
-    } else {
-      // A class like `DelegateOperation` answers `is()` itself.
-      kind =
-        (op.is(InsertOperation) ? KIND_WRITE | KIND_INSERT : 0) |
-        (op.is(InsertSelectOperation) ? KIND_WRITE | KIND_INSERT | KIND_FROM : 0) |
-        (op.is(UpdateOperation) ? KIND_WRITE | KIND_UPDATE : 0) |
-        (op.is(DeleteOperation) || op.is(RelateOperation) || op.is(UnrelateOperation)
-          ? KIND_WRITE
-          : 0) |
-        (op.is(FindOperation) ? KIND_FIND : 0) |
-        (op.is(EagerOperation) ? KIND_EAGER : 0) |
-        nameKind(op);
-    }
-
-    op._kindMask = kind;
-  }
-
-  return kind;
-}
-
-// The kinds that the selectors of `buildKnexQuery()`, `hasSelects()` and the
-// where grouping find by the name of an operation.
-// The names are those of the query builder methods, so they are few.
-function nameKind(op: Operation): number {
-  let kind = nameKinds.get(op.name);
-
-  if (kind === undefined) {
-    // A null name is tested as 'null', as `test()` converts it to a string.
-    const name = op.name as string;
-
-    kind =
-      (QueryBuilderBase.FromSelector.test(name) ? KIND_FROM : 0) |
-      (QueryBuilderBase.SelectSelector.test(name) ? KIND_SELECT : 0) |
-      (QueryBuilderBase.WhereSelector.test(name) ? KIND_WHERE : 0) |
-      (QueryBuilderBase.JoinSelector.test(name) ? KIND_JOIN : 0) |
-      (RangeSelector.test(name) ? KIND_RANGE : 0);
-
-    nameKinds.set(op.name, kind);
-  }
-
-  return kind;
-}
-
-const nameKinds = new Map<string | null, number>();
-
-// Whether `filterJoinedWrite()` could have something to do. Every write asks
-// this, so it doesn't ask knex for its database, which is slow.
-function mayFilterWrite(builder: QueryBuilder, summary: QueryOperationsSummary): boolean {
-  return (
-    summary.hasWriteOperation &&
-    !summary.hasInsertOperation &&
-    (summary.hasJoinOperation ||
-      summary.hasRangeOperation ||
-      (summary.mayHaveSubquery && hasPossibleSubquery(builder._operations as Operation[])) ||
-      summary.updateOperation?.hasSqlValues() === true)
-  );
-}
-
-// Like `mayHaveSubquery` of the summary, which takes a long list for one that
-// could have a subquery, but looks into those too.
-function hasPossibleSubquery(operations: Operation[]): boolean {
-  for (let i = 0; i < operations.length; ++i) {
-    const op = operations[i];
-
-    if (
-      ((operationKind(op) & KIND_WHERE) !== 0 && mayBeSubquery(argsOf(op), Infinity)) ||
-      (op.childOperations.length !== 0 && hasPossibleSubquery(op.childOperations as Operation[]))
-    ) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-// The summary of every query looks into the lists of its where operations up to
-// this length. Only writes need to know more.
-const MAX_LIST_LENGTH = 5;
-
-function argsOf(op: Operation): unknown {
-  return (op as { args?: unknown }).args;
-}
-
-// Whether an argument of a where operation could be a subquery or have one. The
-// condition of a relation has none: its arguments are a list of references and
-// one of ids.
-function mayBeSubquery(value: unknown, maxLength: number): boolean {
-  if (typeof value !== 'object' || value === null) {
-    return typeof value === 'function';
-  }
-
-  if (!Array.isArray(value)) {
-    return !(value instanceof ReferenceBuilder);
-  }
-
-  if (value.length > maxLength) {
-    return true;
-  }
-
-  for (let i = 0; i < value.length; ++i) {
-    if (mayBeSubquery(value[i], maxLength)) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
 // Returns the eager operation, whose class depends on the algorithm.
 function ensureEagerOperation(builder: QueryBuilder, algorithm: unknown = null): EagerOperation {
-  const modelClass = builder.modelClass();
+  const modelClass = builder.$$fields.modelClass;
   const defaultGraphOptions = modelClass.defaultGraphOptions;
   const eagerOp = builder.findOperation(EagerOperation);
 
@@ -1828,15 +1534,15 @@ function ensureEagerOperation(builder: QueryBuilder, algorithm: unknown = null):
 }
 
 function getWhereInEagerAlgorithm(builder: QueryBuilder): unknown {
-  return builder.modelClass().WhereInEagerAlgorithm;
+  return builder.$$fields.modelClass.WhereInEagerAlgorithm;
 }
 
 function getJoinEagerAlgorithm(builder: QueryBuilder): unknown {
-  return builder.modelClass().JoinEagerAlgorithm;
+  return builder.$$fields.modelClass.JoinEagerAlgorithm;
 }
 
 function getNaiveEagerAlgorithm(builder: QueryBuilder): unknown {
-  return builder.modelClass().NaiveEagerAlgorithm;
+  return builder.$$fields.modelClass.NaiveEagerAlgorithm;
 }
 
 function getOperationClassForEagerAlgorithm(
@@ -1885,7 +1591,7 @@ function checkEager(builder: QueryBuilder): void {
   const allowedExpr = builder.allowedGraphExpression();
 
   if (allowedExpr && !loadsNothing(expr) && !allowedExpr.isSubExpression(expr)) {
-    const modelClass = builder.modelClass();
+    const modelClass = builder.$$fields.modelClass;
 
     builder.reject(
       modelClass.createValidationError({
@@ -1897,7 +1603,7 @@ function checkEager(builder: QueryBuilder): void {
 }
 
 function findQueryExecutorOperation(builder: QueryBuilder): Operation | null {
-  if ((builder.operationsSummary().hooks & HookBits.queryExecutor) === 0) {
+  if ((builder.$$fields.summary().hooks & HookBits.queryExecutor) === 0) {
     return null;
   }
 
@@ -1943,7 +1649,7 @@ class StreamRowsOperation extends QueryBuilderOperation {
     const knexQuery = buildKnexQuery(builder);
     tagKnexQuery(builder, knexQuery);
     guardPlaceholders(knexQuery);
-    queueInTransaction(builder.unsafeKnex());
+    queueInTransaction(builder.$$fields.knex());
     const trace = isTracing() ? startStreamTrace(builder, knexQuery) : null;
     const rowStream = new RowStream(
       knexQuery,
@@ -1997,29 +1703,29 @@ class ResolvedRows {
 }
 
 function assertStreamable(builder: QueryBuilder, streamOp: StreamRowsOperation): void {
-  if (!builder.isFind()) {
+  if (!isFindQuery(builder)) {
     throw streamError('only queries that find rows can be streamed');
   }
 
-  if (builder._explicitResolveValue !== null) {
+  if (builder.$$fields.explicitResolveValue !== null) {
     throw streamError("it can't be used with resolve()");
   }
 
-  if (hasHooks(builder.context().runAfter) || hasHooks(builder.internalContext().runAfter)) {
+  if (hasHooks(contextOf(builder).runAfter) || hasHooks(builder.$$fields.context.runAfter)) {
     throw streamError("it can't be used with runAfter(), which gets the whole result");
   }
 
-  if (streamOp.callAfterFind && hasStaticHook(builder.modelClass(), 'afterFind')) {
+  if (streamOp.callAfterFind && hasStaticHook(builder.$$fields.modelClass, 'afterFind')) {
     throw streamError(
-      `${builder.modelClass().name} has a static afterFind() hook, which gets the whole result`,
+      `${builder.$$fields.modelClass.name} has a static afterFind() hook, which gets the whole result`,
     );
   }
 
-  if ((builder.operationsSummary().hooks & WHOLE_RESULT_HOOKS) === 0) {
+  if ((builder.$$fields.summary().hooks & WHOLE_RESULT_HOOKS) === 0) {
     return;
   }
 
-  builder.forEachOperation(true, (op) => {
+  builder.$$fields.forEachOperation(true, (op) => {
     if (op === streamOp || (op.hookMask() & WHOLE_RESULT_HOOKS) === 0) {
       return;
     }
@@ -2034,7 +1740,7 @@ function assertStreamable(builder: QueryBuilder, streamOp: StreamRowsOperation):
       }
     } else if (op instanceof EagerOperation) {
       // An empty `withGraphFetched()` fetches nothing.
-      if (builder.hasWithGraph() || !(op instanceof WhereInEagerOperation)) {
+      if (loadsGraph(builder) || !(op instanceof WhereInEagerOperation)) {
         throw streamError("it can't load relations with withGraphFetched() or withGraphJoined()");
       }
     } else if (!(op instanceof FindOperation)) {
@@ -2092,7 +1798,7 @@ class ModelStream implements AsyncIterableIterator<unknown> {
   }
 
   get modelName(): string {
-    return this.builder.modelClass().name;
+    return this.builder.$$fields.modelClass.name;
   }
 
   next(): Promise<IteratorResult<unknown>> {
@@ -2175,7 +1881,7 @@ class ModelStream implements AsyncIterableIterator<unknown> {
 
   async start(): Promise<void> {
     const query = this.builder;
-    const { dontCallFindHooks, callAfterFindDeeply } = query.findOptions();
+    const { dontCallFindHooks, callAfterFindDeeply } = query.$$fields.findOperationOptions;
 
     this.callAfterFind = !dontCallFindHooks;
     this.callAfterFindDeeply = callAfterFindDeeply;
@@ -2288,7 +1994,7 @@ class ModelStream implements AsyncIterableIterator<unknown> {
     try {
       if (callAfterFind) {
         const maybePromise = callInstanceAfterFind(
-          this.builder.context(),
+          contextOf(this.builder),
           models,
           this.callAfterFindDeeply,
         );
@@ -2322,8 +2028,8 @@ class ModelStream implements AsyncIterableIterator<unknown> {
 }
 
 function checkForUsage(builder: QueryBuilder): void {
-  if (builder._forError !== null) {
-    throw builder._forError;
+  if (builder.$$fields.forError !== null) {
+    throw builder.$$fields.forError;
   }
 }
 
@@ -2331,15 +2037,15 @@ function doExecute(builder: QueryBuilder): unknown {
   // The relations of a rejected query aren't looked up. Those that
   // `allowGraph()` rejects can be ones that fail to build, whose error would
   // hide the reason.
-  if (builder._explicitRejectValue !== null && builder.hasWithGraph()) {
-    return Promise.reject(builder._explicitRejectValue);
+  if (builder.$$fields.explicitRejectValue !== null && loadsGraph(builder)) {
+    return Promise.reject(builder.$$fields.explicitRejectValue);
   }
 
-  builder._replicaKnex = replicaFor(builder);
+  builder.$$fields.replicaKnex = replicaFor(builder);
 
   // The SQL is built before knex connects. A mysql or mysql2 client finds out
   // here, before its first query, whether the server is MariaDB.
-  const knex = builder.unsafeKnex();
+  const knex = builder.$$fields.knex();
 
   if (knex !== null && isMySqlServerUnknown(knex)) {
     return waitBeforeQuery(builder, learnMySqlServer(knex)).then(() => buildAndExecute(builder));
@@ -2353,9 +2059,9 @@ function buildAndExecute(builder: QueryBuilder): unknown {
 
   // An `onBuild()` hook, like the `modify` of a relation, can make a read lock
   // rows, which runs on the primary.
-  if (builder._replicaKnex !== null && !readsOnly(builder)) {
-    builder._replicaKnex = null;
-    const knex = builder.unsafeKnex();
+  if (builder.$$fields.replicaKnex !== null && !readsOnly(builder)) {
+    builder.$$fields.replicaKnex = null;
+    const knex = builder.$$fields.knex();
 
     if (knex !== null && isMySqlServerUnknown(knex)) {
       return waitBeforeQuery(builder, learnMySqlServer(knex)).then(() => executeBuilt(builder));
@@ -2366,12 +2072,12 @@ function buildAndExecute(builder: QueryBuilder): unknown {
 }
 
 function executeBuilt(builder: QueryBuilder): unknown {
-  const hooks = builder.operationsSummary().hooks;
+  const hooks = builder.$$fields.summary().hooks;
   const queryExecutorOperation =
     (hooks & HookBits.queryExecutor) === 0 ? null : findQueryExecutorOperation(builder);
 
-  const explicitRejectValue = builder._explicitRejectValue;
-  const explicitResolveValue = builder._explicitResolveValue;
+  const explicitRejectValue = builder.$$fields.explicitRejectValue;
+  const explicitResolveValue = builder.$$fields.explicitResolveValue;
 
   if (explicitRejectValue !== null) {
     return Promise.reject(explicitRejectValue);
@@ -2390,7 +2096,7 @@ function executeBuilt(builder: QueryBuilder): unknown {
 }
 
 async function runKnexQuery(builder: QueryBuilder): Promise<unknown> {
-  const knexQuery = builder.modelClass().useSqlCache
+  const knexQuery = builder.$$fields.modelClass.useSqlCache
     ? buildCachedKnexQuery(builder, buildKnexQuery)
     : buildKnexQuery(builder);
 
@@ -2429,10 +2135,10 @@ function executeBuiltKnexQuery(
 ): unknown {
   tagKnexQuery(builder, knexQuery);
   guardPlaceholders(knexQuery);
-  queueInTransaction(builder.unsafeKnex());
+  queueInTransaction(builder.$$fields.knex());
 
   const signal = signalOf(builder);
-  const onConnection = builder._onConnection;
+  const onConnection = builder.$$fields.onConnection;
   let run = () => (knexQuery as { then(): Promise<unknown> }).then();
 
   if (signal !== null) {
@@ -2503,7 +2209,7 @@ class ReturnImmediatelyException {
 }
 
 function handleReturnImmediatelyValue(builder: QueryBuilder): void {
-  const { returnImmediatelyValue } = builder.internalOptions();
+  const { returnImmediatelyValue } = builder.$$fields.context.options;
   if (returnImmediatelyValue !== undefined) {
     throw new ReturnImmediatelyException(returnImmediatelyValue);
   }
@@ -2516,10 +2222,10 @@ function handleExecuteError(builder: QueryBuilder, err: unknown): Promise<unknow
 
   // A violation of one of the model's `constraintFields` is a ValidationError.
   let promise: Promise<unknown> = Promise.reject(
-    toFieldError(builder.modelClass(), wrapDbError(err)),
+    toFieldError(builder.$$fields.modelClass, wrapDbError(err)),
   );
 
-  builder.forEachOperation(true, (op) => {
+  builder.$$fields.forEachOperation(true, (op) => {
     if (op.hasOnError()) {
       promise = promise.catch((err) =>
         builder.callAsyncOperationMethod(op, 'onError', [builder, err]),
@@ -2540,13 +2246,13 @@ function runOperationHooks(
 ): unknown {
   const bit = HookBits[hookName];
 
-  if ((builder.operationsSummary().hooks & bit) === 0) {
+  if ((builder.$$fields.summary().hooks & bit) === 0) {
     return result;
   }
 
   let operations: Operation[] | null = null;
 
-  builder.forEachOperation(true, (op) => {
+  builder.$$fields.forEachOperation(true, (op) => {
     if ((op.hookMask() & bit) !== 0) {
       if (operations === null) {
         operations = [op];
@@ -2571,7 +2277,10 @@ function runOperationHooksFrom(
   result: unknown,
 ): unknown {
   for (let i = start; i < operations.length; ++i) {
-    const res = builder.callMaybeAsyncOperationMethod(operations[i], hookName, [builder, result]);
+    const res = builder.$$fields.callMaybeAsyncOperationMethod(operations[i], hookName, [
+      builder,
+      result,
+    ]);
     handleReturnImmediatelyValue(builder);
 
     if (isPromise(res)) {
@@ -2619,9 +2328,9 @@ function prebuiltCopy(query: QueryBuilder): QueryBuilder {
 }
 
 function prebuildCopy(builder: QueryBuilder): QueryBuilder {
-  if (builder._parentQuery !== null && !builder._isPartialQuery) {
+  if (builder.$$fields.parentQuery !== null && !builder.$$fields.isPartialQuery) {
     // A subquery gets the filters of the query it's in.
-    inheritFilters(builder, builder._parentQuery);
+    inheritFilters(builder, builder.$$fields.parentQuery);
   }
 
   return prebuildQuery(builder);
@@ -2644,13 +2353,13 @@ function prebuildQuery(builder: QueryBuilder): QueryBuilder {
 }
 
 function addImplicitOperations(builder: QueryBuilder): QueryBuilder {
-  if (builder.isFind()) {
+  if (isFindQuery(builder)) {
     // If no write operations have been called at this point this query is a
     // find query and we need to call the custom find implementation.
     addFindOperation(builder);
   }
 
-  if (builder.hasWithGraph()) {
+  if (loadsGraph(builder)) {
     moveEagerOperationToEnd(builder);
   }
 
@@ -2672,18 +2381,18 @@ function markCustomFactoryOperation(
   factory: OperationFactory,
   defaultFactory: OperationFactory,
 ): void {
-  if (builder._customOperationFactories && factory !== defaultFactory) {
+  if (builder.$$fields.customOperationFactories && factory !== defaultFactory) {
     operation.hooksPerInstance();
   }
 }
 
 function addFindOperation(builder: QueryBuilder): void {
-  if (!builder.operationsSummary().hasFindOperation) {
-    const operation = builder._findOperationFactory(builder);
+  if (!builder.$$fields.summary().hasFindOperation) {
+    const operation = builder.$$fields.findOperationFactory.call(builder, builder);
     markCustomFactoryOperation(
       builder,
       operation,
-      builder._findOperationFactory,
+      builder.$$fields.findOperationFactory,
       findOperationFactory,
     );
     builder.addOperationToFront(operation, []);
@@ -2691,7 +2400,7 @@ function addFindOperation(builder: QueryBuilder): void {
 }
 
 function moveEagerOperationToEnd(builder: QueryBuilder): void {
-  const eagerOp = builder.operationsSummary().eagerOperation;
+  const eagerOp = builder.$$fields.summary().eagerOperation;
 
   builder.clear(EagerOperation);
   builder.addOperation(eagerOp!);
@@ -2700,22 +2409,24 @@ function moveEagerOperationToEnd(builder: QueryBuilder): void {
 function callOnBuildHooks(builder: QueryBuilder): QueryBuilder {
   // The hook of the context runs for the query, not again for its callbacks.
   const isOfQuery =
-    builder._isPartialQuery &&
-    builder._parentQuery?.context().onBuild === builder.context().onBuild;
-  const onBuild = isOfQuery ? undefined : builder.context().onBuild;
-  const internalOnBuild = builder.internalContext().onBuild;
+    builder.$$fields.isPartialQuery &&
+    builder.$$fields.parentQuery?.context().onBuild === contextOf(builder).onBuild;
+  const onBuild = isOfQuery ? undefined : contextOf(builder).onBuild;
+  const internalOnBuild = builder.$$fields.context.onBuild;
 
   if (hasOnBuildFuncs(onBuild) || hasOnBuildFuncs(internalOnBuild)) {
     // Remembers the operations that the hooks add, for `toFindQuery()`.
-    const operations = new Set(builder._operations);
+    const operations = new Set(builder.$$fields.operations);
     callOnBuildFuncs(builder, onBuild);
     callOnBuildFuncs(builder, internalOnBuild);
-    builder._contextOperations = new Set(builder._operations.filter((op) => !operations.has(op)));
+    builder.$$fields.contextOperations = new Set(
+      builder.$$fields.operations.filter((op) => !operations.has(op)),
+    );
   }
 
-  builder.executeOnBuild();
+  builder.$$fields.executeOnBuild(builder);
 
-  const summary = builder.operationsSummary();
+  const summary = builder.$$fields.summary();
 
   if (mayFilterWrite(builder, summary)) {
     filterJoinedWrite(builder);
@@ -2739,12 +2450,12 @@ function hasConditions(query: QueryBuilder): boolean {
 function copyHookConditions(write: QueryBuilder, findQuery: QueryBuilder): void {
   const { JoinSelector, WhereSelector } = QueryBuilderBase;
   const query = write.clone();
-  const ownOperations = new Set(query._operations);
+  const ownOperations = new Set(query.$$fields.operations);
   callOnBuildFuncs(query, query.context().onBuild);
-  callOnBuildFuncs(query, query.internalContext().onBuild);
-  const hooked = new Set(query._operations.filter((op) => !ownOperations.has(op)));
+  callOnBuildFuncs(query, query.$$fields.context.onBuild);
+  const hooked = new Set(query.$$fields.operations.filter((op) => !ownOperations.has(op)));
 
-  for (const op of [...query._operations]) {
+  for (const op of [...query.$$fields.operations]) {
     if (op.is(OnBuildOperation)) {
       query.callOperationMethod(op, 'onBuild', [query]);
       hooked.add(op);
@@ -2784,14 +2495,14 @@ function copyHookConditions(write: QueryBuilder, findQuery: QueryBuilder): void 
 // added its own when the copy was made already, and the join rows were written
 // without them.
 function moveHookBeforeWrite(builder: QueryBuilder, hook: Operation): void {
-  const operations = builder._operations;
+  const operations = builder.$$fields.operations;
   const index = operations.findIndex((op) => op.buildsAfterHooks);
 
   // Inside another hook, the new one is a child operation of that.
   if (index !== -1 && operations[operations.length - 1] === hook) {
     operations.pop();
     operations.splice(index, 0, hook);
-    builder._operationsVersion++;
+    builder.$$fields.operationsVersion++;
   }
 }
 
@@ -2813,21 +2524,21 @@ function callOnBuildFuncs(builder: QueryBuilder, func: unknown): void {
 
 function buildKnexQuery(
   builder: QueryBuilder,
-  knexBuilder: KnexLike = builder.knex().queryBuilder(),
+  knexBuilder: KnexLike = knexOf(builder).queryBuilder(),
 ): KnexLike {
   escapeQuestionMarksOfNames((knexBuilder as { client?: object }).client);
-  knexBuilder = builder.executeOnBuildKnex(knexBuilder);
+  knexBuilder = builder.$$fields.executeOnBuildKnex(builder, knexBuilder);
 
-  if (builder._parentQuery !== null && builder.internalContext().knexSettings) {
+  if (builder.$$fields.parentQuery !== null && builder.$$fields.context.knexSettings) {
     knexBuilder = inheritKnexSettings(builder, knexBuilder);
   }
 
-  const summary = builder.operationsSummary();
+  const summary = builder.$$fields.summary();
   const fromOperation = summary.lastFromOperation;
 
-  if (!builder.isPartial()) {
+  if (!builder.$$fields.isPartialQuery) {
     if (summary.mayHaveSubquery && summary.hasWriteOperation && !summary.hasInsertOperation) {
-      writeAsJoin(knexBuilder, builder.tableName());
+      writeAsJoin(knexBuilder, tableNameOf(builder));
     }
 
     // Set the table only if it hasn't been explicitly set yet.
@@ -2840,7 +2551,7 @@ function buildKnexQuery(
     // `fromRaw()` and `into()` aren't `FromOperation`s and have no `table`.
     if (
       !isKnexWrite(knexBuilder) &&
-      !builder.hasSelects() &&
+      !selectsColumns(builder) &&
       (!fromOperation || (fromOperation as Partial<FromOperation>).table)
     ) {
       knexBuilder = setDefaultSelect(builder, knexBuilder);
@@ -2856,7 +2567,7 @@ function buildKnexQuery(
 // it was started from.
 function inheritKnexSettings(builder: QueryBuilder, knexBuilder: KnexLike): KnexLike {
   return applyKnexSettings(
-    builder._parentQuery,
+    builder.$$fields.parentQuery,
     knexBuilder,
     !builder.has('timeout'),
     !builder.has('options'),
@@ -2888,15 +2599,15 @@ function applyKnexSettings(
       });
     }
 
-    query = query._parentQuery;
+    query = query.$$fields.parentQuery;
   }
 
   return knexBuilder;
 }
 
 function setDefaultTable(builder: QueryBuilder, knexBuilder: KnexLike): KnexLike {
-  const table = builder.tableName();
-  const tableRef = builder.tableRef();
+  const table = tableNameOf(builder);
+  const tableRef = tableRefOf(builder);
 
   if (table === tableRef) {
     return knexBuilder.table(table);
@@ -2913,7 +2624,7 @@ function isKnexWrite(knexBuilder: KnexLike): boolean {
 }
 
 function setDefaultSelect(builder: QueryBuilder, knexBuilder: KnexLike): KnexLike {
-  const tableRef = builder.tableRef();
+  const tableRef = tableRefOf(builder);
 
   return knexBuilder.select(`${tableRef}.*`);
 }
@@ -2960,16 +2671,16 @@ function createModels(result: unknown, builder: QueryBuilder, readingRows = fals
     return null;
   }
 
-  if (builder.isInsert()) {
+  if (isInsertQuery(builder)) {
     // results are applied to input models in `InsertOperation.onAfter1` instead.
     return result;
   }
 
-  const modelClass = builder.resultModelClass();
+  const modelClass = resultModelClassOf(builder);
 
   // A result that isn't an object, like the count of a delete, has no rows.
   if (!readingRows && typeof result === 'object' && readsJsonStrings(modelClass)) {
-    return readDatabaseRows(builder.unsafeKnex(), createModelsOfRows, result, builder);
+    return readDatabaseRows(builder.$$fields.knex(), createModelsOfRows, result, builder);
   }
 
   if (Array.isArray(result)) {
@@ -3027,7 +2738,7 @@ function patchCounters<T extends QueryBuilder>(
     );
   }
 
-  const modelClass = builder.modelClass();
+  const modelClass = builder.$$fields.modelClass;
   const patch: Record<string, unknown> = {};
 
   for (const property of Object.keys(amounts)) {
@@ -3086,7 +2797,7 @@ function addReturning(
 }
 
 function writeOperation<T extends QueryBuilder>(builder: T, cb: () => unknown): T {
-  if (!builder.isFind()) {
+  if (!isFindQuery(builder)) {
     return builder.reject(
       new Error(
         'Double call to a write method. ' +
@@ -3132,9 +2843,9 @@ function updateManyOperation(
   modelOptions: Record<string, unknown>,
   options: Record<string, unknown> | undefined,
 ): Operation {
-  if (builder._patchOperationFactory !== patchOperationFactory) {
+  if (builder.$$fields.patchOperationFactory !== patchOperationFactory) {
     throw new Error(
-      `${name}() only works on a query of the table, like ${builder.modelClass().name}.query(), not on $query(), relation queries or a query with its own patch operation factory.`,
+      `${name}() only works on a query of the table, like ${builder.$$fields.modelClass.name}.query(), not on $query(), relation queries or a query with its own patch operation factory.`,
     );
   }
 

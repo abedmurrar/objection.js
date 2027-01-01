@@ -2348,8 +2348,9 @@ declare namespace Objection {
     <QBP extends QB>(...columns: Selection<QBP>[]): QB;
     <QBP extends QB>(columns: Selection<QBP>[]): QB;
 
-    // Allows things like `select(1)`, not sure if we should be more specific here?
-    <QBP extends QB>(...args: any[]): QB;
+    // Allows things like `select(1)`. Not `undefined`, like `select(all ? '*' : undefined)`,
+    // which throws.
+    <QBP extends QB>(...args: ({} | null)[]): QB;
   }
 
   interface AsMethod<QB extends AnyQueryBuilder> {
@@ -4251,8 +4252,8 @@ declare namespace Objection {
     skipFetched?: boolean;
   }
 
-  interface TraverserFunction {
-    (model: Model, parentModel: Model, relationName: string): void;
+  interface TraverserFunction<M extends Model = Model> {
+    (model: M, parentModel: Model, relationName: string): void;
   }
 
   type ArrayQueryBuilderThunk<M extends Model> = () => ArrayQueryBuilder<QueryBuilderType<M>>;
@@ -5095,18 +5096,19 @@ declare namespace Objection {
 
     getRelations(): Relations;
     getRelation(name: string): Relation;
+    getRelationNames(): readonly string[];
 
     traverse(models: Model | Model[], traverser: TraverserFunction): void;
-    traverse(
-      filterConstructor: ModelConstructor<Model>,
+    traverse<M extends Model>(
+      filterConstructor: Constructor<M>,
       models: Model | Model[],
-      traverser: TraverserFunction,
+      traverser: TraverserFunction<M>,
     ): void;
     traverseAsync(models: Model | Model[], traverser: TraverserFunction): Promise<void>;
-    traverseAsync(
-      filterConstructor: ModelConstructor<Model>,
+    traverseAsync<M extends Model>(
+      filterConstructor: Constructor<M>,
       models: Model | Model[],
-      traverser: TraverserFunction,
+      traverser: TraverserFunction<M>,
     ): Promise<void>;
 
     beforeFind(args: StaticHookArguments<any>): any;
@@ -5363,18 +5365,19 @@ declare namespace Objection {
 
     static getRelations(): Relations;
     static getRelation(name: string): Relation;
+    static getRelationNames(): readonly string[];
 
     static traverse(models: Model | Model[], traverser: TraverserFunction): void;
-    static traverse(
-      filterConstructor: typeof Model,
+    static traverse<M extends Model>(
+      filterConstructor: Constructor<M>,
       models: Model | Model[],
-      traverser: TraverserFunction,
+      traverser: TraverserFunction<M>,
     ): void;
     static traverseAsync(models: Model | Model[], traverser: TraverserFunction): Promise<void>;
-    static traverseAsync(
-      filterConstructor: typeof Model,
+    static traverseAsync<M extends Model>(
+      filterConstructor: Constructor<M>,
       models: Model | Model[],
-      traverser: TraverserFunction,
+      traverser: TraverserFunction<M>,
     ): Promise<void>;
 
     static beforeFind(args: StaticHookArguments<any>): any;
@@ -5475,9 +5478,15 @@ declare namespace Objection {
 
     $set(obj: Pojo): this;
     $clone(opt?: CloneOptions): this;
-    $traverse(filterConstructor: typeof Model, traverser: TraverserFunction): this;
+    $traverse<M extends Model>(
+      filterConstructor: Constructor<M>,
+      traverser: TraverserFunction<M>,
+    ): this;
     $traverse(traverser: TraverserFunction): this;
-    $traverseAsync(filterConstructor: typeof Model, traverser: TraverserFunction): Promise<this>;
+    $traverseAsync<M extends Model>(
+      filterConstructor: Constructor<M>,
+      traverser: TraverserFunction<M>,
+    ): Promise<this>;
     $traverseAsync(traverser: TraverserFunction): Promise<this>;
     $omitFromJson(keys: string | string[] | { [key: string]: boolean }): this;
     $omitFromDatabaseJson(keys: string | string[] | { [key: string]: boolean }): this;
