@@ -3,6 +3,7 @@ import { getQueryPropKeys, mergeQueryProps } from './modelQueryProps';
 import { isObject, cloneDeep, isFunction } from '../utils/objectUtils';
 import { hasModelMarker } from '../utils/markers';
 import { getKeyMapper } from '../utils/identifierMapping';
+import { readVirtualAttribute } from './unloadedProperties';
 import type * as ParseFieldExpressionModule from '../utils/parseFieldExpression';
 import type { Model, ModelClass, ModelJson, ToJsonOptions } from './Model';
 import type { QueryBuilder } from '../queryBuilder/QueryBuilder';
@@ -270,16 +271,21 @@ function assignVirtualAttributes(
   vAttr: string[],
   opt: ToJsonImplOptions,
 ): void {
+  const isWatched = (model.constructor as ModelClass).warnAboutUnloadedProperties;
+
   for (let i = 0, l = vAttr.length; i < l; ++i) {
     const key = vAttr[i];
-    let value = model[key];
-
-    if (isFunction(value)) {
-      value = (value as (this: Model) => unknown).call(model);
-    }
+    const value = isWatched
+      ? readVirtualAttribute(() => valueOfVirtual(model, key))
+      : valueOfVirtual(model, key);
 
     assignJsonValue(json, key, value, opt);
   }
+}
+
+function valueOfVirtual(model: Model, key: string): unknown {
+  const value = model[key];
+  return isFunction(value) ? (value as (this: Model) => unknown).call(model) : value;
 }
 
 function toJsonObject(value: object, opt: ToJsonImplOptions): unknown {
