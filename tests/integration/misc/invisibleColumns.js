@@ -113,5 +113,131 @@ module.exports = (session) => {
         await knex.schema.dropTableIfExists('inv_snake');
       }
     });
+
+    // MySQL 8.0.30+ adds this key to a table without a primary key, with
+    // `sql_generate_invisible_primary_key`. The tables here have it in both
+    // databases, as a table with the same column is the same.
+    describe('the primary key that MySQL generates', () => {
+      const generated = 'my_row_id bigint unsigned not null auto_increment invisible primary key, ';
+      const tables = ['inv_link', 'inv_note', 'inv_movie'];
+      let Movie;
+      let Note;
+
+      beforeEach(async () => {
+        Note = class extends Model {
+          static tableName = 'inv_note';
+          static idColumn = 'my_row_id';
+        }.bindKnex(knex);
+        Movie = class InvMovie extends Model {
+          static tableName = 'inv_movie';
+          static relationMappings = () => ({
+            sequels: {
+              relation: Model.ManyToManyRelation,
+              modelClass: InvMovie,
+              join: {
+                from: 'inv_movie.id',
+                through: { from: 'inv_link.fromId', to: 'inv_link.toId', extra: ['place'] },
+                to: 'inv_movie.id',
+              },
+            },
+            notes: {
+              relation: Model.HasManyRelation,
+              modelClass: class extends Note {
+                static idColumn = null;
+              },
+              join: { from: 'inv_movie.id', to: 'inv_note.movieId' },
+            },
+          });
+        }.bindKnex(knex);
+      });
+
+      afterEach(async () => {
+        for (const table of tables) {
+          await knex.schema.dropTableIfExists(table);
+        }
+      });
+
+      async function createTables(key) {
+        for (const table of tables) {
+          await knex.schema.dropTableIfExists(table);
+        }
+
+        await knex.raw(
+          'create table inv_movie (id int auto_increment primary key, name varchar(50))',
+        );
+        await knex.raw(`create table inv_link (${key}fromId int, toId int, place int)`);
+        await knex.raw(`create table inv_note (${key}movieId int, text varchar(50))`);
+      }
+
+      // The results of the queries of a graph, in order.
+      async function runGraph() {
+        const results = [];
+        const keep = async (query) => results.push(JSON.parse(JSON.stringify(await query)));
+
+        await keep(
+          Movie.query().insertGraph({
+            name: 'a',
+            sequels: [
+              { name: 'b', place: 1 },
+              { name: 'c', place: 2 },
+            ],
+            notes: [{ text: 'n1' }, { text: 'n2' }],
+          }),
+        );
+        await keep(Movie.relatedQuery('sequels').for(1).relate(1));
+        await keep(Movie.query().findById(1).withGraphFetched('[sequels, notes]'));
+        await keep(Movie.query().findById(1).withGraphJoined('sequels').orderBy('sequels.id'));
+        await keep(Movie.relatedQuery('sequels').for(1).patch({ place: 3 }).where('name', 'b'));
+        await keep(Movie.relatedQuery('sequels').for(1).unrelate().where('inv_movie.id', 1));
+        await keep(Movie.query().upsertGraph({ id: 1, sequels: [{ id: 2, place: 4 }, { id: 3 }] }));
+        await keep(knex('inv_link').orderBy('toId'));
+
+        return results;
+      }
+
+      it('should give the same results as a table without a key', async () => {
+        await createTables('');
+        const without = await runGraph();
+        await createTables(generated);
+        const withKey = await runGraph();
+
+        expect(withKey).to.eql(without);
+        expect(JSON.stringify(withKey)).to.not.contain('my_row_id');
+        expect(withKey.at(-1)).to.eql([
+          { fromId: 1, toId: 2, place: 4 },
+          { fromId: 1, toId: 3, place: 2 },
+        ]);
+      });
+
+      it('should be an id when it is selected or visible', async () => {
+        await createTables(generated);
+        const inserted = await Note.query().insert({ movieId: 1, text: 'n' });
+        expect(inserted.my_row_id).to.equal(1);
+
+        const found = await Note.query().findById(1);
+        expect(found.toJSON()).to.eql({ movieId: 1, text: 'n' });
+
+        let error = null;
+        try {
+          await found.$query().patch({ text: 'x' });
+        } catch (err) {
+          error = err;
+        }
+        expect(error).to.be.an(Error);
+        expect(error.message).to.contain('identifier columns [my_row_id]');
+
+        const selected = await Note.query().select('*', 'my_row_id').findById(1);
+        expect(await selected.$query().patch({ text: 'x' })).to.equal(1);
+
+        await knex.raw(
+          session.isMariaDb()
+            ? 'alter table inv_note modify my_row_id bigint unsigned not null auto_increment'
+            : 'alter table inv_note alter column my_row_id set visible',
+        );
+        const visible = await Note.query().findById(1);
+        expect(visible.toJSON()).to.eql({ my_row_id: 1, movieId: 1, text: 'x' });
+        expect(await visible.$query().patch({ text: 'y' })).to.equal(1);
+      });
+    });
   });
 };
