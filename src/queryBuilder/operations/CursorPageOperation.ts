@@ -366,7 +366,8 @@ function cursorKeys(
   const modelClass = modelClassOfRows(builder);
   const tableRef = builder.tableRef();
   const keys = sortKeys(builder);
-  const idColumns = modelClass
+  // The ids of the table, also when `castTo()` makes the rows models of another class.
+  const idColumns = builder.$$fields.modelClass
     .getIdColumnArray()
     .filter(
       (idColumn) =>
@@ -431,7 +432,7 @@ function createKey(
     desc,
     // `orderBy()` has checked `nulls`: 'first', 'last' or nothing.
     nullsFirst: nulls ? nulls === 'first' : sortsNullsLast(builder.knex()) === desc,
-    nullable: !modelClass.getIdColumnArray().includes(columnName),
+    nullable: !builder.$$fields.modelClass.getIdColumnArray().includes(columnName),
   };
 }
 
@@ -563,15 +564,16 @@ function encodeCursor(
       );
     }
 
-    if (value === null) {
+    const exact = text !== null ? text[i] : null;
+
+    // The text of the column is null when the value is.
+    if (text !== null ? exact === null : value === null) {
       if (key.nullable) {
         return null;
       }
 
       throw new Error(`cursorPage(): the id column ${key.column} is null in a row.`);
     }
-
-    const exact = text !== null ? text[i] : null;
 
     if (numberColumns.get(key.name) === PositionSql && typeof exact === 'string') {
       const space = exact.indexOf(' ');
@@ -592,6 +594,10 @@ function encodeCursor(
         : { $date: value.toISOString() };
     }
 
+    if (typeof exact === 'string' && isOtherValue(value, exact)) {
+      return /^-?[0-9]+$/.test(exact) && isNumberText(exact) ? { $number: exact } : exact;
+    }
+
     if (typeof value === 'bigint') {
       return value.toString();
     }
@@ -606,6 +612,19 @@ function encodeCursor(
   });
 
   return Buffer.from(JSON.stringify({ k: hash, v: values })).toString('base64url');
+}
+
+// Whether the row has another value than the sort column, whose text is `text`. A column
+// of a joined table with the same name can have replaced it in the row, like its `id`. A
+// cursor of that value left out rows without an error.
+function isOtherValue(value: unknown, text: string): boolean {
+  if (typeof value === 'number' || typeof value === 'bigint') {
+    // The text of a number with decimals can have fewer digits than the number.
+    return /^-?[0-9]+$/.test(text) ? Number(text) !== Number(value) : !isNumberText(text);
+  }
+
+  // The text of a `char` column can have other spaces at its end.
+  return value === null || (typeof value === 'string' && value.trimEnd() !== text.trimEnd());
 }
 
 function parseCursor(builder: QueryBuilder, cursor: string): Cursor {
