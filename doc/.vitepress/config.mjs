@@ -169,6 +169,7 @@ export default defineConfig({
         ...section('Recipes', '/recipes/', {
           '': 'Find a recipe',
           tips: 'Tips that are easy to miss',
+          'common-issues': 'Common issues',
         }),
         ...section('Writing queries', '/recipes/', {
           'raw-queries': 'Raw queries',

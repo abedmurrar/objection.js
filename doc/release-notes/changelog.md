@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Docs
+
+- New page [Common issues](/recipes/common-issues.md): results that look like a bug and come from SQL, from a driver or from the design of objection, like the wrong `id` after a join, and what to write instead
+
 ## 5.26.1 (2027-01-01)
 
 ### Fixes

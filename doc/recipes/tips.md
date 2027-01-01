@@ -1,6 +1,6 @@
 # Tips that are easy to miss
 
-Short answers to things that work differently than they look. The examples use the [example schema](/guide/example-schema.md).
+Short answers to things that work differently than they look. For results that look wrong, see [common issues](/recipes/common-issues.md). The examples use the [example schema](/guide/example-schema.md).
 
 ## A missing row is undefined, not an error
 

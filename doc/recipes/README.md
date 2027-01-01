@@ -4,6 +4,8 @@ Short, complete answers to things that apps need, from the first query to produc
 
 New to objection? Start with [getting started](/guide/getting-started.md), and then read the [tips that are easy to miss](/recipes/tips.md).
 
+A query returns something strange? See the [common issues](/recipes/common-issues.md) first.
+
 ## Writing queries
 
 | I want to | Recipe |
