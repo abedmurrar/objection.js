@@ -52,13 +52,6 @@ class RangeOperation extends QueryBuilderOperation {
     return super.onBefore1(builder, result);
   }
 
-  // The count has no sort, so nothing is added to it.
-  onBuild(builder: QueryBuilder): void {
-    if (builder.$$fields.modelClass.orderPagesById && builder.isFind()) {
-      orderPageByIds(builder);
-    }
-  }
-
   // Before the hooks of the query, which can add and remove rows.
   onAfter1(builder: QueryBuilder, result: unknown): unknown {
     this.total = Array.isArray(result) ? builder._totalOfRows(result.length) : null;
@@ -115,4 +108,16 @@ async function countRows(builder: QueryBuilder): Promise<number> {
   return builder.resultSize();
 }
 
+// The range of a class with `static orderPagesById`. A class of its own, as a query
+// whose operations have no `onBuild()` is built with fewer steps.
+class OrderedRangeOperation extends RangeOperation {
+  // The count has no sort, so nothing is added to it.
+  onBuild(builder: QueryBuilder): void {
+    if (builder.isFind()) {
+      orderPageByIds(builder);
+    }
+  }
+}
+
+export { OrderedRangeOperation };
 export { RangeOperation };
