@@ -11,6 +11,8 @@ import { hasStaticHook } from '../../StaticHookArguments';
 import { RunAfterOperation } from '../RunAfterOperation';
 import { modelClassOfRows } from '../modelClassOfRows';
 import { RelationFindOperation } from '../../../relations/RelationFindOperation';
+import { isReplaceable, useReplacedKeys } from '../../../relations/replacedKeys';
+import type { ReplacedKey } from '../../../relations/replacedKeys';
 import { cachedDatabaseRowWriter } from '../../../model/modelDatabaseRows';
 import { defineNonEnumerableProperty } from '../../../model/modelUtils';
 import type {
@@ -31,12 +33,15 @@ interface RelationToFetch {
 class WhereInEagerOperation extends EagerOperation {
   declare relationsToFetch: RelationToFetch[];
   declare omitProps: string[];
+  // The keys of the relations that the rows can have from a joined table.
+  declare replacedKeys: ReplacedKey[];
 
   constructor(name: string | null, opt: OperationOptions) {
     super(name, opt);
 
     this.relationsToFetch = [];
     this.omitProps = [];
+    this.replacedKeys = [];
   }
 
   // For how many owners a relation is fetched in one query. The owners of a
@@ -78,7 +83,10 @@ class WhereInEagerOperation extends EagerOperation {
       this.buildFinalExpression(builder.$$fields.modelClass),
     );
 
-    const { selectionsToAdd, selectedProps } = findRelationPropsToSelect(builder, relationsToFetch);
+    const { selectionsToAdd, selectedProps, replacedKeys } = findRelationPropsToSelect(
+      builder,
+      relationsToFetch,
+    );
 
     if (selectionsToAdd.length) {
       builder.select(selectionsToAdd);
@@ -86,6 +94,7 @@ class WhereInEagerOperation extends EagerOperation {
 
     this.relationsToFetch = relationsToFetch;
     this.omitProps = selectedProps;
+    this.replacedKeys = replacedKeys;
   }
 
   // `result` is whatever the query returned: models, a model, or something else
@@ -104,11 +113,18 @@ class WhereInEagerOperation extends EagerOperation {
       return result;
     }
 
+    const restoreKeys =
+      this.replacedKeys.length === 0
+        ? null
+        : useReplacedKeys(modelClass, models, this.replacedKeys);
+
     await promiseUtils.map(
       this.relationsToFetch,
       (it: RelationToFetch) => this.fetchRelation(builder, models, it.relation, it.childExpression),
       { concurrency: modelClass.getConcurrency(builder.$$fields.knex()) },
     );
+
+    restoreKeys?.();
 
     const intOpt = builder.$$fields.context.options;
 
@@ -289,6 +305,7 @@ class WhereInEagerOperation extends EagerOperation {
 
     clone.relationsToFetch = this.relationsToFetch.slice();
     clone.omitProps = this.omitProps.slice();
+    clone.replacedKeys = this.replacedKeys.slice();
 
     return clone;
   }
@@ -323,8 +340,9 @@ function findRelationsToFetch(
 function findRelationPropsToSelect(
   builder: QueryBuilder,
   relationsToFetch: RelationToFetch[],
-): { selectionsToAdd: string[]; selectedProps: string[] } {
-  const selectionsToAdd: string[] = [];
+): { selectionsToAdd: unknown[]; selectedProps: string[]; replacedKeys: ReplacedKey[] } {
+  const selectionsToAdd: unknown[] = [];
+  const replacedKeys: ReplacedKey[] = [];
   const selectedProps: string[] = [];
 
   // Collect columns that need to be selected for the eager fetch
@@ -341,7 +359,13 @@ function findRelationPropsToSelect(
       const prop = ownerProp.props[c];
       const col = ownerProp.cols[c];
 
-      if (!builder.hasSelectionAs(fullCol, col) && selectionsToAdd.indexOf(fullCol) === -1) {
+      if (isReplaceable(builder, ownerProp, c)) {
+        if (!replacedKeys.some((it) => it.col === col)) {
+          const alias = `objectiontmpgraph${replacedKeys.length}`;
+          replacedKeys.push({ prop, col, alias });
+          selectionsToAdd.push(ownerProp.ref(builder, c).as(alias));
+        }
+      } else if (!builder.hasSelectionAs(fullCol, col) && selectionsToAdd.indexOf(fullCol) === -1) {
         selectedProps.push(prop);
         selectionsToAdd.push(fullCol);
       }
@@ -351,6 +375,7 @@ function findRelationPropsToSelect(
   return {
     selectionsToAdd,
     selectedProps,
+    replacedKeys,
   };
 }
 

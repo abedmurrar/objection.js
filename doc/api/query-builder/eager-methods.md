@@ -17,6 +17,8 @@ As mentioned, this method uses multiple queries to fetch the related objects. Ob
 - Relations cannot be referenced in the root query because they are not joined.
 - `limit` and `page` methods will work incorrectly when applied to a relation using `modifyGraph` or `modifiers` because they will be applied on a query that fetches relations for multiple parents. You can use `limit` and `page` for the root query. Setting the [maxBatchSize](/api/types/#type-graphoptions) option to `1` fetches the relation with a separate query for each parent, so that `limit` works in the modifiers.
 
+In a query with a join, a joined table's column can have the name of a key, like `select('movies.*', 'studio.id')`. The movies then have the studio's `id`, but their relations are still loaded by their own. Give the column another name to keep both: `select('movies.*', 'studio.id as studioKey')`. Raw SQL with the name of a key is used as the key.
+
 See the [eager loading](/guide/query-examples.html#eager-loading) section for more examples and [RelationExpression](/api/types/#type-relationexpression) for more info about the relation expression language.
 
 See the [fetchGraph](/api/model/static-methods.html#static-fetchgraph) and [\$fetchGraph](/api/model/instance-methods.html#fetchgraph) methods if you want to load relations for items already loaded from the database.
