@@ -126,6 +126,10 @@ Then read the [breaking changes](https://abedmurrar.github.io/objection.js/fork/
 - [Contributing](https://abedmurrar.github.io/objection.js/guide/contributing).
 - [Roadmap](https://github.com/abedmurrar/objection.js/blob/main/ROADMAP.md): the planned features, optimizations, fixes and breaking changes.
 
+## Security
+
+Report a vulnerability [privately](https://github.com/abedmurrar/objection.js/security/advisories/new), not in an issue. [SECURITY.md](SECURITY.md) says what helps, and what is for the app to check.
+
 ## The approach
 
 Like objection.js, this is less a classic ORM than **a relational query builder**: you work with queries, not with an object graph that hides the SQL.

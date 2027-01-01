@@ -154,14 +154,14 @@ class Screening extends Model {
   static tableName = 'screenings';
 }
 
-await Screening.query().insert({ startsAt: new Date('2027-03-01T20:00:00Z') });
+await Screening.query().insert({ startsAt: new Date('2024-03-01T20:00:00Z') });
 await Screening.query().insert({}); // now, in milliseconds
-const upcoming = await Screening.query().where('startsAt', '>', new Date('2027-01-01T00:00:00Z'));
+const earlier = await Screening.query().where('startsAt', '<', new Date('2025-01-01T00:00:00Z'));
 ```
 
 <!-- doc-test: run
 if (knex.client.config.client === 'sqlite3') {
-  assert.deepEqual(upcoming.map((it) => it.startsAt), [Date.parse('2027-03-01T20:00:00Z')]);
+  assert.deepEqual(earlier.map((it) => it.startsAt), [Date.parse('2024-03-01T20:00:00Z')]);
 }
 -->
 
@@ -201,16 +201,16 @@ class Premiere extends Model {
   }
 }
 
-await Premiere.query().insert({ heldAt: new Date('2027-05-14T18:00:00Z') });
-const after = await Premiere.query().where('heldAt', '>', new Date('2027-01-01T00:00:00Z').toISOString());
-console.log(after[0].heldAt); // a Date: 2027-05-14T18:00:00.000Z
+await Premiere.query().insert({ heldAt: new Date('2024-05-14T18:00:00Z') });
+const after = await Premiere.query().where('heldAt', '>', new Date('2024-01-01T00:00:00Z').toISOString());
+console.log(after[0].heldAt); // a Date: 2024-05-14T18:00:00.000Z
 ```
 
 <!-- doc-test: run
 if (knex.client.config.client === 'sqlite3') {
   assert.equal(after.length, 1);
   assert.ok(after[0].heldAt instanceof Date);
-  assert.equal(after[0].heldAt.toISOString(), '2027-05-14T18:00:00.000Z');
+  assert.equal(after[0].heldAt.toISOString(), '2024-05-14T18:00:00.000Z');
 }
 -->
 
