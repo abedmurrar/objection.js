@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.26.1 (2027-01-01)
+
 ### Fixes
 
 - [increment() and decrement()](/api/query-builder/mutate-methods.md#increment) work in a query with a join when a joined table has a column of the same name. They failed with "Column 'price' in field list is ambiguous", like `Item.query().increment('price').joinRelated('owner')` when owners have a price too
