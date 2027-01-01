@@ -376,6 +376,27 @@ module.exports = (session) => {
           ]);
         });
 
+        it('increment() and decrement() change the column of the own table in a query with a join', async () => {
+          // The joined table has a column of the same name.
+          const ofFirst = (query) =>
+            query
+              .join('model2 as other', 'other.model1_id', 'model2.model1_id')
+              .where('other.id_col', 2)
+              .where('model2.id_col', 1);
+
+          expect(await ofFirst(Model2.query().increment('model2Prop2', 5))).to.equal(1);
+          expect(await rowsOf()).to.eql([
+            [1, 1, 7],
+            [2, 1, 1],
+          ]);
+
+          expect(await ofFirst(Model2.query()).decrement({ model2Prop2: 4 })).to.equal(1);
+          expect(await rowsOf()).to.eql([
+            [1, 1, 3],
+            [2, 1, 1],
+          ]);
+        });
+
         it('increment() of an object changes each property by its amount in one query', async () => {
           const query = Model2.query()
             .increment({ model2Prop2: 5, model1Id: 1 })
