@@ -18,7 +18,7 @@ module.exports = (session) => {
         parts: {
           relation: Model.HasManyRelation,
           modelClass: Item,
-          join: { from: `${TABLE}.id`, to: `${TABLE}.itemId` },
+          join: { from: `${TABLE}.id`, to: `${TABLE}.item_id` },
         },
       });
     }
