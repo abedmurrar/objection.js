@@ -156,6 +156,8 @@ if (!Array.isArray(router.sent.movies) || router.sent.movies.length === 0) {
 
 The client passes `next` back as `after` until it is `null`. An invalid `after` throws a `ValidationError` with status code 400, so it becomes a 400 response like any other invalid input.
 
+For the newest rows first, `orderBy('createdAt', 'desc')` is enough. The rows of the same date are sorted by the id, in the same direction, so an index on `createdAt` has the order of the pages on MySQL and MariaDB. On PostgreSQL, index `createdAt` and the id.
+
 The rows whose sort column is `null` are on a page too, first or last as the database sorts them. `orderBy('runtimeMinutes', 'desc', 'last')` puts them last on every database.
 
 Rows that are inserted or deleted between two requests don't shift the pages, as they do with an offset: no row is shown twice or skipped because another row was added before it.

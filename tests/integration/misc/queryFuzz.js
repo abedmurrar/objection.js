@@ -96,7 +96,9 @@ module.exports = (session) => {
                 return qb;
               };
 
-              const full = (await build().orderBy('id')).map((it) => it.id);
+              // The ids go in the direction of the last column.
+              const idOrder = order.at(-1)?.desc ? 'desc' : 'asc';
+              const full = (await build().orderBy('id', idOrder)).map((it) => it.id);
               const seen = [];
               let after = null;
               let pages = 0;

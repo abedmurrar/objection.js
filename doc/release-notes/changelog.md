@@ -8,6 +8,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - The [plugin example](https://github.com/abedmurrar/objection.js/tree/main/examples/plugin) is safer to copy: with a session, a patch can't change who created a row
 
+### Behaviour changes
+
+- **[cursorPage()](/api/query-builder/other-methods.md#cursorpage) with a descending sort uses the index on MySQL and MariaDB**, like `orderBy('createdAt', 'desc').cursorPage(20)`. The ids that it adds to the sort go in the direction of the last sort column. They were always ascending, which no usual index has, so each page read and sorted all the rows that were left. The first page of 100,000 rows takes 0.4 instead of 21.5 ms on MySQL 8.4, and a page at row 50,000 takes 0.5 instead of 63.5 ms on MariaDB 10.6. Rows with the same value are in the opposite order now, and cursors of older versions keep the old order. See [the details](/fork/breaking-changes.md#cursorpage-sorts-the-ids-like-the-last-sort-column)
+
 ### Features
 
 - **A warning for columns and relations that a query didn't load**: with `static warnAboutUnloadedProperties = true`, code that reads `person.deletedAt` after `select('id', 'firstName')` emits a Node.js process warning, `OBJECTION_UNLOADED_PROPERTY`, with the line that reads it. Before, it was `undefined` without a word. For development and tests, off by default. See [warnAboutUnloadedProperties](/api/model/static-properties.md#static-warnaboutunloadedproperties)

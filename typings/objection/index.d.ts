@@ -4115,7 +4115,8 @@ declare namespace Objection {
     page(page: number, pageSize: number): this['~page'];
     /**
      * Fetches `limit` models after the cursor `after`, in the order of the
-     * query's `orderBy()` columns and then the id columns, and the cursor of the
+     * query's `orderBy()` columns and then the id columns, in the direction of
+     * the last one, and the cursor of the
      * next page. Unlike `page()`, it doesn't count the rows, and a page deep in
      * the result is as fast as the first one:
      *

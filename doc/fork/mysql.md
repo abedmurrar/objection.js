@@ -578,7 +578,16 @@ await Movie.query().forceIndex('idx_year').where('releaseYear', '>', 2000);
 | `(score, id) > (?, ?)`          | full table scan and a sort | full table scan and a sort | index                    |
 | `limit 20 offset 50000` (`page()`) | full table scan and a sort | full table scan and a sort | index, 50,020 rows read |
 
-The page at row 50,000 took 0.99 ms with `cursorPage()` and 31 ms with `page()` on MySQL 8.4, 0.60 ms and 69 ms on MariaDB 10.6, and 0.68 ms and 45 ms on MariaDB 11.4. For the speed, index the sort columns followed by the id columns, in the order of `orderBy()`.
+The page at row 50,000 took 0.99 ms with `cursorPage()` and 31 ms with `page()` on MySQL 8.4, 0.60 ms and 69 ms on MariaDB 10.6, and 0.68 ms and 45 ms on MariaDB 11.4. For the speed, index the sort columns followed by the id columns, in the order of `orderBy()`. An InnoDB index ends with the primary key by itself, so an index on `createdAt` is enough for `orderBy('createdAt')`.
+
+The newest rows first, `orderBy('createdAt', 'desc')`, read the same index backwards, as the ids go in the direction of the last sort column. Before 5.26.0, they were always ascending. No usual index has the order `createdAt desc, id asc`, so the database read and sorted all the rows that were left for each page. On a table of 100,000 rows with an index on the sort column, a page of 20 took:
+
+| `orderBy('createdAt', 'desc')`, in ms | MySQL 8.4    | MariaDB 10.6 | MariaDB 11.4 | MariaDB 13.1 |
+| ------------------------------------- | ------------ | ------------ | ------------ | ------------ |
+| the first page, before and now        | 21.5 and 0.4 | 18.0 and 0.4 | 10.9 and 0.4 | 11.6 and 0.4 |
+| at row 50,000, before and now         | 21.8 and 0.7 | 63.5 and 0.5 | 9.4 and 0.5  | 10.0 and 0.5 |
+
+PostgreSQL took 0.4 to 0.6 ms in both orders, as it sorts only the rows with the same value.
 
 MySQL and MariaDB put the rows without a value first with `asc` and last with `desc`. They are a range of the index of their own, `a is null`, which the page that reaches them reads with a second query.
 

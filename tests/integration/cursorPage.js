@@ -131,27 +131,41 @@ module.exports = (session) => {
       return { keys, pages };
     }
 
+    // The ids go in the direction of the last column, which is `desc` for the third item.
     const orders = [
       ['the ids only', (qb) => qb],
       ['one column, ascending', (qb) => qb.orderBy('score')],
-      ['one column, descending', (qb) => qb.orderBy('score', 'desc')],
-      ['two columns, mixed directions', (qb) => qb.orderBy('group_name').orderBy('score', 'desc')],
+      ['one column, descending', (qb) => qb.orderBy('score', 'desc'), 'desc'],
+      [
+        'two columns, mixed directions',
+        (qb) => qb.orderBy('group_name').orderBy('score', 'desc'),
+        'desc',
+      ],
       [
         'an array of columns',
         (qb) => qb.orderBy([{ column: 'cursor_page_items.group_name', order: 'desc' }, 'score']),
       ],
-      ['a date column', (qb) => qb.orderBy('created_at', 'desc')],
-      ['part of the id, descending', (qb) => qb.orderBy('k2', 'desc')],
+      ['a date column', (qb) => qb.orderBy('created_at', 'desc'), 'desc'],
+      ['part of the id, descending', (qb) => qb.orderBy('k2', 'desc'), 'desc'],
       ['a column with nulls, ascending', (qb) => qb.orderBy('rating')],
-      ['a column with nulls, descending', (qb) => qb.orderBy('rating', 'desc')],
+      ['a column with nulls, descending', (qb) => qb.orderBy('rating', 'desc'), 'desc'],
       ['a column with nulls first, ascending', (qb) => qb.orderBy('rating', 'asc', 'first')],
       ['a column with nulls last, ascending', (qb) => qb.orderBy('rating', 'asc', 'last')],
-      ['a column with nulls first, descending', (qb) => qb.orderBy('rating', 'desc', 'first')],
-      ['a column with nulls last, descending', (qb) => qb.orderBy('rating', 'desc', 'last')],
+      [
+        'a column with nulls first, descending',
+        (qb) => qb.orderBy('rating', 'desc', 'first'),
+        'desc',
+      ],
+      [
+        'a column with nulls last, descending',
+        (qb) => qb.orderBy('rating', 'desc', 'last'),
+        'desc',
+      ],
       ['two columns with nulls', (qb) => qb.orderBy('rating', 'desc').orderBy('note')],
       [
         'two columns with nulls, the second descending',
         (qb) => qb.orderBy('rating').orderBy('note', 'desc'),
+        'desc',
       ],
       [
         'an array of columns with nulls',
@@ -161,20 +175,19 @@ module.exports = (session) => {
             { column: 'note', order: 'asc', nulls: 'last' },
             { column: 'rating', order: 'desc', nulls: 'first' },
           ]),
+        'desc',
       ],
     ];
 
-    for (const [name, order] of orders) {
+    for (const [name, order, idOrder = 'asc'] of orders) {
       it(`should page through every row once, ordered by ${name}`, async () => {
-        const full = (await order(BoundItem.query()).orderBy('k1').orderBy('k2')).map(key);
+        const ids = name === 'part of the id, descending' ? ['k1'] : ['k1', 'k2'];
+        const sorted = ids.reduce((qb, id) => qb.orderBy(id, idOrder), order(BoundItem.query()));
+        const full = (await sorted).map(key);
         const { keys, pages } = await walk(() => order(BoundItem.query()), 5);
 
         expect(full).to.have.length(ROWS);
-        expect(keys).to.eql(
-          name === 'part of the id, descending'
-            ? (await BoundItem.query().orderBy('k2', 'desc').orderBy('k1')).map(key)
-            : full,
-        );
+        expect(keys).to.eql(full);
         expect(pages).to.equal(Math.ceil(ROWS / 5));
       });
     }
@@ -305,6 +318,44 @@ module.exports = (session) => {
 
       for (const page of pages) {
         expect(ids(page.results)).to.eql(ids(second.results));
+      }
+    });
+
+    // The ids were always ascending before 5.26.0, as in `orderBy('score', 'desc').orderBy('k1')`.
+    it('should go on in the order of a cursor of an older version', async () => {
+      const query = () => BoundItem.query().orderBy('score', 'desc');
+      const inOldOrder = () => query().orderBy('k1').orderBy('k2');
+      const full = (await inOldOrder()).map(key);
+      const first = await inOldOrder().cursorPage(3);
+      // Before 5.18.0, a cursor was only the values.
+      const { v } = JSON.parse(Buffer.from(first.next, 'base64url').toString());
+      const values = Buffer.from(JSON.stringify(v)).toString('base64url');
+
+      for (const cursor of [first.next, values]) {
+        const keys = first.results.map(key);
+
+        for (let after = cursor; after !== null && keys.length <= ROWS; ) {
+          const page = await query().cursorPage(3, after);
+          keys.push(...page.results.map(key));
+          after = page.next;
+        }
+
+        expect(keys).to.eql(full);
+      }
+    });
+
+    it('should read the rows before a cursor with the opposite order, without the ids', async () => {
+      for (const [order, opposite] of [
+        ['asc', 'desc'],
+        ['desc', 'asc'],
+      ]) {
+        const first = await BoundItem.query().orderBy('score', order).cursorPage(5);
+        const before = await BoundItem.query()
+          .orderBy('score', opposite)
+          .cursorPage(10, first.next);
+
+        expect(before.next).to.equal(null);
+        expect(before.results.map(key)).to.eql(first.results.slice(0, 4).reverse().map(key));
       }
     });
 

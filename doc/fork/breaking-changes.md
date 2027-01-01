@@ -61,6 +61,14 @@ Since 5.26.0, `patch({ previousScore: ref('score'), score: 5 })` stores the old 
 
 An update that writes a SQL value before a column that it reads, and needs the new value of that column, has to write the column first: `{ price: 10, total: raw('price * quantity') }`. This order works as before. See [Updates set the columns in your order](./mysql.md#updates-set-the-columns-in-your-order).
 
+## cursorPage() sorts the ids like the last sort column
+
+Since 5.26.0, `orderBy('createdAt', 'desc').cursorPage(20)` sorts by `createdAt desc, id desc`. Before, the ids that [cursorPage()](/api/query-builder/other-methods.md#cursorpage) adds were always ascending, and no usual index has that order: each page read and sorted all the rows that were left, 21.5 instead of 0.4 ms for the first page of 100,000 rows on MySQL 8.4. Rows with the same `createdAt` are in the opposite order now. With an ascending last sort column, nothing changes.
+
+A cursor that a client got from an older version still works, and its pages keep the old order to the end. An older version rejects the cursors of this one with its `InvalidCursor` error when the ids aren't among the `orderBy()` columns, which matters while both versions run.
+
+If you made an index for the old order, like `(createdAt desc, id)`, keep that order with `orderBy('createdAt', 'desc').orderBy('id')`.
+
 ## An invalid date is an error with the mariadb driver
 
 Since 5.26.0, a query with an invalid `Date` as a value, like `where('createdAt', '>=', new Date('oops'))`, throws before it is sent when knex uses the `mariadb` driver. Every date was later than it, so a find found every row and a delete deleted them all. An insert or an update with one already failed, in strict mode. Nothing changes with `mysql2`, PostgreSQL and SQLite. See [an invalid date as a value](./mysql.md#an-invalid-date-as-a-value).
