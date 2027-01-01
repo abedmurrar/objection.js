@@ -37,6 +37,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Docs
 
+- The recipe [What is bound and what is SQL](/recipes/values-and-structure.md#text-that-isn-t-a-number-or-a-date) warns about text in a filter of a number or a date. On MySQL and MariaDB, `where('score', '>=', '')` matches every row, also in a delete, and so does `where('createdAt', '>=', 'oops')` on MariaDB
 - The recipe [What is bound and what is SQL](/recipes/values-and-structure.md#a-number-matches-text-on-mysql) says that `false` matches text on MySQL and MariaDB like the number `0`: a request with `{ "token": false }` finds the token of someone else
 - [The primary key that MySQL generates](/fork/mysql.md#the-primary-key-that-mysql-generates), `my_row_id`: nothing changes for the models of a table that has it, and how to use it as the id of a model
 - [toKnexQuery()](/api/query-builder/other-methods.md#toknexquery) says what is left out when you run the knex query yourself: the hooks, the tags, the signal and the checks for older MySQL drivers
