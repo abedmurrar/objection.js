@@ -26,6 +26,8 @@ Compiles the query into a knex query and returns the knex query builder instance
 
 Some objection queries, like when `withGraphFetched` is used, actually execute multiple queries. In these cases, the query builder of the first query is returned.
 
+When you run the knex query yourself, it's a query of knex: it resolves to plain rows, and nothing runs that objection does around a query. Hooks like `beforeFind()` and `$afterFind()` aren't called, and the tags of [sqlTags()](/api/query-builder/other-methods.md#sqltags) and the `signal()` of the query are left out. The [checks for older MySQL drivers](/fork/mysql.md#a-in-a-name-with-older-drivers) don't see it either.
+
 `toKnexQuery()` throws the errors of [for()](/api/query-builder/other-methods.html#for), so no SQL is generated for a query that would be rejected.
 
 In some rare cases the knex query cannot be built synchronously. In these cases you will get a clear error message. These cases can be handled by calling the optional [initialize](/api/objection/#initialize) method once before the failing `toKnexQuery` method is called.

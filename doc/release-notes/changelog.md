@@ -36,6 +36,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Docs
 
+- [toKnexQuery()](/api/query-builder/other-methods.md#toknexquery) says what is left out when you run the knex query yourself: the hooks, the tags, the signal and the checks for older MySQL drivers
 - The recipe for the [latest rows of each parent](/recipes/latest-rows-per-parent.md#with-columns-of-another-table) shows how to load columns of another table with them, without a join that reads the other table for every row
 
 ### Internal
