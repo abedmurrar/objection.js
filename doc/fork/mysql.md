@@ -276,6 +276,24 @@ await Person.query()
 
 An upsert of several rows writes them one after the other. On MySQL, MariaDB and SQLite, a `merge()` value that reads the table sees the rows that the upsert has already written. Postgres reads the table as it was before the upsert.
 
+## Updates set the columns in your order
+
+MySQL and MariaDB set the columns of an `update` from left to right, and a value that reads a column gets its new value when that column has been set already. The other databases read the row as it was before the update. So write the value that reads a column first:
+
+```js
+await Review.query()
+  .findById(1)
+  .patch({ previousScore: ref('score'), score: 5 });
+```
+
+```sql
+update `reviews` set `previousScore` = `score`, `score` = 5 where `reviews`.`id` = 1
+```
+
+This stores the old score on every database. Before 5.26.0, objection set the plain values first and the SQL ones last, and `previousScore` got the new score, 5, on MySQL and MariaDB. The same goes for `update()`, `patchMany()`, `merge()` and `upsertGraph()`. The columns that a `$beforeUpdate()` hook adds are set before those of the patch.
+
+The other order, `{ score: 5, previousScore: ref('score') }`, stores the new score on MySQL and MariaDB, and the old one elsewhere. Two columns can't be swapped with `{ a: ref('b'), b: ref('a') }` there: both get the value of `b`. Read the row with `forUpdate()` in a transaction, and patch it with its values.
+
 ## Writes lock the rows that they pick
 
 Some writes pick their rows in a derived table first: those that [read their own table](#writes-that-read-their-own-table), patches and deletes through a many-to-many relation, and those with joins and a `limit()`. MySQL and MariaDB take shared locks of the picked rows for that, and exclusive ones when they write them. Two such writes of the same rows both got the shared locks, and then each waited for the other: one of them failed with `ER_LOCK_DEADLOCK`.

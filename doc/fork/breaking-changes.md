@@ -55,6 +55,12 @@ await Person.query().deleteById(null);
 
 Code that relied on `undefined` for a `null` id checks the id first. `findByIds()` still leaves out a `null` of its list, as it can't match a row.
 
+## Updates set the columns in your order on MySQL
+
+Since 5.26.0, `patch({ previousScore: ref('score'), score: 5 })` stores the old score in `previousScore` on MySQL and MariaDB, as on the other databases. They set the columns from left to right, and objection wrote the SQL values of a patch after the plain ones, so `previousScore` got the new score.
+
+An update that writes a SQL value before a column that it reads, and needs the new value of that column, has to write the column first: `{ price: 10, total: raw('price * quantity') }`. This order works as before. See [Updates set the columns in your order](./mysql.md#updates-set-the-columns-in-your-order).
+
 ## An invalid date is an error with the mariadb driver
 
 Since 5.26.0, a query with an invalid `Date` as a value, like `where('createdAt', '>=', new Date('oops'))`, throws before it is sent when knex uses the `mariadb` driver. Every date was later than it, so a find found every row and a delete deleted them all. An insert or an update with one already failed, in strict mode. Nothing changes with `mysql2`, PostgreSQL and SQLite. See [an invalid date as a value](./mysql.md#an-invalid-date-as-a-value).

@@ -288,7 +288,7 @@ class UpdateManyOperation extends UpdateOperation {
     const hasLargeIds = isMySql(knex) && rows.some((row) => row.id.some(isLargeIntegerText));
     const isSimpleCase = idColumns.length === 1 && !hasLargeIds;
 
-    for (const column of columnsOf(rows)) {
+    for (const column of columnsInWriteOrder(rows)) {
       const sql: string[] = [];
       const bindings: unknown[] = [];
 
@@ -503,7 +503,34 @@ function isNumberText(value: unknown): boolean {
   return typeof value === 'string' && value.trim() !== '' && !Number.isNaN(Number(value));
 }
 
-// The columns that the rows set, in the order they first appear.
+// The columns that the rows set, in the order they first appear. MySQL and MariaDB set them
+// from left to right, so a SQL value comes before the columns that its row has after it, which
+// it can read, also when an earlier row has only those.
+function columnsInWriteOrder(rows: UpdateRow[]): string[] {
+  const columns: string[] = [];
+  const known = new Set<string>();
+
+  for (const { values } of rows) {
+    const rowColumns = Object.keys(values);
+
+    for (const [i, column] of rowColumns.entries()) {
+      if (known.has(column)) {
+        continue;
+      }
+
+      const next = isKnexRaw(values[column])
+        ? rowColumns.slice(i + 1).find((it) => known.has(it))
+        : undefined;
+
+      columns.splice(next === undefined ? columns.length : columns.indexOf(next), 0, column);
+      known.add(column);
+    }
+  }
+
+  return columns;
+}
+
+// The columns that the rows set.
 function columnsOf(rows: UpdateRow[]): Set<string> {
   const columns = new Set<string>();
 

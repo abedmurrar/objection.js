@@ -1,6 +1,6 @@
 import { isObject, isFunction, omit } from '../utils/objectUtils';
 import { defineNonEnumerableProperty } from './modelUtils';
-import { isKnexRaw, isKnexQueryBuilder, isSqlite } from '../utils/knexUtils';
+import { isKnexRaw, isKnexQueryBuilder, isMySql, isSqlite } from '../utils/knexUtils';
 import { hasModelMarker, hasQueryBuilderMarker } from '../utils/markers';
 import type { Model, ModelClass, ModelJson } from './Model';
 import type { QueryBuilder } from '../queryBuilder/QueryBuilder';
@@ -8,6 +8,10 @@ import type { ReferenceBuilder } from '../queryBuilder/ReferenceBuilder';
 import { toKnexSubquery } from '../queryBuilder/transformations/toKnexSubquery';
 
 const QUERY_PROPS_PROPERTY = '$$queryProps';
+
+// The keys of the json that query properties were split from, in its order. Only when it has a
+// value after one of them: the query properties come last otherwise. See `inWrittenOrder()`.
+const writtenKeys = new WeakMap<ModelJson, string[]>();
 
 // Something that converts itself into a knex raw instance, like `raw()`,
 // `ref()` and `fn()`.
@@ -31,6 +35,8 @@ function splitQueryProps(
   if (!hasModelMarker(json) && hasQueryProps(json, keys)) {
     const queryProps: ModelJson = Object.assign({}, oldQueryProps);
     const modelProps: ModelJson = {};
+    let hasQueryProp = false;
+    let hasValueAfter = false;
 
     for (let i = 0, l = keys.length; i < l; ++i) {
       const key = keys[i];
@@ -45,10 +51,16 @@ function splitQueryProps(
       if (isQueryProp(value)) {
         queryProps[key] = value;
         delete (model as ModelJson)[key];
+        hasQueryProp = true;
       } else {
         modelProps[key] = value;
         delete queryProps[key];
+        hasValueAfter = hasQueryProp;
       }
+    }
+
+    if (hasValueAfter) {
+      writtenKeys.set(queryProps, keys);
     }
 
     defineNonEnumerableProperty(model, QUERY_PROPS_PROPERTY, queryProps);
@@ -57,10 +69,21 @@ function splitQueryProps(
   }
 
   if (oldQueryProps) {
-    defineNonEnumerableProperty(model, QUERY_PROPS_PROPERTY, omit(oldQueryProps, keys));
+    defineNonEnumerableProperty(model, QUERY_PROPS_PROPERTY, omitKeys(oldQueryProps, keys));
   }
 
   return json;
+}
+
+function omitKeys(queryProps: ModelJson, keys: string[]): ModelJson {
+  const rest = omit(queryProps, keys) as ModelJson;
+  const written = writtenKeys.get(queryProps);
+
+  if (written !== undefined) {
+    writtenKeys.set(rest, written);
+  }
+
+  return rest;
 }
 
 // The query properties that `model` holds, or `undefined`.
@@ -97,7 +120,7 @@ function removeOverriddenQueryProps(model: Model): void {
   });
 
   if (keys.length > 0) {
-    defineNonEnumerableProperty(model, QUERY_PROPS_PROPERTY, omit(queryProps, keys));
+    defineNonEnumerableProperty(model, QUERY_PROPS_PROPERTY, omitKeys(queryProps, keys));
   }
 }
 
@@ -195,7 +218,37 @@ function convertAndMergeHiddenQueryProps(
     }
   }
 
-  return json;
+  const written = writtenKeys.get(queryProps);
+
+  return written !== undefined && builder !== undefined && isMySql(builder.$$fields.knex())
+    ? inWrittenOrder(
+        json,
+        written.map((key) => modelClass.propertyNameToColumnName(key)),
+      )
+    : json;
+}
+
+// MySQL and MariaDB set the columns of an update from left to right, and a value that reads a
+// column gets its new value when it has been set by then. So `{ previousScore: ref('score'),
+// score: 5 }` has to set `previousScore` first, in the order that the app wrote. The values
+// that hooks add come before those.
+function inWrittenOrder(json: ModelJson, columns: string[]): ModelJson {
+  const written = new Set(columns);
+  const ordered: ModelJson = {};
+
+  for (const column of Object.keys(json)) {
+    if (!written.has(column)) {
+      ordered[column] = json[column];
+    }
+  }
+
+  for (const column of written) {
+    if (Object.hasOwn(json, column)) {
+      ordered[column] = json[column];
+    }
+  }
+
+  return ordered;
 }
 
 // Converts the query property of `key` into a knex `raw` instance.
