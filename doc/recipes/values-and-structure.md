@@ -115,6 +115,75 @@ assert.deepEqual(await findByTitle('0'), []);
 
 `String(title)` works too: the text `'0'` only finds the title `0`. A `jsonSchema` checks what you insert and patch, not the values of a `where()`. The comparison with a number is slow too, as it can't use an index on the text column.
 
+## Text that isn't a number or a date
+
+The values of a query string are text. Text that isn't a number, compared with a number column, is `0` on MySQL and MariaDB, and so is an empty one. So a filter without a value finds every row:
+
+<!-- doc-test: only mysql -->
+
+```js
+// The query string of a request: ?minScore=
+const filter = { minScore: '' };
+
+// Every review, as every score is at least 0.
+const unfiltered = await Review.query().where('score', '>=', filter.minScore);
+```
+
+<!-- doc-test: run
+if (typeof unfiltered !== 'undefined') {
+  assert.ok(unfiltered.length > 0);
+  assert.equal(unfiltered.length, await Review.query().whereNotNull('score').resultSize());
+}
+-->
+
+**In a delete, it deletes every row.** What `where(column, '>=', text)` does on each database, when the text isn't a number or a date:
+
+| Database | A number column | A date column |
+| --- | --- | --- |
+| MySQL | The text is `0`. A find runs. A patch and a delete run for an empty text, and throw for another one | Throws |
+| MariaDB | The text is `0`. A find and a delete run, a patch throws | The text is before every date. A find and a delete run, a patch throws |
+| PostgreSQL | Throws | Throws |
+| SQLite | The text is after every number, so `<` matches every row instead | The same, for the dates that knex stores, which are numbers |
+
+So convert what a request sends, and check it, before the query:
+
+```js
+function toNumber(text) {
+  const number = Number(text);
+
+  if (typeof text !== 'string' || text.trim() === '' || !Number.isFinite(number)) {
+    throw new Error('the filter must be a number');
+  }
+
+  return number;
+}
+
+function toDate(text) {
+  const date = new Date(text);
+
+  if (typeof text !== 'string' || Number.isNaN(date.getTime())) {
+    throw new Error('the filter must be a date');
+  }
+
+  return date;
+}
+
+const good = await Review.query().where('score', '>=', toNumber('8'));
+```
+
+<!-- doc-test: run
+assert.ok(good.every((review) => review.score >= 8));
+for (const text of ['', ' ', 'oops', '5abc', 'Infinity', undefined, ['8']]) {
+  assert.throws(() => toNumber(text), /must be a number/);
+}
+for (const text of ['', ' ', 'oops', '2024-13-45', undefined, ['2024-01-02']]) {
+  assert.throws(() => toDate(text), /must be a date/);
+}
+assert.equal(toDate('2024-01-02').toISOString(), '2024-01-02T00:00:00.000Z');
+-->
+
+A schema of the route does the same, if it converts the query string.
+
 ## Names are quoted
 
 A name is written into the SQL, quoted for the database. The quotes keep it a name, so it can't end the statement, but any name works, even one that you didn't mean to expose:
