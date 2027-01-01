@@ -8,6 +8,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [increment() and decrement()](/api/query-builder/mutate-methods.md#increment) work in a query with a join when a joined table has a column of the same name. They failed with "Column 'price' in field list is ambiguous", like `Item.query().increment('price').joinRelated('owner')` when owners have a price too
 
+### Docs
+
+- The recipe [Modifiers](/recipes/modifiers.md#an-orwhere-in-a-modifier) says what an `orWhere()` in a modifier does to the other conditions of a query, and how to keep them apart
+
+### Internal
+
+- A test calls the methods of random queries in another order, and compares what they find, count and write
+
 ## 5.26.0 (2027-01-01)
 
 ### Security

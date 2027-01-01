@@ -50,6 +50,27 @@ const recentMovies = await Movie.query().modify(selectIdAndTitle).modify(release
 
 :::
 
+### An `orWhere()` in a modifier
+
+`modify()` adds the conditions of a modifier to the query as they are, without parentheses. `and` binds tighter than `or`, so an `orWhere()` in a modifier widens the conditions of the query too:
+
+```sql
+-- where('studioId', 2).modify((query) => query.where('runtimeMinutes', '<', 90).orWhere('releaseYear', '<', 1960))
+where `studioId` = 2 and `runtimeMinutes` < 90 or `releaseYear` < 1960
+```
+
+That finds the old movies of every studio. Put such conditions in a [callback](/recipes/precedence-and-parentheses.md), which adds the parentheses:
+
+```js
+const shortOrOld = (query) =>
+  query.where((group) => group.where('runtimeMinutes', '<', 90).orWhere('releaseYear', '<', 1960));
+
+// where `studioId` = 2 and (`runtimeMinutes` < 90 or `releaseYear` < 1960)
+const movies = await Movie.query().where('studioId', 2).modify(shortOrOld);
+```
+
+The conditions that objection adds itself, like those of a relation and of `findById()`, have their own parentheses, and so have the [named filters](/recipes/named-filters.md).
+
 ## Usage with eager loading
 
 You can pass modifier names as "arguments" to the relation names in [relation expressions](/api/types/#type-relationexpression). See the [withGraphFetched](/api/query-builder/eager-methods.html#withgraphfetched) and [withGraphJoined](/api/query-builder/eager-methods.html#withgraphjoined) methods' docs for more info and examples.

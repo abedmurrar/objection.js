@@ -1503,6 +1503,8 @@ Works like `knex`'s [modify](https://knexjs.org/guide/query-builder.html#modify)
 
 See the [modifier](/recipes/modifiers.html) recipe for examples of the things you can do with modifiers.
 
+The conditions of the modifier are added without parentheses, so put an `orWhere()` in a callback. See [An orWhere() in a modifier](/recipes/modifiers.md#an-orwhere-in-a-modifier).
+
 ##### Arguments
 
 | Argument    | Type                                                                                            | Description                                                                                                                                                                                                                                                          |
