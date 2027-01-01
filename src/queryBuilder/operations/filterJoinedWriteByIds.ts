@@ -380,6 +380,7 @@ function hasNonZeroOffset(builder: QueryBuilder): boolean {
 }
 
 export {
+  findUpdate,
   filterJoinedWrite,
   filterJoinedWriteByIds,
   notFromContext,

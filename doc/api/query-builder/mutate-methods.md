@@ -1123,6 +1123,8 @@ await Movie.query().increment({ runtimeMinutes: 5, releaseYear: 1 }).where('id',
 // update "movies" set "runtimeMinutes" = "runtimeMinutes" + 5, "releaseYear" = "releaseYear" + 1 where "id" = 1
 ```
 
+In a query with a join, the column is always the one of the query's own table, also when a joined table has a column of the same name.
+
 ##### Arguments
 
 | Argument     | Type                           | Description                                      |

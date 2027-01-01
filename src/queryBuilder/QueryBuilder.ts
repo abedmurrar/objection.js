@@ -100,7 +100,7 @@ import {
 } from './queryMethods';
 import type { InstanceUpdateOperation } from './operations/InstanceUpdateOperation';
 import type { RelationOperationOptions } from '../relations/Relation';
-import { filterJoinedWrite } from './operations/filterJoinedWriteByIds';
+import { filterJoinedWrite, findUpdate } from './operations/filterJoinedWriteByIds';
 import { writeAsJoin } from './operations/writesWithSubqueries';
 import type * as LimitPerParentModule from './operations/LimitPerParentOperation';
 
@@ -2766,10 +2766,22 @@ function patchCounters<T extends QueryBuilder>(
     }
 
     const columnName = modelClass.propertyNameToColumnName(property);
-    patch[columnName] = raw(`?? ${operator} ?`, [columnName, value]);
+    patch[columnName] = raw(`?? ${operator} ?`, [counterColumn(columnName), value]);
   }
 
   return builder.patch(patch);
+}
+
+// The name of the column, which the query that the patch becomes gives its table when it
+// has joins: a column of the same name in a joined table made it ambiguous.
+function counterColumn(columnName: string): { toKnexRaw(builder: QueryBuilder): string } {
+  return {
+    toKnexRaw: (builder) =>
+      // Postgres and SQLite read the value in a subquery that the joins were moved to.
+      builder.$$fields.summary().hasJoinOperation || findUpdate(builder)?.joinedValueQuery
+        ? `${builder.tableRef()}.${columnName}`
+        : columnName,
+  };
 }
 
 function isCounterAmount(value: unknown): boolean {
