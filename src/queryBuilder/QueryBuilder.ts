@@ -78,6 +78,7 @@ import { FromOperation } from './operations/FromOperation';
 import { KnexOperation } from './operations/KnexOperation';
 
 import { createModelsFromDatabaseRows } from '../model/modelDatabaseRows';
+import { watchUnloadedProperties } from '../model/unloadedProperties';
 import { readDatabaseRows, readsJsonStrings } from '../model/modelJsonAttributes';
 import type { KnexLike, ModelClass, Operation } from './QueryBuilderOperationSupport';
 import type { FindOptions } from './operations/types';
@@ -783,6 +784,10 @@ class QueryBuilder extends QueryBuilderBase {
       if (isPromise(result)) result = await result;
       result = runOperationHooks(builder, 'onAfter3', result);
       if (isPromise(result)) result = await result;
+
+      if (builder.$$fields.modelClass.warnAboutUnloadedProperties) {
+        watchUnloadedProperties(builder, result);
+      }
 
       return result;
     } catch (error) {
@@ -1999,6 +2004,10 @@ class ModelStream implements AsyncIterableIterator<unknown> {
           this.callAfterFindDeeply,
         );
         if (isPromise(maybePromise)) await maybePromise;
+      }
+
+      if (this.builder.$$fields.modelClass.warnAboutUnloadedProperties) {
+        watchUnloadedProperties(this.builder, models);
       }
 
       // The signal can be aborted while the hooks run.

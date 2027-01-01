@@ -107,7 +107,7 @@ function isUpdatedByIdOnly(node: GraphNode): boolean {
   const defaultRelation = Model.ManyToManyRelation.prototype;
 
   return (
-    !relation.joinTableExtras.some(({ aliasProp }) => aliasProp in node.obj) &&
+    !relation.joinTableExtras.some(({ aliasProp }) => Object.hasOwn(node.obj, aliasProp)) &&
     relation.patch === defaultRelation.patch &&
     relation.update === defaultRelation.update &&
     node.parentNode!.obj.$relatedQuery === Model.prototype.$relatedQuery
