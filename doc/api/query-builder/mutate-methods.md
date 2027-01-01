@@ -271,6 +271,14 @@ const numberOfAffectedRows = await Review.query()
   .where('score', '<', 10);
 ```
 
+Keep the old value of a column in another one. Write that one first: MySQL and MariaDB set the columns in this order, see [Updates set the columns in your order](/fork/mysql.md#updates-set-the-columns-in-your-order).
+
+```js
+await Review.query()
+  .findById(1)
+  .patch({ previousScore: ref('score'), score: 5 });
+```
+
 You can also give raw expressions, subqueries and `ref()` as values and [FieldExpressions](/api/types/#type-fieldexpression) as keys. Note that none of these are validated. Objection cannot know what their values will be at the time the validation is done.
 
 ```js

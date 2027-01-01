@@ -237,6 +237,7 @@ function isSqlValue(value: unknown): boolean {
 // append an item with an index past the end, so `{ 'tags:[0]': ref('a'),
 // 'tags:[1]': 'b' }` put `b` first in an empty array, and then replaced it. With
 // both kinds of values, the outer fields come first, and items by their index.
+// The columns keep their places, as MySQL sets them in this order.
 function keysInWriteOrder(json: Record<string, unknown>): string[] {
   const keys = Object.keys(json);
   const fields = keys.filter((key) => key.indexOf(':') > -1);
@@ -253,18 +254,20 @@ function keysInWriteOrder(json: Record<string, unknown>): string[] {
 
   const places = new Map<string, [depth: number, index: number]>();
 
-  for (const key of keys) {
-    // A column has no path.
+  for (const key of fields) {
     const { access } = parseFieldExpression(key);
     const last = access[access.length - 1];
     places.set(key, [access.length, last?.type === 'array' ? Number(last.ref) : -1]);
   }
 
-  return keys.sort((a, b) => {
+  fields.sort((a, b) => {
     const [depthA, indexA] = places.get(a)!;
     const [depthB, indexB] = places.get(b)!;
     return depthA - depthB || indexA - indexB;
   });
+
+  let next = 0;
+  return keys.map((key) => (places.has(key) ? fields[next++] : key));
 }
 
 // The joins of an update moved to a subquery that filters the rows by their
