@@ -515,11 +515,15 @@ class RelationFindOperation extends FindOperation {
       const prop = relatedProp.props[c];
       const col = relatedProp.cols[c];
 
-      if (isReplaceable(builder, relatedProp, c)) {
+      const isSelected = builder.hasSelectionAs(fullCol, col);
+
+      // The owners of a many-to-many relation come from its join table, whose
+      // join would make every one of its queries look for a replaced key.
+      if (!(isSelected && this.relation.joinTable) && isReplaceable(builder, relatedProp, c)) {
         const alias = `objectiontmprelated${c}`;
         this.replacedKeys.push({ prop, col, alias });
         addedSelects.push(relatedProp.ref(builder, c).as(alias));
-      } else if (!builder.hasSelectionAs(fullCol, col) && addedSelects.indexOf(fullCol) === -1) {
+      } else if (!isSelected && addedSelects.indexOf(fullCol) === -1) {
         this.omitProps.push(prop);
         this.omitJoinIndexes.push(c);
         addedSelects.push(fullCol);

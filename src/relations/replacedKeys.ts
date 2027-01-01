@@ -30,17 +30,14 @@ function isReplaceable(
   const table = builder.tableRefFor(relationProp.modelClass);
   const col = relationProp.cols[index];
 
-  return (
-    builder
-      .findAllSelections()
-      .some((it) =>
-        it.column === '*'
-          ? it.table !== table
-          : it.name === col && !!it.table && it.table !== table,
-      ) &&
-    // The parts of a union select the same number of columns.
-    !builder.has(/^(union|unionAll|intersect|except)$/)
-  );
+  for (const it of builder.findAllSelections()) {
+    if (it.table !== table && (it.column === '*' || (it.name === col && it.table))) {
+      // The parts of a union select the same number of columns.
+      return !builder.has(/^(union|unionAll|intersect|except)$/);
+    }
+  }
+
+  return false;
 }
 
 // Takes the values of the aliases out of `models`, and sets them as the keys.
