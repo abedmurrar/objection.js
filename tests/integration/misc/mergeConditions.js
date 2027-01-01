@@ -140,6 +140,20 @@ module.exports = (session) => {
       ]);
     });
 
+    it('should only update the rows of a where() in a copy of the knex query', async () => {
+      const upsertOne = () =>
+        upsert({ tenantId: 1, code: 'b', name: 'new', n: 7 })
+          .merge()
+          .where(`${TABLE}.n`, '<', 2)
+          .toKnexQuery();
+
+      await upsertOne().clone();
+      expect((await rows())[1]).to.eql(['b', 2, 'two', 2]);
+
+      await knex.transaction((trx) => upsertOne().transacting(trx));
+      expect((await rows())[1]).to.eql(['b', 2, 'two', 2]);
+    });
+
     it('should set every column when the condition reads the first one', async () => {
       await upsert(items).merge({ n: 60, name: 'value', tenantId: 5 }).where(`${TABLE}.n`, '<', 2);
 

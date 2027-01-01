@@ -25,6 +25,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - Types: the callback of [Model.traverse(Review, movies, callback)](/api/model/static-methods.md#static-traverse) gets a `Review`, and so do those of `traverseAsync()`, `$traverse()` and `$traverseAsync()`. It was a `Model`, without the properties of the class
 - [patchMany()](/api/query-builder/mutate-methods.md#patchmany) and `updateMany()` throw for a UUID that is in the list with and without its dashes, in a `uuid` column on PostgreSQL and MariaDB, as for one in upper case. The values of the second one were left out without an error
 - A foreign key error of MySQL is a [ForeignKeyViolationError](/recipes/error-handling.md) when its message is cut off, as MySQL does for long names of tables and constraints. It was a `ConstraintViolationError`, so [constraintFields](/api/model/static-properties.md#static-constraintfields) missed it too. `constraint` is null if the message ends before the end of its name
+- **A duplicate empty string is a [UniqueViolationError](/recipes/error-handling.md)** on MySQL, MariaDB and PostgreSQL, like any other duplicate, and so is a value with a line break. They were a `ConstraintViolationError`, so a handler that answers a `UniqueViolationError` with a 409 missed them, and `constraintFields` didn't make them a `ValidationError`. The same for the errors of unique keys, missing values and foreign keys when `lc_messages` sets another language than English. On SQLite, a text in the values of the query can't change the class of a constraint error
+- A `clone()` of the knex query that [toKnexQuery()](/api/query-builder/other-methods.md#toknexquery) returned has the same SQL, and so does one that `transacting(trx)` moves into a transaction. It lost what the fork writes itself: `forceIndex()` and the other index hints, `hintComment()` in writes, the tables of `forUpdate()` on MySQL, `returning()` of a delete on SQLite, and the place of a `groupBy()` next to a `union()`. An `onConflict().merge()` with a `where()` threw on MySQL and MariaDB. Queries that objection runs itself were right
 - Types: [getRelationNames()](/api/model/static-methods.md#static-getrelationnames), the names of a model's relations
 
 ### Performance
@@ -34,6 +36,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Docs
 
+- [toKnexQuery()](/api/query-builder/other-methods.md#toknexquery) says what is left out when you run the knex query yourself: the hooks, the tags, the signal and the checks for older MySQL drivers
 - The recipe for the [latest rows of each parent](/recipes/latest-rows-per-parent.md#with-columns-of-another-table) shows how to load columns of another table with them, without a join that reads the other table for every row
 
 ### Internal

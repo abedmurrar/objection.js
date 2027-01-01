@@ -698,6 +698,8 @@ objection wraps database errors in the classes of [db-errors](https://github.com
 | A foreign key, on insert or delete | `ForeignKeyViolationError`, with `table` and `constraint` | the same |
 | A value too long for its column | `DataError` | the same |
 
+The number of the error decides the class, and the message only gives the names. So it's the same for a duplicate `''` or a value with a line break, and when `lc_messages` sets another language for the server. Before 5.26.0, those were a `ConstraintViolationError`. A name that the message doesn't have is `null`, like when MySQL cuts a long foreign key error off.
+
 Any other error of the server gets the class of its SQLSTATE: `DataError` for class 22, `ConstraintViolationError` for class 23, and `DBError` for the rest. MySQL and MariaDB report an ambiguous column with SQLSTATE 23000, the class of constraint violations, but it is a mistake in the query, so it's a `DBError` as on the other databases. The errors that knex's `mariadb` driver raises itself, like a timeout of its pool, aren't the database's, and stay as they are.
 
 ## mysql2's own connection pool
@@ -835,7 +837,7 @@ await Person.query()
 // select `name` as `n'` , (select password from users limit 1) as leaked from persons # 'x` ...
 ```
 
-Since 5.14.1, objection asks the driver once whether it formats across quoted names. If it does, objection checks the SQL of each query before it is sent, and throws when a value would land inside a quoted name, a string or a comment. A `?` that comes after the last value stays as it is, as the driver leaves it, so `whereRaw("name <> 'x?y'")` still runs. Leave `?` out of names, or use mysql2 3.17.0 or newer, which skips quoted names and isn't checked. The mariadb driver, postgres and SQLite aren't affected; on PostgreSQL, knex changed such a name instead, see [a ? in a name on PostgreSQL](./knex.md#a-in-a-name-on-postgresql). `toKnexQuery().toString()` still shows the value inside the name, as knex's own interpolation does the same.
+Since 5.14.1, objection asks the driver once whether it formats across quoted names. If it does, objection checks the SQL of each query before it is sent, and throws when a value would land inside a quoted name, a string or a comment. A `?` that comes after the last value stays as it is, as the driver leaves it, so `whereRaw("name <> 'x?y'")` still runs. Leave `?` out of names, or use mysql2 3.17.0 or newer, which skips quoted names and isn't checked. The mariadb driver, postgres and SQLite aren't affected; on PostgreSQL, knex changed such a name instead, see [a ? in a name on PostgreSQL](./knex.md#a-in-a-name-on-postgresql). `toKnexQuery().toString()` still shows the value inside the name, as knex's own interpolation does the same. **A query that you run with knex itself isn't checked**, and neither is the one of `toKnexQuery()`.
 
 ## An object as a value, with older drivers
 
