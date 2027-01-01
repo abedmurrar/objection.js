@@ -71,7 +71,7 @@ import { SelectOperation } from './operations/select/SelectOperation';
 import { countedGraph } from './transformations/countedGraph';
 import { countedQuery } from './transformations/countedQuery';
 import { EagerOperation } from './operations/eager/EagerOperation';
-import { RangeOperation } from './operations/RangeOperation';
+import { OrderedRangeOperation, RangeOperation } from './operations/RangeOperation';
 import { CursorPageOperation } from './operations/CursorPageOperation';
 import { FirstOperation } from './operations/FirstOperation';
 import { FromOperation } from './operations/FromOperation';
@@ -1345,7 +1345,11 @@ class QueryBuilder extends QueryBuilderBase {
   }
 
   range(...args: unknown[]): this {
-    return this.clear(RangeOperation).addOperation(new RangeOperation('range'), args);
+    const operation = this.$$fields.modelClass.orderPagesById
+      ? new OrderedRangeOperation('range')
+      : new RangeOperation('range');
+
+    return this.clear(RangeOperation).addOperation(operation, args);
   }
 
   // Selects the columns it is given, as in knex: `first('id', 'name')`.

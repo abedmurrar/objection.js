@@ -180,8 +180,9 @@ module.exports = (session) => {
         const first = await query().cursorPage(2);
         const second = await query().cursorPage(2, first.next);
 
-        expect(names(first.results)).to.eql(['Three', 'One']);
-        expect(names(second.results)).to.eql(['Two']);
+        // The ids go in the direction of the sort column.
+        expect(names(first.results)).to.eql(['Three', 'Two']);
+        expect(names(second.results)).to.eql(['One']);
         expect(second.next).to.equal(null);
         expect([...first.results, ...second.results].every(isRow)).to.equal(true);
         expect(Object.keys(second.results[0]).sort()).to.eql([

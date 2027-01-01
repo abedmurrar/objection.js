@@ -4115,7 +4115,8 @@ declare namespace Objection {
     page(page: number, pageSize: number): this['~page'];
     /**
      * Fetches `limit` models after the cursor `after`, in the order of the
-     * query's `orderBy()` columns and then the id columns, and the cursor of the
+     * query's `orderBy()` columns and then the id columns, in the direction of
+     * the last one, and the cursor of the
      * next page. Unlike `page()`, it doesn't count the rows, and a page deep in
      * the result is as fast as the first one:
      *
@@ -4954,6 +4955,13 @@ declare namespace Objection {
     relatedFindQueryMutates: boolean;
     relatedInsertQueryMutates: boolean;
     useLimitInFirst: boolean;
+    /**
+     * Ends the sort of `page()` and `range()` with the id columns, so that rows with the
+     * same value are on one page each.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/model/static-properties#static-orderpagesbyid | orderPagesById}
+     */
+    orderPagesById: boolean;
     useAfterFindInGraphs: boolean;
     /**
      * Keeps the SQL of plain queries, like `findById()`, instead of building it again.
@@ -5179,6 +5187,13 @@ declare namespace Objection {
     static relatedFindQueryMutates: boolean;
     static relatedInsertQueryMutates: boolean;
     static useLimitInFirst: boolean;
+    /**
+     * Ends the sort of `page()` and `range()` with the id columns, so that rows with the
+     * same value are on one page each.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/model/static-properties#static-orderpagesbyid | orderPagesById}
+     */
+    static orderPagesById: boolean;
     /**
      * If `true`, eager loading respects the static `afterFind()` hook of this
      * class: `withGraphJoined()` calls it for the related models of this

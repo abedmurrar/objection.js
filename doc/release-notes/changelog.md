@@ -8,13 +8,19 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - The [plugin example](https://github.com/abedmurrar/objection.js/tree/main/examples/plugin) is safer to copy: with a session, a patch can't change who created a row
 
+### Behaviour changes
+
+- **[cursorPage()](/api/query-builder/other-methods.md#cursorpage) with a descending sort uses the index on MySQL and MariaDB**, like `orderBy('createdAt', 'desc').cursorPage(20)`. The ids that it adds to the sort go in the direction of the last sort column. They were always ascending, which no usual index has, so each page read and sorted all the rows that were left. The first page of 100,000 rows takes 0.4 instead of 21.5 ms on MySQL 8.4, and a page at row 50,000 takes 0.5 instead of 63.5 ms on MariaDB 10.6. Rows with the same value are in the opposite order now, and cursors of older versions keep the old order. See [the details](/fork/breaking-changes.md#cursorpage-sorts-the-ids-like-the-last-sort-column)
+
 ### Features
 
+- **Pages without repeated or missing rows**: with `static orderPagesById = true`, the sort of [page()](/api/query-builder/other-methods.md#page) and `range()` ends with the id columns. Rows with the same value have no order of their own, and a database can sort them in another way for each page: of 35 rows with the same date, all pages of 10 together had 25 different ones on MySQL 8.4 and 16 on MariaDB 10.6. See [Rows with the same value](/recipes/paging.md#rows-with-the-same-value)
 - **A warning for columns and relations that a query didn't load**: with `static warnAboutUnloadedProperties = true`, code that reads `person.deletedAt` after `select('id', 'firstName')` emits a Node.js process warning, `OBJECTION_UNLOADED_PROPERTY`, with the line that reads it. Before, it was `undefined` without a word. For development and tests, off by default. See [warnAboutUnloadedProperties](/api/model/static-properties.md#static-warnaboutunloadedproperties)
 - A model class with a [mistyped property](/api/model/static-properties.md#mistyped-properties), like `static jsonSchma` or a `beforeInsert()` without its `$`, emits a process warning, once, with the code `OBJECTION_MODEL_PROPERTY`. The model was never validated, and the hook never ran, without a word
 
 ### Fixes
 
+- **[cursorPage()](/api/query-builder/other-methods.md#cursorpage) has the right pages when it's called before `orderBy()`**, like `cursorPage(20, after).orderBy('title')`. The ids came before the title in the sort, so the pages left out rows and repeated others
 - **An update that keeps an old value stores the right one on MySQL and MariaDB**, like `patch({ previousScore: ref('score'), score: 5 })`. They set the columns from left to right, and objection wrote SQL values like `ref()` and `raw()` after the plain ones, so `previousScore` got the new score. The columns are now set in the order that you write them, also in `update()`, `patchMany()`, `merge()` and `upsertGraph()`. See [Updates set the columns in your order](/fork/mysql.md#updates-set-the-columns-in-your-order)
 - **An upsert with a raw condition updates every column on MySQL and MariaDB**, like `merge({ n: 60, name: 'x' }).whereRaw('n < 2')`. MySQL sets the columns from left to right, and the condition of the next ones read the new `n`, so they kept their values. objection puts such a column last, and now also finds it without quotes or in another case. See [merge()](/api/query-builder/mutate-methods.md#merge)
 - **A condition with an invalid `Date` throws with the `mariadb` driver**, like `delete().where('createdAt', '>=', new Date('oops'))`. Every date was later than it, so the query found or deleted every row. See [an invalid date as a value](/fork/mysql.md#an-invalid-date-as-a-value), also for what the other drivers do

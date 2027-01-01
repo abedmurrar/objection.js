@@ -61,9 +61,9 @@ module.exports = (session) => {
         });
 
         it('should return every row once with selected columns, descending', async () => {
-          const full = (await BoundEvent.query().orderBy('created_at', 'desc').orderBy('id')).map(
-            (it) => it.id,
-          );
+          const full = (
+            await BoundEvent.query().orderBy('created_at', 'desc').orderBy('id', 'desc')
+          ).map((it) => it.id);
           const seen = [];
           let after = null;
 

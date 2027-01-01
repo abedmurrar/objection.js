@@ -282,5 +282,37 @@ module.exports = (session) => {
       expect(scans).to.eql([]);
       expect(result.results.length).to.equal(20);
     });
+
+    // An index ends with the primary key, and can be read backwards. With the ids in the
+    // other direction, every page read and sorted all the rows.
+    it('cursorPage() should read the rows in the order of the index, in both directions', async () => {
+      for (const order of ['asc', 'desc']) {
+        const queries = [];
+        const listener = (query) => queries.push(query);
+        const query = () =>
+          Child.query(knex).orderBy([
+            { column: 'parentId', order },
+            { column: 'rank', order },
+          ]);
+
+        knex.on('query', listener);
+
+        try {
+          const first = await query().cursorPage(20);
+          await query().cursorPage(20, first.next);
+        } finally {
+          knex.off('query', listener);
+        }
+
+        const pages = queries.filter((it) => it.sql.includes('objectioncursortext0'));
+        expect(pages).to.have.length(2);
+
+        for (const { sql, bindings } of pages) {
+          const [[row]] = await knex.raw(`explain format=traditional ${sql}`, bindings);
+          expect(row.key).to.be.ok();
+          expect(row.Extra ?? '').not.to.contain('filesort');
+        }
+      }
+    });
   });
 };

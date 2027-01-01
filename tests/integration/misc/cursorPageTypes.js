@@ -133,7 +133,7 @@ module.exports = (session) => {
 
       for (const limit of limits) {
         for (const direction of ['asc', 'desc']) {
-          const wanted = (await query(direction).orderBy('id')).map((it) => it.id);
+          const wanted = (await query(direction).orderBy('id', direction)).map((it) => it.id);
           const ids = [];
           let after = null;
 
@@ -262,7 +262,7 @@ module.exports = (session) => {
               const items = Item.query().orderBy(orders);
               return without === null ? items : items.whereNot('label', without);
             };
-            const wanted = (await query().orderBy('id')).map((it) => it.id);
+            const wanted = (await query().orderBy('id', orders.at(-1).order)).map((it) => it.id);
             const ids = [];
             let after = null;
 
@@ -384,7 +384,7 @@ module.exports = (session) => {
           Item.query().runBefore((_, builder) => {
             builder.orderBy('item_value', 'desc');
           });
-        const wanted = await Item.query().orderBy('item_value', 'desc').orderBy('id');
+        const wanted = await Item.query().orderBy('item_value', 'desc').orderBy('id', 'desc');
         const first = await query().cursorPage(4);
         const second = await query().cursorPage(20, first.next);
 

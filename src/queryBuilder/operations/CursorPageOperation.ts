@@ -42,6 +42,12 @@ interface CursorKey {
   nullable: boolean;
 }
 
+// A cursor as `encodeCursor()` writes it. Those of versions before 5.18 have no hash.
+interface Cursor {
+  hash: string | null;
+  values: unknown[];
+}
+
 interface CursorPage {
   results: unknown;
   next: string | null;
@@ -65,6 +71,8 @@ class CursorPageOperation extends QueryBuilderOperation {
   declare limit: number;
   declare after: string | null;
   declare keys: CursorKey[];
+  // The hash of the sort columns that the cursors of the page get.
+  declare hash: string;
   declare next: string | null;
   // The values of the sort columns of the last row of the page as the
   // database writes them as text, see `onBuild()`.
@@ -81,6 +89,7 @@ class CursorPageOperation extends QueryBuilderOperation {
     this.limit = 0;
     this.after = null;
     this.keys = [];
+    this.hash = '';
     this.next = null;
     this.lastRowText = null;
     this.hasOtherPart = false;
@@ -141,11 +150,13 @@ class CursorPageOperation extends QueryBuilderOperation {
   onBuild(builder: QueryBuilder): void {
     assertCursorPageable(builder);
 
-    const keys = cursorKeys(builder);
+    const cursor = this.after !== null ? parseCursor(builder, this.after) : null;
+    const { keys, hash } = cursorKeys(builder, cursor);
     this.keys = keys;
+    this.hash = hash;
 
-    if (this.after !== null) {
-      const values = decodeCursor(builder, this.after, keys);
+    if (cursor !== null) {
+      const values = cursorValues(builder, cursor.values, keys);
       const [first] = keys;
       const isInNulls = values[0] === null;
       const isValuePart = values[0] instanceof Position && keys.length > 1;
@@ -242,6 +253,7 @@ class CursorPageOperation extends QueryBuilderOperation {
       this.next = encodeCursor(
         builder,
         this.keys,
+        this.hash,
         result[result.length - 1] as Model,
         this.lastRowText,
         this.numberColumns,
@@ -260,6 +272,7 @@ class CursorPageOperation extends QueryBuilderOperation {
     clone.limit = this.limit;
     clone.after = this.after;
     clone.keys = this.keys;
+    clone.hash = this.hash;
     clone.next = this.next;
     clone.lastRowText = this.lastRowText;
     clone.hasOtherPart = this.hasOtherPart;
@@ -336,24 +349,47 @@ function sortKeys(builder: QueryBuilder): CursorKey[] {
 
 // The sort columns of the query, then the id columns that aren't among them,
 // so that every row has its own place in the order.
-function cursorKeys(builder: QueryBuilder): CursorKey[] {
+//
+// The ids go in the direction of the last sort column. An index on `(a, id)`, which an
+// index on `a` is too on MySQL and MariaDB, has the rows in the order `a desc, id desc`
+// when it's read backwards, but not in the order `a desc, id asc`: the database read and
+// sorted all the rows for each page.
+//
+// The ids were always ascending before 5.26.0. A page after a cursor of an older version
+// still has them so, and so has the cursor for the page after it: in the other direction,
+// it would leave out rows with the same values as the last one, and repeat others. The
+// hash tells these cursors apart. An older version rejects the new ones.
+function cursorKeys(
+  builder: QueryBuilder,
+  cursor: Cursor | null,
+): { keys: CursorKey[]; hash: string } {
   const modelClass = modelClassOfRows(builder);
   const tableRef = builder.tableRef();
   const keys = sortKeys(builder);
-
-  for (const idColumn of modelClass.getIdColumnArray()) {
-    const sorted = keys.some(
-      (key) => key.column === idColumn || key.column === `${tableRef}.${idColumn}`,
+  const idColumns = modelClass
+    .getIdColumnArray()
+    .filter(
+      (idColumn) =>
+        !keys.some((key) => key.column === idColumn || key.column === `${tableRef}.${idColumn}`),
     );
+  const names = [...keys.map((key) => key.name), ...idColumns];
+  const oldHash = hashOf(names);
+  const hash = keys.length !== 0 && idColumns.length !== 0 ? hashOf([names, 'ids']) : oldHash;
+  const isOld = cursor !== null && (cursor.hash === null || cursor.hash === oldHash);
 
-    if (!sorted) {
-      const column = `${tableRef}.${idColumn}`;
-      builder.orderBy(column, 'asc');
-      keys.push(createKey(builder, modelClass, column, 'asc', undefined));
-    }
+  if (cursor !== null && !isOld && cursor.hash !== hash) {
+    throw invalidCursor(builder);
   }
 
-  return keys;
+  const order = !isOld && keys.at(-1)?.desc ? 'desc' : 'asc';
+
+  for (const idColumn of idColumns) {
+    const column = `${tableRef}.${idColumn}`;
+    builder.$$fields.addLast(() => builder.orderBy(column, order));
+    keys.push(createKey(builder, modelClass, column, order, undefined));
+  }
+
+  return { keys, hash: isOld ? oldHash : hash };
 }
 
 function createKey(
@@ -500,11 +536,11 @@ function textColumn(i: number): string {
 // Tells the sort columns of a cursor from those of another query. Without the
 // names, which a client could read, and without the directions: a query with
 // the opposite ones reads the rows before the cursor.
-function hashOfColumns(keys: CursorKey[]): string {
-  return hash('sha256', JSON.stringify(keys.map((key) => key.name)), 'base64url').slice(0, 8);
+function hashOf(columns: unknown[]): string {
+  return hash('sha256', JSON.stringify(columns), 'base64url').slice(0, 8);
 }
 
-// A cursor is `{ "k": hashOfColumns(), "v": the values of the sort columns of
+// A cursor is `{ "k": the hash of the sort columns, "v": the values of the sort columns of
 // the last row of a page }`, as base64url-encoded JSON. Dates are kept as `{ "$date": iso string, "$text":
 // the value as the database writes it }`: the text keeps the microseconds that
 // the `Date` loses, and is what the next page compares with. Numbers that the
@@ -513,6 +549,7 @@ function hashOfColumns(keys: CursorKey[]): string {
 function encodeCursor(
   builder: QueryBuilder,
   keys: CursorKey[],
+  hash: string,
   model: Model,
   text: unknown[] | null,
   numberColumns: NumberColumns,
@@ -568,11 +605,12 @@ function encodeCursor(
     return value;
   });
 
-  return Buffer.from(JSON.stringify({ k: hashOfColumns(keys), v: values })).toString('base64url');
+  return Buffer.from(JSON.stringify({ k: hash, v: values })).toString('base64url');
 }
 
-function decodeCursor(builder: QueryBuilder, cursor: string, keys: CursorKey[]): unknown[] {
+function parseCursor(builder: QueryBuilder, cursor: string): Cursor {
   let values: unknown = null;
+  let hash: string | null = null;
 
   if (cursor.length <= MAX_CURSOR_LENGTH && /^[A-Za-z0-9_-]+$/.test(cursor)) {
     try {
@@ -585,10 +623,19 @@ function decodeCursor(builder: QueryBuilder, cursor: string, keys: CursorKey[]):
   // The cursors of older versions are only the array of the values.
   if (isObject(values) && !Array.isArray(values)) {
     const { k, v } = values as { k?: unknown; v?: unknown };
-    values = k === hashOfColumns(keys) ? v : null;
+    values = typeof k === 'string' ? v : null;
+    hash = k as string;
   }
 
-  if (!Array.isArray(values) || values.length !== keys.length) {
+  if (!Array.isArray(values)) {
+    throw invalidCursor(builder);
+  }
+
+  return { hash, values };
+}
+
+function cursorValues(builder: QueryBuilder, values: unknown[], keys: CursorKey[]): unknown[] {
+  if (values.length !== keys.length) {
     throw invalidCursor(builder);
   }
 

@@ -338,6 +338,20 @@ class QueryFields {
     }
   }
 
+  // Calls `add`, and puts the operations that it adds after all the others. An operation
+  // that a hook adds is a child of the hook's operation otherwise, and is built in its
+  // place: with `page().orderBy('name')`, a sort that `page()` adds came before the name.
+  addLast(add: () => void): void {
+    const { activeOperations } = this;
+    this.activeOperations = [];
+
+    try {
+      add();
+    } finally {
+      this.activeOperations = activeOperations;
+    }
+  }
+
   executeOnBuild(builder: QueryBuilderOperationSupport): void {
     if ((this.summary().hooks & HookBits.onBuild) === 0) {
       return;

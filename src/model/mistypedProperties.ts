@@ -19,6 +19,7 @@ const SETTINGS = [
   'cloneObjectAttributes',
   'defaultGraphOptions',
   'useLimitInFirst',
+  'orderPagesById',
   'useAfterFindInGraphs',
   'useSqlCache',
   'usePreparedStatements',

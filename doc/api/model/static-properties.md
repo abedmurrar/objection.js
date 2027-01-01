@@ -715,6 +715,41 @@ class Review extends Model {
 
 If `true`, `limit(1)` is added to the query when [first()](/api/query-builder/other-methods.html#first) is called. Defaults to `false` for legacy reasons.
 
+## `static` orderPagesById
+
+```js
+class BaseModel extends Model {
+  static orderPagesById = true;
+}
+```
+
+If `true`, the sort of [page()](/api/query-builder/other-methods.md#page) and [range()](/api/query-builder/other-methods.md#range) ends with the id columns. Defaults to `false`.
+
+Rows with the same value have no order of their own, and a database can give them in another one for each page. Then a row is on two pages, and another one on none:
+
+```js
+await Review.query().orderBy('score', 'desc').page(2, 10);
+```
+
+```sql
+-- false: the reviews with the same score are in any order
+select `reviews`.* from `reviews` order by `score` desc limit 10 offset 20
+
+-- true
+select `reviews`.* from `reviews` order by `score` desc, `reviews`.`id` desc limit 10 offset 20
+```
+
+The ids go in the direction of the last sort column, and those that the query sorts by itself stay where they are. So write `orderBy('score', 'desc').orderBy('id')` for another direction.
+
+The sort stays as it is:
+
+- without an `orderBy()`, where the pages have no order at all
+- with a `union()`, `unionAll()`, `intersect()`, `except()`, `from()` or `groupByRaw()`
+- with a `groupBy()` or a `distinct()` that doesn't have all the id columns
+- for a class whose `idColumn` is `null`
+
+It costs nothing when an index on the sort columns ends with them, as MySQL and MariaDB end every index with the primary key. With more columns after them in the index, or an order the index doesn't have, the database sorts all the rows that the query finds. To leave it out for one query, use `limit()` and `offset()`, with [resultSize()](/api/query-builder/other-methods.md#resultsize) for the total. See [Rows with the same value](/recipes/paging.md#rows-with-the-same-value) for the numbers.
+
 ## `static` useAfterFindInGraphs
 
 ```js

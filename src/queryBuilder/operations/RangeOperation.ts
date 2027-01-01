@@ -1,5 +1,6 @@
 import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { WhereInEagerOperation } from './eager/WhereInEagerOperation';
+import { orderPageByIds } from './pageOrder';
 import type { OperationOptions, QueryBuilder } from './types';
 
 class RangeOperation extends QueryBuilderOperation {
@@ -107,4 +108,16 @@ async function countRows(builder: QueryBuilder): Promise<number> {
   return builder.resultSize();
 }
 
+// The range of a class with `static orderPagesById`. A class of its own, as a query
+// whose operations have no `onBuild()` is built with fewer steps.
+class OrderedRangeOperation extends RangeOperation {
+  // The count has no sort, so nothing is added to it.
+  onBuild(builder: QueryBuilder): void {
+    if (builder.isFind()) {
+      orderPageByIds(builder);
+    }
+  }
+}
+
+export { OrderedRangeOperation };
 export { RangeOperation };
