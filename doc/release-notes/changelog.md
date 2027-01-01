@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.27.0 (2027-01-01)
+
 ### Features
 
 - [warnAboutUnloadedProperties](/api/model/static-properties.md#static-warnaboutunloadedproperties) doesn't warn about a virtual attribute that is `undefined` without a column that the query didn't select: its getter handles the missing column, and the JSON leaves the attribute out. An attribute with another value still gets the warning. For a class without a name, as some build tools make them, the warning names the table
