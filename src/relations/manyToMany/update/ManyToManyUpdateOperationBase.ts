@@ -1,4 +1,5 @@
 import { withWhereScope } from '../../../queryBuilder/whereScopes';
+import { withCounterColumn } from '../../../queryBuilder/CounterColumn';
 import { UpdateOperation } from '../../../queryBuilder/operations/UpdateOperation';
 import type * as WindowOrderModule from '../../../queryBuilder/operations/windowOrder';
 import { chunk, isObject } from '../../../utils/objectUtils';
@@ -115,7 +116,10 @@ class ManyToManyUpdateOperationBase extends UpdateOperation {
     for (const extra of this.relation.joinTableExtras) {
       if (extra.aliasProp in obj) {
         this.hasExtraProps = true;
-        this.joinTablePatch[extra.joinTableProp] = obj[extra.aliasProp];
+        this.joinTablePatch[extra.joinTableProp] = withCounterColumn(
+          obj[extra.aliasProp],
+          extra.joinTableCol,
+        );
       }
     }
 
