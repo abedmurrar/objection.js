@@ -4961,6 +4961,12 @@ declare namespace Objection {
      */
     useSqlCache: boolean;
     /**
+     * Warns when code reads a column or a relation that the query of the model didn't load.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/model/static-properties#static-warnaboutunloadedproperties | warnAboutUnloadedProperties}
+     */
+    warnAboutUnloadedProperties: boolean;
+    /**
      * Runs the queries that the SQL cache runs again as prepared statements, on
      * MySQL and MariaDB with the `mysql2` or `mariadb` driver.
      *
@@ -5196,6 +5202,13 @@ declare namespace Objection {
      * Recipe: {@link https://abedmurrar.github.io/objection.js/recipes/sql-cache#prepared-statements | Prepared statements}
      */
     static usePreparedStatements: boolean;
+    /**
+     * Emits a Node.js warning when code reads a column or a relation that the query of the
+     * model didn't load, which is `undefined`. For development and tests. Defaults to `false`.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/model/static-properties#static-warnaboutunloadedproperties | warnAboutUnloadedProperties}
+     */
+    static warnAboutUnloadedProperties: boolean;
     static cloneObjectAttributes: boolean;
     /**
      * How many queries graph operations and eager loading run at a time. The

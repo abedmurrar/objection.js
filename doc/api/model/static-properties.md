@@ -771,6 +771,42 @@ If `true`, the queries that the [SQL cache](#static-usesqlcache) runs again are 
 
 On MySQL 8.4 and MariaDB 10.6, a `findById()` took 6% to 10% less with it. Mind the server's `max_prepared_stmt_count`, which limits the statements of all its connections together: at the limit, queries run without a prepared statement, and take a round trip more. See [Prepared statements](/recipes/sql-cache.md#prepared-statements) for the numbers and the limits.
 
+## `static` warnAboutUnloadedProperties
+
+```js
+class BaseModel extends Model {
+  static warnAboutUnloadedProperties = process.env.NODE_ENV !== 'production';
+}
+```
+
+If `true`, code that reads a column or a relation that the query of the model didn't load emits a Node.js process warning. Without it, the property is `undefined` and nothing says so, and TypeScript doesn't know which columns a `select()` has. This check never finds a deleted account:
+
+```js
+const person = await Person.query().findById(1).select('id', 'firstName');
+
+if (person.deletedAt) {
+  throw new Error('This account was deleted');
+}
+```
+
+```
+(node:4242) [OBJECTION_UNLOADED_PROPERTY] ObjectionWarning: The query didn't load "deletedAt" of this Person, and /app/src/people.js:3:12 reads it. Add it to the select() of the query.
+```
+
+There is one warning for each place that reads a property. It's for development and tests, and defaults to `false`. Set it on a base model class to turn it on for all models.
+
+It knows the relations, the id and the properties of the [jsonSchema](/api/model/static-properties.md#static-jsonschema). For a class without a schema, call [fetchTableMetadata()](/api/model/static-methods.md#static-fetchtablemetadata) when the app starts, and it knows the columns of the table too.
+
+- Only the models that a find returns are checked, with the models of their relations, also those of `page()`, `range()`, `cursorPage()` and `stream()`. The model of an `insert()` or a `patchAndFetch()` is not.
+- Only your own code gets a warning. `toJSON()`, `{ ...person }` and packages like a logger or a serializer read what's there. A getter of yours that `toJSON()` calls for a [virtual attribute](/api/model/static-properties.md#static-virtualattributes) is your own code.
+- The hooks of the query, like `$afterFind()`, run before the check.
+- When a property can be missing on purpose, ask with `'deletedAt' in person`, which gets no warning.
+- A class field without `declare`, like `deletedAt;`, makes the property the model's own, so it isn't noticed.
+- The models have another prototype than `new Person()`, still with `person instanceof Person`. `assert.deepStrictEqual()` of Node.js compares prototypes, so a found model isn't equal to one that you made there.
+- In an app that is bundled into one file with objection, there are no warnings.
+
+To fail a test for it, listen to `process.on('warning', (warning) => ...)` and check for the `code` `OBJECTION_UNLOADED_PROPERTY`.
+
 ## `static` relatedFindQueryMutates
 
 ```js

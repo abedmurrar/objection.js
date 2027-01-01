@@ -44,6 +44,7 @@ import { expectType } from './_utils/expect';
     static useAfterFindInGraphs = true;
     static useSqlCache = true;
     static usePreparedStatements = true;
+    static warnAboutUnloadedProperties = process.env.NODE_ENV !== 'production';
   }
 
   class LazyConcurrency extends Model {
@@ -54,6 +55,7 @@ import { expectType } from './_utils/expect';
   const clone: boolean = Concurrent.cloneObjectAttributes;
   const afterFindInGraphs: boolean = Concurrent.useAfterFindInGraphs;
   const prepared: boolean = Concurrent.usePreparedStatements;
+  const warns: boolean = Concurrent.warnAboutUnloadedProperties;
   const lazy: () => number = LazyConcurrency.concurrency;
 
   const person = Person.fromJson({ firstName: 'Jennifer' });

@@ -89,6 +89,9 @@ features:
   - title: Typing mistakes that don't go unnoticed
     details: "A model with static jsonSchma or a beforeInsert() without its $ emits a Node.js warning that names the property you may have meant. Unknown options and relation mapping keys, like fitler, throw."
     link: /api/model/static-properties#mistyped-properties
+  - title: A warning for what wasn't loaded
+    details: "After select('id', 'firstName'), person.deletedAt is undefined without an error. With static warnAboutUnloadedProperties = true, for development and tests, a Node.js warning names the column or relation and the line that reads it."
+    link: /api/model/static-properties#static-warnaboutunloadedproperties
   - title: A warning for joins that multiply rows
     details: "withGraphJoined('[directedMovies, actedIn]') returns a row for each pair of the two relations' rows, 100 rows for 10 of each. The query emits a Node.js warning, OBJECTION_JOINED_TO_MANY, once, that names them and says how to load them."
     link: /api/query-builder/eager-methods#withgraphjoined

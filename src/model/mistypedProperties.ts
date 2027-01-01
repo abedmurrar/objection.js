@@ -22,6 +22,7 @@ const SETTINGS = [
   'useAfterFindInGraphs',
   'useSqlCache',
   'usePreparedStatements',
+  'warnAboutUnloadedProperties',
   'relatedFindQueryMutates',
   'relatedInsertQueryMutates',
 ];

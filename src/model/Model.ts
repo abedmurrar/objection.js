@@ -208,6 +208,9 @@ class Model {
   // `queryBuilder/sqlCache.ts`. Off by default.
   declare static useSqlCache: boolean;
   declare static usePreparedStatements: boolean;
+  // Warns when code reads a column or a relation that the query didn't load, see
+  // unloadedProperties.ts. Off by default.
+  declare static warnAboutUnloadedProperties: boolean;
   declare static columnNameMappers: ColumnNameMappers | null;
   declare static relatedFindQueryMutates: boolean;
   declare static relatedInsertQueryMutates: boolean;
@@ -1021,6 +1024,7 @@ Model.useLimitInFirst = false;
 Model.useAfterFindInGraphs = true;
 Model.useSqlCache = false;
 Model.usePreparedStatements = false;
+Model.warnAboutUnloadedProperties = false;
 Model.columnNameMappers = null;
 Model.relatedFindQueryMutates = false;
 Model.relatedInsertQueryMutates = false;
