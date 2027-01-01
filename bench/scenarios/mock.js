@@ -193,6 +193,14 @@ module.exports = {
     return () => Person.query().findById(1).patch({ age: 41 });
   },
 
+  'sql cache: patch by id with a date': async (objection) => {
+    const { Person } = defineModels(objection);
+    Person.useSqlCache = true;
+    bind(objection, { Person }, { compiles: true });
+
+    return () => Person.query().findById(1).patch({ age: 41, updatedAt: new Date() });
+  },
+
   'sql cache: insert 1 row': async (objection) => {
     const { Person } = defineModels(objection);
     Person.useSqlCache = true;
