@@ -895,6 +895,25 @@ alter table people add passwordHash varchar(100) invisible;
 
 `findById()`, `withGraphFetched()` and the other queries that select `*` leave the column out, and `select('passwordHash')` reads it. `withGraphJoined()` selects the columns of each table by name, from the [table metadata](/api/model/static-methods.md#static-fetchtablemetadata), which knex's `columnInfo()` gives with the invisible ones, so until 5.14 a joined graph returned them. The metadata leaves them out now, with one more query for each table, once. `columnInfo()` still lists them, as in knex.
 
+### The primary key that MySQL generates
+
+With `sql_generate_invisible_primary_key = ON`, MySQL 8.0.30+ gives each new table without a primary key an invisible one, `my_row_id`. That is often the join table of a many-to-many relation:
+
+```sql
+create table movie_actors (movieId int, personId int, `character` varchar(255));
+-- MySQL adds: my_row_id bigint unsigned not null auto_increment invisible primary key
+```
+
+**Nothing changes for the models.** Relations through the table, `relate()`, `unrelate()`, `insertGraph()`, `upsertGraph()` and models with `idColumn = null` give the same results with the key as without it, and the key isn't in the rows.
+
+A model can use the key as its id, with `static idColumn = 'my_row_id'`. Make the column visible then, and it's an id like any other:
+
+```sql
+alter table movie_actors alter column my_row_id set visible;
+```
+
+While it's invisible, an insert returns it, but a find leaves it out. So `$query()` of a row that was found, `withGraphJoined()` and `cursorPage()` by the key throw that it's missing, unless the query selects it, like `select('*', 'my_row_id')`.
+
 ## MariaDB
 
 The MySQL features work on MariaDB too. They are tested on MariaDB 10.6, 11.4, 11.8, 12.3 and 13.1.
