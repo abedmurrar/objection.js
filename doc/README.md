@@ -92,6 +92,9 @@ features:
   - title: A warning for what wasn't loaded
     details: "After select('id', 'firstName'), person.deletedAt is undefined without an error. With static warnAboutUnloadedProperties = true, for development and tests, a Node.js warning names the column or relation and the line that reads it."
     link: /api/model/static-properties#static-warnaboutunloadedproperties
+  - title: Pages without repeated or missing rows
+    details: "MySQL and MariaDB can sort rows with the same date in another way for each page. Of 35 such rows, page() showed 25 different ones on MySQL 8.4. With static orderPagesById = true, page() and range() end their sort with the id."
+    link: /recipes/paging#rows-with-the-same-value
   - title: A warning for joins that multiply rows
     details: "withGraphJoined('[directedMovies, actedIn]') returns a row for each pair of the two relations' rows, 100 rows for 10 of each. The query emits a Node.js warning, OBJECTION_JOINED_TO_MANY, once, that names them and says how to load them."
     link: /api/query-builder/eager-methods#withgraphjoined

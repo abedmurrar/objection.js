@@ -1,5 +1,6 @@
 import { QueryBuilderOperation } from './QueryBuilderOperation';
 import { WhereInEagerOperation } from './eager/WhereInEagerOperation';
+import { orderPageByIds } from './pageOrder';
 import type { OperationOptions, QueryBuilder } from './types';
 
 class RangeOperation extends QueryBuilderOperation {
@@ -49,6 +50,13 @@ class RangeOperation extends QueryBuilderOperation {
 
     this.resultSizeBuilder = builder.clone();
     return super.onBefore1(builder, result);
+  }
+
+  // The count has no sort, so nothing is added to it.
+  onBuild(builder: QueryBuilder): void {
+    if (builder.$$fields.modelClass.orderPagesById && builder.isFind()) {
+      orderPageByIds(builder);
+    }
   }
 
   // Before the hooks of the query, which can add and remove rows.

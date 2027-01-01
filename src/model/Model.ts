@@ -200,6 +200,9 @@ class Model {
   // starts, see src/queryBuilder/filters.ts.
   declare static filters: Record<string, unknown> | null;
   declare static useLimitInFirst: boolean;
+  // Ends the sort of `page()` and `range()` with the ids, see
+  // `queryBuilder/operations/pageOrder.ts`. Off by default.
+  declare static orderPagesById: boolean;
   // Calls the static `afterFind()` hook of the class for the models that
   // `withGraphJoined()` fetches, and assigns what the hook returns in
   // `withGraphJoined()` and `withGraphFetched()`. On by default since 5.0.
@@ -1021,6 +1024,7 @@ Model.defaultFindOptions = Object.freeze({});
 Model.modifiers = null;
 Model.filters = null;
 Model.useLimitInFirst = false;
+Model.orderPagesById = false;
 Model.useAfterFindInGraphs = true;
 Model.useSqlCache = false;
 Model.usePreparedStatements = false;

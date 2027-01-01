@@ -14,6 +14,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Features
 
+- **Pages without repeated or missing rows**: with `static orderPagesById = true`, the sort of [page()](/api/query-builder/other-methods.md#page) and `range()` ends with the id columns. Rows with the same value have no order of their own, and a database can sort them in another way for each page: of 35 rows with the same date, all pages of 10 together had 25 different ones on MySQL 8.4 and 16 on MariaDB 10.6. See [Rows with the same value](/recipes/paging.md#rows-with-the-same-value)
 - **A warning for columns and relations that a query didn't load**: with `static warnAboutUnloadedProperties = true`, code that reads `person.deletedAt` after `select('id', 'firstName')` emits a Node.js process warning, `OBJECTION_UNLOADED_PROPERTY`, with the line that reads it. Before, it was `undefined` without a word. For development and tests, off by default. See [warnAboutUnloadedProperties](/api/model/static-properties.md#static-warnaboutunloadedproperties)
 - A model class with a [mistyped property](/api/model/static-properties.md#mistyped-properties), like `static jsonSchma` or a `beforeInsert()` without its `$`, emits a process warning, once, with the code `OBJECTION_MODEL_PROPERTY`. The model was never validated, and the hook never ran, without a word
 

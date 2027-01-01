@@ -4955,6 +4955,13 @@ declare namespace Objection {
     relatedFindQueryMutates: boolean;
     relatedInsertQueryMutates: boolean;
     useLimitInFirst: boolean;
+    /**
+     * Ends the sort of `page()` and `range()` with the id columns, so that rows with the
+     * same value are on one page each.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/model/static-properties#static-orderpagesbyid | orderPagesById}
+     */
+    orderPagesById: boolean;
     useAfterFindInGraphs: boolean;
     /**
      * Keeps the SQL of plain queries, like `findById()`, instead of building it again.
@@ -5180,6 +5187,13 @@ declare namespace Objection {
     static relatedFindQueryMutates: boolean;
     static relatedInsertQueryMutates: boolean;
     static useLimitInFirst: boolean;
+    /**
+     * Ends the sort of `page()` and `range()` with the id columns, so that rows with the
+     * same value are on one page each.
+     *
+     * Docs: {@link https://abedmurrar.github.io/objection.js/api/model/static-properties#static-orderpagesbyid | orderPagesById}
+     */
+    static orderPagesById: boolean;
     /**
      * If `true`, eager loading respects the static `afterFind()` hook of this
      * class: `withGraphJoined()` calls it for the related models of this

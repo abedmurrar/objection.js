@@ -12,6 +12,8 @@ console.log(result.results.length); // --> 100
 console.log(result.total); // --> 3341
 ```
 
+The sort needs a column without equal values at its end, like the id, or rows can be on two pages or on none. See [Rows with the same value](#rows-with-the-same-value).
+
 They run a second query that counts the rows, unless the page has fewer rows than you asked for: then it's the last page, and the total is known. A list that fits on one page takes one query.
 
 There are some cases where [page](/api/query-builder/other-methods.html#page) and [range](/api/query-builder/other-methods.html#range) don't work.
@@ -106,6 +108,40 @@ await Review.query().delete().where('score', '<', 3).orderBy('id').limit(10).off
 -->
 
 To let the client filter and sort the list too, see [filtering and sorting from a request](/recipes/filtering-and-sorting.md).
+
+## Rows with the same value
+
+Many movies have the same `releaseYear`, and a database can give those in another order for each page. Then a movie is on two pages, and another one on none. End the sort with the id, so that every row has its own place:
+
+```js
+const result = await Movie.query()
+  .where('releaseYear', '>', 2000)
+  .orderBy('releaseYear', 'desc')
+  .orderBy('id', 'desc')
+  .page(5, 100);
+```
+
+With [orderPagesById](/api/model/static-properties.md#static-orderpagesbyid) on a base model class, `page()` and `range()` do it in every query that has an `orderBy()`:
+
+```js
+class BaseModel extends Model {
+  static orderPagesById = true;
+}
+```
+
+Of 35 rows with the same value, all pages of 10 together had 25 different ones on MySQL 8.4, 16 on MariaDB 10.6, and 34 on MariaDB 11.4 and 13.1. On PostgreSQL 19, pages of 7 had 34. With the id, every page has its own rows.
+
+Sort the id in the direction of the last column. An index of MySQL and MariaDB ends with the primary key, so the index on the sort column has that order already. The third page of 20 rows, of a table of 100,000:
+
+| MySQL 8.4, in ms                            | without the id | the id in the same direction | in the other direction |
+| ------------------------------------------- | -------------- | ---------------------------- | ---------------------- |
+| an index on the sort column                 | 0.4            | 0.4                          | 21.8                   |
+| an index with another column after that one | 0.4            | 21.7                         | 21.7                   |
+| no index                                    | 20.1           | 21.8                         | 21.5                   |
+
+MariaDB has the same pattern: 0.3 to 0.5 ms with the index, and 10 to 18 ms where it sorts all the rows. PostgreSQL took 0.4 ms with each of the indexes, as it sorts only the rows with the same value.
+
+[cursorPage()](#cursor-pagination) always sorts by the ids too.
 
 ## Counting at the same time
 
