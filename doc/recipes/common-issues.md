@@ -41,7 +41,7 @@ if (typeof movie !== 'undefined') {
 }
 -->
 
-`mysql2`, `pg` and the SQLite drivers do this, also for `select('movies.*', 'studio.*')`. The `mariadb` driver throws "duplicate field name" instead. Up to version 5.26.1, `withGraphFetched()` in such a query also loads the relations by the wrong id.
+`mysql2`, `pg` and the SQLite drivers do this, also for `select('movies.*', 'studio.*')`. The `mariadb` driver throws "duplicate field name" instead. Up to version 5.26.1, `withGraphFetched()` in such a query also loaded the relations by the wrong id.
 
 Give one of the columns another name:
 

@@ -16,6 +16,9 @@ import {
   readStoredKeys,
   similarTexts,
 } from './equalTexts';
+import { isReplaceable, useReplacedKeys } from './replacedKeys';
+import { modelClassOfRows } from '../queryBuilder/operations/modelClassOfRows';
+import type { ReplacedKey } from './replacedKeys';
 import type { Key, KeyColumns } from './equalTexts';
 import type { QueryBuilderOperation } from '../queryBuilder/operations/QueryBuilderOperation';
 import type {
@@ -37,6 +40,8 @@ class RelationFindOperation extends FindOperation {
   // The indexes of `relation.relatedProp` whose columns `selectMissingJoinColumns()`
   // selected only to find the owners of the rows, see `onRawResult()`.
   declare omitJoinIndexes: number[];
+  // The join columns that the rows can have from another joined table.
+  declare replacedKeys: ReplacedKey[];
   declare alias: string | null;
   // Set by `withGraphFetched()` for related model classes with
   // `useAfterFindInGraphs`: the related models are assigned to the owners by
@@ -60,6 +65,7 @@ class RelationFindOperation extends FindOperation {
     this.relationProperty = this.relation.name;
     this.omitProps = [];
     this.omitJoinIndexes = [];
+    this.replacedKeys = [];
     this.alias = null;
     this.assignAfterHooks = false;
     this.eager = false;
@@ -98,6 +104,10 @@ class RelationFindOperation extends FindOperation {
     }
 
     if (this.assignResultToOwner && this.owner.isModels) {
+      if (this.replacedKeys.length !== 0) {
+        this.readReplacedKeys(builder, related);
+      }
+
       if (this.ownerKeysOfRows) {
         if (!this.assignAfterHooks) {
           return after(
@@ -120,6 +130,22 @@ class RelationFindOperation extends FindOperation {
     }
 
     return related;
+  }
+
+  // Reads the owner keys of the related rows from the aliases of
+  // `selectMissingJoinColumns()`, unless they came from the join table.
+  readReplacedKeys(builder: RelationQueryBuilder, related: RelationModel[]): void {
+    const restoreKeys = useReplacedKeys(modelClassOfRows(builder), related, this.replacedKeys);
+
+    if (!this.ownerKeysOfRows) {
+      for (const rel of related) {
+        this.ownerKeyByRelated.set(rel, this.getOwnerKey(rel));
+      }
+
+      this.ownerKeysOfRows = true;
+    }
+
+    restoreKeys();
   }
 
   // An owner model without the join property gets nothing, silently (Vincit
@@ -435,7 +461,11 @@ class RelationFindOperation extends FindOperation {
   readsOwnerKeysFromRows(builder: RelationQueryBuilder, row: unknown): boolean {
     const { relatedProp, relatedModelClass } = this.relation;
 
-    if (!isRowObject(row) || builder.$$fields.context.options.keepImplicitJoinProps) {
+    if (
+      !isRowObject(row) ||
+      this.replacedKeys.length !== 0 ||
+      builder.$$fields.context.options.keepImplicitJoinProps
+    ) {
       return false;
     }
 
@@ -474,7 +504,7 @@ class RelationFindOperation extends FindOperation {
 
   selectMissingJoinColumns(builder: RelationQueryBuilder): void {
     const relatedProp = this.relation.relatedProp;
-    const addedSelects: string[] = [];
+    const addedSelects: unknown[] = [];
 
     if (relatedProp.isSelectedByDefault(builder)) {
       return;
@@ -485,7 +515,15 @@ class RelationFindOperation extends FindOperation {
       const prop = relatedProp.props[c];
       const col = relatedProp.cols[c];
 
-      if (!builder.hasSelectionAs(fullCol, col) && addedSelects.indexOf(fullCol) === -1) {
+      const isSelected = builder.hasSelectionAs(fullCol, col);
+
+      // The owners of a many-to-many relation come from its join table, whose
+      // join would make every one of its queries look for a replaced key.
+      if (!(isSelected && this.relation.joinTable) && isReplaceable(builder, relatedProp, c)) {
+        const alias = `objectiontmprelated${c}`;
+        this.replacedKeys.push({ prop, col, alias });
+        addedSelects.push(relatedProp.ref(builder, c).as(alias));
+      } else if (!isSelected && addedSelects.indexOf(fullCol) === -1) {
         this.omitProps.push(prop);
         this.omitJoinIndexes.push(c);
         addedSelects.push(fullCol);
@@ -528,6 +566,7 @@ class RelationFindOperation extends FindOperation {
     clone.relationProperty = this.relationProperty;
     clone.omitProps = this.omitProps.slice();
     clone.omitJoinIndexes = this.omitJoinIndexes.slice();
+    clone.replacedKeys = this.replacedKeys.slice();
     clone.alias = this.alias;
     clone.assignAfterHooks = this.assignAfterHooks;
     clone.eager = this.eager;
