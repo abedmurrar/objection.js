@@ -1,4 +1,3 @@
-import { modelClassOfRows } from './modelClassOfRows';
 import { isPlainObject } from '../../utils/objectUtils';
 import type { ReferenceBuilder } from '../ReferenceBuilder';
 import type { QueryBuilder } from './types';
@@ -20,7 +19,8 @@ interface Sort {
 //
 // Left alone are a query without a sort, and one whose rows may have no id or several.
 function orderPageByIds(builder: QueryBuilder): void {
-  const modelClass = modelClassOfRows(builder);
+  // Not the class of `castTo()`, which the rows become: the ids are those of the table.
+  const { modelClass } = builder.$$fields;
   const sort = sortOf(builder);
 
   // `idColumn` is null for a table without one.
