@@ -56,6 +56,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Internal
 
+- The advisories of `tar`, `glob` and `minimatch` are fixed, which the tests and the build of `sqlite3` use. None of them is installed with objection
 - The package is built in a job without any rights, and published by another one that runs no development packages. The actions of the workflows are pinned to commits
 - [SECURITY.md](https://github.com/abedmurrar/objection.js/blob/main/SECURITY.md) says how to report a vulnerability in private
 - The [speed check](/guide/contributing.md#checks-on-pull-requests) of pull requests measures a scenario over the limit ten times as long, also one of many instructions
