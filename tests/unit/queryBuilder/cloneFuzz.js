@@ -217,6 +217,8 @@ const PARTS = {
   tableName: (query) => query.tableNameFor(query.modelClass()),
 };
 
+const knexSqlOf = (knexQuery) => knexQuery.toSQL().toNative();
+
 const stateOf = (query) =>
   Object.fromEntries(
     Object.entries(PARTS).map(([name, read]) => [name, messageOf(() => read(query))]),
@@ -256,6 +258,70 @@ describe('random clones of a query', function () {
             expect(stateOf(query).sql).to.have.property('sql');
           }
         });
+      }
+
+      // knex's own `clone()`, of the query that objection built.
+      it('should have the same SQL in a clone of the knex query', () => {
+        const names = fc
+          .constantFrom(...Object.values(GROUPS))
+          .chain((group) => fc.array(fc.constantFrom(...group), { minLength: 1, maxLength: 5 }));
+
+        fc.assert(
+          fc.property(fc.constantFrom(...Object.keys(STARTS)), names, (start, names) => {
+            const query = STARTS[start](models);
+
+            if (call(query, names) !== null) {
+              return;
+            }
+
+            const sql = messageOf(() => knexSqlOf(query.clone().toKnexQuery()));
+            const sqlOfClone = messageOf(() => knexSqlOf(query.clone().toKnexQuery().clone()));
+
+            expect({ clone: sqlOfClone }).to.eql({ clone: sql });
+          }),
+          { numRuns: RUNS, seed: SEED },
+        );
+      });
+
+      // What the fork writes itself, as knex can't.
+      for (const [name, [clients, build, sql]] of Object.entries({
+        'an index hint': [['mysql2'], (q) => q.forceIndex('idx_n'), 'force index (`idx_n`)'],
+        'a hint comment of a patch': [
+          ['mysql2'],
+          (q) => q.patch({ n: 1 }).hintComment('NO_MERGE()'),
+          'update /*+ NO_MERGE() */',
+        ],
+        'the tables of a lock': [
+          ['mysql2'],
+          (q) => q.joinRelated('pets').forUpdate('people'),
+          'for update of `people`',
+        ],
+        'the conditions of a merge': [
+          ['mysql2'],
+          (q) => q.insert({ id: 1, n: 1 }).onConflict('id').merge().where('people.n', 2),
+          'if(',
+        ],
+        'the returning() of a delete': [
+          ['sqlite3'],
+          (q) => q.delete().returning('n'),
+          'returning `n`',
+        ],
+        'a groupBy() next to a union()': [
+          ['mysql2', 'pg', 'sqlite3'],
+          (q) => q.union(models.Person.query()).groupBy('n'),
+          /group by .n. union/,
+        ],
+      })) {
+        if (clients.includes(client)) {
+          it(`should have ${name} in a clone of the knex query`, () => {
+            const knexQuery = build(models.Person.query()).toKnexQuery();
+            const before = knexQuery.toSQL().sql;
+
+            expect(before).to[sql instanceof RegExp ? 'match' : 'contain'](sql);
+            expect(knexQuery.clone().toSQL().sql).to.equal(before);
+            expect(knexQuery.toSQL().sql).to.equal(before);
+          });
+        }
       }
 
       it('should take a graph after a query like it was built', () => {

@@ -22,24 +22,28 @@ interface KnexClient {
   queryCompiler: QueryCompilerMethod;
 }
 
-const patchesOf = new WeakMap<object, CompilerPatch[]>();
+const PATCHES = Symbol('compilerPatches');
+
+// knex's `clone()` copies `_single`, so a copy of the query has the patches too.
+interface PatchedBuilder {
+  client: KnexClient;
+  _single: { [PATCHES]?: readonly CompilerPatch[] };
+}
+
 const patchingMethods = new WeakSet<QueryCompilerMethod>();
 const patchedCompilers = new WeakSet<KnexCompiler>();
 
 function patchCompiler(knexBuilder: object, patch: CompilerPatch): void {
-  const patches = patchesOf.get(knexBuilder);
+  const { client, _single: single } = knexBuilder as PatchedBuilder;
 
-  if (patches !== undefined) {
-    patches.push(patch);
-    return;
-  }
-
-  patchesOf.set(knexBuilder, [patch]);
-  applyPatchesOf((knexBuilder as { client: KnexClient }).client);
+  // Not `push()`, as a copy of the query has the same array.
+  single[PATCHES] = [...(single[PATCHES] ?? []), patch];
+  applyPatchesOf(client);
 }
 
-// Each knex instance and each transaction has a client of its own. knex doesn't call the
-// `toSQL()` of a subquery, only the `queryCompiler()` of its client.
+// knex doesn't call the `toSQL()` of a subquery, only the `queryCompiler()` of its client.
+// The method is replaced in the class of the client, from which knex makes the one of each
+// transaction: `transacting()` gives a query another client.
 //
 // Other code can wrap that method too, like a tool that traces queries. Then it's wrapped
 // here once more, but a compiler still gets its patches once.
@@ -52,7 +56,7 @@ function applyPatchesOf(client: KnexClient): void {
 
   const patchingMethod: QueryCompilerMethod = function (builder, ...args) {
     const compiler = queryCompiler.call(this, builder, ...args);
-    const patches = patchesOf.get(builder);
+    const patches = (builder as Partial<PatchedBuilder>)._single?.[PATCHES];
 
     if (patches !== undefined && !patchedCompilers.has(compiler)) {
       patchedCompilers.add(compiler);
@@ -65,8 +69,14 @@ function applyPatchesOf(client: KnexClient): void {
     return compiler;
   };
 
+  let owner = client;
+
+  while (!Object.hasOwn(owner, 'queryCompiler')) {
+    owner = Object.getPrototypeOf(owner) as KnexClient;
+  }
+
   patchingMethods.add(patchingMethod);
-  client.queryCompiler = patchingMethod;
+  owner.queryCompiler = patchingMethod;
 }
 
 export { patchCompiler };
