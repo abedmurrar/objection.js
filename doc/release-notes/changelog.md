@@ -36,6 +36,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ### Performance
 
+- **Writes with a `Date` use the [SQL cache](/recipes/sql-cache.md)**, as its docs say: an insert or a patch with one, like the `updatedAt` of a `$beforeUpdate()` hook, was built and compiled every time, and took longer than without `useSqlCache`. A patch of six columns with a date takes 41% fewer instructions, without the database. The date of a row is copied when the row is converted, and the cache took the copy for another value. A write with `raw()`, `ref()` or a subquery, which isn't cached, converts its row only once
 - Queries in an app with a [query builder class](/recipes/custom-query-builder.md) for each model take less time: with 60 classes, a find takes 16.9 instead of 42.4 µs without the database, a patch 21.2 instead of 43.7 µs and an insert 25.6 instead of 49.0 µs. V8 looks up each field and method of an object again when it meets more than four classes of them, and a find uses about 70 of its builder. Those that objection uses are in one object of the same class now. With one builder class, nothing changes
 - [page()](/api/query-builder/other-methods.md#page) and `range()` with `withGraphFetched()` count the rows of a full page while its relations load, not after that. A page of 20 movies with their reviews and a count of 200,000 rows takes 18.9 instead of 23.5 ms on MySQL 8.4, and 10.4 instead of 12.6 ms on PostgreSQL 19
 

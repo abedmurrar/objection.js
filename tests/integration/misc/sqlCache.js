@@ -334,6 +334,117 @@ module.exports = (session) => {
       expect(await knex('sql_cache_items').orderBy('id').pluck('num')).to.eql([7, 7, 7]);
     });
 
+    describe('dates', () => {
+      // Without milliseconds, which a `datetime` of MySQL doesn't keep.
+      const dates = [1, 2, 3, 4].map((day) => new Date(Date.UTC(2026, 0, day, 12)));
+      let stamp;
+
+      class Dated extends Model {
+        static tableName = 'sql_cache_dates';
+        static useSqlCache = true;
+
+        $beforeInsert() {
+          this.changedAt = stamp;
+        }
+
+        $beforeUpdate() {
+          this.changedAt = stamp;
+        }
+      }
+
+      before(async () => {
+        await knex.schema.dropTableIfExists('sql_cache_dates');
+        await knex.schema.createTable('sql_cache_dates', (table) => {
+          table.increments('id');
+          table.string('name');
+          table.dateTime('changedAt');
+        });
+      });
+
+      after(() => knex.schema.dropTableIfExists('sql_cache_dates'));
+
+      const stored = async () =>
+        (await knex('sql_cache_dates').orderBy('id')).map(({ name, changedAt }) => [
+          name,
+          new Date(changedAt).getTime(),
+        ]);
+
+      it('inserts and patches with a date should run the cached SQL with the new dates', async () => {
+        const insert = async ([name, date]) => {
+          stamp = date;
+          return (await Dated.query(knex).insert({ name })).name;
+        };
+
+        await expectRuns(
+          insert,
+          [
+            [['b', dates[1]], 'b'],
+            [['c', dates[2]], 'c'],
+          ],
+          { cached: true, warmUp: ['a', dates[0]] },
+        );
+
+        expect(await stored()).to.eql([
+          ['a', dates[0].getTime()],
+          ['b', dates[1].getTime()],
+          ['c', dates[2].getTime()],
+        ]);
+
+        const ids = await knex('sql_cache_dates').orderBy('id').pluck('id');
+        const patch = async ([i, name, date]) => {
+          stamp = date;
+          return Dated.query(knex).findById(ids[i]).patch({ name });
+        };
+
+        await expectRuns(
+          patch,
+          [
+            [[1, 'y', dates[2]], 1],
+            [[2, 'z', dates[3]], 1],
+          ],
+          { cached: true, warmUp: [0, 'x', dates[1]] },
+        );
+
+        expect(await stored()).to.eql([
+          ['x', dates[1].getTime()],
+          ['y', dates[2].getTime()],
+          ['z', dates[3].getTime()],
+        ]);
+      });
+    });
+
+    it('a write with SQL should convert its row as often as without the cache', async () => {
+      const counts = [];
+
+      for (const cached of [false, true]) {
+        let count = 0;
+
+        class Counted extends Row {
+          static get useSqlCache() {
+            return cached;
+          }
+
+          $formatDatabaseJson(json) {
+            ++count;
+            return super.$formatDatabaseJson(json);
+          }
+        }
+
+        const { id } = await Counted.query(knex).insert({ num: 1, name: raw('?', ['r']) });
+        counts.push(count);
+        count = 0;
+
+        await Counted.query(knex)
+          .findById(id)
+          .patch({ num: 2, name: raw('upper(name)') });
+        counts.push(count);
+        expect(await rowsOf([id])).to.eql([{ name: 'R', num: 2, tags: null }]);
+      }
+
+      const [insert, patch, cachedInsert, cachedPatch] = counts;
+      expect([cachedInsert, cachedPatch]).to.eql([insert, patch]);
+    });
+
     it('a patch of a value that changes the SQL should not be cached', async () => {
       for (const patch of [{ name: raw('?', ['r']) }, { name: Item.raw('upper(name)') }]) {
         await expectRuns(async (id) => Item.query(knex).patch(patch).findById(id), [[1, 1]], {

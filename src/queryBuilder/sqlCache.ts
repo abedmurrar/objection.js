@@ -35,6 +35,7 @@
 // with the new values, so knex's runner does everything else as usual: the
 // connection or transaction, the `query` events, timeouts and the response.
 
+import { getQueryProps } from '../model/modelQueryProps';
 import { BoundedCache } from '../utils/boundedCache';
 import { isPostgres } from '../utils/knexUtils';
 import { HookBits } from './operations/QueryBuilderOperation';
@@ -223,6 +224,12 @@ function compile(knexQuery: KnexLike, values: unknown[]): CompiledSql | null {
 function isSameBinding(binding: unknown, value: unknown): boolean {
   if (binding === value) {
     return true;
+  }
+
+  // The row of a write is converted for the shape and again for knex, and each time
+  // its dates are copied.
+  if (binding instanceof Date && value instanceof Date) {
+    return Object.is(binding.getTime(), value.getTime());
   }
 
   if (!Array.isArray(binding) || !Array.isArray(value) || binding.length !== value.length) {
@@ -955,6 +962,11 @@ function columnKey(builder: QueryBuilder, column: unknown): string | null {
 // The row of a `patch()` or `update()`, after its hooks: its columns are the
 // shape, and their values are bound before the where values.
 function readUpdate(builder: QueryBuilder, op: UpdateOperation, shape: Shape): boolean {
+  // Known without the row, which is converted again when the query is built.
+  if (getQueryProps(op.model) !== undefined) {
+    return false;
+  }
+
   const row = op.model.$toDatabaseJson(builder);
   // The where clause of `$query()` is in a scope of its own, so its SQL
   // isn't shared with the same where clause of `query()`.
@@ -967,7 +979,7 @@ function readUpdate(builder: QueryBuilder, op: UpdateOperation, shape: Shape): b
 // of an insert, so rows with the same columns in another order share a shape.
 // Inserts of more rows aren't cached: each number of rows is SQL of its own.
 function readInsert(builder: QueryBuilder, op: InsertOperation, shape: Shape): boolean {
-  if (op.models.length !== 1) {
+  if (op.models.length !== 1 || getQueryProps(op.models[0]) !== undefined) {
     return false;
   }
 
