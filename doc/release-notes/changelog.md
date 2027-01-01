@@ -11,6 +11,14 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - `cursorPage()` in a query with a join finds every row when the join's columns replace a sort column in the rows, like `select('movies.title', 'studios.id')`. The cursor got the id of the studio instead of the one of the movie, so the next pages left out rows or repeated them, without an error
 - `increment()` and `decrement()` of an [extra column](/api/types/#type-relationthrough) of a many-to-many relation work when the column has another name in the model, like `extra: { linkPrice: 'price' }`. They failed with "Unknown column 'linkPrice'"
 
+### Docs
+
+- The recipe [Modifiers](/recipes/modifiers.md#an-orwhere-in-a-modifier) says what an `orWhere()` in a modifier does to the other conditions of a query, and how to keep them apart
+
+### Internal
+
+- A test calls the methods of random queries in another order, and compares what they find, count and write
+
 ## 5.26.0 (2027-01-01)
 
 ### Security
