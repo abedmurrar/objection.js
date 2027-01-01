@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model, ref } = require('../../../');
+const { Model, raw, ref } = require('../../../');
 
 const TABLE = 'mc_items';
 const UUIDS = 'mc_uuids';
@@ -187,6 +187,41 @@ module.exports = (session) => {
     });
 
     if (session.isMySql()) {
+      // MySQL sets the columns from left to right. The column that the condition reads was
+      // only put last when it was quoted, so `name` and `tenantId` kept their values.
+      for (const [name, condition] of Object.entries({
+        'a raw condition': (query) => query.whereRaw('n < 2'),
+        'a raw condition with the table': (query) => query.whereRaw(`${TABLE}.n < ?`, [2]),
+        'a raw condition in another case': (query) => query.whereRaw('N<2'),
+        'a raw expression': (query) => query.where(raw('abs(n)'), '<', 2),
+        'a quoted column in another case': (query) => query.where(`${TABLE}.N`, '<', 2),
+        'the names of other columns in a string and a function': (query) =>
+          query.whereRaw("n < 2 and 'name' <> '' and char_length('it''s `name`') > 0"),
+      })) {
+        it(`should set every column with ${name}`, async () => {
+          await condition(upsert(items).merge({ n: 60, name: 'value', tenantId: 5 }));
+
+          expect(await rows()).to.eql([
+            ['a', 5, 'value', 60],
+            ['b', 2, 'two', 2],
+            ['c', 1, 'new', 7],
+          ]);
+        });
+      }
+
+      it('should throw for two updated columns that a raw condition reads', async () => {
+        const err = await upsert(items)
+          .merge()
+          .whereRaw("n < 2 and name <> 'x'")
+          .then(
+            () => null,
+            (err) => err,
+          );
+
+        expect(err.message).to.contain("merge() can't update n and name together on MySQL");
+        expect((await rows()).length).to.equal(2);
+      });
+
       it('should throw for two updated columns that the condition reads', async () => {
         const err = await upsert(items)
           .merge()

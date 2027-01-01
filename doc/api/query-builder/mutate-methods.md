@@ -1217,7 +1217,7 @@ await Movie.query()
   .where('movies.releaseYear', '<', 2000);
 ```
 
-MySQL and MariaDB have no `where` for an upsert, so each column gets the condition there: `` `runtimeMinutes` = if(`movies`.`releaseYear` < 2000, values(`runtimeMinutes`), `runtimeMinutes`) ``. Only one of the updated columns can be in the condition, and more of them throw. On MariaDB, `returning()` can't be combined with such a condition.
+MySQL and MariaDB have no `where` for an upsert, so each column gets the condition there: `` `runtimeMinutes` = if(`movies`.`releaseYear` < 2000, values(`runtimeMinutes`), `runtimeMinutes`) ``. MySQL sets the columns from left to right, so objection puts the one that the condition reads last, in any order of `merge()`. Only one of the updated columns can be in the condition, and more of them throw. On MariaDB, `returning()` can't be combined with such a condition.
 
 The returned model gets the id of the inserted or the existing row, also when it was inserted with another id. On MySQL, that's the case when one model is inserted and its table has an `AUTO_INCREMENT` id. A multi-row upsert, or a table with another kind of id, returns models without an id when their rows existed. See [The id of a MySQL upsert](/fork/knex.md#the-id-of-a-mysql-upsert).
 
