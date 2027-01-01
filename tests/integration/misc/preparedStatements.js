@@ -168,6 +168,51 @@ module.exports = (session) => {
       ]);
     });
 
+    // `Number('oops')` is NaN. In the text protocol it is a name, `num >= NaN`,
+    // which the server rejects. A prepared statement would send it as a double,
+    // and every number is `>=` and `!=` that one on MySQL and MariaDB, so the
+    // delete below would delete every row.
+    it('NaN and Infinity should never be sent with execute()', async () => {
+      const queries = {
+        '=': (num) => Item.query(knex).where('num', num),
+        '!=': (num) => Item.query(knex).where('num', '!=', num),
+        '<': (num) => Item.query(knex).where('num', '<', num),
+        '>=': (num) => Item.query(knex).where('num', '>=', num),
+        whereIn: (num) => Item.query(knex).whereIn('num', [num, 1]),
+        whereBetween: (num) => Item.query(knex).whereBetween('num', [num, num]),
+        findById: (num) => Item.query(knex).findById(num),
+        delete: (num) => Item.query(knex).delete().where('num', '>=', num),
+        'patch by it': (num) => Item.query(knex).patch({ price: '9.00' }).where('num', '!=', num),
+        'patch to it': (num) => Item.query(knex).findById(99).patch({ num }),
+      };
+      const before = await knex('prepared_items').orderBy('id');
+
+      for (const [name, query] of Object.entries(queries)) {
+        for (const num of [NaN, Infinity, -Infinity]) {
+          // The shape is in the cache, and ran as a prepared statement.
+          const trx = await knex.transaction();
+          await query(1000).transacting(trx);
+          await query(1000).transacting(trx);
+          await trx.rollback();
+
+          const outcomes = [];
+          const executes = await executesOf(async () => {
+            try {
+              const result = await query(num);
+              outcomes.push(`${name} ${num}: ${JSON.stringify(result)}`);
+            } catch (err) {
+              expect(err.message).to.contain('Unknown column');
+            }
+          });
+
+          expect(outcomes).to.eql([]);
+          expect(executes).to.equal(0);
+        }
+      }
+
+      expect(await knex('prepared_items').orderBy('id')).to.eql(before);
+    });
+
     it('a string should be compared as a string after a number', async () => {
       // On one connection, whose statement MySQL keeps the types of.
       await Item.transaction(knex, async (trx) => {
