@@ -83,10 +83,15 @@ if (typeof wrong !== 'undefined') {
   const expected = all.filter((movie) => !/^\s*[-+.]?\d/.test(movie.title));
   assert.ok(expected.length > 0);
   assert.deepEqual(wrong.map((movie) => movie.id).sort(), expected.map((movie) => movie.id).sort());
+
+  const byFalse = await Movie.query().where('title', false);
+  assert.deepEqual(byFalse.map((movie) => movie.id).sort(), wrong.map((movie) => movie.id).sort());
 }
 -->
 
-That is dangerous for a secret, like `where('resetToken', body.token)`, as `0` matches the token of someone else. Check the type of what a request sends before the query, with the schema of the route or by hand:
+`false` is the number `0` there, so `{ "title": false }` finds the same rows.
+
+That is dangerous for a secret, like `where('resetToken', body.token)`, as `0` and `false` match the token of someone else. Check the type of what a request sends before the query, with the schema of the route or by hand:
 
 ```js
 function findByTitle(title) {
