@@ -4540,7 +4540,8 @@ declare namespace Objection {
    * ```
    */
   export type RelationsOf<MC> = {
-    [K in keyof RelationMappingsOf<MC>]?: RelationPropertyType<RelationMappingsOf<MC>[K]>;
+    // `defineRelations()` and `as const` make the mappings readonly, not the relations.
+    -readonly [K in keyof RelationMappingsOf<MC>]?: RelationPropertyType<RelationMappingsOf<MC>[K]>;
   };
 
   type InferredRelationProps<MC, I> = {

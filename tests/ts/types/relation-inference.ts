@@ -282,3 +282,46 @@ interface Organization extends RelationsOf<typeof Organization> {}
   expectType<UserModel[] | undefined>()(organization.members);
   expectType<string[]>()(organization.memberNames());
 };
+
+// The mappings of `defineRelations()` and `as const` are readonly. The relations aren't.
+class Department extends BaseModel {
+  id!: number;
+
+  static relationMappings = defineRelations(() => ({
+    members: {
+      relation: Model.HasManyRelation,
+      modelClass: User,
+      join: { from: 'departments.id', to: 'users.departmentId' },
+    },
+  }));
+}
+
+interface Department extends RelationsOf<typeof Department> {}
+
+class Team extends BaseModel {
+  id!: number;
+
+  static relationMappings = {
+    lead: {
+      relation: Model.BelongsToOneRelation,
+      modelClass: User,
+      join: { from: 'teams.leadId', to: 'users.id' },
+    },
+  } as const;
+}
+
+interface Team extends RelationsOf<typeof Team> {}
+
+async () => {
+  const department = new Department();
+  department.members = [];
+  department.members = undefined;
+  expectType<UserModel[] | undefined>()(department.members);
+
+  const team = new Team();
+  team.lead = null;
+  expectType<UserModel | null | undefined>()(team.lead);
+
+  const found = await Department.query().findById(1).throwIfNotFound();
+  found.members = [];
+};
