@@ -340,6 +340,33 @@ module.exports = (session) => {
       expect(warnings).to.eql([]);
     });
 
+    it('should not fail a query whose class is not ready', async () => {
+      let Related;
+
+      class Loading extends Base {
+        static tableName = 'ulp_movie';
+        static relationMappings = () => ({
+          studio: {
+            relation: Model.BelongsToOneRelation,
+            modelClass: Related.self,
+            join: { from: 'ulp_movie.studioId', to: 'ulp_studio.id' },
+          },
+        });
+      }
+
+      class NoTable extends Base {}
+
+      const find = () => Loading.query(knex).findById(1).select('id');
+
+      expect((await find()).studio).to.equal(undefined);
+      expect((await find().castTo(NoTable)).id).to.equal(1);
+      expect(warnings).to.eql([]);
+
+      Related = { self: Studio };
+      (await find()).studio;
+      expect(names()).to.eql(['studio']);
+    });
+
     it('should be off by default', async () => {
       class Plain extends Model {
         static tableName = 'ulp_movie';

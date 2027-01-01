@@ -14,6 +14,7 @@ interface WatchedClass {
   prototype: object;
   // The warning for each column and relation that objection knows.
   warnings: Map<string | symbol, Warning>;
+  hasRelations: boolean;
   hasColumns: boolean;
 }
 
@@ -75,39 +76,68 @@ function watchedPrototypeOf(modelClass: ModelClass): object {
     const warnings: WatchedClass['warnings'] = new Map();
 
     addColumns(warnings, modelClass, [
-      ...modelClass.getIdPropertyArray(),
+      ...(unlessItThrows(() => modelClass.getIdPropertyArray()) ?? []),
       ...Object.keys(modelClass.getJsonSchema()?.properties ?? {}),
     ]);
-
-    // After the columns, as the JSON schema can have the relations too.
-    for (const name of modelClass.getRelationNames()) {
-      warnings.set(name, {
-        problem: `The query didn't fetch the relation "${name}" of this ${modelClass.name}`,
-        advice: `Add it to the query, like withGraphFetched('${name}')`,
-      });
-    }
 
     watched = {
       prototype: createPrototype(modelClass, warnings),
       warnings,
+      hasRelations: false,
       hasColumns: false,
     };
     watchedClasses.set(modelClass, watched);
   }
 
-  // The columns are known once something has looked them up, like `fetchTableMetadata()`.
-  const columns = watched.hasColumns ? undefined : modelClass.tableMetadata()?.columns;
+  if (!watched.hasRelations) {
+    const names = unlessItThrows(() => modelClass.getRelationNames());
 
-  if (columns !== undefined) {
-    watched.hasColumns = true;
-    addColumns(
-      watched.warnings,
-      modelClass,
-      columns.map((column) => modelClass.columnNameToPropertyName(column)),
-    );
+    if (names) {
+      watched.hasRelations = true;
+      addRelations(watched.warnings, modelClass, names);
+    }
+  }
+
+  if (!watched.hasColumns) {
+    // Known once something has looked them up, like `fetchTableMetadata()`.
+    const metadata = unlessItThrows(() => modelClass.tableMetadata());
+
+    if (metadata) {
+      watched.hasColumns = true;
+      addColumns(
+        watched.warnings,
+        modelClass,
+        metadata.columns.map((column) => modelClass.columnNameToPropertyName(column)),
+      );
+    }
   }
 
   return watched.prototype;
+}
+
+// The query has worked without these, so the warning must not fail it: the relations of a
+// class whose related classes are still loading, and the table of a `castTo()` class that has
+// none. The next query asks for the relations and the columns again.
+function unlessItThrows<T>(get: () => T): T | null {
+  try {
+    return get();
+  } catch {
+    return null;
+  }
+}
+
+// Also for the relations that the JSON schema has.
+function addRelations(
+  warnings: WatchedClass['warnings'],
+  modelClass: ModelClass,
+  names: string[],
+): void {
+  for (const name of names) {
+    warnings.set(name, {
+      problem: `The query didn't fetch the relation "${name}" of this ${modelClass.name}`,
+      advice: `Add it to the query, like withGraphFetched('${name}')`,
+    });
+  }
 }
 
 function addColumns(
