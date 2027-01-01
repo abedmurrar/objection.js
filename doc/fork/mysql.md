@@ -698,6 +698,8 @@ objection wraps database errors in the classes of [db-errors](https://github.com
 | A foreign key, on insert or delete | `ForeignKeyViolationError`, with `table` and `constraint` | the same |
 | A value too long for its column | `DataError` | the same |
 
+The number of the error decides the class, and the message only gives the names. So it's the same for a duplicate `''` or a value with a line break, and when `lc_messages` sets another language for the server. Before 5.26.0, those were a `ConstraintViolationError`. A name that the message doesn't have is `null`, like when MySQL cuts a long foreign key error off.
+
 Any other error of the server gets the class of its SQLSTATE: `DataError` for class 22, `ConstraintViolationError` for class 23, and `DBError` for the rest. MySQL and MariaDB report an ambiguous column with SQLSTATE 23000, the class of constraint violations, but it is a mistake in the query, so it's a `DBError` as on the other databases. The errors that knex's `mariadb` driver raises itself, like a timeout of its pool, aren't the database's, and stay as they are.
 
 ## mysql2's own connection pool

@@ -45,6 +45,7 @@ module.exports = (session) => {
           table.integer('id').primary();
           table.string('name');
           table.integer('age');
+          table.string('email').unique({ indexName: 'dbe_owner_email_unique' });
           table.check('?? >= 0', ['age'], 'dbe_owner_age_check');
         })
         .createTable('dbePet', (table) => {
@@ -103,6 +104,37 @@ module.exports = (session) => {
       const err = await errorOf(Owner.query().insert({ id: 1, name: 'b' }));
 
       expect(err).to.be.a(UniqueViolationError);
+    });
+
+    it('should make a duplicate value a UniqueViolationError, whatever the value is', async () => {
+      // db-errors read the class from a message with the value in it.
+      const values = [
+        '',
+        'a\nb',
+        "it's",
+        "x' for key 'y",
+        'x)=(y',
+        'UNIQUE constraint failed: q.x',
+      ];
+
+      for (const email of values) {
+        await Owner.query().insert({ id: 50, email });
+
+        try {
+          const err = await errorOf(Owner.query().insert({ id: 51, email }));
+
+          expect(err).to.be.a(UniqueViolationError);
+
+          if (session.isMySql()) {
+            expect(err.constraint.split('.').pop()).to.equal('dbe_owner_email_unique');
+          } else {
+            expect(err.table).to.equal('dbeOwner');
+            expect(err.columns).to.eql(['email']);
+          }
+        } finally {
+          await Owner.query().deleteById(50);
+        }
+      }
     });
 
     it('should make a foreign key violation with long names a ForeignKeyViolationError', async () => {
@@ -185,6 +217,81 @@ module.exports = (session) => {
     });
 
     if (session.isMySql()) {
+      it('should read the errors in every language of lc_messages', async () => {
+        const locales =
+          'en_US bg_BG cs_CZ da_DK de_DE el_GR es_ES et_EE fr_FR hi_IN hu_HU it_IT ja_JP ka_GE ' +
+          'ko_KR nb_NO nl_NL nn_NO pl_PL pt_PT ro_RO ru_RU sk_SK sr_RS sv_SE sw_KE uk_UA zh_CN';
+        const localeKnex = Knex({ ...session.opt.knexConfig, pool: { min: 0, max: 1 } });
+        const messages = new Set();
+
+        await knex.schema.dropTableIfExists('dbeBook');
+        await knex.schema.createTable('dbeBook', (table) => {
+          table.integer('id').primary();
+          table.string('title').notNullable();
+          table.integer('petId');
+          table.foreign('petId', 'dbe_book_pet_foreign').references('dbePet.id');
+        });
+
+        class Book extends Model {
+          static tableName = 'dbeBook';
+        }
+
+        try {
+          await Book.query(localeKnex).insert({ id: 1, title: 'a', petId: 1 });
+
+          for (const locale of locales.split(' ')) {
+            try {
+              await localeKnex.raw('set session lc_messages = ?', [locale]);
+            } catch (err) {
+              // ER_UNKNOWN_LOCALE: MySQL and MariaDB have different ones.
+              expect(err.errno).to.equal(1649);
+              continue;
+            }
+
+            const unique = await errorOf(Book.query(localeKnex).insert({ id: 1, title: '' }));
+            const isNull = await errorOf(Book.query(localeKnex).insert({ id: 2, title: null }));
+            const isMissing = await errorOf(Book.query(localeKnex).insert({ id: 2 }));
+            const noParent = await errorOf(
+              Book.query(localeKnex).insert({ id: 2, title: 'b', petId: 99 }),
+            );
+            const isParent = await errorOf(Pet.query(localeKnex).deleteById(1));
+            const check = await errorOf(Owner.query(localeKnex).insert({ id: 2, age: -1 }));
+            const foreignKey = ['ForeignKeyViolationError', 'dbeBook', 'dbe_book_pet_foreign'];
+
+            const message = unique.nativeError.sqlMessage;
+            messages.add(message);
+
+            // A bug of MariaDB 11.4 in Swahili: `Ingizo rudufu '%-.64T' kwa ufunguo wa '1'`
+            // has the value in place of the key, whose name isn't in the message.
+            const key = message.includes("'%-.64T'") ? '1' : 'PRIMARY';
+
+            expect({
+              locale,
+              unique: [unique.name, unique.constraint.split('.').pop()],
+              isNull: [isNull.name, isNull.column],
+              isMissing: [isMissing.name, isMissing.column],
+              noParent: [noParent.name, noParent.table, noParent.constraint],
+              isParent: [isParent.name, isParent.table, isParent.constraint],
+              check: [check.name, check.constraint],
+            }).to.eql({
+              locale,
+              unique: ['UniqueViolationError', key],
+              isNull: ['NotNullViolationError', 'title'],
+              isMissing: ['NotNullViolationError', 'title'],
+              noParent: foreignKey,
+              isParent: foreignKey,
+              check: ['CheckViolationError', 'dbe_owner_age_check'],
+            });
+          }
+
+          // The server has the languages.
+          expect(messages.size).to.be.greaterThan(10);
+        } finally {
+          await localeKnex.destroy();
+          await knex.schema.dropTableIfExists('dbeBook');
+        }
+      });
+
       describe('in the sql_mode ANSI, which quotes names with "', () => {
         let ansiKnex;
 

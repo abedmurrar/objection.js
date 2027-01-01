@@ -102,6 +102,35 @@ describe('wrapDbError', () => {
     expect(wrapped.columns).to.eql(['name']);
   });
 
+  it('should take the kind of an error of sqlite3 from the message, not from the values', () => {
+    const wrap = (value, text) =>
+      wrapDbError(
+        sqlite3Error(
+          `insert into \`p\` (\`name\`) values ('${value}') - SQLITE_CONSTRAINT: ${text}`,
+          'SQLITE_CONSTRAINT',
+        ),
+      );
+    const value = 'SQLITE_CONSTRAINT: UNIQUE constraint failed: q.x';
+
+    const notNull = wrap(value, 'NOT NULL constraint failed: p.age');
+    expect(notNull.constructor.name).to.equal('NotNullViolationError');
+    expect(notNull.table).to.equal('p');
+    expect(notNull.column).to.equal('age');
+
+    const unique = wrap(value, 'UNIQUE constraint failed: p.name');
+    expect(unique.constructor.name).to.equal('UniqueViolationError');
+    expect(unique.table).to.equal('p');
+    expect(unique.columns).to.eql(['name']);
+
+    const check = wrap(value, 'CHECK constraint failed: p_age_check');
+    expect(check.constructor.name).to.equal('CheckViolationError');
+    expect(check.constraint).to.equal('p_age_check');
+
+    expect(wrap(value, 'FOREIGN KEY constraint failed').constructor.name).to.equal(
+      'ForeignKeyViolationError',
+    );
+  });
+
   it('should wrap a constraint error of another kind as a ConstraintViolationError', () => {
     const wrapped = wrapDbError(
       new SqliteError('update `p` set `id` = 1 - constraint failed', 'SQLITE_CONSTRAINT_TRIGGER'),
@@ -272,6 +301,142 @@ describe('wrapDbError', () => {
         );
         expect(notNull.constructor.name).to.equal('NotNullViolationError');
         expect(notNull.column).to.equal('name');
+      }
+    });
+  });
+
+  describe('MySQL and MariaDB errors with a value or a language that db-errors does not read', () => {
+    const wrap = (code, errno, sqlMessage) =>
+      [mysql2Error, mariadbError].map((make) =>
+        wrapDbError(make('insert into a (id) values (1)', code, errno, sqlMessage)),
+      );
+
+    it('should wrap a duplicate key as a UniqueViolationError, whatever its value is', () => {
+      for (const value of ['', 'a\nb', "it's", "x' for key 'y", "''"]) {
+        for (const err of wrap(
+          'ER_DUP_ENTRY',
+          1062,
+          `Duplicate entry '${value}' for key 'a.a_name_unique'`,
+        )) {
+          expect(err.constructor.name).to.equal('UniqueViolationError');
+          expect(err.client).to.equal('mysql');
+          expect(err.constraint).to.equal('a.a_name_unique');
+        }
+      }
+    });
+
+    it('should wrap the errors of constraints in another language', () => {
+      for (const err of wrap(
+        'ER_DUP_ENTRY',
+        1062,
+        "Doppelter Eintrag 'x' für Schlüssel 'a.a_name_unique'",
+      )) {
+        expect(err.constructor.name).to.equal('UniqueViolationError');
+        expect(err.constraint).to.equal('a.a_name_unique');
+      }
+
+      for (const err of wrap('ER_BAD_NULL_ERROR', 1048, "Feld 'name' darf nicht NULL sein")) {
+        expect(err.constructor.name).to.equal('NotNullViolationError');
+        expect(err.column).to.equal('name');
+      }
+
+      for (const err of wrap(
+        'ER_ROW_IS_REFERENCED_2',
+        1451,
+        'Kann Eltern-Zeile nicht löschen oder aktualisieren: eine Fremdschlüsselbedingung schlägt ' +
+          'fehl (`db`.`pets`, CONSTRAINT `pets_owner` FOREIGN KEY (`owner`) REFERENCES `a` (`id`))',
+      )) {
+        expect(err.constructor.name).to.equal('ForeignKeyViolationError');
+        expect(err.table).to.equal('pets');
+        expect(err.constraint).to.equal('pets_owner');
+      }
+    });
+
+    it('should read the names in the messages of MariaDB in Chinese', () => {
+      for (const err of wrap('ER_DUP_ENTRY', 1062, "重复条目'x'键'a_name_unique'")) {
+        expect(err.constraint).to.equal('a_name_unique');
+      }
+
+      for (const err of wrap(
+        'ER_NO_REFERENCED_ROW_2',
+        1452,
+        '无法添加或更新子行：外键约束失败（`db`.`pets`, CONSTRAINT `pets_owner` FOREIGN KEY ' +
+          '(`owner`) REFERENCES `a` (`id`)）',
+      )) {
+        expect(err.table).to.equal('pets');
+        expect(err.constraint).to.equal('pets_owner');
+      }
+
+      for (const err of wrap(
+        'ER_CONSTRAINT_FAILED',
+        4025,
+        'CONSTRAINT `pets_age_check`失败的`db`。`pets`',
+      )) {
+        expect(err.constructor.name).to.equal('CheckViolationError');
+        expect(err.table).to.equal('pets');
+        expect(err.constraint).to.equal('pets_age_check');
+      }
+    });
+
+    it('should keep the class without the names that it can not read', () => {
+      for (const [code, errno, name, field] of [
+        ['ER_DUP_ENTRY', 1062, 'UniqueViolationError', 'constraint'],
+        ['ER_BAD_NULL_ERROR', 1048, 'NotNullViolationError', 'column'],
+        ['ER_NO_REFERENCED_ROW', 1216, 'ForeignKeyViolationError', 'constraint'],
+      ]) {
+        for (const err of wrap(code, errno, 'A message without names')) {
+          expect(err.constructor.name).to.equal(name);
+          expect(err[field]).to.equal(null);
+        }
+      }
+    });
+
+    it("should not take MySQL's own error 4025 for a CHECK of MariaDB", () => {
+      const err = wrapDbError(
+        mysql2Error(
+          'alter table a autoextend_size = 1',
+          'ER_INNODB_AUTOEXTEND_SIZE_OUT_OF_RANGE',
+          4025,
+          'AUTOEXTEND_SIZE should be between 4M and 4096M',
+          'HY000',
+        ),
+      );
+
+      expect(err.constructor.name).to.equal('DBError');
+    });
+  });
+
+  describe('duplicate keys of PostgreSQL', () => {
+    const wrap = (detail) =>
+      wrapDbError(
+        Object.assign(new Error('insert - duplicate key value violates unique constraint "a_u"'), {
+          code: '23505',
+          severity: 'ERROR',
+          detail,
+          internalQuery: undefined,
+          table: 'a',
+          constraint: 'a_u',
+        }),
+      );
+
+    it('should be a UniqueViolationError with the columns, whatever the values are', () => {
+      for (const [detail, columns] of [
+        ['Key (name)=(x) already exists.', ['name']],
+        ['Key (name)=() already exists.', ['name']],
+        ['Key (name)=(a\nb) already exists.', ['name']],
+        ['Key (name)=(x)=(y) already exists.', ['name']],
+        ['Key ("listId", "position")=(1, 2) already exists.', ['listId', 'position']],
+        ['Key (lower(name::text))=(x) already exists.', ['lower(name::text)']],
+        ['Schlüssel »(name)=(x)« existiert bereits.', ['name']],
+        [undefined, null],
+      ]) {
+        const err = wrap(detail);
+
+        expect(err.constructor.name).to.equal('UniqueViolationError');
+        expect(err.client).to.equal('postgres');
+        expect(err.table).to.equal('a');
+        expect(err.constraint).to.equal('a_u');
+        expect(err.columns).to.eql(columns);
       }
     });
   });
