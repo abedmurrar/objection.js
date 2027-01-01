@@ -260,7 +260,7 @@ module.exports = (session) => {
       it('should keep the conditions of the query in the second query', async () => {
         const build = () =>
           BoundItem.query().where('score', 0).orWhere('score', 4).orderBy('rating', 'desc', 'last');
-        const full = (await build().orderBy('k1').orderBy('k2')).map(key);
+        const full = (await build().orderBy('k1', 'desc').orderBy('k2', 'desc')).map(key);
         const { keys } = await walk(build, 4);
 
         expect(keys).to.eql(full);
