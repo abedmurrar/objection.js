@@ -198,7 +198,10 @@ module.exports = {
     Person.useSqlCache = true;
     bind(objection, { Person }, { compiles: true });
 
-    return () => Person.query().findById(1).patch({ age: 41, updatedAt: new Date(0) });
+    return () =>
+      Person.query()
+        .findById(1)
+        .patch({ age: 41, updatedAt: new Date(0) });
   },
 
   'sql cache: insert 1 row': async (objection) => {
