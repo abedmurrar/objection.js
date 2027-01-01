@@ -312,16 +312,19 @@ class Team extends BaseModel {
 
 interface Team extends RelationsOf<typeof Team> {}
 
-async () => {
-  const department = new Department();
-  department.members = [];
-  department.members = undefined;
+(department: Department, team: Team) => {
   expectType<UserModel[] | undefined>()(department.members);
-
-  const team = new Team();
-  team.lead = null;
   expectType<UserModel | null | undefined>()(team.lead);
 
-  const found = await Department.query().findById(1).throwIfNotFound();
-  found.members = [];
+  department.members = [];
+  department.members = undefined;
+  team.lead = null;
+};
+
+async () => {
+  const department = await Department.query()
+    .findById(1)
+    .withGraphFetched('members')
+    .throwIfNotFound();
+  department.members = [];
 };
