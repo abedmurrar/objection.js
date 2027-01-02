@@ -460,6 +460,17 @@ Takes a table name or a model class, like [from](/api/query-builder/find-methods
 
 See [knex documentation](https://knexjs.org/guide/query-builder.html#with)
 
+`from()` can read the rows by their name. Give them the name of the model's table, so that the other methods find its columns:
+
+```js
+await Movie.query()
+  .with('recent', Movie.query().where('releaseYear', '>=', 2020))
+  .from('recent as movies')
+  .withGraphFetched('director.directedMovies');
+```
+
+The relations read their own tables, so `directedMovies` has the older movies too. Before 5.28.0, a relation that led back to the same model failed with `withGraphFetched()`, and was joined with the rows of the `with()` by `joinRelated()`.
+
 ##### Return value
 
 | Type                                | Description                        |

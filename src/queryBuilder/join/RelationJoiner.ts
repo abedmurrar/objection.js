@@ -13,6 +13,7 @@ import type { GraphOptions, Model, ModelClass, Modifiers, QueryBuilder } from '.
 import { TableTree } from './TableTree';
 import { JoinResultParser } from './JoinResultParser';
 import { ID_LENGTH_LIMIT } from './utils';
+import { tableOfColumns } from '../withNames';
 import type { TableNode } from './TableNode';
 
 // A row of the joined query: a value for each column alias.
@@ -560,7 +561,7 @@ function getAllColumnSelectionsForNode({
   builder: QueryBuilder;
   tableNode: TableNode;
 }): Selection[] {
-  const table = builder.tableNameFor(tableNode.modelClass);
+  const table = tableOfColumns(builder, tableNode.modelClass);
   const tableMeta = tableNode.modelClass.tableMetadata({ table });
 
   if (!tableMeta) {
