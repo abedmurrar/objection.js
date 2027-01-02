@@ -146,9 +146,11 @@ function rejectsSameTableSubqueries(knex: unknown): boolean {
 // order or limit, and older versions reject a subquery in it that reads its table.
 function isMariaDbDeleteWithAlias(builder: QueryBuilder): boolean {
   return (
-    builder.isDelete() &&
-    builder.alias() !== null &&
+    // Few queries have an alias, and every delete asks.
+    builder.$$fields.context.aliasMap !== null &&
     isMariaDb(builder.$$fields.knex()) &&
+    builder.alias() !== null &&
+    builder.isDelete() &&
     !builder.has('returning')
   );
 }
@@ -157,10 +159,11 @@ function isMariaDbDeleteWithAlias(builder: QueryBuilder): boolean {
 // in it that reads its table, which the versions before 11.1 do.
 function isMariaDbDeleteOfTables(builder: QueryBuilder): boolean {
   return (
-    isMariaDbDeleteWithAlias(builder) ||
-    (builder.isDelete() &&
-      builder.$$fields.summary().hasJoinOperation &&
-      isMariaDbBefore(builder.$$fields.knex(), 11, 1))
+    isMariaDb(builder.$$fields.knex()) &&
+    (isMariaDbDeleteWithAlias(builder) ||
+      (builder.$$fields.summary().hasJoinOperation &&
+        builder.isDelete() &&
+        isMariaDbBefore(builder.$$fields.knex(), 11, 1)))
   );
 }
 
