@@ -22,7 +22,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - Tests run random queries with a subquery or a union in `from()` and a join, which have to keep the model's own columns without a `select()`
 - Tests run random queries that read their rows from a subquery, a union, raw SQL or a `with()`, which have to find the same as with the table
 - Tests run random queries with `union()`, `unionAll()`, `intersect()` and `except()`, which have to find what their two queries find
-- Tests run random filters by relations with `joinRelated()`, `withGraphJoined()` and `whereExists()`, which have to find the rows that JavaScript finds in the data
+- Tests run random filters by relations with `joinRelated()`, `withGraphJoined()` and `whereExists()`, which have to find the rows that JavaScript finds in the data. They also count the related rows in a `select()`, an `orderBy()`, a condition and a `patch()`
+- Tests run random updates and deletes that choose their rows with a `with()`
 
 ## 5.27.1 (2027-01-02)
 
