@@ -206,6 +206,34 @@ module.exports = (session) => {
         rows,
       );
 
+    // The related rows of the first relation that have a match at the end of the path.
+    function subqueryOf(path, steps, alias, filter) {
+      const names = path.map(({ name }) => name);
+      return path.reduceRight((inner, { owner, name: relation, modifier }, i) => {
+        const related = owner.relatedQuery(relation);
+
+        if (modifier !== 'none') {
+          // `modify()` adds the conditions without parentheses.
+          related.where((group) => group.modify(modifier));
+        }
+
+        // The subquery has the name of the relation without an alias, which can't be the
+        // name of the query around it.
+        const named = alias !== null || steps[i].alias || names[i] === names[i - 1];
+        const name = named ? `s${i}` : relation;
+
+        if (named) {
+          related.alias(name);
+        }
+
+        if (i === path.length - 1) {
+          filter(related, name);
+        }
+
+        return inner ? related.whereExists(inner) : related;
+      }, null);
+    }
+
     it('should find the rows that JavaScript finds', () =>
       fc.assert(
         fc.asyncProperty(
@@ -240,35 +268,71 @@ module.exports = (session) => {
             const graph = await idsOf(filter(query().withGraphJoined(expression, innerJoin), last));
             expect(graph).to.eql(found);
 
-            const names = path.map(({ name }) => name);
-            const exists = path.reduceRight((inner, { owner, name: relation, modifier }, i) => {
-              const related = owner.relatedQuery(relation);
-
-              if (modifier !== 'none') {
-                // `modify()` adds the conditions without parentheses.
-                related.where((group) => group.modify(modifier));
-              }
-
-              // The subquery has the name of the relation without an alias, which can't be the
-              // name of the query around it.
-              const named = alias !== null || steps[i].alias || names[i] === names[i - 1];
-              const name = named ? `s${i}` : relation;
-
-              if (named) {
-                related.alias(name);
-              }
-
-              if (i === path.length - 1) {
-                filter(related, name);
-              }
-
-              return inner ? related.whereExists(inner) : related;
-            }, null);
+            const exists = subqueryOf(path, steps, alias, filter);
 
             expect(await idsOf(query().whereExists(exists.clone()))).to.eql(found);
             expect(await idsOf(query().whereNotExists(exists))).to.eql(
               rows.map(({ id }) => id).filter((id) => !found.includes(id)),
             );
+          },
+        ),
+        { numRuns: RUNS, seed: SEED },
+      ));
+
+    it('should count the rows that JavaScript counts', () =>
+      fc.assert(
+        fc.asyncProperty(
+          fc.constantFrom('Person', 'Toy'),
+          fc.array(step, { minLength: 1, maxLength: 2 }),
+          fc.constantFrom(...Object.keys(conditions)),
+          fc.constantFrom(null, 'root'),
+          async (root, steps, condition, alias) => {
+            const rootClass = { Person, Toy }[root];
+            const path = pathOf(rootClass, steps);
+            const [filter, matches] = conditions[condition];
+            const [first, ...rest] = path;
+            const rows = data[rootClass.tableName];
+            const t = alias ?? rootClass.tableName;
+
+            const countOf = (row) =>
+              wanted([row], [first]).filter((it) => wanted([it], rest).some(matches)).length;
+            const count = () => subqueryOf(path, steps, alias, filter).count();
+            const query = (trx = knex) => {
+              const query = rootClass.query(trx);
+              return alias ? query.alias(alias) : query;
+            };
+            const counts = rows.map((row) => ({ id: row.id, count: countOf(row) }));
+            const plain = (found) => found.map(({ id, count }) => ({ id, count: Number(count) }));
+
+            const selected = await query()
+              .select(`${t}.id`, count().as('count'))
+              .orderBy(`${t}.id`);
+            expect(plain(selected)).to.eql(counts);
+
+            const ordered = await query().orderBy(count(), 'desc').orderBy(`${t}.id`);
+            expect(ordered.map(({ id }) => id)).to.eql(
+              counts.toSorted((a, b) => b.count - a.count || a.id - b.id).map(({ id }) => id),
+            );
+
+            const compared = await query().where(count(), '>=', 2).orderBy(`${t}.id`);
+            expect(compared.map(({ id }) => id)).to.eql(
+              counts.filter((it) => it.count >= 2).map(({ id }) => id),
+            );
+
+            const rollback = new Error('rollback');
+
+            await knex
+              .transaction(async (trx) => {
+                await query(trx).patch({ price: count() });
+                const written = await trx(rootClass.tableName).select('id', 'price').orderBy('id');
+                expect(written.map(({ id, price }) => ({ id, count: price }))).to.eql(counts);
+                throw rollback;
+              })
+              .catch((err) => {
+                if (err !== rollback) {
+                  throw err;
+                }
+              });
           },
         ),
         { numRuns: RUNS, seed: SEED },
