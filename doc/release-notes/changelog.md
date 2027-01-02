@@ -8,6 +8,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - [Common issues](/recipes/common-issues.md#the-wrong-id-after-a-join) warns that a model that was read with a joined table's `id`, like with `select('movies.*', 'studio.id')`, writes to the wrong row with `$query()`
 
+### Internal
+
+- Tests run random queries with a join, with and without a joined column that has the name of one of the model's own. The rows, their relations and the pages have to stay the same
+
 ## 5.27.0 (2027-01-01)
 
 ### Features
