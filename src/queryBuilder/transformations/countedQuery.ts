@@ -23,7 +23,7 @@ const TABLES = /\b(?:from|join)\s+(?:`[^`]+`\.)*(`[^`]+`)(?:\s+as\s+(`[^`]+`))?/
 const COLUMN = /^(?:\*|\w+|(?:(?:`[^`]+`\.)*(`[^`]+`)\.)?`[^`]+`)$/;
 
 // The query that `resultSize()` counts, without the subqueries that it selects, and
-// without the columns of joined tables.
+// without the columns of joined tables and without repeated ones.
 //
 // The count is `select count(*) from (<the query>)`. MySQL merges the query into the
 // count when it can, and then never looks at the selected columns. It can't with a
@@ -32,7 +32,8 @@ const COLUMN = /^(?:\*|\w+|(?:(?:`[^`]+`\.)*(`[^`]+`)\.)?`[^`]+`)$/;
 // databases, also MariaDB, leave out what the count doesn't use themselves.
 //
 // The columns of joined tables can have the same name, like `movies.id` and `people.id`,
-// which MySQL and MariaDB reject in a derived table.
+// and a query can select one twice, like `id` and `movies.*`. MySQL and MariaDB reject
+// that in a derived table.
 //
 // Changes `query`, which has been cloned and whose `onBuild()` hooks have run.
 function countedQuery(query: QueryBuilder): QueryBuilder {
@@ -43,7 +44,7 @@ function countedQuery(query: QueryBuilder): QueryBuilder {
   }
 
   const omitsSubqueries = !isMariaDb(knex);
-  const omitsColumns = query.has(/join/i) && selectsSeveral(query);
+  const omitsColumns = query.has(/join/i) ? selectsSeveral(query) : repeatsColumns(query);
   const emptied: SelectOperation[] = [];
 
   query.forEachOperation(SelectOperation, (it) => {
@@ -83,6 +84,20 @@ function selectsSeveral(query: QueryBuilder): boolean {
   });
 
   return count > 1;
+}
+
+// Whether the query selects two columns of one name, or anything besides a `*`.
+function repeatsColumns(query: QueryBuilder): boolean {
+  const names: string[] = [];
+
+  query.forEachOperation(SelectOperation, (op) => {
+    for (const { name } of (op as SelectOperation).selections) {
+      // The names of columns ignore the case.
+      names.push(String(name).toLowerCase());
+    }
+  });
+
+  return names.length > 1 && (names.includes('*') || new Set(names).size !== names.length);
 }
 
 // `'movies.id'`, `'movies.id as movieId'`, `'movies.*'` or `ref('movies.id')`.

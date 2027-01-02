@@ -8,6 +8,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - MariaDB before 11.6: a `delete()` can have an [alias](/api/query-builder/find-methods.md#alias), like `Movie.query().alias('m').delete().where('m.releaseYear', '<', 1950)`. It failed with a syntax error. With `returning()`, an alias still needs MariaDB 11.6
 - MariaDB before 11.1: a `delete()` with a join can have a condition with a subquery that reads the same table. It failed with "Table is specified twice"
+- [page()](/api/query-builder/other-methods.md#page), `range()` and `resultSize()` count a query on MySQL and MariaDB that selects a column twice, like `select('id').select('movies.*')`. The count rejected with `Duplicate column name 'id'`, although the query itself finds the rows
 
 ### Docs
 
