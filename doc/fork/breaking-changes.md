@@ -504,6 +504,18 @@ select `nominees`.* from `nominees` inner join `people` as `mentor` on ...
 
 For the old rows, set the table in a modifier of the relation: `joinRelated('mentor(nominee)').modifiers({ nominee: (query) => query.from('nominees') })`. A view or another table in `from()` is still read for all relations to that model.
 
+## A relation subquery with the name of the query around it is an error
+
+A `relatedQuery()` in another query has the name of its relation. Since 5.28.0, it's an error when the query around it has the same name, like a relation used in itself:
+
+```js
+Person.query().whereExists(
+  Person.relatedQuery('mentor').whereExists(Person.relatedQuery('mentor').where('name', 'Ada Brook')),
+);
+```
+
+Before, the inner condition was `mentor.id = mentor.mentorId`, which compares each row with itself, and the query found the wrong rows. Give the inner one another name with `alias('mentor2')`. See [A relation in itself](/recipes/relation-subqueries.md#a-relation-in-itself).
+
 ## Bug fixes
 
 - `andWhereJsonNotSupersetOf()` no longer recurses forever.
