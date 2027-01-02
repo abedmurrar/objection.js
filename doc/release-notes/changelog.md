@@ -12,10 +12,15 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - `withGraphFetched()` and `withGraphJoined()` load relations for a query that reads a `with()` in `from()`, like `Person.query().withRecursive('tree', ...).from('tree')`. `withGraphFetched()` failed when a relation led back to the model of the query, as the table `tree` doesn't exist outside of it, and `withGraphJoined()` always failed with "the id column(s) [id] of model Person are missing from the result"
 
+### Docs
+
+- [Common issues](/recipes/common-issues.md#a-union-fails-with-withgraphfetched) explains why a query with a union and `withGraphFetched()` needs the keys of the relations in each `select()`
+
 ### Internal
 
 - Tests run random queries with a subquery or a union in `from()` and a join, which have to keep the model's own columns without a `select()`
 - Tests run random queries that read their rows from a subquery, a union, raw SQL or a `with()`, which have to find the same as with the table
+- Tests run random queries with `union()`, `unionAll()`, `intersect()` and `except()`, which have to find what their two queries find
 
 ## 5.27.1 (2027-01-02)
 

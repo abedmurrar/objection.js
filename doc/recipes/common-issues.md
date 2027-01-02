@@ -14,6 +14,7 @@ Results that look like a bug and aren't. Some are how SQL works, some are how a 
 | [Upper and lower case are the same](#upper-and-lower-case-are-the-same) | the collation of the column | MySQL and MariaDB |
 | [Numbers that are strings](#numbers-that-are-strings) | JavaScript numbers can't hold them | the driver |
 | [A query that never runs, or runs twice](#a-query-that-never-runs-or-runs-twice) | `await` runs it | by design |
+| [A union fails with withGraphFetched()](#a-union-fails-with-withgraphfetched) | only the first query gets the key of the relation | by design |
 | [A relation is undefined](#a-relation-is-undefined) | it wasn't loaded | by design |
 | [modifyGraph() doesn't filter the parents](#modifygraph-doesn-t-filter-the-parents) | it filters the related rows | by design |
 | [A model keeps its old values](#a-model-keeps-its-old-values) | `patch()` only writes | by design |
@@ -320,6 +321,32 @@ require('node:assert/strict').equal(twice.runtimeMinutes - after.runtimeMinutes,
 -->
 
 Keep the result in a variable, not the query. In a transaction, a query also needs the `trx`, like `Movie.query(trx)`, or it runs outside of it: see [Using a transaction](/guide/transactions.md#using-a-transaction).
+
+## A union fails with withGraphFetched()
+
+To load the studios, objection needs the `studioId` of each movie. When the query doesn't select it, objection adds it, and removes it from the results afterwards. With a union it's added to the first query only, and the database rejects queries with a different number of columns:
+
+<!-- doc-test: throws: number of -->
+
+```js
+await Movie.query()
+  .select('id', 'title')
+  .where('releaseYear', '<', 2000)
+  .union(Movie.query().select('id', 'title').where('runtimeMinutes', '>', 120))
+  .withGraphFetched('studio');
+```
+
+Objection doesn't add it to the others, as `union()` compares all the columns to find the rows that are the same. Select the key in each query:
+
+```js
+const oldOrLong = await Movie.query()
+  .select('id', 'title', 'studioId')
+  .where('releaseYear', '<', 2000)
+  .union(Movie.query().select('id', 'title', 'studioId').where('runtimeMinutes', '>', 120))
+  .withGraphFetched('studio');
+```
+
+Queries without a `select()` have all the columns, so they need nothing.
 
 ## A relation is undefined
 

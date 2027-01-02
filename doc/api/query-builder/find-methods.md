@@ -1061,6 +1061,8 @@ const rows = await Review.query()
 
 knex writes `group by` and `having` after the unions, where they group the last query instead (knex#913, knex#1630). Since 5.14, objection writes them with the first query, on MySQL, MariaDB, PostgreSQL and SQLite. The same goes for `unionAll()`, `intersect()` and `except()`.
 
+With `withGraphFetched()`, each query has to select the keys of the relations, see [Common issues](/recipes/common-issues.md#a-union-fails-with-withgraphfetched).
+
 ##### Return value
 
 | Type                                | Description                        |
