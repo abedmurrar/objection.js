@@ -61,3 +61,21 @@ const movies = await Movie.query().where(Movie.relatedQuery('reviews').count(), 
 ```sql
 select "movies".* from "movies" where (select count(*) from "reviews" where "reviews"."movieId" = "movies"."id") >= 2
 ```
+
+## A relation in itself
+
+The subquery has the name of its relation, like `people as mentor`. When a relation is used in itself, the inner subquery needs another name, so that it can read the columns of the outer one:
+
+```js
+const people = await Person.query().whereExists(
+  Person.relatedQuery('mentor').whereExists(
+    Person.relatedQuery('mentor').alias('mentor2').where('mentor2.name', 'like', 'A%'),
+  ),
+);
+```
+
+```sql
+select "people".* from "people" where exists (select "mentor".* from "people" as "mentor" where "mentor"."id" = "people"."mentorId" and exists (select "mentor2".* from "people" as "mentor2" where "mentor2"."id" = "mentor"."mentorId" and "mentor2"."name" like 'A%'))
+```
+
+Without the `alias()`, the query throws an error. Before 5.28.0, it compared the inner mentors with themselves and found the wrong people.

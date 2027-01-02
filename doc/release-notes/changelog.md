@@ -7,15 +7,23 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Behaviour changes
 
 - The relations of a query that reads a [with()](/api/query-builder/find-methods.md#with) in `from()` read their own tables. See [breaking changes](/fork/breaking-changes.md#relations-of-a-query-that-reads-a-with)
+- **A relation subquery with the name of the query around it is an error.** `Person.query().whereExists(Person.relatedQuery('mentor').whereExists(Person.relatedQuery('mentor').where('name', 'Ada Brook')))` found the wrong people without an error: both subqueries are named `mentor`, so the inner one compared its rows with themselves. The same happened when a table or an alias has the name of the relation. The error says to give the inner one another name with `alias()`. See [A relation in itself](/recipes/relation-subqueries.md#a-relation-in-itself)
 
 ### Fixes
 
 - `withGraphFetched()` and `withGraphJoined()` load relations for a query that reads a `with()` in `from()`, like `Person.query().withRecursive('tree', ...).from('tree')`. `withGraphFetched()` failed when a relation led back to the model of the query, as the table `tree` doesn't exist outside of it, and `withGraphJoined()` always failed with "the id column(s) [id] of model Person are missing from the result"
 
+### Docs
+
+- [Common issues](/recipes/common-issues.md#a-union-fails-with-withgraphfetched) explains why a query with a union and `withGraphFetched()` needs the keys of the relations in each `select()`
+
 ### Internal
 
 - Tests run random queries with a subquery or a union in `from()` and a join, which have to keep the model's own columns without a `select()`
 - Tests run random queries that read their rows from a subquery, a union, raw SQL or a `with()`, which have to find the same as with the table
+- Tests run random queries with `union()`, `unionAll()`, `intersect()` and `except()`, which have to find what their two queries find
+- Tests run random filters by relations with `joinRelated()`, `withGraphJoined()` and `whereExists()`, which have to find the rows that JavaScript finds in the data. They also count the related rows in a `select()`, an `orderBy()`, a condition and a `patch()`
+- Tests run random updates and deletes that choose their rows with a `with()`
 
 ## 5.27.1 (2027-01-02)
 

@@ -83,6 +83,11 @@ class RelationFindOperation extends FindOperation {
 
   onBuild(builder: RelationQueryBuilder): void {
     this.maybeApplyAlias(builder);
+
+    if (this.alias !== null) {
+      this.checkNameOfOwner(builder);
+    }
+
     this.relation.findQuery(builder, this.owner);
 
     if (this.assignResultToOwner && this.owner.isModels) {
@@ -538,6 +543,22 @@ class RelationFindOperation extends FindOperation {
   maybeApplyAlias(builder: RelationQueryBuilder): void {
     if (!builder.alias() && this.alias) {
       builder.alias(this.alias);
+    }
+  }
+
+  // A subquery with the name of the query around it can't read the columns of that query:
+  // `boss.id = boss.bossId` compares a row with itself, and the subquery found the same
+  // rows for every owner.
+  checkNameOfOwner(builder: RelationQueryBuilder): void {
+    const name = builder.tableRef();
+
+    if (this.owner.isReference && this.owner.reference[0].tableName === name) {
+      const call = `relatedQuery('${this.relation.name}')`;
+
+      throw new Error(
+        `${call} and the query that it's used in are both named '${name}', so it can't read the columns of that query. ` +
+          `Give it another name with alias(), like ${call}.alias('${name}2').`,
+      );
     }
   }
 

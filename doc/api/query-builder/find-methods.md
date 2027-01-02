@@ -471,6 +471,15 @@ await Movie.query()
 
 The relations read their own tables, so `directedMovies` has the older movies too. Before 5.28.0, a relation that led back to the same model failed with `withGraphFetched()`, and was joined with the rows of the `with()` by `joinRelated()`.
 
+An update or a delete can choose its rows with a `with()` too. MariaDB allows that since version 12.3, and older ones reject it with a syntax error:
+
+```js
+await Movie.query()
+  .with('unrated', Movie.query().select('id').whereNotExists(Movie.relatedQuery('reviews')))
+  .whereIn('id', (query) => query.select('id').from('unrated'))
+  .delete();
+```
+
 ##### Return value
 
 | Type                                | Description                        |
@@ -1060,6 +1069,8 @@ const rows = await Review.query()
 ```
 
 knex writes `group by` and `having` after the unions, where they group the last query instead (knex#913, knex#1630). Since 5.14, objection writes them with the first query, on MySQL, MariaDB, PostgreSQL and SQLite. The same goes for `unionAll()`, `intersect()` and `except()`.
+
+With `withGraphFetched()`, each query has to select the keys of the relations, see [Common issues](/recipes/common-issues.md#a-union-fails-with-withgraphfetched).
 
 ##### Return value
 
