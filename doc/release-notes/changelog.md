@@ -4,12 +4,18 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Fixes
+
+- MariaDB before 11.6: a `delete()` can have an [alias](/api/query-builder/find-methods.md#alias), like `Movie.query().alias('m').delete().where('m.releaseYear', '<', 1950)`. It failed with a syntax error. With `returning()`, an alias still needs MariaDB 11.6
+- MariaDB before 11.1: a `delete()` with a join can have a condition with a subquery that reads the same table. It failed with "Table is specified twice"
+
 ### Docs
 
 - [Common issues](/recipes/common-issues.md#the-wrong-id-after-a-join) warns that a model that was read with a joined table's `id`, like with `select('movies.*', 'studio.id')`, writes to the wrong row with `$query()`
 
 ### Internal
 
+- Tests run random finds and writes with and without an alias, which have to do the same
 - Tests run random queries with a join, with and without a joined column that has the name of one of the model's own. The rows, their relations and the pages have to stay the same
 
 ## 5.27.0 (2027-01-01)

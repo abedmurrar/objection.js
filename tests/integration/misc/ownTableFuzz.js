@@ -268,11 +268,8 @@ module.exports = (session) => {
           const isDelete = write.kind === 'delete';
           // `patchMany()` throws in a query of a relation.
           const owner = isMany ? null : options.owner;
-          // MariaDB 10.6 has no alias in a delete, and rejects a joined one
-          // whose conditions read its table.
-          const isMariaDbDelete = session.isMariaDb() && isDelete;
-          const alias = owner !== null || isMariaDbDelete ? null : options.alias;
-          const join = isMany || isMariaDbDelete ? null : options.join;
+          const alias = owner !== null ? null : options.alias;
+          const join = isMany ? null : options.join;
           const range = isMany ? null : options.range;
           const table = alias ?? 'ofPeople';
           // A many-to-many patch joins in the subquery that finds its rows, so its values

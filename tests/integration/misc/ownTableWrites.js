@@ -242,12 +242,7 @@ module.exports = (session) => {
         }
 
         if (isJoinable) {
-          it('should delete the rows with a join', async function () {
-            if (session.isMariaDb()) {
-              // MariaDB 10.6 rejects it ("Table is specified twice").
-              this.skip();
-            }
-
+          it('should delete the rows with a join', async () => {
             await expectDeleted(await filter(joinTags(Person.query().delete())), ids);
           });
 
@@ -276,6 +271,20 @@ module.exports = (session) => {
         .whereNotExists(Person.query().alias('c').whereColumn('c.parentId', 'p.id'));
 
       await expectPatched(await query, [1, 13], () => patch);
+    });
+
+    it('should use the alias of a delete', async () => {
+      const query = Person.query()
+        .alias('p')
+        .delete()
+        .whereNotExists(Person.query().alias('c').whereColumn('c.parentId', 'p.id'));
+
+      await expectDeleted(await query, [1, 13]);
+    });
+
+    it('should use the alias of a delete with a limit and without a subquery', async () => {
+      const query = Person.query().alias('p').delete().where('p.id', '>', 2);
+      await expectDeleted(await query.orderBy('p.id').limit(1), [3]);
     });
 
     it('should filter the writes of a relation', async () => {

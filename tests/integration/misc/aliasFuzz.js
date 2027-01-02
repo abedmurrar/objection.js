@@ -125,7 +125,7 @@ module.exports = (session) => {
         query.where((group) => group.where(`${t}.price`, 1).orWhere(`${t}.stock`, '>', 1)),
       whereRef: (query, t) => query.where(`${t}.id`, '>', ref(`${t}.price`)),
       modify: (query) => query.modify('fewStock'),
-      joinRelated: (query) => query.joinRelated('owner'),
+      joinRelated: (query) => query.joinRelated('owner as holder'),
       whereJoined: (query) => query.joinRelated('owner as boss').where('boss.name', '!=', 'o3'),
       whereExists: (query) => query.whereExists(Item.relatedQuery('owner').where('price', '<', 3)),
       whereOwn: (query, t) =>
@@ -139,10 +139,7 @@ module.exports = (session) => {
       select: (query, t) => query.select(`${t}.id`, `${t}.price`),
       selectTable: (query, t) => query.select(`${t}.*`),
       selectCount: (query, t) =>
-        query.select(
-          `${t}.id`,
-          Item.relatedQuery('owner').select('al_owners.price').as('ownerPrice'),
-        ),
+        query.select(`${t}.id`, Item.relatedQuery('owner').select('owner.price').as('ownerPrice')),
       withGraphFetched: (query) => query.withGraphFetched('owner.liked'),
       modifyGraph: (query) => query.modifyGraph('owner', (owner) => owner.select('name')),
       orderByPrice: (query, t) => query.orderBy(`${t}.price`, 'desc'),
@@ -203,12 +200,11 @@ module.exports = (session) => {
             const isCursor = end === 'cursorPage';
             const ofMany = root.startsWith('relatedQuery');
             fc.pre(end !== 'limitPerParent' || ofMany);
-            // `cursorPage()` needs the sort columns in the rows, and the subquery of an
-            // owner can't have the name of the table that it reads.
+            // `cursorPage()` needs the sort columns in the rows, and the count of a page
+            // can't have a column twice.
+            const [select] = picked.filter((name) => /^select/.test(name));
             const names = picked.filter(
-              (name) =>
-                !(isCursor && /^select/.test(name)) &&
-                !(alias === 'al_owners' && /^(whereExists|selectCount)$/.test(name)),
+              (name) => !/^select/.test(name) || (name === select && !isCursor),
             );
 
             const build = (alias, after) => {
@@ -293,9 +289,7 @@ module.exports = (session) => {
           fc.subarray(Object.keys(conditions), { maxLength: 4 }),
           fc.constantFrom(...Object.keys(writeEnds)),
           aliases,
-          async (root, verb, picked, end, alias) => {
-            const names = picked.filter((name) => alias !== 'al_owners' || name !== 'whereExists');
-
+          async (root, verb, names, end, alias) => {
             const run = (alias) => (trx) => {
               const query = roots[root](trx);
               const t = alias ?? 'al_items';

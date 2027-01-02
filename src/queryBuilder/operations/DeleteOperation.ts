@@ -3,6 +3,7 @@ import { callStaticBeforeHook, callStaticAfterHook } from '../StaticHookArgument
 import { afterReturn } from '../../utils/promiseUtils';
 import { isSqlite } from '../../utils/knexUtils';
 import { patchCompiler } from '../compilerPatches';
+import { isMariaDbDeleteWithAlias } from '../transformations/toKnexSubquery';
 import type { KnexCompiler } from '../compilerPatches';
 import type { KnexBuilder, QueryBuilder } from './types';
 
@@ -21,6 +22,8 @@ class DeleteOperation extends QueryBuilderOperation {
     // `builder.knex()` on every delete.
     if (isSqlite(query) && builder.has(/returning/)) {
       patchCompiler(query, sqliteDeleteReturning);
+    } else if (isMariaDbDeleteWithAlias(builder)) {
+      patchCompiler(query, mariaDbDeleteWithAlias);
     }
 
     return query;
@@ -56,6 +59,26 @@ function sqliteDeleteReturning(compiler: KnexCompiler): void {
       returning,
       method: 'update',
     };
+  };
+}
+
+// Writes "delete from `items` as `a`" as "delete `a` from `items` as `a`".
+function mariaDbDeleteWithAlias(compiler: KnexCompiler): void {
+  const del = compiler.del as () => unknown;
+
+  compiler.del = function (this: KnexCompiler): unknown {
+    const sql = del.call(this);
+    const table = this.tableName as string;
+    const start = `delete from ${table}`;
+    const index = typeof sql === 'string' ? sql.indexOf(start) : -1;
+
+    if (index === -1) {
+      return sql;
+    }
+
+    const alias = table.slice(table.lastIndexOf('` as `') + '` as '.length);
+    const end = index + start.length;
+    return `${(sql as string).slice(0, index)}delete ${alias} from ${table}${(sql as string).slice(end)}`;
   };
 }
 
