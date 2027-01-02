@@ -140,6 +140,15 @@ module.exports = (session) => {
       query: () => Item.query(knex),
       'query, pages sorted by id': () => SortedItem.query(knex),
       'query cast to a subclass': () => Item.query(knex).castTo(OtherItem),
+      'from(subquery)': () =>
+        Item.query(knex).from(Item.query().where('id', '>', 0).as('sn_items')),
+      'from(union)': () =>
+        Item.query(knex).from(
+          Item.query()
+            .where('id', '<', 9)
+            .unionAll(Item.query().where('id', '>=', 9))
+            .as('sn_items'),
+        ),
       '$relatedQuery(items)': () => Owner.fromJson({ id: 2 }).$relatedQuery('items', knex),
       '$relatedQuery(liked)': () => Owner.fromJson({ id: 2 }).$relatedQuery('liked', knex),
       '$relatedQuery(children)': () => Item.fromJson({ id: 2 }).$relatedQuery('children', knex),
@@ -185,6 +194,40 @@ module.exports = (session) => {
       rowsOf(result).map((row) =>
         Object.fromEntries(Object.entries(row ?? {}).filter(([name]) => !columns.includes(name))),
       );
+
+    it('should keep the own columns without a select', async function () {
+      if (refusesSameNames) {
+        this.skip();
+      }
+
+      await fc.assert(
+        fc.asyncProperty(
+          fc.constantFrom('from(subquery)', 'from(union)', 'query'),
+          fc.subarray(Object.keys(parts)),
+          fc.subarray(graphs, { maxLength: 3 }),
+          fc.constantFrom('none', 'limit', 'page', 'range', 'first', 'findByIds'),
+          async (root, picked, graph, end) => {
+            const build = () => {
+              const query = roots[root]().join('sn_owners as j', 'j.id', 'sn_items.ownerId');
+
+              for (const name of picked) {
+                parts[name](query);
+              }
+
+              if (graph.length > 0) {
+                query.withGraphFetched(`[${graph.join(', ')}]`);
+              }
+
+              return ends[end](query.orderBy('sn_items.id'));
+            };
+
+            const wanted = plain(await build().select('sn_items.*'));
+            expect(plain(await build())).to.eql(wanted);
+          },
+        ),
+        { numRuns: RUNS, seed: SEED },
+      );
+    });
 
     it('should only change the columns of that name', async () => {
       await fc.assert(

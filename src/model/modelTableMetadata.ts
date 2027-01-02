@@ -1,6 +1,7 @@
 import { defineNonEnumerableProperty } from './modelUtils';
 import { isPromise } from '../utils/promiseUtils';
 import { invisibleMySqlColumns } from '../utils/knexUtils';
+import { tableOfColumns } from '../queryBuilder/withNames';
 import type { Knex } from 'knex';
 import type { ModelClass } from './Model';
 import type { QueryBuilder } from '../queryBuilder/QueryBuilder';
@@ -54,7 +55,7 @@ function fetchTableMetadata(
   // a view is queried instead.
   if (!table) {
     if (parentBuilder) {
-      table = parentBuilder.tableNameFor(modelClass);
+      table = tableOfColumns(parentBuilder, modelClass);
     } else {
       table = modelClass.getTableName();
     }
@@ -161,7 +162,7 @@ function checkTableMetadata(modelClass: ModelClass, builder: QueryBuilder, error
   }
 
   // Not `modelClass.tableMetadata()`, which can be the app's own.
-  const metadata = tableMetadata(modelClass, { table: builder.tableNameFor(modelClass) });
+  const metadata = tableMetadata(modelClass, { table: tableOfColumns(builder, modelClass) });
   const knex = builder.knex() as unknown as MySqlKnex;
 
   if (metadata?.columns.some((column) => message.includes(databaseName(knex, column)))) {

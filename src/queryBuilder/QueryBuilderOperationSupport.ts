@@ -5,6 +5,7 @@ import { QueryFields, getTableName } from './QueryFields';
 import type { OperationsSummary } from './QueryFields';
 import { QueryBuilderUserContext } from './QueryBuilderUserContext';
 import { effectiveWhereScope, WhereSelector } from './whereScopes';
+import { tableMapOfRelations } from './withNames';
 import type { QueryBuilderOperation, HookName } from './operations/QueryBuilderOperation';
 import type { QueryBuilder } from './QueryBuilder';
 import type {
@@ -232,6 +233,10 @@ class QueryBuilderOperationSupport {
 
       if (fork) {
         ctx = ctx.clone();
+
+        if (ctx.tableMap !== null) {
+          ctx.tableMap = tableMapOfRelations(query, ctx.tableMap);
+        }
       }
 
       if (isInternalQuery) {

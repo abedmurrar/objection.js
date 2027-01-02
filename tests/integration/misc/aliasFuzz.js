@@ -1,9 +1,10 @@
 const fc = require('fast-check');
 const expect = require('expect.js');
-const { Model, ref } = require('../../../');
+const { Model, raw, ref } = require('../../../');
 
 // `alias()` only gives the table of a query another name. Each run makes a random find or
 // write with and without it, and both must give the same result and leave the same rows.
+// So must a find that reads the same rows from a subquery in `from()` or a `with()`.
 //
 // ALIAS_FUZZ_RUNS sets the number of runs per property (100 by default), and
 // ALIAS_FUZZ_SEED the seed. A failure prints the seed and the smallest case.
@@ -173,7 +174,10 @@ module.exports = (session) => {
       'orderBy and limit': (query, t) => query.orderBy(`${t}.id`, 'desc').limit(3),
     };
 
-    const plain = (value) => JSON.parse(JSON.stringify(value ?? null));
+    // The related rows have no order of their own.
+    const sortRelated = (key, value) =>
+      key === 'liked' ? value.toSorted((a, b) => a.id - b.id) : value;
+    const plain = (value) => JSON.parse(JSON.stringify(value ?? null), sortRelated);
 
     async function outcomeOf(run) {
       try {
@@ -186,7 +190,25 @@ module.exports = (session) => {
     const failed = (outcome) => typeof outcome === 'string' && outcome.startsWith('error: ');
     const aliases = fc.constantFrom('a', 'al_owners', 'select');
 
-    it('should find the same rows', async () => {
+    // The table of the items in other words, with the same rows and name.
+    const sources = {
+      subquery: (query) => query.from(Item.query().as('al_items')),
+      'subquery with a where': (query) =>
+        query.from(Item.query().where('id', '>', 0).as('al_items')),
+      union: (query) =>
+        query.from(
+          Item.query()
+            .where('id', '<', 9)
+            .unionAll(Item.query().where('id', '>=', 9))
+            .as('al_items'),
+        ),
+      'knex query': (query) => query.from(knex('al_items').as('al_items')),
+      'raw SQL': (query) => query.from(raw('(select * from ??)', 'al_items').as('al_items')),
+      'with()': (query) => query.with('al_all', Item.query()).from('al_all as al_items'),
+    };
+
+    // `change(query, variant)` makes the query that has to find the same.
+    async function findTheSame(variants, change, nameOf) {
       const errors = new Map();
       const all = { ...conditions, ...reads };
 
@@ -195,8 +217,8 @@ module.exports = (session) => {
           fc.constantFrom(...Object.keys(roots)),
           fc.subarray(Object.keys(all), { maxLength: 6 }),
           fc.constantFrom(...Object.keys(ends)),
-          aliases,
-          async (root, picked, end, alias) => {
+          variants,
+          async (root, picked, end, variant) => {
             const isCursor = end === 'cursorPage';
             const ofMany = root.startsWith('relatedQuery');
             fc.pre(end !== 'limitPerParent' || ofMany);
@@ -207,16 +229,23 @@ module.exports = (session) => {
               (name) => !/^select/.test(name) || (name === select && !isCursor),
             );
 
-            const build = (alias, after) => {
-              const query = roots[root](knex);
-              const t = alias ?? 'al_items';
+            const joins = names.some((name) => name.includes('Joined') || name === 'joinRelated');
 
-              if (alias) {
-                query.alias(alias);
+            const build = (variant, after) => {
+              const query = roots[root](knex);
+              const t = nameOf(variant);
+
+              if (variant) {
+                change(query, variant);
               }
 
               for (const name of names) {
                 all[name](query, t);
+              }
+
+              // Without a select, a subquery with a join has the joined columns too.
+              if (joins && select === undefined) {
+                query.select(`${t}.*`);
               }
 
               if (!isCursor && end !== 'resultSize') {
@@ -230,7 +259,7 @@ module.exports = (session) => {
 
             for (let page = 0; page < (isCursor ? 2 : 1); page++) {
               const wanted = await outcomeOf(() => build(undefined, after));
-              const found = await outcomeOf(() => build(alias, after));
+              const found = await outcomeOf(() => build(variant, after));
 
               if (failed(wanted)) {
                 errors.set(wanted, `${root} ${names} ${end}`);
@@ -255,7 +284,21 @@ module.exports = (session) => {
       );
 
       expect([...errors]).to.eql([]);
-    });
+    }
+
+    it('should find the same rows', () =>
+      findTheSame(
+        aliases,
+        (query, alias) => query.alias(alias),
+        (alias) => alias ?? 'al_items',
+      ));
+
+    it('should find the same rows in a subquery or a with()', () =>
+      findTheSame(
+        fc.constantFrom(...Object.keys(sources)),
+        (query, source) => sources[source](query),
+        () => 'al_items',
+      ));
 
     it('should write the same rows', async () => {
       const errors = new Map();

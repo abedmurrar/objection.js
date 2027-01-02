@@ -484,6 +484,26 @@ Updates with joins on those databases, and deletes with joins on SQLite, where t
 
 `patchAndFetchById()`, `patchAndFetch()`, `updateAndFetchById()` and `updateAndFetch()` fetched every column, whatever the query selected. The fetch selects what the query selects now, so `patchAndFetchById(2, { mentorId: 1 }).select('id', 'name')` returns `{ id, name, mentorId }`: the selected columns and the values of the patch. Leave out the `select()` to get every column.
 
+## Relations of a query that reads a with()
+
+Since 5.28.0, `joinRelated()` joins the table of the related model also when the query reads a `with()` in `from()`. Before, a relation to the same model was joined with the rows of the `with()`:
+
+```js
+const people = await Person.query()
+  .with('nominees', Person.query().where('name', 'like', 'N%'))
+  .from('nominees')
+  .joinRelated('mentor');
+```
+
+```sql
+-- before: only people whose mentor is a nominee too
+select `nominees`.* from `nominees` inner join `nominees` as `mentor` on ...
+-- now
+select `nominees`.* from `nominees` inner join `people` as `mentor` on ...
+```
+
+For the old rows, set the table in a modifier of the relation: `joinRelated('mentor(nominee)').modifiers({ nominee: (query) => query.from('nominees') })`. A view or another table in `from()` is still read for all relations to that model.
+
 ## Bug fixes
 
 - `andWhereJsonNotSupersetOf()` no longer recurses forever.

@@ -2,6 +2,7 @@ import { databaseName, tableMetadata } from '../../model/modelTableMetadata';
 import { JoinEagerOperation } from '../operations/eager/JoinEagerOperation';
 import { SelectOperation } from '../operations/select/SelectOperation';
 import { isString } from '../../utils/objectUtils';
+import { tableOfColumns } from '../withNames';
 import type { QueryBuilder } from '../QueryBuilder';
 import type { ObjectionToKnexConvertingOperation } from '../operations/ObjectionToKnexConvertingOperation';
 import type { QueryBuilderOperation } from '../operations/QueryBuilderOperation';
@@ -77,7 +78,7 @@ function filtersByTable(query: QueryBuilder, graph: JoinEagerOperation, tables: 
 function couldNameTable(sql: string, query: QueryBuilder, tables: string[]): boolean {
   const knex = query.knex() as unknown as Parameters<typeof databaseName>[0];
   const modelClass = query.modelClass();
-  const metadata = tableMetadata(modelClass, { table: query.tableNameFor(modelClass) });
+  const metadata = tableMetadata(modelClass, { table: tableOfColumns(query, modelClass) });
   const rootColumns = new Set(metadata?.columns.map((column) => databaseName(knex, column)));
   const joinedTables = new Set(tables.map((table) => databaseName(knex, table)));
   let isNamed = false;
