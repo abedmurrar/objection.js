@@ -4,6 +4,10 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+### Internal
+
+- Tests run random queries with a subquery or a union in `from()` and a join, which have to keep the model's own columns without a `select()`
+
 ## 5.27.1 (2027-01-02)
 
 ### Fixes
