@@ -281,6 +281,22 @@ module.exports = (session) => {
       }
     });
 
+    it('columns that are selected twice should be counted', async () => {
+      const selects = [
+        ['id', 'pageTotalItem.*'],
+        ['pageTotalItem.*', 'id'],
+        [ref('id'), 'ownerId as Id'],
+        ['id', 'pageTotalItem.*', raw('1 + 1').as('two')],
+      ];
+
+      for (const select of selects) {
+        const query = () => Item.query(knex).select(select);
+
+        expect(await query().resultSize()).to.be(5);
+        expect(await query().limit(1).offset(3).resultSize()).to.be(5);
+      }
+    });
+
     it('groups and distinct rows should be counted as rows', async () => {
       const groups = () => Item.query(knex).select('ownerId').groupBy('ownerId');
       queries = 0;

@@ -8,6 +8,8 @@ import {
   conditionsReadTable,
   hasJoinsToTable,
   isMariaDbBefore,
+  isMariaDbDeleteOfTables,
+  isMariaDbDeleteWithAlias,
   rejectsSameTableSubqueries,
   valueReadsTable,
 } from '../transformations/toKnexSubquery';
@@ -132,7 +134,7 @@ function clearFilters(builder: QueryBuilder): void {
 // conditions, but not for the values, also when they are of a joined row.
 function pickRowsOfOwnTable(builder: QueryBuilder, summary: WriteSummary): boolean {
   const knex = builder.$$fields.knex();
-  const isMySqlServer = rejectsSameTableSubqueries(knex);
+  const isMySqlServer = rejectsSameTableSubqueries(knex) || isMariaDbDeleteOfTables(builder);
 
   if (!isMySqlServer && !isSqlite(knex) && !builder.has(OrderAndRangeSelector)) {
     return false;
@@ -331,6 +333,7 @@ function rangeNeedsIds(builder: QueryBuilder, isUpdate: boolean, isMySqlKnex: bo
   return (
     builder.has(builderClass.JoinSelector) ||
     (!isUpdate && builder.has(OrderSelector)) ||
+    isMariaDbDeleteWithAlias(builder) ||
     runsSubqueryPerRow(builder)
   );
 }

@@ -56,7 +56,7 @@ function readsTableOfWrite(query: QueryBuilder, builder: QueryBuilder): boolean 
   const knex = builder.$$fields.knex();
   const isRejected = rejectsSameTableSubqueries(knex);
 
-  if (!isRejected && !isMariaDbBefore(knex, 11, 1)) {
+  if (!isRejected && !isMariaDb(knex)) {
     return false;
   }
 
@@ -84,13 +84,16 @@ function readsTableOfWrite(query: QueryBuilder, builder: QueryBuilder): boolean 
   // Only updates and deletes have the restriction, for subqueries that read or
   // join their table. MariaDB before 11.1 has it for a delete of several tables, see
   // `writeAsJoin()`. There only the subquery of a many-to-many delete goes into a
-  // derived table: it's known to use no column of the deleted row.
+  // derived table: it's known to use no column of the deleted row. So are the ones of a
+  // delete with an alias or a join, see `pickRowsOfOwnTable()`.
   return (
     parentQuery !== null &&
     (isRejected
       ? parentQuery.isUpdate() || parentQuery.isDelete()
-      : parentQuery.isDelete() &&
-        parentQuery.has((op: QueryBuilderOperation) => op.hasConditionsInSubquery)) &&
+      : isMariaDbDeleteOfTables(parentQuery) ||
+        (parentQuery.isDelete() &&
+          isMariaDbBefore(knex, 11, 1) &&
+          parentQuery.has((op: QueryBuilderOperation) => op.hasConditionsInSubquery))) &&
     (parentQuery.tableName() === ownTableOf(query) ||
       hasJoinsToTable(query, parentQuery.tableName()))
   );
@@ -135,6 +138,33 @@ function rejectsSameTableSubqueries(knex: unknown): boolean {
   }
 
   return isMariaDbBefore(knex, 10, 3);
+}
+
+// MariaDB before 11.6 has no alias in a delete of one table, so that one is written as
+// a delete of several tables, which has one: `delete a from items as a where ...`. The
+// version isn't always known, so newer ones get the same. That form has no `returning`,
+// order or limit, and older versions reject a subquery in it that reads its table.
+function isMariaDbDeleteWithAlias(builder: QueryBuilder): boolean {
+  return (
+    // Few queries have an alias, and every delete asks.
+    builder.$$fields.context.aliasMap !== null &&
+    isMariaDb(builder.$$fields.knex()) &&
+    builder.alias() !== null &&
+    builder.isDelete() &&
+    !builder.has('returning')
+  );
+}
+
+// Whether `builder` is a delete of several tables on a MariaDB that rejects a subquery
+// in it that reads its table, which the versions before 11.1 do.
+function isMariaDbDeleteOfTables(builder: QueryBuilder): boolean {
+  return (
+    isMariaDb(builder.$$fields.knex()) &&
+    (isMariaDbDeleteWithAlias(builder) ||
+      (builder.$$fields.summary().hasJoinOperation &&
+        builder.isDelete() &&
+        isMariaDbBefore(builder.$$fields.knex(), 11, 1)))
+  );
 }
 
 // A MariaDB without a known version is assumed to be a current one.
@@ -312,6 +342,8 @@ export {
   conditionsReadTable,
   hasJoinsToTable,
   isMariaDbBefore,
+  isMariaDbDeleteOfTables,
+  isMariaDbDeleteWithAlias,
   rejectsSameTableSubqueries,
   toKnexBinding,
   toKnexSubquery,
