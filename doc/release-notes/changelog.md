@@ -8,7 +8,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 - MariaDB before 11.6: a `delete()` can have an [alias](/api/query-builder/find-methods.md#alias), like `Movie.query().alias('m').delete().where('m.releaseYear', '<', 1950)`. It failed with a syntax error. With `returning()`, an alias still needs MariaDB 11.6
 - MariaDB before 11.1: a `delete()` with a join can have a condition with a subquery that reads the same table. It failed with "Table is specified twice"
-- [page()](/api/query-builder/other-methods.md#page), `range()` and `resultSize()` count a query on MySQL and MariaDB that selects a column twice, like `select('id').select('movies.*')`. The count rejected with `Duplicate column name 'id'`, although the query itself finds the rows
+- [page()](/api/query-builder/other-methods.md#page), `range()` and `resultSize()` count a query on MySQL and MariaDB that selects a column twice, like `select('id').select('movies.*')`. The count rejected with `Duplicate column name 'id'`, although the query itself finds the rows. So did the count of a query with a union or another subquery in `from()` and a join
 
 ### Docs
 
@@ -17,6 +17,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 ### Internal
 
 - Tests run random finds and writes with and without an alias, which have to do the same
+- Tests compare the count of random queries with the rows that they find
 - Tests run random queries with a join, with and without a joined column that has the name of one of the model's own. The rows, their relations and the pages have to stay the same
 
 ## 5.27.0 (2027-01-01)
