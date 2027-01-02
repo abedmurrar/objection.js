@@ -1,5 +1,5 @@
 const expect = require('expect.js');
-const { Model } = require('../../../');
+const { Model, raw } = require('../../../');
 
 module.exports = (session) => {
   describe('relations of rows whose keys a joined column replaces', () => {
@@ -175,6 +175,60 @@ module.exports = (session) => {
         [['of p2', 1]],
       ]);
       expectNoAliases(posts);
+    });
+
+    const subquery = () => Post.query().where('id', '>', 0).as('rk_posts');
+    const union = () =>
+      Post.query().where('id', 1).unionAll(Post.query().where('id', 2)).as('rk_posts');
+
+    for (const [what, table] of Object.entries({
+      'a subquery': subquery,
+      'a union': union,
+      'raw SQL': () => raw('(select * from ??)', 'rk_posts').as('rk_posts'),
+      'a knex query': () => knex('rk_posts').as('rk_posts'),
+    })) {
+      it(`should keep the own columns of ${what} in from() with a join`, async function () {
+        if (refusesSameNames) {
+          this.skip();
+        }
+
+        const query = () => Post.query(knex).from(table()).joinRelated('user');
+        const sorted = () => query().orderBy('rk_posts.id').withGraphFetched('comments');
+        const wanted = [
+          ['p1', 1, ['of p1']],
+          ['p2', 2, ['of p2']],
+        ];
+
+        const posts = await sorted();
+        expect(textsOf(posts, 'comments')).to.eql(wanted);
+        // The other columns of the joined table are still there.
+        expect(posts.map((post) => [post.userId, post.postId])).to.eql([
+          [2, 2],
+          [1, 1],
+        ]);
+
+        const page = await sorted().page(0, 1);
+        expect(textsOf(page.results, 'comments')).to.eql(wanted.slice(0, 1));
+        expect(page.total).to.be(2);
+        expect(textsOf([await sorted().first()], 'comments')).to.eql(wanted.slice(0, 1));
+      });
+    }
+
+    it('should not repeat the columns of a subquery with a join', async () => {
+      const query = () =>
+        Post.query(knex).from(subquery()).join('rk_tags', 'rk_tags.postId', 'rk_posts.id');
+
+      // A repeated column would be ambiguous, or fail in the derived table.
+      const posts = await Post.query(knex).from(query().as('rk_posts')).orderBy('title');
+      expect(posts.map((post) => post.title)).to.eql(['p1', 'p2']);
+
+      const users = await User.query(knex).whereExists(
+        query().whereColumn('userId', 'rk_users.id'),
+      );
+      expect(users).to.have.length(2);
+
+      const both = await query().where('rk_posts.id', 1).unionAll(query().where('rk_posts.id', 2));
+      expect(both.map((post) => post.title).sort()).to.eql(['p1', 'p2']);
     });
 
     it('should not select anything more without a replaced key', async () => {

@@ -397,6 +397,18 @@ See [knex documentation](https://knexjs.org/guide/query-builder.html#from)
 
 The table can also be a model class, or an object like `{ p: Person }` that gives the model's table an alias. See [Joins and model classes](/fork/joins.md#model-classes-in-place-of-table-names).
 
+Give a subquery the name of the model's table, so that the other methods find its columns:
+
+```js
+const recentOrLong = Movie.query()
+  .where('releaseYear', '>=', 2020)
+  .union(Movie.query().where('runtimeMinutes', '>=', 150));
+
+await Movie.query().from(recentOrLong.as('movies')).joinRelated('studio').select('movies.*');
+```
+
+Without a `select()`, such a query with a join has the columns of all its tables. The model's own ones win when two have the same name, like `id` (since 5.27.1). Raw SQL needs its name for that, like `from(raw('...').as('movies'))`.
+
 ##### Return value
 
 | Type                                | Description                        |

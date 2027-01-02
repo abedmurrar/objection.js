@@ -697,7 +697,7 @@ class QueryBuilder extends QueryBuilderBase {
       subquery.withSchema(schema);
     }
 
-    return buildKnexQuery(prebuildCopy(subquery));
+    return buildKnexQuery(prebuildCopy(subquery), undefined, true);
   }
 
   // The plan of the query, as the rows of the database's `EXPLAIN`. See
@@ -2539,6 +2539,7 @@ function callOnBuildFuncs(builder: QueryBuilder, func: unknown): void {
 function buildKnexQuery(
   builder: QueryBuilder,
   knexBuilder: KnexLike = knexOf(builder).queryBuilder(),
+  isSubquery = false,
 ): KnexLike {
   escapeQuestionMarksOfNames((knexBuilder as { client?: object }).client);
   knexBuilder = builder.$$fields.executeOnBuildKnex(builder, knexBuilder);
@@ -2569,10 +2570,32 @@ function buildKnexQuery(
       (!fromOperation || (fromOperation as Partial<FromOperation>).table)
     ) {
       knexBuilder = setDefaultSelect(builder, knexBuilder);
+    } else if (!isSubquery && summary.hasJoinOperation && joinsSubqueryOfTable(builder)) {
+      // The joined tables can have columns of the same names, like `id`, and the
+      // drivers keep the last one of each name.
+      knexBuilder = setDefaultSelect(builder, knexBuilder.select('*'));
     }
   }
 
   return knexBuilder;
+}
+
+// Whether `builder` is a find that selects no columns, whose `from()` is a subquery with
+// the name of the model's table, like `Movie.query().from(recentMovies.as('movies'))`.
+// The parts of a union must keep the number of their columns, and a query with a name
+// is for the `from()` or the join of another one, where the columns may not be repeated.
+function joinsSubqueryOfTable(builder: QueryBuilder): boolean {
+  const from = builder.$$fields.summary().lastFromOperation as Partial<FromOperation> | null;
+
+  return (
+    from !== null &&
+    from.name === 'from' &&
+    !from.table &&
+    Selection.create(from.args![0])?.alias === tableRefOf(builder) &&
+    builder.isFind() &&
+    !selectsColumns(builder) &&
+    !builder.has(/^(as|union|unionAll|intersect|except)$/)
+  );
 }
 
 // `timeout()` and `options()` reach the queries that a query starts, like those

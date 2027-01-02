@@ -9,6 +9,7 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 - MariaDB before 11.6: a `delete()` can have an [alias](/api/query-builder/find-methods.md#alias), like `Movie.query().alias('m').delete().where('m.releaseYear', '<', 1950)`. It failed with a syntax error. With `returning()`, an alias still needs MariaDB 11.6
 - MariaDB before 11.1: a `delete()` with a join can have a condition with a subquery that reads the same table. It failed with "Table is specified twice"
 - [page()](/api/query-builder/other-methods.md#page), `range()` and `resultSize()` count a query on MySQL and MariaDB that selects a column twice, like `select('id').select('movies.*')`. The count rejected with `Duplicate column name 'id'`, although the query itself finds the rows. So did the count of a query with a union or another subquery in `from()` and a join
+- A query with a join whose `from()` is a subquery with the name of the table, like `Movie.query().from(recentMovies.as('movies')).joinRelated('studio')`, has the columns of the movies when both tables have one of the same name, like `id`. Without a `select()`, a movie had the id of its studio, and `withGraphFetched()` loaded the relations of another movie. The other columns of the joined table are still in the rows
 
 ### Docs
 
