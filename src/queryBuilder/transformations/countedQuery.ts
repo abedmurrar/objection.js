@@ -43,6 +43,10 @@ function countedQuery(query: QueryBuilder): QueryBuilder {
     return query;
   }
 
+  if (selectsEveryTable(query)) {
+    return query.select(new RawBuilder('1', []));
+  }
+
   const omitsSubqueries = !isMariaDb(knex);
   const omitsColumns = query.has(/join/i) ? selectsSeveral(query) : repeatsColumns(query);
   const emptied: SelectOperation[] = [];
@@ -74,6 +78,13 @@ function countedQuery(query: QueryBuilder): QueryBuilder {
   return emptied.length !== 0 && !query.hasSelects()
     ? query.select(new RawBuilder('1', []))
     : query;
+}
+
+// Whether the query is a `select *` of several tables: one with a join and without a
+// select, whose `from()` is a subquery, like a union. The others select `movies.*`.
+function selectsEveryTable(query: QueryBuilder): boolean {
+  const from = query.$$fields.summary().lastFromOperation as { table?: unknown } | null;
+  return Boolean(from) && !from!.table && query.has(/join/i) && !query.hasSelects();
 }
 
 function selectsSeveral(query: QueryBuilder): boolean {
