@@ -4,6 +4,8 @@ Releases of `@abedmurrar/objection`, a fork of objection.js 3.1.5. The versions 
 
 ## Unreleased
 
+## 5.27.1 (2027-01-02)
+
 ### Fixes
 
 - MariaDB before 11.6: a `delete()` can have an [alias](/api/query-builder/find-methods.md#alias), like `Movie.query().alias('m').delete().where('m.releaseYear', '<', 1950)`. It failed with a syntax error. With `returning()`, an alias still needs MariaDB 11.6
