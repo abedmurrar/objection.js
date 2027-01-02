@@ -200,7 +200,7 @@ module.exports = (session) => {
             );
 
             // SQLite has no parentheses around the queries of a union.
-            fc.pre(!limited || knex.client.config.client !== 'sqlite3');
+            fc.pre(!limited || !session.isSqlite());
 
             const a = plain(await withGraph(build(first)));
             const b = plain(await withGraph(build(second)));
