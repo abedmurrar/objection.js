@@ -43,6 +43,27 @@ if (typeof movie !== 'undefined') {
 
 `mysql2`, `pg` and the SQLite drivers do this, also for `select('movies.*', 'studio.*')`. The `mariadb` driver throws "duplicate field name" instead. Up to version 5.26.1, `withGraphFetched()` in such a query also loaded the relations by the wrong id.
 
+::: warning
+Don't write with such a model. Its `id` is the studio's, so `$query()` changes or deletes the movie that happens to have that id. Objection can't notice it, because the row only has the one `id`:
+
+<!-- doc-test: only sqlite postgres -->
+
+```js
+await movie.$query().patch({ title: 'Paper Moons 2' });
+
+const changed = await Movie.query().findOne({ title: 'Paper Moons 2' });
+console.log(changed.id); // 2: Northern Lights has lost its title
+```
+
+<!-- doc-test: run
+if (typeof changed !== 'undefined') {
+  require('node:assert/strict').equal(changed.id, 2);
+  require('node:assert/strict').equal((await Movie.query().findById(3)).title, 'Paper Moons');
+  await Movie.query().findById(2).patch({ title: 'Northern Lights' });
+}
+-->
+:::
+
 Give one of the columns another name:
 
 ```js
